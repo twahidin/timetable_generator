@@ -712,3 +712,33 @@ table.sv-grid td.clash small{display:none}
 #bdBox.bdfull .bdmain:not(.bdquad) .bdwrap{max-height:none}   /* it scrolls inside itself, at today's row height */
 #bdBox.bdfull>.bdquad{height:auto;min-height:480px}
 @media (max-width:899px){#bdBox.bdfull>.bdmain{flex:0 0 auto;min-height:0}#bdBox.bdfull .bdmain:not(.bdquad) .bdwrap{max-height:72vh}}
+/* step 8's Rooms list: the Board | Rooms list switch, the list's controls, a row a teaching group (TG) with a cell a lesson; the list is as tall as the side panel and scrolls inside itself */
+.bdseg{display:inline-flex;flex:0 0 auto;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.bdseg button{border:0;border-radius:0;padding:5px 13px;box-shadow:none}
+.bdseg button+button{border-left:1px solid var(--line)}
+.bdseg button.on{background:var(--navy);color:#fff}
+.bdcount button.warn.on{outline:2px solid var(--navy);outline-offset:1px}   /* No room while "No room only" is on */
+.rlctl{gap:8px 14px;margin:6px 0}.rlctl label{display:inline-flex;gap:6px;align-items:center}
+.rlctl .bdseg button{padding:4px 11px}
+.rln{margin-left:auto}
+.rlmain{align-items:stretch}
+.rlist{flex:1 1 auto;min-width:0;height:max(380px,72vh);display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}
+.rlhead{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.rlhead label{display:inline-flex;gap:6px;align-items:center}.rlhint{margin-left:auto}
+.rlrows{flex:1 1 0;min-height:0;overflow:auto}
+.rlnone{margin:0;padding:12px}
+.rlgrp{position:sticky;top:0;z-index:1;padding:6px 10px;background:var(--chip);font-weight:600;font-size:13px;border-bottom:1px solid var(--line)}
+.rltg{display:grid;grid-template-columns:22px 160px minmax(0,1fr) 140px;gap:8px;align-items:start;padding:7px 10px;border-bottom:1px solid var(--line)}
+.rltg.ticked{background:#f4f8ff}
+.rltg>input{margin:3px 0 0}
+.rlnm{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+.rlcells{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.rlcell{display:flex;flex-direction:column;gap:2px;min-width:132px;padding:3px 6px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.rlcell select{width:100%;font-size:13px;padding:1px 3px}
+.rlwhen{font-size:11.5px;color:var(--muted)}
+.rlcell.noroom{background:#fff0c2;border-color:#f2b632}   /* the amber of the No room counter */
+.rlcell.wait{background:#dcebfa;border-color:#93b4f7}.rlcell.bad{background:#fbdcdc;border-color:#e46a6a}   /* a waiting change; one the server refuses */
+.rlset{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted)}.rlset select{width:100%}
+#bdBox.bdfull .rlist{height:auto}   /* full screen: the list takes the rest of the height */
+@media (max-width:899px){.rlist{height:72vh;flex:none}}
+@media (max-width:699px){.rltg{grid-template-columns:22px minmax(0,1fr)}.rlcells,.rlset{grid-column:2}.rlhint{display:none}}
