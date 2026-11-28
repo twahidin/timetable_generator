@@ -4275,7 +4275,7 @@ function bdUnkeep() { document.querySelectorAll("#bdBox .bdold").forEach(x => x.
 const bdShowable = () => !!(S.draft && !S.draft.published && !S.practice);
 const bdSig = j => JSON.stringify([j.upload_id, j.uploaded_at, j.fixes, j.setup_version]);   // which draft a board was fetched for (upload_id: each upload's own; null for a draft saved before there were ids), and the setup it was checked against
 function bdEnsure(id, opening) {   // the board exists on step 8 with a draft, and nowhere else; it is fetched again whenever it is not for the draft the page has (every place that takes a new draft ends here, through drawDraft, render, or bdSync); opening: the step is being drawn, so a failed fetch is tried again
-  if (id !== "edit" || !bdShowable()) { if (S.board) { S.board = null; BD.gen++; } return; }
+  if (id !== "edit" || !bdShowable()) { if (S.board) { S.board = null; BD.gen++; rlGuard(); } return; }
   if (!S.board) S.board = { data: null, mode: { kind: "day", d: 0 }, find: "", fold: {}, sel: null, slots: null, slotsFor: null, asking: null, failFor: null, held: null, drag: null, grab: 0, hv: "", ask: null, pt: "", note: "", fail: false, sig: null, up: undefined, loading: null, next: null, wait: null, changed: false, lost: false, step: null, del: null, mouse: null, tabHv: null, reveal: false, side: null, wmark: null, show: null, redraw: false, from: null, about: null, place: null, full: false, panels: bdPanelsRead(), list: rlNew() };
   if (S.board.sig !== bdSig(S.draft) || (opening && S.board.fail)) bdLoad();
 }
@@ -4303,7 +4303,7 @@ async function bdLoad() {   // the board again for the draft the page has; with 
   const gen = ++BD.gen, up = S.draft.upload_id || null, air = b.drag !== null || !!b.wait, other = b.up !== undefined && b.up !== up;   // up: the upload the board is for (undefined: none yet)
   b.sig = bdSig(S.draft); b.up = up;
   if (b.ask || b.del) toast("The timetable changed. Ask again.");
-  if (other) { b.sel = null; b.note = ""; b.about = null; b.place = null; if (air) b.lost = true; const L = b.list; L.wait = []; L.judged = { refused: new Map(), tried: new Set() }; L.ver++; L.prev = null; L.dropped = 0; }   // lesson ids restart with each upload: the old id may now be another lesson (the open page's too)
+  if (other) { b.sel = null; b.note = ""; b.about = null; b.place = null; if (air) b.lost = true; const L = b.list; L.wait = []; L.judged = { refused: new Map(), tried: new Set() }; L.ver++; L.prev = null; L.dropped = 0; rlGuard(); }   // lesson ids restart with each upload: the old id may now be another lesson (the open page's too)
   b.slots = null; b.slotsFor = null; b.asking = null; b.ask = null; b.del = null; b.failFor = null; b.hv = "";   // the slots belong to the draft they were asked on; their colours go at once
   if (air) { b.changed = true; b.pt = b.lost ? BDWHY.gone : BDWHY.changed; bdOver(null); } else { b.drag = null; b.pt = ""; }
   bdPaint(); if (air) { bdLineDraw(); bdWant(); }   // in the air: the dragged card's slots for the new draft are fetched at once
@@ -4529,10 +4529,12 @@ function rlBarHTML(L) {   // the bar at the top of the list: how many changes wa
   return `<span class="rlbarn"><b>${n === 1 ? "1 change waiting" : `${n} changes waiting`}</b>${bad ? ` · ${bad} in a taken room` : ""}${hid ? ` (${hid} not shown)` : ""}</span>`
     + `<span class="rlbarb"><button class="primary" data-rlsave="1"${dis}>Save changes</button><button data-rlclear="1"${dis}>Clear</button></span>${drop}`;
 }
-function rlTickHTML(L) {   // the bar pinned at the list's foot while a TG is ticked: a room for every shown lesson of every ticked TG
-  const n = L.ticked.size; if (!n) return "";
-  let m = 0; RL.shown.forEach(s => { if (L.ticked.has(s.tg.key)) m += s.lessons.length; });
-  return `<span>${n === 1 ? "1 TG" : `${n} TGs`} ticked, ${m === 1 ? "1 lesson" : `${m} lessons`} →</span><select id="rlTickRoom" data-rlall="" data-rlfill aria-label="A room for every lesson of the ticked TGs">${rlRoomOpts(null, false)}</select><button data-rluntick="1">Untick all</button>`;
+function rlTickHTML(L) {   // the bar pinned at the list's foot while a TG is ticked: a room for every shown lesson of every ticked TG shown (the ticked ones the filters hide are counted apart, and not changed); no room list when no lesson is shown
+  if (!L.ticked.size) return "";
+  const sh = RL.shown.filter(s => L.ticked.has(s.tg.key)), n = sh.length, h = L.ticked.size - n;
+  let m = 0; sh.forEach(s => { m += s.lessons.length; });
+  return `<span>${n === 1 ? "1 TG" : `${n} TGs`} ticked, ${m === 1 ? "1 lesson" : `${m} lessons`}${h ? ` (${h} not shown)` : ""}${m ? " →" : ""}</span>`
+    + (m ? `<select id="rlTickRoom" data-rlall="" data-rlfill aria-label="A room for every lesson of the ticked TGs">${rlRoomOpts(null, false)}</select>` : "") + `<button data-rluntick="1">Untick all</button>`;
 }
 function rlBodyHTML(L, d, shown) {   // the waiting bar, the list's head and its rows (by TG, or a heading a class with its TGs under it), the ticked bar
   rlTake(d); RL.shown = shown; RL.shownKeys = new Set(); shown.forEach(s => s.lessons.forEach(l => RL.shownKeys.add(rlK(l))));
@@ -4591,9 +4593,17 @@ function rlWaitSet(next, o) {   // o.back: a change being taken back (no prev ke
   nw.forEach((w, k) => { if (!old.has(k)) keys.push(k); });
   keys.forEach(k => { if (!nw.has(k) || (old.has(k) && old.get(k).room !== nw.get(k).room)) { L.judged.refused.delete(k); L.judged.tried.delete(k); } });   // a change dropped or made again is judged afresh
   if (!(o && o.back)) { L.prev = L.wait; L.dropped = 0; }
-  L.wait = next; L.ver++;
+  L.wait = next; L.ver++; rlGuard();
   rlPaint(keys);
   if (!(o && o.quiet)) rlJudgeSoon();
+}
+const rlUnload = e => { e.preventDefault(); e.returnValue = ""; };   // the browser's own question before a reload, a closed tab or a link away
+let rlUnloadOn = false;
+function rlGuard() {   // the question is asked only while room changes wait on step 8
+  const on = !!(S.board && S.board.list && S.board.list.wait.length);
+  if (on === rlUnloadOn) return;
+  rlUnloadOn = on;
+  if (on) window.addEventListener("beforeunload", rlUnload); else window.removeEventListener("beforeunload", rlUnload);
 }
 function rlJudgeSoon(ms) { clearTimeout(RL.jt); RL.jt = setTimeout(rlJudge, ms === undefined ? 250 : ms); }
 /* rlJudge: the waiting list judged by the server, nothing saved; the latest answer wins (RL.round), and only while the list is as it was sent */
@@ -4623,7 +4633,7 @@ function rlJudged(L, sent, j, tried) {   // an answer about sent: its refused on
   L.judged.refused = now;
   if (tried) now.forEach((why, k) => { if (!L.judged.tried.has(k)) { L.judged.tried.add(k); keys.add(k); } });
   const same = new Set((j.same || []).map(i => sent[i] && rlK(sent[i])).filter(Boolean));
-  if (same.size) { const next = L.wait.filter(w => !same.has(rlK(w))); same.forEach(k => keys.add(k)); L.wait = next; L.ver++; }
+  if (same.size) { const next = L.wait.filter(w => !same.has(rlK(w))); same.forEach(k => keys.add(k)); L.wait = next; L.ver++; rlGuard(); }
   rlPaint([...keys]);
 }
 async function rlMoved(b, said) {   // an old stamp: the draft and the board fetched again, then (rlAfterBoard) the waiting list pruned and judged again; said: the sentence to say
@@ -4637,7 +4647,7 @@ function rlAfterBoard(b) {   // a board came (any write, Undo, a colleague's cha
   const done = L.wait.filter(w => { const x = RL.les.get(rlK(w)); return x && x.l.room === w.room; }), rest = L.wait.filter(w => !done.includes(w));
   const p = Rooms.prune(rest, RL.all), keep = new Set(p.wait.map(rlK));
   L.wait.forEach(w => { const k = rlK(w); if (!keep.has(k)) { L.judged.refused.delete(k); L.judged.tried.delete(k); } });
-  L.wait = p.wait; L.ver++; L.prev = null;
+  L.wait = p.wait; L.ver++; L.prev = null; rlGuard();
   if (p.gone) L.dropped = p.gone;
   rlJudgeSoon(0);
 }
@@ -4655,7 +4665,7 @@ async function rlSave() {
     const made = (j.made || []).map(i => sent[i]).filter(Boolean), n = made.length, k = (j.refused || []).length;
     const gone = new Set(made.map(w => `${rlK(w)}|${w.room}`)), keys = made.map(rlK);
     made.forEach(w => { const x = RL.les.get(rlK(w)); if (x) x.l.room = w.room; });   // made: the cell shows its new room at once, before the board comes
-    L.wait = L.wait.filter(w => !gone.has(`${rlK(w)}|${w.room}`)); L.ver++; L.prev = null; L.dropped = 0;
+    L.wait = L.wait.filter(w => !gone.has(`${rlK(w)}|${w.room}`)); L.ver++; L.prev = null; L.dropped = 0; rlGuard();
     keys.forEach(x => { L.judged.refused.delete(x); L.judged.tried.delete(x); });
     rlJudged(L, sent, j, true); rlPaint(keys);
     const not = k ? ` ${k} not saved: the room is taken then.` : "";
@@ -4678,12 +4688,12 @@ async function rlAnyway(id, group) {
   } else if (said) rlJudgeOne(b, w);   // refused: the server's sentence was said; the cell judged again
 }
 async function rlJudgeOne(b, w) {   // one waiting change judged alone on the saved draft, so its reason is the one a forced fix is checked against; free now: it stays waiting, blue
-  const L = b.list, ver = L.ver, k = rlK(w);
+  const L = b.list, ver = L.ver, k = rlK(w), round = ++RL.round;   // a whole-list answer still out is older: it no longer overwrites this one
   let r; try { r = await postTry("/api/draft/rooms", { changes: Rooms.payload([w]), stamp: S.draft && S.draft.stamp, save: false }); } catch (e) { return; }
-  if (S.board !== b || L.ver !== ver || !r.j) { if (S.board === b && r.error === RLMOVED) rlMoved(b, null); return; }
+  if (S.board !== b || round !== RL.round || L.ver !== ver || !r.j) { if (S.board === b && r.error === RLMOVED) rlMoved(b, null); return; }
   const x = (r.j.refused || [])[0];
   if (x) L.judged.refused.set(k, x.why); else L.judged.refused.delete(k);
-  if ((r.j.same || []).length) { L.wait = L.wait.filter(y => y !== w); L.ver++; }
+  if ((r.j.same || []).length) { L.wait = L.wait.filter(y => y !== w); L.ver++; rlGuard(); }
   rlPaint([k]);
 }
 function rlLeaveOk() {   // leaving step 8 with changes waiting asks first; Cancel stays
