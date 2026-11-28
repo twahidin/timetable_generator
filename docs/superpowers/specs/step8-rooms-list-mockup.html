@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mock-up: step 8, the Rooms list</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--ink:#1d2433;--muted:#5d6678;--line:#e3e7ee;--navy:#1f4e78;--chip:#e9effa;--amber:#fdf0cf;--amberb:#e6b84a;--blue:#dde9fb;--blueb:#6b9be0;--red:#fbdcdc;--redb:#e46a6a;--green:#e3f4e6;--greenb:#7fc08b}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 11px;cursor:pointer}
+button:hover{border-color:#b8c4d4}
+button.main{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600}
+select{border:1px solid var(--line);border-radius:7px;padding:3px 6px;background:#fff}
+input[type=text]{border:1px solid var(--line);border-radius:7px;padding:4px 8px}
+.muted{color:var(--muted)}.small{font-size:12px}
+.top{background:var(--navy);color:#fff;padding:10px 18px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.top b{font-size:16px}
+.steps{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.steps span{font-size:12px;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.14)}
+.steps span.on{background:#fff;color:var(--navy);font-weight:600}
+.mock{margin:12px 18px 0;background:#fff7dd;border:1px solid #ecd58a;border-radius:10px;padding:8px 14px;font-size:13.5px}
+.mock summary{cursor:pointer;font-weight:600}
+.mock ol{margin:6px 0 2px;padding-left:22px}.mock li{margin:3px 0}
+.tt{margin:12px 18px 18px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:0 1px 2px rgba(30,50,90,.06),0 10px 30px rgba(30,50,90,.08)}
+.title{display:flex;gap:12px;align-items:center}.title h2{margin:0;font-size:19px}
+.title .full{margin-left:auto}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:5px 13px}
+.seg button.on{background:var(--navy);color:#fff}
+.new{font-size:10px;font-weight:700;letter-spacing:.04em;background:#2563eb;color:#fff;border-radius:4px;padding:1px 5px;vertical-align:1px;margin-left:4px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.count button.warn{background:var(--amber);border-color:var(--amberb)}
+.count button.on{outline:2px solid var(--navy)}
+.ctl label{display:inline-flex;gap:6px;align-items:center}
+.ctl .n{margin-left:auto}
+.main2{display:flex;gap:12px;align-items:stretch}
+.list{flex:1 1 auto;min-width:0;border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;height:max(380px,calc(100vh - 260px))}
+.side{flex:0 0 320px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;height:max(380px,calc(100vh - 260px));overflow:auto}
+.side .tabs{display:flex;gap:4px;margin-bottom:8px}.side .tabs button{padding:3px 9px;font-size:13px}.side .tabs button.on{background:var(--chip);border-color:#b8c4d4;font-weight:600}
+.side .entry{border-bottom:1px solid var(--line);padding:6px 0;font-size:13px}
+.waitbar{display:flex;gap:10px;align-items:center;padding:8px 10px;background:var(--blue);border-bottom:1px solid var(--blueb);border-radius:10px 10px 0 0}
+.waitbar b{margin-right:auto}
+.waitbar.none{background:#f3f5f8;border-color:var(--line);color:var(--muted)}
+.head{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.rows{overflow:auto;flex:1 1 auto}
+.grp{padding:6px 10px;background:#f3f5f8;font-weight:600;font-size:13px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:1}
+.tg{display:grid;grid-template-columns:22px 190px 1fr 150px;gap:8px;align-items:start;padding:7px 10px;border-bottom:1px solid var(--line)}
+.tg.ticked{background:#f4f8ff}
+.tg .nm b{display:block}
+.tg .nm .small button{padding:0 6px;font-size:11.5px;border-radius:6px;margin-left:4px}
+.cells{display:flex;flex-wrap:wrap;gap:6px}
+.cell{border:1px solid var(--line);border-radius:8px;padding:3px 6px;display:flex;flex-direction:column;gap:2px;min-width:132px;background:#fff}
+.cell .when{font-size:11.5px;color:var(--muted)}
+.cell select{width:100%;font-size:13px;padding:1px 3px}
+.cell.noroom{background:var(--amber);border-color:var(--amberb)}
+.cell.wait{background:var(--blue);border-color:var(--blueb)}
+.cell.bad{background:var(--red);border-color:var(--redb)}
+.cell .was{font-size:11.5px;text-decoration:line-through;color:var(--muted)}
+.cell .why{font-size:11.5px;color:#8a1c1c;max-width:200px}
+.cell .acts{display:flex;gap:4px;flex-wrap:wrap}.cell .acts button{font-size:11.5px;padding:1px 6px}
+.cell.done{animation:fl 1.4s}
+@keyframes fl{from{background:var(--green);border-color:var(--greenb)}}
+.setall{font-size:12px;color:var(--muted)}.setall select{width:100%;margin-top:2px}
+.tickbar{display:flex;gap:10px;align-items:center;padding:8px 10px;border-top:1px solid var(--navy);background:#eef3fb;border-radius:0 0 10px 10px}
+.tickbar[hidden]{display:none}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1d2433;color:#fff;padding:9px 16px;border-radius:9px;font-size:13.5px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:80vw}
+.toast.on{opacity:1}
+.ctl[hidden]{display:none}
+.ctl #dayctl[hidden],.ctl #single1[hidden]{display:none}
+#single1{display:inline-flex;gap:8px;align-items:center}
+.board{padding:30px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:10px;flex:1}
+</style>
+</head>
+<body>
+<div class="top"><b>Timetable</b><span class="muted" style="color:#cfdbea">Made-up school for this mock-up</span>
+  <div class="steps"><span>1 Venues</span><span>2 Subjects</span><span>3 Teachers</span><span>4 Classes</span><span>5 Groups</span><span>6 Rules</span><span>7 Check</span><span class="on">8 Upload and edit</span><span>9 Publish</span></div></div>
+<details class="mock"><summary>What this mock-up shows (click to fold)</summary>
+<ol>
+<li><b>Rooms list</b> sits beside <b>Board</b> at the top. Pick a department; each row is a teaching group (TG) with every lesson and its room.</li>
+<li>Change one lesson's room in its own list, a whole TG with <b>Set all</b>, or tick several TGs and use the bar at the bottom.</li>
+<li>A change waits (blue) until <b>Save changes</b>. A room that is taken then turns red at once with the reason; the others still save. After a Save, a red one can be <b>put there anyway</b>, one at a time.</li>
+<li><b>Teacher</b> and <b>Day</b> narrow the list; Set all and the ticked bar change only the lessons you can see.</li>
+<li><b>Board</b> shows the board's new drop-downs: Viewing mode (Single or Four panels), then for Single: Show, which one, and the day with ‹ ›.</li>
+<li>Try: Science, tick 3-CHEM-1 and 3-CHEM-2, give them <b>Lab 3</b>, then Save. Some lessons clash with Biology in Lab 3.</li>
+</ol></details>
+
+<div class="tt">
+  <div class="title"><h2>The timetable</h2>
+    <div class="seg" id="view"><button data-v="board">Board</button><button data-v="list" class="on">Rooms list<span class="new">NEW</span></button></div>
+    <button class="full main">Full screen</button></div>
+  <div class="row count" id="count"></div>
+  <div class="row ctl" id="bctl" hidden>
+    <label>Viewing mode <select id="vmode"><option value="single">Single</option><option value="four">Four panels</option></select></label>
+    <span id="single1"><label>Show <select id="show"><option value="class">Classes</option><option value="teacher">Teachers</option><option value="room">Rooms</option><option value="tg">Teaching groups</option></select></label>
+    <select id="which" aria-label="Which one"></select>
+    <span id="dayctl"> Day <button id="dprev" aria-label="Day before">‹</button> <select id="bday" aria-label="Day"></select> <button id="dnext" aria-label="Day after">›</button></span>
+    </span>
+    <label>Find a subject <select><option>All subjects</option></select></label>
+  </div>
+  <div class="row ctl" id="lctl">
+    <label>Department <select id="dept"></select></label>
+    <label>Teacher <select id="teacher"></select></label>
+    <label>Day <select id="day"></select></label>
+    <span>List by</span><div class="seg" id="by"><button data-b="tg" class="on">TG</button><button data-b="class">Class</button></div>
+    <label>Find <input type="text" id="find" placeholder="code, subject or class" size="18"></label>
+    <label><input type="checkbox" id="noroom"> No room only</label>
+    <span class="n muted small" id="shown"></span>
+  </div>
+  <div class="main2" id="main"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const DAYS = ["Odd Mon","Odd Tue","Odd Wed","Odd Thu","Odd Fri","Even Mon","Even Tue","Even Wed","Even Thu","Even Fri"];
+const ROOMS = [["Labs",["Lab 1","Lab 2","Lab 3","Lab 4","Physics Lab"]],["Classrooms",["Rm 2-01","Rm 2-02","Rm 2-03","Rm 3-01","Rm 3-02","Rm 3-03","Rm 4-01","Rm 4-02"]],["Other",["ICT Lab","Hall","Field","Art Room"]]];
+const DEPTS = ["Science","Mathematics","Humanities","English","PE and Arts"];
+// made-up teaching groups: code, subject, dept, classes, teachers, lessons [day, period, length, room]
+let seed = 7; const rnd = n => { seed = (seed * 9301 + 49297) % 233280; return Math.floor(seed / 233280 * n); };
+const TG = [];
+function add(code, subj, dept, classes, teachers, k, rooms) {
+  const les = [];
+  for (let i = 0; i < k; i++) {
+    const n = i === 0 && k > 2 ? 2 : 1; let d, p;
+    do { d = rnd(10); p = 1 + rnd(9 - n + 1); } while (les.some(o => o.d === d && o.p < p + n && p < o.p + o.n));   // a TG never twice at one time
+    les.push({ d, p, n, room: rooms[rnd(rooms.length)], id: TG.length * 10 + i });
+  }
+  les.sort((a, b) => a.d - b.d || a.p - b.p);
+  TG.push({ code, subj, dept, classes, teachers, les, unplaced: false });
+}
+const lab = ["Lab 1","Lab 2","Lab 3","Lab 4"], cr = l => [`Rm ${l}-01`,`Rm ${l}-02`,`Rm ${l}-03`.replace("4-03","4-02")];
+add("3-CHEM-1","Chemistry","Science",["3A","3B"],["Adams"],3,["Lab 2","Lab 2",""]);
+add("3-CHEM-2","Chemistry","Science",["3A","3B"],["Brook"],3,["Lab 1","Rm 3-01",""]);
+add("3-PHY-1","Physics","Science",["3A","3C"],["Carter"],3,["Physics Lab","Physics Lab","Rm 3-02"]);
+add("3-PHY-2","Physics","Science",["3B","3C"],["Dixon"],3,["Physics Lab",""]);
+add("3-BIO-1","Biology","Science",["3A","3B","3C"],["Ellis"],4,["Lab 3"]);
+add("3-BIO-2","Biology","Science",["3C"],["Ellis","Fry"],4,["Lab 3","Lab 4"]);
+add("4-CHEM-1","Chemistry","Science",["4A","4B"],["Adams"],3,["Lab 2","Lab 1"]);
+add("4-CHEM-2","Chemistry","Science",["4B","4C"],["Brook"],3,["Lab 4",""]);
+add("4-PHY-1","Physics","Science",["4A","4C"],["Carter"],3,["Physics Lab"]);
+add("4-BIO-1","Biology","Science",["4A","4B","4C"],["Fry"],4,["Lab 3","Lab 3","Lab 4"]);
+add("2A Science","Science","Science",["2A"],["Gale"],3,["Lab 1","Rm 2-01"]);
+add("2B Science","Science","Science",["2B"],["Gale"],3,["Lab 4",""]);
+for (const c of ["3A","3B","3C","4A","4B","4C"]) add(`${c} Maths`,"Mathematics","Mathematics",[c],[["Hale","Irwin","Jones"][rnd(3)]],5,cr(c[0]).concat([""]));
+for (const c of ["3A","3B","3C","4A","4B","4C"]) add(`${c} History`,"History","Humanities",[c],[["Kerr","Lowe"][rnd(2)]],3,cr(c[0]));
+add("3-GEOG-1","Geography","Humanities",["3A","3B"],["Moss"],3,["Rm 3-03",""]);
+add("4-GEOG-1","Geography","Humanities",["4A","4C"],["Moss"],3,["Rm 4-02","ICT Lab"]);
+for (const c of ["3A","3B","3C","4A","4B","4C"]) add(`${c} English`,"English","English",[c],[["Nash","Owen","Price"][rnd(3)]],5,cr(c[0]));
+for (const c of ["3A","3B","3C","4A","4B","4C"]) add(`${c} PE`,"PE","PE and Arts",[c],["Quinn"],2,["Field","Hall",""]);
+TG[4].les = [[2, 4, 1], [4, 3, 2], [7, 4, 1], [8, 5, 1]].map(([d, p, n], k) => ({ d, p, n, room: "Lab 3", id: 40 + k }));   // 3-BIO-1 in Lab 3 at times 3-CHEM-1 and 3-CHEM-2 also have
+TG[1].les.push({ d: null, p: null, n: 1, room: "", id: 999 });   // one lesson not placed
+
+const allLes = () => TG.flatMap(t => t.les.map(l => ({ t, l })));
+const S = { vmode: "single", view: "list", dept: "Science", teacher: "", day: "", show: "class", which: "", bday: 0, by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], batches: [], side: "changes" };
+const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const when = l => l.d === null ? "Not placed" : `${DAYS[l.d]} ${l.n > 1 ? `${l.p}–${l.p + l.n - 1}` : l.p}`;
+const toast = t => { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove("on"), 3200); };
+
+/* the judging: waiting changes in order, each on the rooms the earlier ones leave */
+function judge() {
+  const room = new Map(allLes().map(({ l }) => [l.id, l.room]));
+  for (const w of S.wait) {
+    const { l, t } = find(w.id); w.why = "";
+    if (l.d !== null && w.room) {
+      const hit = allLes().find(({ l: o, t: ot }) => o.id !== l.id && o.d === l.d && room.get(o.id) === w.room && o.p < l.p + l.n && l.p < o.p + o.n);
+      if (hit) w.why = `${w.room} holds ${hit.t.code} then.`;
+    }
+    if (!w.why) room.set(l.id, w.room);
+  }
+}
+const find = id => allLes().find(({ l }) => l.id === id);
+function want(id, roomName) {   // a choice in a list: a waiting change (one a lesson); back to its own room drops it
+  const { l } = find(id); S.wait = S.wait.filter(w => w.id !== id);
+  if (roomName !== l.room) S.wait.push({ id, room: roomName, why: "" });
+}
+function save() {
+  judge(); const ok = S.wait.filter(w => !w.why), bad = S.wait.filter(w => w.why);
+  if (!ok.length) { toast("Nothing could be saved: every waiting change is in a taken room."); return; }
+  const lines = ok.map(w => { const { l, t } = find(w.id); const b = { id: w.id, was: l.room }; l.room = w.room; l.flash = true; return Object.assign(b, { text: `${t.code} on ${when(l)} is now in ${w.room || "no room"}, not ${b.was || "no room"}.` }); });
+  bad.forEach(w => w.tried = true); S.batches.unshift(lines); S.wait = bad; S.side = "changes";
+  toast(`${ok.length} room change${ok.length === 1 ? "" : "s"} saved as one.${bad.length ? ` ${bad.length} not saved: the room is taken then.` : ""} Undo takes them back.`);
+  draw();
+}
+function undo() { const b = S.batches.shift(); if (!b) return; for (const x of b) find(x.id).l.room = x.was; toast(`Undid ${b.length} change${b.length === 1 ? "" : "s"}.`); draw(); }
+function anyway(id) { const w = S.wait.find(x => x.id === id), { l, t } = find(id); S.batches.unshift([{ id, was: l.room, text: `${t.code} on ${when(l)} is now in ${w.room}, not ${l.room || "no room"} (put there anyway: ${w.why})` }]); l.room = w.room; l.flash = true; S.wait = S.wait.filter(x => x.id !== id); toast("Saved. The clash shows on Warnings."); draw(); }
+
+const shownLes = t => t.les.filter(l => (S.day === "" || l.d === +S.day) && (!S.noroom || !l.room));   // what the filters show is what Set all and the ticked bar change
+function shownTGs() {
+  const q = S.find.trim().toLowerCase();
+  return TG.filter(t => (S.dept === "" || t.dept === S.dept) && (S.teacher === "" || t.teachers.includes(S.teacher)) && (!q || [t.code, t.subj, ...t.classes].some(s => s.toLowerCase().includes(q))) && shownLes(t).length);
+}
+const roomOpts = cur => `<option value="">No room</option>` + ROOMS.map(([k, rs]) => `<optgroup label="${k}">${rs.map(r => `<option${r === cur ? " selected" : ""}>${r}</option>`).join("")}</optgroup>`).join("");
+function cellHTML(l) {
+  const w = S.wait.find(x => x.id === l.id), now = w ? w.room : l.room;
+  const cls = w ? (w.why ? "bad" : "wait") : (!l.room ? "noroom" : "") + (l.flash ? " done" : "");
+  return `<div class="cell ${cls}"><span class="when">${when(l)}</span><select data-id="${l.id}" aria-label="Room for ${when(l)}">${roomOpts(now)}</select>`
+    + (w ? `<span class="was">${esc(l.room || "No room")}</span>` : "")
+    + (w && w.why ? `<span class="why">${esc(w.why)}</span><span class="acts">${w.tried ? `<button data-any="${l.id}">Put it here anyway</button>` : ""}<button data-drop="${l.id}">Drop this change</button></span>` : "") + `</div>`;
+}
+function tgHTML(t) {
+  const i = TG.indexOf(t), tick = S.ticked.has(i);
+  return `<div class="tg${tick ? " ticked" : ""}"><input type="checkbox" data-tick="${i}"${tick ? " checked" : ""} aria-label="Tick ${t.code}">
+    <div class="nm"><b>${esc(t.code)}</b><span class="small muted">${esc(t.subj)} · ${t.classes.join(", ")}</span><br><span class="small">${t.teachers.join(", ")}<button data-teach="${i}">Change</button></span></div>
+    <div class="cells">${shownLes(t).map(cellHTML).join("")}</div>
+    <label class="setall">Set all<select data-all="${i}"><option value="__">Choose a room</option>${roomOpts(null)}</select></label></div>`;
+}
+function listHTML() {
+  judge();
+  const tgs = shownTGs(), n = tgs.reduce((s, t) => s + shownLes(t).length, 0);
+  $("#shown").textContent = `${tgs.length} TGs, ${n} lessons`;
+  let rows = "";
+  if (S.by === "tg") rows = tgs.map(tgHTML).join("") || `<p class="muted" style="padding:12px">No TG matches.</p>`;
+  else for (const lv of ["Sec 2", "Sec 3", "Sec 4"]) for (const c of ["A", "B", "C"].map(x => lv.slice(-1) + x)) {
+    const mine = tgs.filter(t => t.classes.includes(c)); if (mine.length) rows += `<div class="grp">${c}</div>` + mine.map(tgHTML).join("");
+  }
+  const nw = S.wait.length, nb = S.wait.filter(w => w.why).length;
+  const wait = nw ? `<div class="waitbar"><b>${nw} change${nw === 1 ? "" : "s"} waiting${nb ? ` · ${nb} in a taken room` : ""}</b><button class="main" id="save">Save changes</button><button id="clear">Clear</button></div>`
+    : `<div class="waitbar none">Choose a room in any list. Changes wait here until you save them together.</div>`;
+  const tk = [...S.ticked].filter(i => shownTGs().includes(TG[i])), tl = tk.reduce((s, i) => s + shownLes(TG[i]).length, 0);
+  const tickbar = `<div class="tickbar"${tk.length ? "" : " hidden"}><b>${tk.length} TG${tk.length === 1 ? "" : "s"} ticked, ${tl} lessons</b> → <select id="tickroom"><option value="__">Choose a room</option>${roomOpts(null)}</select><button id="untick">Untick all</button></div>`;
+  return `<div class="list">${wait}<div class="head"><input type="checkbox" id="tickall" aria-label="Tick all shown"> Tick all shown <span style="margin-left:auto">Set all: one room for every lesson of the TG</span></div><div class="rows" id="rows">${rows}</div>${tickbar}</div>`;
+}
+function sideHTML() {
+  const ch = S.batches.map((b, k) => `<div class="entry">${b.length > 1 ? `<b>${b.length} room changes together</b><br>` : ""}${b.map(x => esc(x.text)).join("<br>")}${k === 0 ? `<br><button id="undo" style="margin-top:4px">Undo</button>` : ""}</div>`).join("") || `<p class="muted small">No changes yet.</p>`;
+  return `<div class="side"><div class="tabs"><button>Not placed 1</button><button>Warnings 3</button><button class="on">Changes ${S.batches.length}</button></div>${ch}</div>`;
+}
+function draw() {
+  const nr = allLes().filter(({ l }) => !l.room).length;
+  $("#count").innerHTML = ["Not placed 1", "No teacher 0", "In two places 0", "Not lesson time 0"].map(s => `<button>${s}</button>`).join("") + `<button class="warn${S.noroom ? " on" : ""}" id="nrc">No room ${nr}</button><button>Other warnings 3</button>`;
+  const top = $("#rows") ? $("#rows").scrollTop : 0;
+  $("#main").innerHTML = (S.view === "list" ? listHTML() : boardHTML()) + sideHTML();
+  $("#bctl").hidden = S.view !== "board"; $("#lctl").hidden = S.view !== "list"; $("#dayctl").hidden = S.which !== ""; $("#single1").hidden = S.vmode !== "single";
+  if ($("#rows")) $("#rows").scrollTop = top;
+  allLes().forEach(({ l }) => delete l.flash);
+  document.querySelectorAll("#view button").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
+  document.querySelectorAll("#by button").forEach(b => b.classList.toggle("on", b.dataset.b === S.by));
+}
+const TEACHERS = [...new Set(TG.flatMap(t => t.teachers))].sort();
+const CLASSES = ["2A","2B","3A","3B","3C","4A","4B","4C"], LIST_ROOMS = ROOMS.flatMap(([, r]) => r);
+const opts = (list, cur) => list.map(x => `<option${x === cur ? " selected" : ""}>${x}</option>`).join("");
+$("#teacher").innerHTML = `<option value="">All teachers</option>` + opts(TEACHERS);
+$("#day").innerHTML = `<option value="">All days</option>` + DAYS.map((d, i) => `<option value="${i}">${d}</option>`).join("");
+$("#bday").innerHTML = DAYS.map((d, i) => `<option value="${i}">${d}</option>`).join("");
+function whichFill() {
+  const all = { class: "All classes", teacher: "All teachers", room: "All rooms", tg: "All teaching groups" }[S.show];
+  const groups = S.show === "class" ? [["Sec 2", CLASSES.slice(0, 2)], ["Sec 3", CLASSES.slice(2, 5)], ["Sec 4", CLASSES.slice(5)]]
+    : S.show === "teacher" ? DEPTS.map(d => [d, [...new Set(TG.filter(t => t.dept === d).flatMap(t => t.teachers))]])
+    : S.show === "room" ? ROOMS : DEPTS.map(d => [d, TG.filter(t => t.dept === d).map(t => t.code)]);
+  $("#which").innerHTML = `<option value="">${all}</option>` + groups.map(([g, l]) => `<optgroup label="${g}">${opts(l, S.which)}</optgroup>`).join("");
+}
+function boardHTML() {
+  if (S.vmode === "four") return `<div class="board"><b>Four panels: three classes, each with both weeks, and the side panel as the fourth.</b><br><br>Each panel picks its class: `
+    + [0, 1, 2].map(i => `Panel ${i + 1} <select>${opts(CLASSES, CLASSES[2 + i])}</select>`).join(" &nbsp; ") + `</div>`;
+  const what = S.which ? `${S.which}: the whole cycle (one row a day, both weeks)` : `${{ class: "All classes", teacher: "All teachers by department", room: "All rooms by kind", tg: "All teaching groups by department" }[S.show]} on ${DAYS[S.bday]}`;
+  return `<div class="board"><b>The board shows: ${what}</b><br><br>The board itself is as today. Only the controls above it change:<br>the two rows of buttons (Classes / Teachers / Rooms and the ten days) become these drop-downs.</div>`;
+}
+whichFill();
+$("#vmode").onchange = e => { S.vmode = e.target.value; draw(); };
+$("#show").onchange = e => { S.show = e.target.value; S.which = ""; whichFill(); draw(); };
+$("#which").onchange = e => { S.which = e.target.value; draw(); };
+$("#bday").onchange = e => { S.bday = +e.target.value; draw(); };
+$("#dprev").onclick = () => { S.bday = (S.bday + 9) % 10; $("#bday").value = S.bday; draw(); };
+$("#dnext").onclick = () => { S.bday = (S.bday + 1) % 10; $("#bday").value = S.bday; draw(); };
+$("#teacher").onchange = e => { S.teacher = e.target.value; draw(); };
+$("#day").onchange = e => { S.day = e.target.value; draw(); };
+$("#dept").innerHTML = `<option value="">All departments</option>` + DEPTS.map(d => `<option${d === S.dept ? " selected" : ""}>${d}</option>`).join("");
+const leaving = () => !S.wait.length || confirm(`${S.wait.length} changes are not saved. Leave them? (The built page asks Save / Leave them / Stay.)`);
+$("#dept").onchange = e => { if (!leaving()) { e.target.value = S.dept; return; } S.wait = []; S.dept = e.target.value; S.ticked.clear(); draw(); };
+$("#find").oninput = e => { S.find = e.target.value; draw(); $("#find").focus(); };
+$("#noroom").onchange = e => { S.noroom = e.target.checked; draw(); };
+document.addEventListener("click", e => {
+  const t = e.target.closest("button,input[type=checkbox]"); if (!t) return;
+  if (t.dataset.v) { if (t.dataset.v !== S.view && leaving()) { if (t.dataset.v === "board") S.wait = []; S.view = t.dataset.v; draw(); } return; }
+  if (t.dataset.b) { S.by = t.dataset.b; draw(); return; }
+  if (t.id === "save") return save();
+  if (t.id === "clear") { S.wait = []; draw(); return; }
+  if (t.id === "undo") return undo();
+  if (t.id === "untick") { S.ticked.clear(); draw(); return; }
+  if (t.id === "nrc") { S.noroom = !S.noroom; $("#noroom").checked = S.noroom; draw(); return; }
+  if (t.id === "tickall") { shownTGs().forEach(x => t.checked ? S.ticked.add(TG.indexOf(x)) : S.ticked.delete(TG.indexOf(x))); draw(); return; }
+  if (t.dataset.tick) { const i = +t.dataset.tick; t.checked ? S.ticked.add(i) : S.ticked.delete(i); draw(); return; }
+  if (t.dataset.any) return anyway(+t.dataset.any);
+  if (t.dataset.drop) { S.wait = S.wait.filter(w => w.id !== +t.dataset.drop); draw(); return; }
+  if (t.dataset.teach) { toast("Opens the teacher list for this TG on the right (saves at once, as the Lesson page does today)."); return; }
+});
+document.addEventListener("change", e => {
+  const s = e.target; if (s.tagName !== "SELECT" || s.id === "dept") return;
+  if (s.dataset.id) { want(+s.dataset.id, s.value); draw(); return; }
+  if (s.value === "__") return;
+  const list = s.dataset.all !== undefined ? [TG[+s.dataset.all]] : s.id === "tickroom" ? [...S.ticked].map(i => TG[i]) : [];
+  for (const t of list) for (const l of shownLes(t)) want(l.id, s.value);
+  draw();
+});
+draw();
+</script>
+</body>
+</html>
