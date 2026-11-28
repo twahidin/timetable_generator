@@ -505,21 +505,18 @@ def class_view(m, c):
 
 def staff_cells(m, teacher=None):
     """the teacher-only periods as they fall on the model's days, from the setup kept in the model: one dict per item and per day,
-    dict(teacher, d, p, n, name, place, t0, t1, before, after, key, m0, m1); m0 and m1 are the box's start and end in minutes after midnight, cut to the first and last period; p is None and n 0 for a period with no box (wholly outside the periods).
+    dict(teacher, d, p, n, name, place, t0, t1, before, after, key, m0, m1); m0 and m1 are the box's own start and end in minutes after midnight (not cut: the published page and the printout draw it at its real times); p, n, before and after are by periods (step 8's board and the Excel file stay on the grid); p is None and n 0 for a period with no box (wholly outside the periods).
     teacher=None gives everyone's. A model with no setup (an old publish) has none."""
     setup = m.get("setup") if isinstance(m, dict) else None
     if not isinstance(setup, dict): return []
     out = []
-    sc = setup.get("school") or {}   # the box never runs before the first period or after the last: the timetable is not made wider (the setup's own times, as staff_items reads them)
-    try: lo_ = _clock_min(str(sc.get("start_time"))); hi_ = lo_ + int(sc.get("period_minutes")) * int(sc.get("periods_per_day"))
-    except (TypeError, ValueError): lo_ = hi_ = None
     for it in staff_items(setup):
         if teacher is not None and it["teacher"] != teacher: continue
         per = it["periods"]
         for d in staff_day_indexes(m["days"], it):
             out.append(dict(teacher=it["teacher"], d=d, p=per[0] if per else None, n=per[1] - per[0] + 1 if per else 0, name=it["name"], place=it["place"],
                             t0=clock12(it["times"][0]), t1=clock12(it["times"][1]), before=it["before"], after=it["after"], key=it["id"],
-                            m0=max(it["minutes"][0], lo_) if per else None, m1=min(it["minutes"][1], hi_) if per else None))
+                            m0=it["minutes"][0] if per else None, m1=it["minutes"][1] if per else None))
     return out
 
 def staff_lines(m, teacher):
@@ -527,13 +524,6 @@ def staff_lines(m, teacher):
     setup = m.get("setup") if isinstance(m, dict) else None
     if not isinstance(setup, dict): return []
     return [staff_legend_line(r) for r in staff_rows(setup) if not any(h for h, _ in staff_faults(setup, r)) and teacher in staff_people(setup, r)]
-
-def _staff_time(c):
-    """the box's time words: "3.00–4.20", "3.00 (to 5.30)" past the last period, "(from 7.00) 8.00" before the first"""
-    if c["before"] and c["after"]: return f"(from {c['t0']} to {c['t1']})"
-    if c["after"]: return f"{c['t0']} (to {c['t1']})"
-    if c["before"]: return f"(from {c['t0']}) {c['t1']}"
-    return f"{c['t0']}–{c['t1']}"
 
 def teacher_view(m, t):
     info = m["teacher_ix"][t]; rows = [x for x in m["lessons"] if t in x["teachers"]]
@@ -554,8 +544,8 @@ def teacher_view(m, t):
         legend.append(dict(color=_color(m, s), label=abbrev(s), text=f"{who}{extra} · {e['periods']} periods · {_common(e['rooms']) or '-'}"))
     for c in staff_cells(m, t):   # teacher-only periods: a box (never counted) where it overlaps the periods, and a legend line after the teaching entries
         if c["p"] is not None:
-            cells.append(dict(d=c["d"], p=c["p"], n=c["n"], title=c["name"], lines=[c["place"]] if c["place"] else [], color=None, ext=False, id=None, staff=True, before=c["before"], after=c["after"],
-                              m0=c["m0"], m1=c["m1"], time=_staff_time(c), start=c["t0"]))
+            cells.append(dict(d=c["d"], p=c["p"], n=c["n"], title=c["name"], lines=[c["place"]] if c["place"] else [], color=None, ext=False, id=None, staff=True,
+                              m0=c["m0"], m1=c["m1"], time=f"{c['t0']}–{c['t1']}", start=c["t0"]))
     for line in staff_lines(m, t): legend.append(dict(color=None, label="", text=line, staff=True))
     busiest = max(per_day.values()) if per_day else 0
     stats = [(str(total), "periods a cycle"), (str(info.get("allowance") or "-"), "allowance"), (str(busiest), "most in a day"), (str(len(per_day)), "days teaching")]
@@ -686,7 +676,7 @@ def _look(m, v, print_subtitle):
     """what the printout reads besides the Excel file's keys: each cell's start and end in minutes, the plain subtitle, each legend entry without its periods"""
     NP = m["NP"]
     for c in v["cells"]:
-        if c.get("m0") is not None: c["a"], c["b"] = c["m0"], c["m1"]   # a teacher-only period is placed by its own minutes, already cut to the day's first and last period
+        if c.get("m0") is not None: c["a"], c["b"] = c["m0"], c["m1"]   # a teacher-only period is placed by its own minutes, its real start to its real end
         else: c["a"] = _mins(m, max(0, min(NP - 1, int(c["p"])))); c["b"] = _mins(m, max(1, min(NP, math.ceil(c["p"] + c["n"]))))
     v["print_subtitle"] = print_subtitle
     for e in v["legend"]: e["plain"] = _plain(e["text"])
@@ -896,11 +886,6 @@ def draw_page(c, m, v, page=None):
         c.setFillColor(_hex(tint)); c.setStrokeColor(_hex(acc)); c.setLineWidth(1.0 if staff else 0.7)
         c.roundRect(x0, y0, w, h, 2.2, stroke=1, fill=1)
         c.setFillColor(_hex(acc)); c.rect(x0 + 0.35, y0 + 0.35, 1.8, h - 0.7, stroke=0, fill=1)
-        if staff:   # a broken edge where the period runs on past the first or the last period
-            for edge, x_ in (("after", x0 + w), ("before", x0)):
-                if cell.get(edge):
-                    c.setStrokeColor(_hex(tint)); c.setLineWidth(1.6); c.line(x_, y0 + 1, x_, y0 + h - 1)
-                    c.setStrokeColor(_hex(acc)); c.setLineWidth(1.0); c.setDash(2, 1.6); c.line(x_, y0 + 1, x_, y0 + h - 1); c.setDash()
         lines = _box_lines(cell, w, h)
         tot = sum(s * 1.16 for _, _, s, _ in lines); ty = y0 + h / 2 + tot / 2
         for i, (txt, f, s, col) in enumerate(lines):
