@@ -841,4 +841,12 @@ t("staffTime words the box like the teacher's published page", () => {
   assert.strictEqual(Board.staffTime(Object.assign({}, f, { t0: "7.00", t1: "5.30", before: true, after: true })), "(from 7.00 to 5.30)");
 });
 
+t("tgName: a group's code, a class's name and the subject's short", () => {
+  const b = { subjects: { Mathematics: ["MA", 1, ""] } };
+  assert.strictEqual(Board.tgName(b, "G:3-CHEM-1"), "3-CHEM-1");
+  assert.strictEqual(Board.tgName(b, "C:3A:Mathematics"), "3A MA");
+  assert.strictEqual(Board.tgName(b, "C:3A:Drama"), "3A Drama");
+  assert.strictEqual(Board.tgName(b, "C:3A:Art: Design"), "3A Art: Design");
+});
+
 console.log(`${n} cases passed`);

@@ -743,6 +743,16 @@ var Board = (function () {
     };
   }
 
+  /* a teaching group's name on the page: a group's code ("G:3-CHEM-1" -> "3-CHEM-1"), a class's subject as class + short ("C:3A:Mathematics" -> "3A MA") */
+  function tgName(board, key) {
+    key = String(key || "");
+    var i = key.indexOf(":"), rest = i < 0 ? key : key.slice(i + 1);
+    if (key.slice(0, 2) !== "C:") return rest;
+    var j = rest.indexOf(":"), cls = j < 0 ? rest : rest.slice(0, j), subj = j < 0 ? "" : rest.slice(j + 1);
+    var s = board && board.subjects && board.subjects[subj];
+    return cls + " " + (s && s[0] ? s[0] : subj);
+  }
+
   return { staffOf: staffOf, staffTime: staffTime, lanes: lanes, groups: groups, open: open, box: box, lines: lines, finds: finds, matches: matches, grab: grab,
            start: start, slot: slot, states: states, can: can, target: target, aim: aim, fix: fix, onRow: onRow, tell: tell,
            MARK: MARK, COUNTERS: COUNTERS, critical: critical, badge: badge, tray: tray, counts: counts, hits: hits, step: step,
@@ -750,6 +760,6 @@ var Board = (function () {
            warned: warned, flag: flag, at: at, clashPlace: clashPlace, of: of, hand: hand, handText: handText, people: people, venues: venues,
            teacherFix: teacherFix, roomFix: roomFix, keyName: keyName, busyRefusal: busyRefusal, ruleRefusal: ruleRefusal, popAt: popAt, sideWidth: sideWidth, roomsMeet: roomsMeet,
            panels: panels, panelsFor: panelsFor, panelsWith: panelsWith, panelSet: panelSet, panelPut: panelPut, panelShow: panelShow, panes: panes, lane: lane, ownRows: ownRows,
-           tied: tied, blockers: blockers, tally: tally, ties: ties, andList: andList };
+           tied: tied, blockers: blockers, tally: tally, ties: ties, andList: andList, tgName: tgName };
 })();
 if (typeof module !== "undefined") module.exports = Board;
