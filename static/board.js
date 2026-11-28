@@ -113,27 +113,46 @@ var Board = (function () {
     return Object.keys(seen).sort();
   }
 
-  /* day mode by teaching group: a group per department (the order of board.subjects, "No department" last), a row per TG
-     with a lesson that day, by its subject's place in that order and then its name */
-  function tgGroups(board, d) {
-    var subs = Object.keys(board.subjects || {}), depts = [], none = false, seen = {}, tgs = [];
-    subs.forEach(function (s) {
-      var dp = board.subjects[s][2];
-      if (!dp) none = true; else if (depts.indexOf(dp) < 0) depts.push(dp);
+  /* the departments of the subjects in first-appearance order, "No department" last when a subject has none */
+  function depts(board) {
+    var out = [], none = false;
+    Object.keys((board && board.subjects) || {}).forEach(function (s) {
+      var d = board.subjects[s][2];
+      if (!d) none = true;
+      else if (out.indexOf(d) < 0) out.push(d);
     });
+    if (none) out.push("No department");
+    return out;
+  }
+
+  /* the order of teaching groups ({subject, name}): by the subject's place in board.subjects (an unknown subject last), then by name */
+  function tgOrder(board) {
+    var at = {}, i = 0;
+    Object.keys((board && board.subjects) || {}).forEach(function (s) { at[s] = i++; });
+    return function (a, b) {
+      var x = at[a.subject], y = at[b.subject];
+      x = x === undefined ? 1e9 : x; y = y === undefined ? 1e9 : y;
+      return (x - y) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    };
+  }
+
+  /* day mode by teaching group: a group per department (Board.depts order), a row per TG with a lesson that day (Board.tgOrder) */
+  function tgGroups(board, d) {
+    var seen = {}, tgs = [];
     board.cards.forEach(function (c) {
       if (c.d !== d) return;
       (c.rows || []).forEach(function (r) {
         if (r.key == null || seen[r.key]) return;
-        var info = subjectOf(board, r.subject), at = subs.indexOf(r.subject);
+        var info = subjectOf(board, r.subject);
         seen[r.key] = true;
-        tgs.push({ key: r.key, name: tgName(board, r.key), dept: (info && info[2]) || "", at: at < 0 ? 1e9 : at });
+        tgs.push({ key: r.key, name: tgName(board, r.key), subject: r.subject, dept: (info && info[2]) || "No department" });
       });
     });
-    tgs.sort(function (a, b) { return a.at - b.at || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
+    tgs.sort(tgOrder(board));
     var out = [];
-    depts.concat(["No department"]).forEach(function (title) {
-      var mine = tgs.filter(function (t) { return (t.dept || "No department") === title; });
+    depts(board).concat(["No department"]).forEach(function (title) {
+      if (out.some(function (g) { return g.name === title; })) return;
+      var mine = tgs.filter(function (t) { return t.dept === title; });
       if (mine.length) out.push({ name: title, rows: mine.map(function (t) { return personRow(board, "tg", t.key, d); }) });
     });
     return out;
@@ -539,7 +558,7 @@ var Board = (function () {
 
   /* what the page asks before a hand-over; n is the number of lessons the change touches */
   function handText(card, from, to, n) {
-    if (from && from.by === "tg") return null;
+    if ((from && from.by === "tg") || (to && to.by === "tg")) return null;
     var what = card.what;
     if (from.by === "room") return to.name === "" ? "Leave " + what + " with no room?" : "Move " + what + " to " + to.name + "?";
     var r = of(card, from)[0], name = keyName(card, r ? r.key : ""), count = n + (n === 1 ? " lesson" : " lessons");
@@ -794,6 +813,6 @@ var Board = (function () {
            warned: warned, flag: flag, at: at, clashPlace: clashPlace, of: of, hand: hand, handText: handText, people: people, venues: venues,
            teacherFix: teacherFix, roomFix: roomFix, keyName: keyName, busyRefusal: busyRefusal, ruleRefusal: ruleRefusal, popAt: popAt, sideWidth: sideWidth, roomsMeet: roomsMeet,
            panels: panels, panelsFor: panelsFor, panelsWith: panelsWith, panelSet: panelSet, panelPut: panelPut, panelShow: panelShow, panes: panes, lane: lane, ownRows: ownRows,
-           tied: tied, blockers: blockers, tally: tally, ties: ties, andList: andList, tgName: tgName };
+           tied: tied, blockers: blockers, tally: tally, ties: ties, andList: andList, tgName: tgName, depts: depts, tgOrder: tgOrder };
 })();
 if (typeof module !== "undefined") module.exports = Board;

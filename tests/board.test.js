@@ -896,6 +896,17 @@ t("hand and handText, by tg: null between two tg rows", () => {
   assert.strictEqual(Board.hand(a, f, to, boardTg([a])), null);
   assert.strictEqual(Board.handText(a, f, to, 1), null);
   assert.strictEqual(Board.onRow(a, f), true);
+  const te = { by: "teacher", name: "Ms Lim" };
+  assert.strictEqual(Board.hand(a, f, te, boardTg([a])), null); assert.strictEqual(Board.hand(a, te, f, boardTg([a])), null);
+  assert.strictEqual(Board.handText(a, te, f, 1), null);
+});
+
+t("depts and tgOrder: first-appearance departments, No department last; subject order then name, unknown subject last", () => {
+  const b = boardTg([]);
+  assert.deepStrictEqual(Board.depts(b), ["Maths Dept", "Science Dept", "No department"]);
+  assert.deepStrictEqual(Board.depts({ subjects: { A: ["A", 1, "X"] } }), ["X"]);
+  const l = [{ subject: "Zed", name: "a" }, { subject: "Chem", name: "b" }, { subject: "Maths", name: "z" }, { subject: "Maths", name: "c" }];
+  assert.deepStrictEqual(l.sort(Board.tgOrder(b)).map(x => x.name), ["c", "z", "b", "a"]);
 });
 
 console.log(`${n} cases passed`);

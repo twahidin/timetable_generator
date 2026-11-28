@@ -8,12 +8,6 @@ var Rooms = (function () {
 
   function own(room) { return !room || room === "TBC" ? "" : room; }
 
-  function order(board) {
-    var o = {}, i = 0;
-    Object.keys((board && board.subjects) || {}).forEach(function (s) { o[s] = i++; });
-    return o;
-  }
-
   function byWhen(a, b) {
     if (a.placed !== b.placed) return a.placed ? -1 : 1;
     return (a.d - b.d) || (a.p - b.p) || (a.id - b.id);
@@ -21,7 +15,7 @@ var Rooms = (function () {
 
   /* every teaching group of the draft, with its lessons: [{key, name, subject, short, dept, classes, teachers, tshorts, lessons}] */
   function tgs(board) {
-    var by = {}, keys = [], ord = order(board), subj = (board && board.subjects) || {};
+    var by = {}, keys = [], subj = (board && board.subjects) || {};
     function add(card, placed) {
       (card.rows || []).forEach(function (r) {
         var k = r.key, tg = by[k];
@@ -41,25 +35,12 @@ var Rooms = (function () {
     ((board && board.unplaced) || []).forEach(function (c) { add(c, false); });
     var out = keys.map(function (k) { return by[k]; });
     out.forEach(function (tg) { tg.lessons.sort(byWhen); });
-    out.sort(function (a, b) {
-      var x = ord[a.subject], y = ord[b.subject];
-      x = x === undefined ? 1e9 : x; y = y === undefined ? 1e9 : y;
-      return (x - y) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-    });
+    out.sort(B.tgOrder(board));
     return out;
   }
 
   /* the departments of the subjects in first-appearance order, "No department" last when a subject has none */
-  function depts(board) {
-    var out = [], none = false;
-    Object.keys((board && board.subjects) || {}).forEach(function (s) {
-      var d = board.subjects[s][2];
-      if (!d) none = true;
-      else if (out.indexOf(d) < 0) out.push(d);
-    });
-    if (none) out.push(NONE);
-    return out;
-  }
+  function depts(board) { return B.depts(board); }
 
   function roomGroups(board) {
     return ((board && board.rooms) || []).filter(function (g) { return g.kind !== "Not in the setup"; });
