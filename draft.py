@@ -598,6 +598,40 @@ def _room_all(m, spec, days, pool, f):
     store.write_json(_p("meta.json"), dict(meta, fixes=(meta.get("fixes") or []) + [dict(g, at=at, text=t, batch=batch) for g, t in zip(fl, texts)]))
     return info()
 
+ROOMS_MAX = 500
+NOTHING_TO_CHANGE = "There is nothing to change."
+
+def rooms(changes, stamp=None, save=False):
+    """many room changes at once (the Rooms list), each for one row (a lesson id and a group of it, on the timetable or waiting in Not placed), judged in order
+    on the timetable the earlier ones leave. changes: [dict(id, group, room)]. A change to the room the row has is left out (same); one judged "no" is refused with the judge's
+    sentence (refused); one judged "ok" or "prefer" is made. "na" (a room not on step 1, a lesson that cannot take it) refuses the whole request with ValueError(sentence), as does a list
+    that is empty, longer than ROOMS_MAX, a lesson or group that is not there, or a stamp that is not the draft's now. Never forced. save: the made ones are written as one batch
+    (one undo takes them back), none when none was made; without save nothing is written. -> dict(made, refused: [dict(i, why)], same: indexes into changes), with info() added when save"""
+    with _lock:
+        m, rec, fx = _now(); _moved(stamp, rec); spec, days, pool = m["checked_setup"], m["days"], fx["pool"]
+        if not isinstance(changes, list) or not changes: raise ValueError(NOTHING_TO_CHANGE)
+        if len(changes) > ROOMS_MAX: raise ValueError(f"Send at most {ROOMS_MAX} room changes at once.")
+        fl = [_whole(dict(kind="room", id=x.get("id"), group=x.get("group"), room=x.get("room")) if isinstance(x, dict) else x) for x in changes]
+        for f in fl:
+            rows = [y for y in m["lessons"] + pool if y["id"] == f["id"]]
+            if not rows: raise ValueError(NOT_FOUND_LESSON)
+            if not any(y["group"] == f["group"] for y in rows): raise ValueError(f"There is no row of {f['group']} in that lesson.")
+        lessons, pl = copy.deepcopy(m["lessons"]), copy.deepcopy(pool); made, refused, same, mf, texts = [], [], [], [], []
+        cur = dict(m, lessons=lessons); ctx = fixes._ctx(cur)   # one index for the request: a room change only moves a row in its rooms (Busy.reroom) and drops what was worked out for the rules
+        for i, f in enumerate(fl):
+            x = next((y for y in lessons + pl if y["id"] == f["id"] and y["group"] == f["group"]), None)
+            if _has_room(x, f["room"]): same.append(i); continue
+            j = fixes.judge(cur, spec, days, f, ctx, pool=pl)
+            if j["state"] == "na": raise ValueError(j["why"])
+            if j["state"] == "no": refused.append(dict(i=i, why=j["why"])); continue
+            was = x["room"]; texts.append(fixes.apply_one(lessons, f, spec, days, pool=pl)); made.append(i); mf.append(f)
+            ctx["busy"].reroom(x, was) if x in lessons else None; ctx["memo"] = {k: v for k, v in ctx["memo"].items() if k[0] == "depts"}
+        out = dict(made=made, refused=refused, same=same)
+        if not (save and made): return dict(out, **info()) if save else out
+        batch, at = secrets.token_hex(4), store.now(); meta = store.read_json(_p("meta.json"), {})
+        store.write_json(_p("meta.json"), dict(meta, fixes=(meta.get("fixes") or []) + [dict(g, at=at, text=t, batch=batch) for g, t in zip(mf, texts)]))
+        return dict(out, **info())
+
 def _fixes_of(moves, m, spec, days):
     """a list of one or two fixes as the page posted them, each whole (an add with no room gets the one that fits on the timetable the earlier fixes leave), or ValueError(sentence)"""
     if not isinstance(moves, list) or not 1 <= len(moves) <= 2: raise ValueError("Send one or two fixes.")
