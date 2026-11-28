@@ -26,7 +26,7 @@ AI planning chat) merged in cleanly.
 
 The new look places everything by the clock. A teacher-only period's box follows it:
 
-- Since 2026-11-29 (the lead's word) the box runs from its real start to its real end on the published page, the phone day list and the printout: the zone class reads "3.00–5.30" and that teacher's page runs to 5.30. Step 8's board and the Excel sheet are period grids and still stop at the edge, with "3.00 (to 5.30)" written. A period wholly outside the day still has no box.
+- Since 2026-11-28 (the lead's word) the box runs from its real start to its real end on the published page, the phone day list and the printout: the zone class reads "3.00–5.30" and that teacher's page runs to 5.30. Step 8's board and the Excel sheet are period grids and still stop at the edge, with "3.00 (to 5.30)" written. A period wholly outside the day still has no box.
 - The page reaches the box: a teacher whose last lesson ends at 1.30 and who has a box to 4.10 gets a page to 4.10. A
   period wholly outside the day has no box and does not stretch the page.
 - A period counts as a lesson for the break rule: the Lunch band is drawn on a day that has a period after lunch.
@@ -35,10 +35,9 @@ The new look places everything by the clock. A teacher-only period's box follows
 ## In the phone day list (PR #121)
 
 On a screen 700 px wide or less the published page shows a day list in place of the grid. A teacher-only period is in
-that list on its day, in time order with the lessons: the time words at the left ("3.00–4.10", "3.00 (to 5.30)"), and
-a white outlined box with the name and the place. Tapping it opens nothing. It counts as a lesson for the list's break
-rule. A period with no box on the grid is not in the list; it stays in the lines under it. The list does not draw the
-broken edge of a cut period; the time words say it.
+that list on its day, in time order with the lessons: its real times at the left ("3.00–4.10", "3.00–5.30"), and a
+white outlined box with the name and the place. Tapping it opens nothing. It counts as a lesson for the list's break
+rule. A period with no box on the grid is not in the list; it stays in the lines under it.
 
 ## Different from the mockup or the design
 

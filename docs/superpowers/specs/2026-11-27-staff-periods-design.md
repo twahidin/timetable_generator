@@ -251,7 +251,7 @@ Part 2 of the mockup.
 - **Past the edge.** The timetable is not made wider. A period that ends after the last period stops at the right
   edge, with a broken edge there and its real end time marked ("to 5.30"). The same on the left for one that starts
   before the first period.
-  (Changed 2026-11-29 on the lead's word: on the published page, the phone day list and the printout the box now runs
+  (Changed 2026-11-28 on the lead's word: on the published page, the phone day list and the printout the box now runs
   from its real start to its real end, and the page runs as far. Step 8's board and the Excel sheet still stop at the
   edge with the real time written.)
 - **A line under the timetable.** In the teacher's legend, after the teaching entries, one entry for each teacher-only
