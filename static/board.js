@@ -61,6 +61,7 @@ var Board = (function () {
   /* the rows of a card that put it in a teacher's or room's board row; name "" is the "No teacher" / "No room" row */
   function matching(card, by, name) {
     return (card.rows || []).filter(function (r) {
+      if (by === "tg") return r.key === name;
       if (by === "teacher") {
         var t = r.teachers || [];
         return name === "" ? t.length === 0 : t.indexOf(name) >= 0;
@@ -71,6 +72,7 @@ var Board = (function () {
 
   /* whether the card is in the board row: a card with no rows has no teacher and no room, so it is in the "No" rows */
   function inRow(card, by, name) {
+    if (by === "tg") return matching(card, by, name).length > 0;
     return matching(card, by, name).length > 0 || (name === "" && !(card.rows || []).length);
   }
 
@@ -80,7 +82,7 @@ var Board = (function () {
   }
 
   function personRow(board, by, name, d) {
-    return build(board, name, name === "" ? (by === "teacher" ? "No teacher" : "No room") : name, d, dayCodes(board, d),
+    return build(board, name, by === "tg" ? tgName(board, name) : name === "" ? (by === "teacher" ? "No teacher" : "No room") : name, d, dayCodes(board, d),
       function (c) { return inRow(c, by, name); }, { by: by, name: name });
   }
 
@@ -109,6 +111,32 @@ var Board = (function () {
       });
     });
     return Object.keys(seen).sort();
+  }
+
+  /* day mode by teaching group: a group per department (the order of board.subjects, "No department" last), a row per TG
+     with a lesson that day, by its subject's place in that order and then its name */
+  function tgGroups(board, d) {
+    var subs = Object.keys(board.subjects || {}), depts = [], none = false, seen = {}, tgs = [];
+    subs.forEach(function (s) {
+      var dp = board.subjects[s][2];
+      if (!dp) none = true; else if (depts.indexOf(dp) < 0) depts.push(dp);
+    });
+    board.cards.forEach(function (c) {
+      if (c.d !== d) return;
+      (c.rows || []).forEach(function (r) {
+        if (r.key == null || seen[r.key]) return;
+        var info = subjectOf(board, r.subject), at = subs.indexOf(r.subject);
+        seen[r.key] = true;
+        tgs.push({ key: r.key, name: tgName(board, r.key), dept: (info && info[2]) || "", at: at < 0 ? 1e9 : at });
+      });
+    });
+    tgs.sort(function (a, b) { return a.at - b.at || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
+    var out = [];
+    depts.concat(["No department"]).forEach(function (title) {
+      var mine = tgs.filter(function (t) { return (t.dept || "No department") === title; });
+      if (mine.length) out.push({ name: title, rows: mine.map(function (t) { return personRow(board, "tg", t.key, d); }) });
+    });
+    return out;
   }
 
   /* day mode by teacher or room: the "No ..." row first when a card needs it, a group per department or kind, then the
@@ -145,6 +173,7 @@ var Board = (function () {
       });
     }
     var d = mode.d, set = known(board);
+    if (by === "tg") return tgGroups(board, d);
     if (by !== "class") return peopleGroups(board, by, d);
     var out = (board.levels || []).map(function (lv) {
       return { name: lv.level, rows: lv.classes.map(function (c) { return row(board, c, c, d, c, codesFor(board, c, d)); }) };
@@ -179,6 +208,9 @@ var Board = (function () {
     var by = r && r.by ? r.by : "class", rows = card.rows || [];
     var first = by === "class" ? rows[0] : of(card, r)[0] || rows[0], info = first ? subjectOf(board, first.subject) : null;
     var color = info && info[1] ? info[1] : 0;
+    if (by === "tg" && first) {
+      return { title: info && info[0] ? info[0] : first.subject, lines: [classText(card), first.room || "No room"], color: color };
+    }
     if (by !== "class" && first) {
       var title = card.band ? card.band : info && info[0] ? info[0] : first.subject;
       var second = by === "teacher" ? first.room || "No room" : first.tshorts && first.tshorts.length ? first.tshorts.join(", ") : "No teacher";
@@ -337,7 +369,7 @@ var Board = (function () {
 
   /* with the board, the "No class" row (cls "") also takes a card none of whose classes is in a level */
   function onRow(card, r, board) {
-    if (r.by === "teacher" || r.by === "room") return true;
+    if (r.by === "teacher" || r.by === "room" || r.by === "tg") return true;
     if (board && r.cls === "") return classless(card, known(board));
     return holds(card, r.cls);
   }
@@ -487,11 +519,12 @@ var Board = (function () {
 
   function same(from, to) {
     var a = from && from.by, b = to && to.by;
-    return !!a && a === b && a !== "class";
+    return !!a && a === b && a !== "class" && a !== "tg";
   }
 
   /* the fix that hands the lesson from one teacher's (or room's) row to another's, or null when nothing would change */
   function hand(card, from, to, board) {
+    if ((from && from.by === "tg") || (to && to.by === "tg")) return null;
     if (!same(from, to) || from.name === to.name) return null;
     var r = of(card, from)[0];
     if (!r) return null;
@@ -506,6 +539,7 @@ var Board = (function () {
 
   /* what the page asks before a hand-over; n is the number of lessons the change touches */
   function handText(card, from, to, n) {
+    if (from && from.by === "tg") return null;
     var what = card.what;
     if (from.by === "room") return to.name === "" ? "Leave " + what + " with no room?" : "Move " + what + " to " + to.name + "?";
     var r = of(card, from)[0], name = keyName(card, r ? r.key : ""), count = n + (n === 1 ? " lesson" : " lessons");
