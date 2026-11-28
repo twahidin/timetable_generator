@@ -4419,7 +4419,7 @@ function bdHTML() {   // the timetable card: the board with its side panel, the 
   const tail = `<div id="bdFoot">${parts.foot}</div>`;
   if (b.sel === null) b.step = null;   // a counter's fade lasts while its card is selected
   if (!d) return head + `<div class="bdmain"><p class="muted bdnone">${b.fail ? "The timetable could not be loaded. Open the step again." : "Loading the timetable…"}</p>${bdSideHTML(b, null, parts)}</div>` + tail;
-  if (rlOn()) return head + bdCountersHTML(d) + bdListHTML(bdSideHTML(b, bdHitSet(b), parts)) + tail;   // the Rooms list in place of the board's controls, the green box, the line and the board; the counters and the side panel stay
+  if (rlOn()) { setTimeout(bdPopDraw, 0); return head + bdCountersHTML(d) + bdListHTML(bdSideHTML(b, bdHitSet(b), parts)) + `<div class="bdpop" id="bdPop" role="dialog" aria-live="polite" hidden></div>` + tail; }   // the pop-out: a question from the Lesson tab a row's Change opened   // the Rooms list in place of the board's controls, the green box, the line and the board; the counters and the side panel stay
   const weeks = Grid.weeks(d.days || []), m = b.mode, cycle = m.kind === "cycle", four = bdFour();
   const hit = bdHitSet(b), warned = bdWarned();
   const tabs = weeks.map(w => `<span class="bdweek">${weeks.length > 1 ? `<span class="muted small">${esc(w.name)}</span>` : ""}${w.days.map(x => `<button class="bdtab${!cycle && x.i === m.d ? " on" : ""}" data-bdday="${x.i}">${esc(x.label)}</button>`).join("")}</span>`).join("");
@@ -4448,7 +4448,7 @@ function bdHTML() {   // the timetable card: the board with its side panel, the 
 /* the Rooms list (S.board.list, in place of the board while on): one row a teaching group (TG) with each of its lessons and the lesson's room,
    narrowed by Department, Teacher, Day, Find and No room only, listed by TG or under each class. The sums are Rooms' (rooms.js). The
    choice and the filters last while step 8 is open; wait and judged hold the room changes waiting to be saved and the server's word on them */
-function rlNew() { return { on: false, dept: null, teacher: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: { refused: new Map(), tried: new Set() }, ver: 0, prev: null, dropped: 0 }; }   // dept null: the first department, once the board is in; ver: counts the changes to wait (an answer for an older wait is not used); prev: wait before its last change (taken back when the server refuses the whole); dropped: how many the last board fetch dropped
+function rlNew() { return { on: false, dept: null, teacher: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: { refused: new Map(), tried: new Set() }, ver: 0, prev: null, dropped: 0, teach: null }; }   // teach: the TG whose Change opened the Lesson tab in the list (null: none); dept null: the first department, once the board is in; ver: counts the changes to wait (an answer for an older wait is not used); prev: wait before its last change (taken back when the server refuses the whole); dropped: how many the last board fetch dropped
 const rlOn = () => !!(S.board && S.board.list && S.board.list.on);
 /* worked out once a board (src: the board payload they are for): all, its TGs (Rooms.tgs); opts, the room lists' optgroups (Rooms.roomGroups) as HTML,
    and offered, the rooms in them; weeks, Grid.weeks of its days. A room list is drawn with only its current choice and gets the whole list when it is
@@ -4517,9 +4517,18 @@ function rlRowHTML(s, L, wm) {   // a TG: its tick box, name, subject and classe
   const t = s.tg, k = esc(t.key), on = L.ticked.has(t.key);
   const cells = s.lessons.map(l => rlCellHTML(l, t, L, wm)).join("");
   return `<div class="rltg${on ? " ticked" : ""}"><input type="checkbox" data-rltick="${k}"${on ? " checked" : ""} aria-label="${esc(`Tick ${t.name}`)}">`
-    + `<div class="rlnm"><b>${esc(t.name)}</b><span class="muted small">${esc([t.short, t.classes.join(", ")].filter(Boolean).join(" · "))}</span><span class="small">${esc(t.tshorts.join(", ") || "No teacher")}</span></div>`
+    + `<div class="rlnm"><b>${esc(t.name)}</b><span class="muted small">${esc([t.short, t.classes.join(", ")].filter(Boolean).join(" · "))}</span><span class="small rlteach">${esc(t.tshorts.join(", ") || "No teacher")} <button data-rlteach="${k}" aria-label="${esc(`Change the teacher of ${t.name}`)}">Change</button></span></div>`
     + `<div class="rlcells">${cells}</div>`
     + `<label class="rlset">Set all<select data-rlall="${k}" data-rlfill aria-label="${esc(`Set all for ${t.name}`)}">${rlRoomOpts(null, false)}</select></label></div>`;
+}
+function rlTeach(key) {   // a row's Change: the side panel's Lesson tab, inside the list, for the TG's first placed lesson in cycle order (else its first lesson not placed), with the TG's own group chosen; nothing on the board is selected
+  const b = S.board; if (!b || !b.data || !rlOn() || b.drag !== null) return;
+  rlTake(b.data);
+  const t = RL.all.find(x => x.key === key), l = t && t.lessons[0], c = l ? bdCard(l.id) : null;   // Rooms.tgs sorts a TG's lessons placed first, by day and period
+  if (!c || c.entry) { toast(BDWHY.gone); return; }
+  b.sel = null; b.place = null; b.ask = null; b.del = null; b.note = ""; b.held = null; b.step = null; b.from = null;
+  akOpen(Object.assign(Ask.ofCard(c, null), { group: l.group }), true, key); bdLineDraw();
+  const el = $("#bdSide"); if (el) el.scrollIntoView({ block: "nearest" });
 }
 function rlBarHTML(L) {   // the bar at the top of the list: how many changes wait (in a taken room, not shown), Save changes and Clear; the line after a board fetch dropped some
   const n = L.wait.length, dis = FX.busy ? " disabled" : "";
@@ -4752,14 +4761,14 @@ function bdPanesHTML(b, d, four, weeks, hit, warned) {   // the three class pane
    panel takes a card dragged from the board as a lift, whatever tab is showing. */
 function bdSideTab(b) {
   if (b.side === "ask" && !b.about) b.side = null;   // the page only while it is about something
-  if (b.side && !(b.side === "ask" && rlOn())) return b.side;   // the Rooms list shows Not placed, Warnings and Changes only
+  if (b.side && !(b.side === "ask" && rlOn() && b.list.teach === null)) return b.side;   // the Rooms list shows Not placed, Warnings and Changes, and Lesson only while a row's Change opened it
   const n = b.data ? (b.data.unplaced || []).length : (S.draft && S.draft.unplaced) || 0;
   return n ? "tray" : "warn";
 }
 function bdSideHTML(b, hit, parts) {
   const d = b.data, j = S.draft, tab = bdSideTab(b), ws = (j && j.warnings) || [];
   const nU = d ? (d.unplaced || []).length : (j && j.unplaced) || 0, nW = j ? (j.open ?? Draft.counts(ws).open) : 0, nC = j ? Draft.batches(j.fixes || []).length : 0;   // the entries the list shows (fixes made together are one)
-  const all = [["tray", "Not placed", nU], ["warn", "Warnings", nW], ["changes", "Changes", nC]].concat(b.about && !rlOn() ? [["ask", Ask.tabLabel(b.about.sub), null]] : []);   // the page while it is about something
+  const all = [["tray", "Not placed", nU], ["warn", "Warnings", nW], ["changes", "Changes", nC]].concat(b.about && (!rlOn() || b.list.teach !== null) ? [["ask", Ask.tabLabel(b.about.sub), null]] : []);   // the page while it is about something
   const tabs = all.map(([k, l, n]) => `<button role="tab" class="bdstab${k === tab ? " on" : ""}" data-bdside="${k}" aria-selected="${k === tab}">${esc(l)}${n === null ? "" : ` ${n}`}</button>`).join("");
   const body = tab === "ask" ? akHTML(b) : tab === "tray" ? (d ? bdTrayHTML(b, hit) : `<p class="muted small">Loading the timetable…</p>`) : tab === "warn" ? parts.warns : parts.changes;
   const w = bdFour() && !rlOn() ? null : bdSideW();   // the fourth panel takes its quarter: the stored width is neither used nor changed there
@@ -4827,7 +4836,7 @@ function bdLessonRoom(c, r, j, v, all) {   // the room list's choice ("None" ask
   const room = v === "none" ? "" : v.slice(2), fix = Board.roomFix(j, r, room, all), x = room ? j.rooms.find(y => y.room === room) : null;
   if (x && !x.free) {
     const h = String(x.holding || ""), text = !h || /\.$/.test(h) ? h || `${room} is in use then.` : `${room} holds ${h} then.`;   // holding is the judgement's own sentence when no lesson is in it
-    if (all) { const b = S.board; b.ask = null; b.del = null; b.note = `${text} ${BDWHY.untick}`; bdLineDraw(); bdSideDraw(); return; }   // a room for all the group's lessons is never forced: the list goes back
+    if (all) { const b = S.board; b.ask = null; b.del = null; b.note = `${text} ${BDWHY.untick}`; if (rlOn()) toast(b.note); bdLineDraw(); bdSideDraw(); return; }   // a room for all the group's lessons is never forced: the list goes back
     bdYesNo({ id: c.id, lesson: true, text, ask: BDWHY.useAnyway, yes: "Yes, use it", run: () => bdLessonPost(c, fix, room) });
     return;
   }
@@ -5222,10 +5231,11 @@ async function bdSend(url, body, c, keep, o) {
     const r = await postTry(url, body), j = r.j || null;
     if (S.board !== b) { if (j) await fxAfter(j); return !!j; }
     if (j) {
-      b.sel = (keep || (o && o.stay)) && c ? c.id : null; b.held = null; b.pt = ""; b.hv = "";   // o.stay: a change made from the page's lists or answers, the lesson staying selected
+      b.sel = (keep || (o && o.stay && !rlOn())) && c ? c.id : null; b.held = null; b.pt = ""; b.hv = "";   // o.stay: a change made from the page's lists or answers, the lesson staying selected (in the Rooms list nothing is selected: it has no board)
       if (keep) b.side = "tray";   // a lift: the lesson is shown where it now waits
       const l = (j.fixes || []), last = l.length ? l[l.length - 1] : null, batch = last && last.batch ? l.filter(f => f.batch === last.batch) : last ? [last] : [];
       b.note = undoing ? (was ? `Undone: ${was.text || ""}` : "") : o && o.note ? o.note : batch.map(f => f.text || "").filter(Boolean).join(" ");   // fixes made together are said together
+      if (rlOn() && o && o.stay && b.note) toast(b.note);   // the Rooms list has no line: the page's change is said
       ok = true;
       await fxAfter(j);
     } else {
@@ -5246,8 +5256,10 @@ function bdClick(b) {   // true when the click was the board's
   if (bd.wait && b.closest("#bdBox")) return true;   // a drop waits for its answer: the board takes nothing else
   if (d.bdlist !== undefined) {   // Board or Rooms list: the Rooms list lets go of the lesson chosen on the board (its page goes back to the tab before it)
     const on = d.bdlist === "1"; if (bd.drag !== null || bd.list.on === on) return true;
-    bd.list.on = on;
+    const teach = bd.list.teach !== null && bd.side === "ask"; bd.list.on = on;
     if (on) { bd.sel = null; bd.place = null; bd.ask = null; bd.del = null; bd.note = ""; bd.held = null; bd.step = null; bd.from = null; akBack(bd); }
+    else if (teach) { bd.ask = null; bd.del = null; akBack(bd); }   // the Lesson tab a row's Change opened: the Board lets go of it too (the tab before it again)
+    bd.list.teach = null;
     bdDraw(); bdWant(); return true;
   }
   if (d.rlby !== undefined) { bd.list.by = d.rlby; rlDraw(false); return true; }   // List by TG or Class
@@ -5256,6 +5268,7 @@ function bdClick(b) {   // true when the click was the board's
   if (d.rldrop !== undefined) { if (!FX.busy) rlWaitSet(bd.list.wait.filter(w => rlK(w) !== d.rldrop)); return true; }
   if (d.rlanyway !== undefined) { const k = d.rlanyway, i = k.indexOf("|"); rlAnyway(Number(k.slice(0, i)), k.slice(i + 1)); return true; }
   if (d.rluntick !== undefined) { bd.list.ticked.clear(); rlTickPaint(); return true; }
+  if (d.rlteach !== undefined) { rlTeach(d.rlteach); return true; }   // a row's Change: its Lesson tab in the side panel
   if (d.bdrows !== undefined) {   // Rows: Classes, Teachers or Rooms; the day stays (a cycle goes to that day), the selection closes
     bd.mode = { kind: "day", d: bd.mode.d, by: d.bdrows }; bd.sel = null; bd.place = null; bd.ask = null; bd.del = null; bd.note = ""; bd.held = null; bd.step = null; bd.from = null;
     bdDraw(); bdWant(); return true;
@@ -5313,7 +5326,7 @@ function bdClick(b) {   // true when the click was the board's
     bdStep(d.bdcount); return true;
   }
   if (d.bdwarn !== undefined) { bd.side = "warn"; bdSideDraw(); const el = $("#bdSide"); if (el) el.scrollIntoView({ block: "nearest" }); return true; }   // the counter opens the panel's Warnings
-  if (d.bdside !== undefined) { bd.side = d.bdside; bdSideDraw(); return true; }
+  if (d.bdside !== undefined) { bd.side = d.bdside; if (d.bdside !== "ask") bd.list.teach = null; bdSideDraw(); return true; }   // another tab picked in the Rooms list: its Lesson tab goes
   if (d.bdshow !== undefined) { bdShowWarning(d.bdshow, false); return true; }
   if (d.card !== undefined && bd.list.on) bd.list.on = false;   // a lesson of Not placed clicked in the Rooms list: the board shows it, chosen
   if (d.card !== undefined && b.classList.contains("swap") && bd.sel !== null && Number(d.card) !== bd.sel) {   // a lesson that can be swapped with the selected one: the same question a drop gives
@@ -5678,9 +5691,10 @@ function akTitle(b) {   // the tab's heading: the title of the last answer about
   const c = bdCard(sub.id); return c ? c.what : `Lesson ${sub.id}`;
 }
 const akWithdraw = b => { if (b.ask && b.ask.ak) { b.ask = null; bdLineDraw(); } };   // the line's "Apply anyway?" from the Lesson or Empty period page goes when that page moves on: pointed elsewhere, Clear, another question
-function akOpen(sub, show = true) {   // the page is about sub now (the log stays), shown unless show is false; an entry of step 5's list has no page
+function akOpen(sub, show = true, teach = null) {   // the page is about sub now (the log stays), shown unless show is false; an entry of step 5's list has no page; teach: the TG key when a Rooms list row's Change opens it (the one way it shows in the list)
   const b = S.board; if (!b || !sub) return;
   const c = sub.kind === "lesson" ? bdCard(sub.id) : null; if (c && c.entry) return;
+  if (b.list) b.list.teach = teach;
   if (!b.about) b.about = { sub: null, card: null, pick: false, log: [], n: 0, pre: null, back: null, les: null };
   const A = b.about; A.sub = sub; A.card = sub.kind === "lesson" ? sub.id : null; A.pick = sub.kind === "lesson" && (sub.group === null || sub.group === undefined);
   if (show && b.side !== "ask") A.back = b.side;
@@ -5690,7 +5704,7 @@ function akOpen(sub, show = true) {   // the page is about sub now (the log stay
   b.del = null; akWithdraw(b); if (show) b.side = "ask"; bdSideDraw();   // a delete question goes with what the page was about
   const y = show && $("#bdSide .bdsbody"); if (y) y.scrollTop = 0;   // its heading and starters first
 }
-function akBack(b) { if (b.side === "ask") b.side = b.about ? b.about.back || null : null; }   // let go of what the page is about: the tab open before it is shown again; the page's tab stays in the row
+function akBack(b) { if (b.side === "ask") b.side = b.about ? b.about.back || null : null; if (b.list) b.list.teach = null; }   // let go of what the page is about: the tab open before it is shown again; the page's tab stays in the row
 async function akGet(url) {   // GET /api/draft/about: the answer; {error: the server's sentence} when it refused; null when it could not be reached or said nothing
   try {
     const r = await fetch(url), j = await r.json().catch(() => null);
@@ -5833,6 +5847,7 @@ function akShow(o) {   // "Show on the board": the option's lesson selected and 
   const b = S.board, t = o ? Ask.target(o) : null, c = t !== null ? bdCard(t) : null;
   if (!c) { toast(BDWHY.again); return; }
   b.sel = c.id; b.ask = null; b.del = null; b.note = ""; b.step = null; b.held = null; b.place = null; b.from = null;
+  if (rlOn()) { b.list.on = false; b.list.teach = null; }   // from the Rooms list's Lesson tab: the board shows it, the page staying
   if (!bdInTray(c)) bdGoTo(c);   // the page stays on what it is about
   bdDraw(); bdWant();
   const box = $("#bdBox"), els = box ? [...box.querySelectorAll(`.bdmain:not(.bdold) .bdcard[data-card="${c.id}"]`)] : [];
