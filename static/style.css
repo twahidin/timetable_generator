@@ -729,6 +729,7 @@ table.sv-grid td.clash small{display:none}
 .rlnone{margin:0;padding:12px}
 .rlgrp{position:sticky;top:0;z-index:1;padding:6px 10px;background:var(--chip);font-weight:600;font-size:13px;border-bottom:1px solid var(--line)}
 .rltg{display:grid;grid-template-columns:22px 160px minmax(0,1fr) 140px;gap:8px;align-items:start;padding:7px 10px;border-bottom:1px solid var(--line)}
+.rltg{content-visibility:auto;contain-intrinsic-size:auto 80px}   /* rows out of sight are not laid out: a long list draws quickly */
 .rltg.ticked{background:#f4f8ff}
 .rltg>input{margin:3px 0 0}
 .rlnm{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}

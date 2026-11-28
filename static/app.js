@@ -4449,10 +4449,22 @@ function bdHTML() {   // the timetable card: the board with its side panel, the 
    choice and the filters last while step 8 is open; wait and judged hold the room changes waiting to be saved and the server's word on them */
 function rlNew() { return { on: false, dept: null, teacher: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: { refused: new Map(), tried: new Set() } }; }   // dept null: the first department, once the board is in
 const rlOn = () => !!(S.board && S.board.list && S.board.list.on);
-const RL = { src: null, all: [] };   // the TGs of the board last listed (Rooms.tgs), worked out again only for a new board
-function rlAll(d) { if (RL.src !== d) { RL.src = d; RL.all = Rooms.tgs(d); } return RL.all; }
+/* worked out once a board (src: the board payload they are for): all, its TGs (Rooms.tgs); opts, the room lists' optgroups (Rooms.roomGroups) as HTML,
+   and offered, the rooms in them; weeks, Grid.weeks of its days. A room list is drawn with only its current choice and gets the whole list when it is
+   pressed or focused (rlFill), so a long list of TGs draws quickly */
+const RL = { src: null, all: [], opts: "", offered: new Set(), days: null, weeks: [], find: 0 };
+function rlTake(d) {
+  if (RL.src === d) return;
+  const gs = Rooms.roomGroups(d);
+  RL.src = d; RL.all = Rooms.tgs(d);
+  RL.opts = gs.map(g => `<optgroup label="${esc(g.kind)}">${(g.rooms || []).map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join("")}</optgroup>`).join("");
+  RL.offered = new Set([].concat(...gs.map(g => g.rooms || [])));
+}
+function rlAll(d) { rlTake(d); return RL.all; }
 function rlDay(d) {   // a day's label as the board's day tabs write it, with its week's name in front when there are two weeks ("Odd Mon")
-  const days = (S.board && S.board.data && S.board.data.days) || [], weeks = Grid.weeks(days);
+  const days = (S.board && S.board.data && S.board.data.days) || [];
+  if (RL.days !== days) { RL.days = days; RL.weeks = Grid.weeks(days); }
+  const weeks = RL.weeks;
   for (const w of weeks) { const x = w.days.find(y => y.i === d); if (x) return weeks.length > 1 && w.name ? `${w.name} ${x.label}` : x.label; }
   return String(days[d] === undefined ? "" : days[d]);
 }
@@ -4467,10 +4479,20 @@ function rlFit(L, d) {   // the filters made to fit the board: a department, tea
 }
 const rlShown = (L, d) => Rooms.filter(rlAll(d), { dept: L.dept, teacher: L.teacher, day: L.day, find: L.find.trim(), noroom: L.noroom });
 const rlOpt = (v, label, cur) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(label)}</option>`;
-function rlRoomOpts(groups, cur) {   // "No room", then the setup's rooms by kind; cur: the lesson's room ("" none; a room not offered is its own option, chosen), null for none chosen
-  const own = cur && !groups.some(g => (g.rooms || []).includes(cur)) ? rlOpt(cur, cur, cur) : "";
-  return rlOpt("", "No room", cur === null ? null : cur) + own + groups.map(g => `<optgroup label="${esc(g.kind)}">${(g.rooms || []).map(r => rlOpt(r, r, cur)).join("")}</optgroup>`).join("");
+const RLCHOOSE = `<option value="__">Choose a room</option>`;   // Set all's first line
+function rlRoomOpts(cur, all) {   // a room list's options: "No room" and cur ("" none; null: Set all, "Choose a room" chosen); all: then the setup's rooms by kind (a room not offered stays as its own option)
+  const head = (cur === null ? RLCHOOSE : "") + `<option value="">No room</option>`, own = cur && (!all || !RL.offered.has(cur)) ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : "";   // the lesson's own room, chosen
+  return head + own + (all ? RL.opts : "");
 }
+function rlFill(el) {   // a room list pressed or focused gets the whole list, its choice kept
+  if (!el || !el.dataset || el.dataset.rlfill === undefined || !RL.src) return;
+  const all = el.dataset.rlall !== undefined, v = el.value;
+  el.innerHTML = rlRoomOpts(all ? null : v, true); el.value = all ? "__" : v; delete el.dataset.rlfill;
+}
+const rlFillOf = e => { const el = e.target && e.target.closest && e.target.closest("select[data-rlfill]"); if (el) rlFill(el); };
+document.addEventListener("pointerdown", rlFillOf, true);
+document.addEventListener("mousedown", rlFillOf, true);
+document.addEventListener("focusin", rlFillOf, true);
 function rlCtlHTML(L, d, shown) {   // the list's own controls, and at the right how many TGs and lessons are shown
   const dept = `<label>Department <select id="rlDept">${rlOpt("", "All departments", L.dept)}${Rooms.depts(d).map(x => rlOpt(x, x, L.dept)).join("")}</select></label>`;
   const teacher = `<label>Teacher <select id="rlTeacher">${rlOpt("", "All teachers", L.teacher)}${(d.teachers || []).map(g => `<optgroup label="${esc(g.dept || "No department")}">${(g.teachers || []).map(t => rlOpt(t.name, t.name, L.teacher)).join("")}</optgroup>`).join("")}</select></label>`;
@@ -4480,19 +4502,19 @@ function rlCtlHTML(L, d, shown) {   // the list's own controls, and at the right
   const nr = `<label><input type="checkbox" id="rlNoroom"${L.noroom ? " checked" : ""}> No room only</label>`;
   return `<div class="row rlctl">${dept}${teacher}${day}${by}${find}${nr}<span class="rln muted small" id="rlN">${rlCount(Rooms.count(shown))}</span></div>`;
 }
-function rlRowHTML(s, L, groups) {   // a TG: its tick box, name, subject and classes, teachers; a cell a lesson shown with its room's list; Set all
+function rlRowHTML(s, L) {   // a TG: its tick box, name, subject and classes, teachers; a cell a lesson shown with its room's list; Set all
   const t = s.tg, k = esc(t.key), on = L.ticked.has(t.key);
   const cells = s.lessons.map(l => {
     const w = rlWhen(l);
-    return `<div class="rlcell${l.room ? "" : " noroom"}"><span class="rlwhen">${esc(w)}</span><select data-rlid="${l.id}" data-rlgroup="${esc(l.group)}" aria-label="${esc(`Room for ${t.name}, ${w}`)}">${rlRoomOpts(groups, l.room)}</select></div>`;
+    return `<div class="rlcell${l.room ? "" : " noroom"}"><span class="rlwhen">${esc(w)}</span><select data-rlid="${l.id}" data-rlgroup="${esc(l.group)}" data-rlfill aria-label="${esc(`Room for ${t.name}, ${w}`)}">${rlRoomOpts(l.room, false)}</select></div>`;
   }).join("");
   return `<div class="rltg${on ? " ticked" : ""}"><input type="checkbox" data-rltick="${k}"${on ? " checked" : ""} aria-label="${esc(`Tick ${t.name}`)}">`
     + `<div class="rlnm"><b>${esc(t.name)}</b><span class="muted small">${esc([t.short, t.classes.join(", ")].filter(Boolean).join(" · "))}</span><span class="small">${esc(t.tshorts.join(", ") || "No teacher")}</span></div>`
     + `<div class="rlcells">${cells}</div>`
-    + `<label class="rlset">Set all<select data-rlall="${k}" aria-label="${esc(`Set all for ${t.name}`)}"><option value="__" selected>Choose a room</option>${rlRoomOpts(groups, null)}</select></label></div>`;
+    + `<label class="rlset">Set all<select data-rlall="${k}" data-rlfill aria-label="${esc(`Set all for ${t.name}`)}">${rlRoomOpts(null, false)}</select></label></div>`;
 }
 function rlBodyHTML(L, d, shown) {   // the list's head and its rows (by TG, or a heading a class with its TGs under it)
-  const groups = Rooms.roomGroups(d), row = s => rlRowHTML(s, L, groups);
+  rlTake(d); const row = s => rlRowHTML(s, L);
   const rows = !shown.length ? `<p class="muted rlnone">No TG matches.</p>`
     : L.by === "class" ? Rooms.byClass(shown, d.levels).map(g => `<div class="rlgrp">${esc(g.cls)}</div>` + g.rows.map(row).join("")).join("")
     : shown.map(row).join("");
@@ -4522,7 +4544,11 @@ function rlBack(at) {
   const r = $("#rlRows"), f = $("#rlFind"); if (r) r.scrollTop = at.top;
   if (at.caret && f && document.activeElement !== f) { f.focus({ preventScroll: true }); try { f.setSelectionRange(at.caret[0], at.caret[1]); } catch (e) { } }
 }
-document.addEventListener("input", e => { if (e.target.id === "rlFind" && rlOn()) { S.board.list.find = e.target.value; rlDraw(false); } });   // Find narrows the list as it is typed
+document.addEventListener("input", e => {   // Find narrows the list as it is typed, drawn once typing pauses (120 ms)
+  if (e.target.id !== "rlFind" || !rlOn()) return;
+  S.board.list.find = e.target.value; clearTimeout(RL.find);
+  RL.find = setTimeout(() => { if (rlOn()) rlDraw(false); }, 120);
+});
 document.addEventListener("change", e => {   // the list's filters and tick boxes
   const el = e.target, b = S.board; if (!b || !rlOn() || !el.closest || !el.closest("#bdBox")) return;
   const L = b.list, ds = el.dataset || {};
@@ -5103,7 +5129,7 @@ function bdClick(b) {   // true when the click was the board's
   }
   if (d.bdlift !== undefined) { const A = bd.about, c = A && A.card !== null ? bdCard(A.card) : null; if (c && !c.entry && !bdInTray(c)) bdSend("/api/draft/fix", Board.liftFix(c), c, true); return true; }   // the page's lesson, lifted out: then selected in Not placed
   if (d.bdcount !== undefined) {   // in the Rooms list, No room turns "No room only" on and off; another counter shows the board, stepping through its lessons
-    if (bd.list.on && d.bdcount === "noroom") { bd.list.noroom = !bd.list.noroom; bdDraw(); return true; }
+    if (bd.list.on && d.bdcount === "noroom") { if (bd.data && Board.counts(bd.data).noroom) { bd.list.noroom = !bd.list.noroom; bdDraw(); } return true; }   // at 0 it is off (aria-disabled)
     if (bd.list.on) { if (!bd.data || !Board.hits(bd.data, d.bdcount).length) return true; bd.list.on = false; }
     bdStep(d.bdcount); return true;
   }
