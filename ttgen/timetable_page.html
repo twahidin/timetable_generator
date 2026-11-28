@@ -68,7 +68,7 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .cell.staff,:root:not([data-theme="light"]) .cell.staff,:root[data-theme="dark"] .cell.staff{--a:#5B6677;background:#fff;border:1.5px solid #5B6677;border-left:4px solid #5B6677;cursor:default}   /* a teacher-only period: white with a dark outline in every theme, so its dark text always reads */
 .cell.staff b,.cell.staff .t{color:#1B2330}.cell.staff .m,.cell.staff span{color:#4A5566}
 .dlist .it.staff,:root:not([data-theme="light"]) .dlist .it.staff,:root[data-theme="dark"] .dlist .it.staff{--a:#5B6677;background:#fff;border:1.5px solid #5B6677;border-left:4px solid #5B6677;cursor:default}.dlist .it.staff b{color:#1B2330}.dlist .it.staff span{color:#4A5566}   /* a teacher-only period in the day list: white with a dark outline in every theme */
-.cell.staff.cut-r{border-right-style:dashed}.cell.staff.cut-l{border-left-style:dashed}
+
 .cell.staff:hover{outline:2px solid color-mix(in srgb,#5B6677 50%,transparent)}
 .legend .sw.staff{background:#fff;border:1.5px solid #5B6677}
 .cell:hover{filter:brightness(.97);z-index:2;outline:2px solid color-mix(in srgb,var(--a) 50%,transparent)}
@@ -178,8 +178,7 @@ const uniq = a => [...new Set(a)];
 const short = s => (D.subjects[s] || [s])[0];
 const colorOf = s => (D.subjects[s] || [s, 0])[1];
 const deptOf = s => (D.subjects[s] || [])[2] || "";   // an older page's data has no department
-let STAFF = D.staff || [], STAFF_LINES = D.staff_lines || {};   /* teacher-only periods: [teacher, day, first period or null, periods, name, place, from, to, starts before the day, ends after it, box start and end in minutes (cut to the day)]; the full page holds everyone's, a teacher's own page gets theirs by /api/timetable/my-periods */
-const staffTime = r => r[8] && r[9] ? `(from ${r[6]} to ${r[7]})` : r[9] ? `${r[6]} (to ${r[7]})` : r[8] ? `(from ${r[6]}) ${r[7]}` : `${r[6]}–${r[7]}`;
+let STAFF = D.staff || [], STAFF_LINES = D.staff_lines || {};   /* teacher-only periods: [teacher, day, first period or null, periods, name, place, from, to, starts before the day, ends after it, box start and end in minutes (its own, not cut to the day)]; the full page holds everyone's, a teacher's own page gets theirs by /api/timetable/my-periods */
 const pal = i => D.palette[i % D.palette.length];
 const untag = s => short(s).replace(/\s+(G[123]|Std|Fdn)$/, "");
 const tshort = ts => ts.map(t => (tIx.get(t) || {}).short || t).join(", ");
@@ -279,7 +278,7 @@ function teacherView(t) {
   }
   const legend = [...ent.values()].map(e => ({ color: colorOf(e.x.subject), label: short(e.x.subject), text: `${e.x.group !== ENTIRE ? `${e.x.group} (${compact(e.x.classes)})` : e.x.classes.join(", ")} · ${common(e.rooms) || "-"}`, count: `${e.periods} periods` }));
   const days = Object.values(per), mine = CLS.filter(c => c.parents.includes(t)).map(c => c.name);
-  STAFF.filter(r => r[0] === t && r[2] != null).forEach(r => { const [a, b] = r[10] != null ? [r[10], r[11]] : edge(r[2], r[3]); cells.push({ d: r[1], p: r[2], n: r[3], a, b, title: r[4], lines: [r[5]].filter(Boolean), color: null, ext: false, id: null, staff: true, before: !!r[8], after: !!r[9], time: staffTime(r), start: r[6], ix: [] }); });   /* a teacher-only period: a box placed by its own minutes (cut to the day's first and last period), never counted in the stats */
+  STAFF.filter(r => r[0] === t && r[2] != null).forEach(r => { const [a, b] = r[10] != null ? [r[10], r[11]] : edge(r[2], r[3]); cells.push({ d: r[1], p: r[2], n: r[3], a, b, title: r[4], lines: [r[5]].filter(Boolean), color: null, ext: false, id: null, staff: true, before: !!r[8], after: !!r[9], time: `${r[6]}–${r[7]}`, start: r[6], ix: [] }); });   /* a teacher-only period: a box placed by its own minutes, its real start to its real end, never counted in the stats */
   (STAFF_LINES[t] || []).forEach(line => legend.push({ color: null, label: "", text: line, staff: true }));
   const base = [info.dept && `Department ${info.dept}`, info.short && info.short !== t && `short name ${info.short}`].filter(Boolean).join(" · ");
   return { kind: "teacher", key: t, kicker: "Teacher", title: t, sub: mine.length ? `${base || "Teacher"} · ${PNAME} of ${mine.join(", ")}` : base,
@@ -367,7 +366,7 @@ function gridHTML(v) {
     for (const x of bandsOf(v, d)) if (x.b > a0 && x.a < b1) inner += `<div class="bk${x.b - x.a < 40 ? " v" : ""}" style="left:${pc(x.a)};width:${wd(x.a, x.b)}"><span>${esc(x.name)}</span></div>`;
     for (const c of v.cells.filter(c => c.d === d)) {
       const [i, n] = ln.get(c) || [0, 1], [t, a] = c.exam ? [] : pal(c.color);   /* an exam takes its colours from .cell.exam */
-      inner += `<div class="cell${c.dim ? " dim" : ""}${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" + (c.after ? " cut-r" : "") + (c.before ? " cut-l" : "") : ""}${c.b - c.a < 40 ? " s" : ""}"${c.exam || c.staff ? "" : ` data-id="${c.id}"`} tabindex="0" style="left:${pc(c.a)};width:calc(${wd(c.a, c.b)} - 2px);top:calc(${+(i / n * 100).toFixed(3)}% + 2px);height:calc(${+(100 / n).toFixed(3)}% - 4px)${c.exam || c.staff ? "" : `;--t:#${t};--a:#${a}`}" title="${esc((c.staff ? [c.title, c.time, ...c.lines] : [c.title, ...c.lines, c.when || when(c)]).join("\n"))}"><span class="t"><span class="tf">${esc(cellTime(c))}</span><span class="ts">${esc(cellStart(c))}</span></span><b>${esc(c.title)}</b>${c.lines.length ? `<span class="m">${esc(c.lines.join(" · "))}</span>` : ""}</div>`;
+      inner += `<div class="cell${c.dim ? " dim" : ""}${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.b - c.a < 40 ? " s" : ""}"${c.exam || c.staff ? "" : ` data-id="${c.id}"`} tabindex="0" style="left:${pc(c.a)};width:calc(${wd(c.a, c.b)} - 2px);top:calc(${+(i / n * 100).toFixed(3)}% + 2px);height:calc(${+(100 / n).toFixed(3)}% - 4px)${c.exam || c.staff ? "" : `;--t:#${t};--a:#${a}`}" title="${esc((c.staff ? [c.title, c.time, ...c.lines] : [c.title, ...c.lines, c.when || when(c)]).join("\n"))}"><span class="t"><span class="tf">${esc(cellTime(c))}</span><span class="ts">${esc(cellStart(c))}</span></span><b>${esc(c.title)}</b>${c.lines.length ? `<span class="m">${esc(c.lines.join(" · "))}</span>` : ""}</div>`;
     }
     h += `<div class="row"><div class="dl">${wk ? `<small>${esc(wk)}</small>` : ""}${esc(dn)}</div><div class="track" style="--h:${most[d] > 1 ? 48 * most[d] : 62}px">${inner}</div></div>`;
   }
