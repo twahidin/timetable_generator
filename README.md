@@ -332,11 +332,13 @@ is not on step 3, and a named subject the class has only in groups.
    **{n} changes waiting** with **Save changes** and **Clear**. The waiting changes are judged as they are chosen; one whose room
    is taken then turns red with the reason and **Drop this change**. **Save changes** makes all the free ones as one change (one
    entry under **Changes**, one **Undo** takes them all back) and keeps the red ones waiting, each now with **Put it here anyway**,
-   which puts that one lesson there and marks the clash, as **Yes, use it** on the Lesson tab does. At most 500 changes go at once. Waiting
+   which puts that one lesson there and marks a clash or a broken rule, as **Yes, use it** on the Lesson tab does. At most 500
+   changes can wait at once. **Undo** (and Ctrl or Cmd+Z) says in a note what it took back ("Undone: 21 room changes."). Waiting
    changes stay while the filters change and while the Board is shown (the bar says how many are not shown); they are judged again
    whenever the timetable changes, and a change whose lesson is gone or was given another room meanwhile (by a colleague, or on
-   the Board) is dropped and said. Leaving step 8, or reloading the page,
-   with changes waiting asks first ("7 room changes are not saved. Leave step 8 and drop them?"); a new upload drops them. A row's
+   the Board) is dropped and said. Leaving step 8 by its buttons with changes waiting asks first ("7 room changes are not saved.
+   Leave step 8 and drop them?"); reloading or closing the page asks the browser's own question. A new upload or a publish drops
+   them and says how many ("The timetable was replaced: 7 waiting room changes were dropped."). A row's
    **Change** opens the **Lesson** tab beside the list for the group's first lesson, to change its teacher for all its lessons
    at once; that is saved at once, as on the board. Anything that shows one lesson (a counter other than No room, **Show me** on
    a warning, a card in Not placed) goes to the Board; in the list the **No room** counter turns **No room only** on and off.

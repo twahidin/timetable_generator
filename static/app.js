@@ -4245,7 +4245,7 @@ function fxKeep(draw) {   // the typed box (and the buttons that answer it) keep
    The lessons not placed are cards of their own (d and p null) in the Not placed tray beside the rows; bdCard finds them too. ask: the
    question of a click or drop where another lesson is ({id, slot, q}); step: the counter being stepped through (its fade lasts while a
    card is selected). */
-const BD = { gen: 0, sp: null, dragEl: null, tabT: 0, over: 0, popXY: null, grip: null, blk: { key: "", t: 0, gen: -1, got: {} } };   // blk: the red place the pointer rests on in the four panels ("id|d|p", or "") with its timer, and the lessons in the way by place for board gen (bdBlock); gen: the board fetch now; sp: the slots fetched for that board, by card id (bdSlotsP); dragEl: the element being dragged (kept in its place while the board is drawn again under it, bdKeep); tabT: the half second over a day's tab; over: when the last dragover came
+const BD = { gen: 0, sp: null, dragEl: null, tabT: 0, over: 0, popXY: null, grip: null, blk: { key: "", t: 0, gen: -1, got: {} } };   // blk: the red place the pointer rests on in the four panels ("id|d|p", or "") with its timer, and the lessons in the way by place for board gen (bdBlock); gen: the board fetch now; sp: the slots fetched for that board, by card id (bdSlotsP); dragEl: the element being dragged (kept in its place while the board is drawn again under it, bdKeep); tabT: the half second a held card rests over ‹ or › (bdTabHover); over: when the last dragover came
 /* the rows of the board are by class (the default: a mode or a row with no by), by teacher, by room or by teaching group (mode.by: "tg",
    name the TG's key); the choice lives in S.board.mode, so it lasts through a redraw and a fetch and goes when step 8 is left */
 const BDSHOW = [["class", "Classes"], ["teacher", "Teachers"], ["room", "Rooms"], ["tg", "Teaching groups"]];   // the Show list
@@ -4308,7 +4308,7 @@ function bdUnkeep() { document.querySelectorAll("#bdBox .bdold").forEach(x => x.
 const bdShowable = () => !!(S.draft && !S.draft.published && !S.practice);
 const bdSig = j => JSON.stringify([j.upload_id, j.uploaded_at, j.fixes, j.setup_version]);   // which draft a board was fetched for (upload_id: each upload's own; null for a draft saved before there were ids), and the setup it was checked against
 function bdEnsure(id, opening) {   // the board exists on step 8 with a draft, and nowhere else; it is fetched again whenever it is not for the draft the page has (every place that takes a new draft ends here, through drawDraft, render, or bdSync); opening: the step is being drawn, so a failed fetch is tried again
-  if (id !== "edit" || !bdShowable()) { if (S.board) { S.board = null; BD.gen++; rlGuard(); } return; }
+  if (id !== "edit" || !bdShowable()) { if (S.board) { if (id === "edit" && S.draft && S.draft.published) rlDroppedSay(S.board.list, "published"); S.board = null; BD.gen++; rlGuard(); } return; }   // published (by a colleague) while changes waited: said
   if (!S.board) S.board = { data: null, mode: { kind: "day", d: 0 }, find: "", fold: {}, sel: null, slots: null, slotsFor: null, asking: null, failFor: null, held: null, drag: null, grab: 0, hv: "", ask: null, pt: "", note: "", fail: false, sig: null, up: undefined, loading: null, next: null, wait: null, changed: false, lost: false, step: null, del: null, mouse: null, tabHv: null, reveal: false, side: null, wmark: null, show: null, redraw: false, from: null, about: null, place: null, full: false, panels: bdPanelsRead(), single: null, list: rlNew() };
   if (S.board.sig !== bdSig(S.draft) || (opening && S.board.fail)) bdLoad();
 }
@@ -4336,7 +4336,7 @@ async function bdLoad() {   // the board again for the draft the page has; with 
   const gen = ++BD.gen, up = S.draft.upload_id || null, air = b.drag !== null || !!b.wait, other = b.up !== undefined && b.up !== up;   // up: the upload the board is for (undefined: none yet)
   b.sig = bdSig(S.draft); b.up = up;
   if (b.ask || b.del) toast("The timetable changed. Ask again.");
-  if (other) { b.sel = null; b.note = ""; b.about = null; b.place = null; if (air) b.lost = true; const L = b.list; L.wait = []; L.judged = { refused: new Map(), tried: new Set() }; L.ver++; L.prev = null; L.dropped = 0; rlGuard(); }   // lesson ids restart with each upload: the old id may now be another lesson (the open page's too)
+  if (other) { b.sel = null; b.note = ""; b.about = null; b.place = null; if (air) b.lost = true; const L = b.list; rlDroppedSay(L, "replaced"); L.wait = []; L.judged = { refused: new Map(), tried: new Set() }; L.ver++; L.prev = null; L.dropped = 0; rlGuard(); }   // lesson ids restart with each upload: the old id may now be another lesson (the open page's too)
   b.slots = null; b.slotsFor = null; b.asking = null; b.ask = null; b.del = null; b.failFor = null; b.hv = "";   // the slots belong to the draft they were asked on; their colours go at once
   if (air) { b.changed = true; b.pt = b.lost ? BDWHY.gone : BDWHY.changed; bdOver(null); } else { b.drag = null; b.pt = ""; }
   bdPaint(); if (air) { bdLineDraw(); bdWant(); }   // in the air: the dragged card's slots for the new draft are fetched at once
@@ -4497,7 +4497,7 @@ function bdHTML() {   // the timetable card: the board with its side panel, the 
   const tail = `<div id="bdFoot">${parts.foot}</div>`;
   if (b.sel === null) b.step = null;   // a counter's fade lasts while its card is selected
   if (!d) return head + `<div class="bdmain"><p class="muted bdnone">${b.fail ? "The timetable could not be loaded. Open the step again." : "Loading the timetable…"}</p>${bdSideHTML(b, null, parts)}</div>` + tail;
-  if (rlOn()) { setTimeout(bdPopDraw, 0); return head + bdCountersHTML(d) + bdListHTML(bdSideHTML(b, bdHitSet(b), parts)) + `<div class="bdpop" id="bdPop" role="dialog" aria-live="polite" hidden></div>` + tail; }   // the pop-out: a question from the Lesson tab a row's Change opened   // the Rooms list in place of the board's controls, the green box, the line and the board; the counters and the side panel stay
+  if (rlOn()) { setTimeout(bdPopDraw, 0); return head + bdCountersHTML(d) + bdListHTML(bdSideHTML(b, bdHitSet(b), parts)) + `<div class="bdpop" id="bdPop" role="dialog" aria-live="polite" hidden></div>` + tail; }   // the Rooms list in place of the board's controls, the green box, the line and the board; the counters and the side panel stay; the pop-out holds a question from the Lesson tab a row's Change opened
   const weeks = Grid.weeks(d.days || []), m = b.mode, cycle = m.kind === "cycle", four = bdFour();
   const hit = bdHitSet(b), warned = bdWarned();
   const finder = `<label class="bdfind">Find a subject <select id="bdFind">${Board.finds(d).map(o => `<option value="${esc(o.value)}"${o.value === b.find ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>`;
@@ -4525,6 +4525,10 @@ function bdHTML() {   // the timetable card: the board with its side panel, the 
    choice and the filters last while step 8 is open; wait and judged hold the room changes waiting to be saved and the server's word on them */
 function rlNew() { return { on: false, dept: null, teacher: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: { refused: new Map(), tried: new Set() }, ver: 0, prev: null, dropped: 0, teach: null }; }   // teach: the TG whose Change opened the Lesson tab in the list (null: none); dept null: the first department, once the board is in; ver: counts the changes to wait (an answer for an older wait is not used); prev: wait before its last change (taken back when the server refuses the whole); dropped: how many the last board fetch dropped
 const rlOn = () => !!(S.board && S.board.list && S.board.list.on);
+function rlDroppedSay(L, how) {   // a new upload or a publish took the draft the waiting changes were for: how many were dropped is said
+  const n = L && L.wait ? L.wait.length : 0; if (!n) return;
+  toast(`The timetable was ${how}: ${n === 1 ? "1 waiting room change was dropped." : `${n} waiting room changes were dropped.`}`);
+}
 /* worked out once a board (src: the board payload they are for): all, its TGs (Rooms.tgs); opts, the room lists' optgroups (Rooms.roomGroups) as HTML,
    and offered, the rooms in them; weeks, Grid.weeks of its days. A room list is drawn with only its current choice and gets the whole list when it is
    pressed or focused (rlFill), so a long list of TGs draws quickly */
@@ -4538,7 +4542,7 @@ function rlTake(d) {
   RL.offered = new Set([].concat(...gs.map(g => g.rooms || [])));
 }
 function rlAll(d) { rlTake(d); return RL.all; }
-function rlDay(d) {   // a day's label as the board's day tabs write it, with its week's name in front when there are two weeks ("Odd Mon")
+function rlDay(d) {   // a day's label as the board's Day list writes it, with its week's name in front when there are two weeks ("Odd Mon")
   const days = (S.board && S.board.data && S.board.data.days) || [];
   if (RL.days !== days) { RL.days = days; RL.weeks = Grid.weeks(days); }
   const weeks = RL.weeks;
@@ -4652,12 +4656,18 @@ function rlPaint(keys) {
   keys.forEach(k => {
     const x = RL.les.get(k); if (!x) return;
     document.querySelectorAll(`#rlList .rlcell[data-rlk="${CSS.escape(k)}"]`).forEach(el => {
-      const keep = document.activeElement && el.contains(document.activeElement) ? document.activeElement.tagName : null;   // the list chosen with the keyboard keeps the focus
-      el.outerHTML = rlCellHTML(x.l, x.t, L, wm);
-      if (keep === "SELECT") { const ns = document.querySelector(`#rlList .rlcell[data-rlk="${CSS.escape(k)}"] select`); if (ns) ns.focus({ preventScroll: true }); }
+      const t = document.createElement("template"); t.innerHTML = rlCellHTML(x.l, x.t, L, wm);
+      const nw = t.content.firstElementChild; el.className = nw.className; rlKeep(el, nw);
     });
   });
   rlBarsPaint();
+}
+function rlKeep(el, from) {   // el's contents become from's, its own room list kept (the same element, set to from's choice) when that list holds the choice: the focus stays, and letters typed on it go on jumping (the browser forgets them when the list leaves the page)
+  const os = el.querySelector("select"), ns = from.querySelector("select"), kids = [...from.childNodes], i = ns ? kids.indexOf(ns) : -1;
+  if (!os || i < 0 || os.parentNode !== el || ![...os.options].some(o => o.value === ns.value)) { el.replaceChildren(...kids); return; }
+  if (os.value !== ns.value) os.value = ns.value;
+  [...el.childNodes].forEach(x => { if (x !== os) x.remove(); });
+  os.before(...kids.slice(0, i)); os.after(...kids.slice(i + 1));
 }
 function rlBarsPaint() {
   const b = S.board, L = b && b.list; if (!L || !rlOn()) return;
@@ -4666,7 +4676,7 @@ function rlBarsPaint() {
 }
 function rlTickPaint() {   // the ticked bar, and each tick box, row and Tick all shown as L.ticked says
   const L = S.board.list, tb = $("#rlTickBar");
-  if (tb) { const h = rlTickHTML(L); tb.innerHTML = h; tb.hidden = !h; }
+  if (tb) { const h = rlTickHTML(L), t = document.createElement("template"); t.innerHTML = h; rlKeep(tb, t.content); tb.hidden = !h; }
   document.querySelectorAll("#rlList [data-rltick]").forEach(x => { const on = L.ticked.has(x.dataset.rltick); x.checked = on; const r = x.closest(".rltg"); if (r) r.classList.toggle("ticked", on); });
   const all = $("#rlTickAll"); if (all) all.checked = RL.shown.length > 0 && RL.shown.every(s => L.ticked.has(s.tg.key));
 }
@@ -4739,7 +4749,7 @@ function rlAfterBoard(b) {   // a board came (any write, Undo, a colleague's cha
 async function rlSave() {
   const b = S.board; if (!b || !b.data) return;
   const L = b.list; if (!L.wait.length) return;
-  if (FX.busy) { toast(BDWHY.busy); return; }
+  if (FX.busy || b.loading || b.sig !== bdSig(S.draft)) { toast(BDWHY.busy); return; }   // also while the board for a newer draft is still coming: the list would be saved on a timetable it does not show
   fxBusy(true); rlBarsPaint(); clearTimeout(RL.jt); RL.round++;   // a judging still out is now old
   const sent = L.wait.slice();
   try {
@@ -4779,7 +4789,25 @@ async function rlJudgeOne(b, w) {   // one waiting change judged alone on the sa
   if (x) L.judged.refused.set(k, x.why); else L.judged.refused.delete(k);
   if ((r.j.same || []).length) { L.wait = L.wait.filter(y => y !== w); L.ver++; rlGuard(); }
   rlPaint([k]);
+  rlJudgeSoon();   // its round left a whole-list answer still out unused: the whole list is asked again
 }
+/* Set all and the ticked bar's room: chosen with the pointer, the room goes to the lessons at once and the list reads "Choose a room" again; chosen
+   by a key, it waits until the keys stop for a second (or the list is left), so typing a few letters, or the same letter again, goes on jumping */
+const RLSET = { t: 0, el: null };
+function rlSetPick(el) {
+  if (RLSET.el && RLSET.el !== el) rlSetNow();
+  clearTimeout(RLSET.t); RLSET.t = 0; RLSET.el = null;
+  if (Date.now() - BDKEY.at < 300 && el === document.activeElement) { RLSET.el = el; RLSET.t = setTimeout(rlSetNow, 1000); return; }
+  rlSetApply(el);
+}
+function rlSetNow() { const el = RLSET.el; clearTimeout(RLSET.t); RLSET.t = 0; RLSET.el = null; if (el) rlSetApply(el); }
+function rlSetApply(el) {   // Set all: every shown lesson of that TG; the ticked bar (data-rlall ""): every shown lesson of every ticked TG
+  const b = S.board; if (!b || !rlOn()) return;
+  const L = b.list, v = el.value, key = el.dataset.rlall; el.value = "__"; if (v === "__") return;
+  const ls = key === "" ? [].concat(...RL.shown.filter(s => L.ticked.has(s.tg.key)).map(s => s.lessons)) : ((RL.shown.find(x => x.tg.key === key) || {}).lessons || []);
+  if (ls.length) rlWaitSet(Rooms.setAll(L.wait, ls, v));
+}
+document.addEventListener("focusout", e => { if (RLSET.t && e.target === RLSET.el) setTimeout(() => { if (RLSET.t) rlSetNow(); }, 0); });
 function rlLeaveOk() {   // leaving step 8 with changes waiting asks first; Cancel stays
   const L = S.board && S.board.list, n = L ? L.wait.length : 0;
   return !n || confirm(n === 1 ? "1 room change is not saved. Leave step 8 and drop it?" : `${n} room changes are not saved. Leave step 8 and drop them?`);
@@ -4807,14 +4835,7 @@ document.addEventListener("change", e => {   // the list's filters and tick boxe
   if (el.id === "rlNoroom") { L.noroom = el.checked; bdDraw(); return; }   // the No room counter shows it too
   if (ds.rltick !== undefined) { if (el.checked) L.ticked.add(ds.rltick); else L.ticked.delete(ds.rltick); rlTickPaint(); return; }   // a band's TG is a row under each of its classes: all of them follow
   if (el.id === "rlTickAll") { RL.shown.forEach(s => { if (el.checked) L.ticked.add(s.tg.key); else L.ticked.delete(s.tg.key); }); rlTickPaint(); return; }
-  if (el.id === "rlTickRoom") {   // the ticked bar: every shown lesson of every ticked TG
-    const v = el.value; el.value = "__"; if (v === "__") return;
-    rlWaitSet(Rooms.setAll(L.wait, [].concat(...RL.shown.filter(s => L.ticked.has(s.tg.key)).map(s => s.lessons)), v)); return;
-  }
-  if (ds.rlall !== undefined) {   // Set all: every shown lesson of that TG
-    const v = el.value; el.value = "__"; if (v === "__") return;
-    const s = RL.shown.find(x => x.tg.key === ds.rlall); if (s) rlWaitSet(Rooms.setAll(L.wait, s.lessons, v)); return;
-  }
+  if (ds.rlall !== undefined) { rlSetPick(el); return; }   // Set all, or the ticked bar's room
   if (ds.rlid !== undefined) { const x = RL.les.get(`${ds.rlid}|${ds.rlgroup}`); if (x) rlWaitSet(Rooms.want(L.wait, x.l, el.value)); return; }   // one lesson's room
 });
 function bdPanesHTML(b, d, four, weeks, hit, warned) {   // the three class panels: a list of the classes at the top of each, then that class's whole cycle (rows keyed class|day), or the words of an empty panel
@@ -4957,6 +4978,12 @@ function bdCountersHTML(d) {   // above the hint: what is wrong on the board, a 
   return `<div class="row bdcount">${Board.COUNTERS.map(([k, label]) => `<button data-bdcount="${k}" class="${n[k] ? (k === "noroom" ? "warn" : "crit") : ""}${k === "noroom" && nr ? " on" : ""}"${k === "noroom" && nr !== null ? ` aria-pressed="${nr}"` : ""}${n[k] ? "" : ` aria-disabled="true"`}>${esc(label)} ${n[k]}</button>`).join("")}<button data-bdwarn="1">Other warnings ${w}</button>${undo}</div>`;
 }
 const bdLastFix = () => { const l = S.draft && S.draft.fixes; return l && l.length ? l[l.length - 1] : null; };
+function bdUndoneText() {   // what Undo will have taken back: the last change, or the changes made together with it ("Undone: 21 room changes.")
+  const all = Draft.batches((S.draft && S.draft.fixes) || []), g = all.length ? all[all.length - 1].items : [];
+  if (!g.length) return "";
+  if (g.length === 1) return `Undone: ${g[0].text || ""}`;
+  return g.every(f => f.kind === "room") ? `Undone: ${g.length} room changes.` : `Undone: ${g.length} changes.`;
+}
 function bdLineHTML() {   // the one-line status under the green box: where a dragged lesson would land or what the board waits for, else the last change
   const b = S.board; if (!b || !b.data) return "";
   if (b.pt) return `<span>${esc(b.pt)}</span>`;
@@ -5302,7 +5329,7 @@ async function bdSend(url, body, c, keep, o) {
   const b = S.board; if (!b) return false;
   if (FX.busy) { toast(BDWHY.busy); return false; }
   fxBusy(true); b.ask = null; b.del = null;
-  const undoing = url === "/api/draft/undo", was = bdLastFix(); let ok = false;
+  const undoing = url === "/api/draft/undo", was = bdUndoneText(); let ok = false;
   try {
     const r = await postTry(url, body), j = r.j || null;
     if (S.board !== b) { if (j) await fxAfter(j); return !!j; }
@@ -5310,8 +5337,8 @@ async function bdSend(url, body, c, keep, o) {
       b.sel = (keep || (o && o.stay && !rlOn())) && c ? c.id : null; b.held = null; b.pt = ""; b.hv = "";   // o.stay: a change made from the page's lists or answers, the lesson staying selected (in the Rooms list nothing is selected: it has no board)
       if (keep) b.side = "tray";   // a lift: the lesson is shown where it now waits
       const l = (j.fixes || []), last = l.length ? l[l.length - 1] : null, batch = last && last.batch ? l.filter(f => f.batch === last.batch) : last ? [last] : [];
-      b.note = undoing ? (was ? `Undone: ${was.text || ""}` : "") : o && o.note ? o.note : batch.map(f => f.text || "").filter(Boolean).join(" ");   // fixes made together are said together
-      if (rlOn() && o && o.stay && b.note) toast(b.note);   // the Rooms list has no line: the page's change is said
+      b.note = undoing ? was : o && o.note ? o.note : batch.map(f => f.text || "").filter(Boolean).join(" ");   // fixes made together are said together
+      if (rlOn() && b.note) toast(b.note);   // the Rooms list has no line: every change made from it (Undo, Put it here anyway, the Lesson tab's) is said
       ok = true;
       await fxAfter(j);
     } else {
@@ -5345,7 +5372,7 @@ function bdClick(b) {   // true when the click was the board's
   if (d.rlanyway !== undefined) { const k = d.rlanyway, i = k.indexOf("|"); rlAnyway(Number(k.slice(0, i)), k.slice(i + 1)); return true; }
   if (d.rluntick !== undefined) { bd.list.ticked.clear(); rlTickPaint(); return true; }
   if (d.rlteach !== undefined) { rlTeach(d.rlteach); return true; }   // a row's Change: its Lesson tab in the side panel
-  if (d.bdstep !== undefined) { if (bd.drag !== null || bd.wait || bd.mode.kind !== "day") return true; const had = document.activeElement === b; bd.mode = { kind: "day", d: bdStepDay(Number(d.bdstep)), by: bdBy() }; bd.place = null; bdDraw(); if (had) bdRefocus(`[data-bdstep="${d.bdstep}"]`); return true; }   // the button keeps the focus it had (Enter or Space steps again)   // ‹ and ›: the day before or after, wrapping round the cycle
+  if (d.bdstep !== undefined) { if (bd.drag !== null || bd.wait || bd.mode.kind !== "day") return true; const had = document.activeElement === b; bd.mode = { kind: "day", d: bdStepDay(Number(d.bdstep)), by: bdBy() }; bd.place = null; bdDraw(); if (had) bdRefocus(`[data-bdstep="${d.bdstep}"]`); return true; }   // ‹ and ›: the day before or after, wrapping round the cycle; the button keeps the focus it had (Enter or Space steps again)
   if (d.bdcls !== undefined) { bd.mode = { kind: "cycle", cls: d.bdcls, d: bd.mode.d }; bd.place = null; bdDraw(); return true; }   // a row's name: its whole cycle (the second list then names it)
   if (d.bdname !== undefined) { bd.mode = { kind: "cycle", by: bdBy(), name: d.bdname, d: bd.mode.d }; bd.place = null; bdDraw(); return true; }   // a teacher's, room's or TG's whole cycle
   if (d.bdfull !== undefined) { if (bd.drag !== null) return true; bd.full = !bd.full; bdDraw(); return true; }   // Full screen / Exit full screen: the card fills the window (the chosen lesson, the question and the side panel's tab stay); the first line has returned while a drop waits

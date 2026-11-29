@@ -46,7 +46,9 @@ fresh reviewer a task, a fix round where the review asked for one, then a re-rev
 - **A reload with changes waiting asks too** (the browser's own question), besides leaving step 8.
 - **A waiting change whose lesson already has its room leaves quietly** after each board fetch (made by Save, Put it here anyway or
   a colleague); one whose lesson changed in another way is dropped, and the bar says "1 waiting change was dropped: its lesson
-  changed meanwhile." A new upload drops them all without asking.
+  changed meanwhile." A new upload drops them all without asking,
+  and a toast says how many ("The timetable was replaced: 7 waiting room changes were dropped."); a colleague's publish the same
+  ("The timetable was published: …"). (Whole-branch review.)
 - **A request refused whole** (over 500 changes, a room not on step 1) is said in a toast and the last choice is taken back. An old
   draft (a colleague saved meanwhile) fetches the draft and board again, once.
 - **Singular words** where the brief gave only the plural: "1 room change saved. Undo takes it back.", "1 room change is not
@@ -71,6 +73,15 @@ fresh reviewer a task, a fix round where the review asked for one, then a re-rev
 - **"Find a subject"** lost its colon, as the other labels.
 - **The How box starts folded** and remembers Show or Hide in this browser. Someone who had opened it under the old code sees it
   folded once.
+
+- **Whole-branch review** (one fix round): Undo, Put it here anyway and Lift out say their sentence in a toast in the list, and Undo
+  of a batch says "Undone: 21 room changes." (other batches: "Undone: {n} changes.", on the Board's line too); Save waits
+  ("Wait for the last change to finish.") while the board for a newer draft is coming; a single change's judgement asks for the
+  whole list again after its answer; a room cell keeps its own list element as it is repainted, and Set all and the ticked bar's
+  room, chosen with the keys, wait until the keys stop for a second, so typed letters go on jumping; the 500 sentence is now
+  "At most 500 room changes can wait at once. Save the ones waiting first."; tests pin that a room change still meets "Not
+  available" (scope Room) and "Only in venues" (Must and Prefer) and skips the other rules, and the 300-change speed test has
+  both kinds of rule (0.5 s with them).
 
 ## Calls for the lead
 
@@ -103,8 +114,8 @@ the browser pane at 1440 by 900:
   once in 71 ms, Clear of 904 in 47 ms.
 - A room list holds about 46 rooms when opened; it is as wide as the longest room name, so a normal-width row holds two cells a
   line (four in full screen), not the mock-up's four.
-- With All departments and Tick all shown, the ticked bar's room is refused whole: "Send at most 500 room changes at once." (904
-  lessons.)
+- With All departments and Tick all shown, the ticked bar's room is refused whole: "At most 500 room changes can wait at once. Save
+  the ones waiting first." (904 lessons; the sentence was "Send at most 500 room changes at once." until the whole-branch review.)
 
 On the school's real setup and newest timetable (a scratch copy with its own data folder, run through the server's own functions
 and `static/rooms.js` under node, counts and seconds only, never opened in a browser; the copies were deleted afterwards):
@@ -122,7 +133,7 @@ and `static/rooms.js` under node, counts and seconds only, never opened in a bro
   three agree in every department, on which changes are made, refused and the same, and on every refusal's reason. In all,
   357 made and 1637 refused (the lab is busy at most of those times). The setup has 61 rules; 9 of them can read rooms.
 - **Speed**: all departments together are 1994 changes, over the 500 limit, so the page refuses them whole (Tick all shown with
-  All departments says "Send at most 500 room changes at once."). The largest department, 351 changes, is judged in 0.10 to
+  All departments says the 500 sentence). The largest department, 351 changes, is judged in 0.10 to
   0.11 s (three runs); the first 500 of all departments' changes in 0.13 s. Judged one at a time the same 351 take 9 to 11 s.
 - Nothing was written to the scratch draft (0 changes before and after).
 
@@ -188,8 +199,6 @@ The draft was left with 0 changes after every task.
 - A change that is not a list of changes (not a dict, no group, no room) is refused with "This kind of fix is not known." or
   "There is no row of None in that lesson.": one plain sentence would be better.
 - `draft.rooms` looks a made row up in the lessons with `x in lessons` (a scan) after each change; it could note where it found it.
-- The 300-change speed test has no "Only in venues" or Room rule; one should be added to the test. (The real setup has 9 such
-  rules and its largest department still took 0.11 s.)
 - A waiting change keeps "TBC" as sent (the server treats it as no room). A TG whose subject is not in the setup files under "No
   department" though that choice may be absent (subjects always come from the setup).
 - `Board.tgOrder` looks subjects up in a plain object (a subject named "constructor" would sort oddly).
@@ -200,11 +209,9 @@ The draft was left with 0 changes after every task.
   re-pointed during a Save keeps its "tried" mark (wording only); the list's taking-back keeps only the last change when two
   land within 250 ms; the bars are not read out by screen readers as they change; the "were dropped" line stays until the next
   change; saved cells are not flashed green.
-- A single change's judgement takes a new round and so drops a whole-list judgement still out without asking again (add a new
-  judgement at its end); the focus is lost when the ticked bar's room list goes away at 0 lessons.
+- The focus is lost when the ticked bar's room list goes away at 0 lessons.
 - Lifting a lesson out from the list keeps its waiting room change (judged and saved for a lesson not placed); a waiting change is
-  dropped as "its lesson changed meanwhile" after the person changed that room from the Lesson tab; a doubled comment in
-  `app.js`; no automated test for the Change button's choice of lesson.
+  dropped as "its lesson changed meanwhile" after the person changed that room from the Lesson tab; no automated test for the Change button's choice of lesson.
 - The delete question on a band's Lesson page still names the band's first group (it deletes the whole lesson, so acceptable).
 - The board's second list lacks "No class" and the "Not in the setup" teachers and rooms (they open by clicking the row's name);
   holding over ‹ › to a far day takes about 2.5 seconds; the How box folds on each draw when this browser's storage is blocked;

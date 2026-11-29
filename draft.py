@@ -610,7 +610,7 @@ def rooms(changes, stamp=None, save=False):
     with _lock:
         m, rec, fx = _now(); _moved(stamp, rec); spec, days, pool = m["checked_setup"], m["days"], fx["pool"]
         if not isinstance(changes, list) or not changes: raise ValueError(NOTHING_TO_CHANGE)
-        if len(changes) > ROOMS_MAX: raise ValueError(f"Send at most {ROOMS_MAX} room changes at once.")
+        if len(changes) > ROOMS_MAX: raise ValueError(f"At most {ROOMS_MAX} room changes can wait at once. Save the ones waiting first.")
         fl = [_whole(dict(kind="room", id=x.get("id"), group=x.get("group"), room=x.get("room")) if isinstance(x, dict) else x) for x in changes]
         for f in fl:
             rows = [y for y in m["lessons"] + pool if y["id"] == f["id"]]
