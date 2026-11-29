@@ -520,10 +520,10 @@ def home_shows_exactly_the_tiles_of_the_table():
     assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("History", "/history")] and greyed == [], (shown, greyed)
     assert "Exams and events" not in page, "no Exams and events extra: her own exam duties only"
     assert "Your own changes" in page and "Who changed what, and when" not in page
-    assert f"Hello, {TINA}" in page and "Signed in with your code" in page and 'href="/logout"' in page and "Sign out" in page
+    assert f"Hello, {TINA}" in page and "Signed in with your code" not in page and "Sign out" not in page and 'id="topbar"' in page   # that line moved into the bar
     shown, greyed, page = tiles(client(person(ADA, "password")))
     assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exams and events", "/exams"), ("Admin", "/admin"), ("History", "/history")], shown
-    assert greyed == [] and "Signed in with your password" in page
+    assert greyed == [] and "Signed in with your password" not in page and "Change password" not in page
     assert "Who changed what, and when" in page and "Your own changes" not in page
     assert "Until" not in page.split("Exams and events")[1].split("</a>")[0], "the committee's tile has no end date"
     shown, greyed, _ = tiles(client(person(ADA, "code")))           # the committee's code: all but the setup and the admin page

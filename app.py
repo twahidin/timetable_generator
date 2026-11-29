@@ -200,9 +200,14 @@ def startup_log():
     print(f"Timetable app: data in {store.DATA}", file=sys.stderr, flush=True)
     for p in setup_problems(): print(f"WARNING: {p}", file=sys.stderr, flush=True)
 
-def page(title, body):
+def page(title, body, bar=None):
+    """a page of the server's own; bar: (area, page) puts the shared top bar above it (/static/topbar.js draws it)"""
+    css, head = "", ""
+    if bar:
+        css = '\n<link rel="stylesheet" href="/static/topbar.css">'
+        head = f'<header id="topbar" class="tb" data-area="{esc(bar[0])}" data-page="{esc(bar[1])}" data-dark></header><script src="/static/topbar.js"></script>'
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)}</title>
-<link rel="stylesheet" href="/static/login.css"></head><body>{body}</body></html>"""
+<link rel="stylesheet" href="/static/login.css">{css}</head><body>{head}{body}</body></html>"""
 
 # ------------------------------------------------------------------------------------------------ signing in
 CODE_LABEL = "Please enter your personal code to access your timetable."
@@ -265,13 +270,15 @@ def _code_page(msg="", student=False):
 <button type="submit" class="open">Open</button></form>{err}</div>
 <div class="login one other"><a class="btn" href="{"/login" if student and _staff_codes_off() else "/login/password"}">{esc(TO_STAFF if student else TO_USERNAME)}&nbsp;&rarr;</a></div></div>{f'<div class="notes">{warn}</div>' if warn else ""}</main>""")
 
-def _form_page(title, form, msg="", hint="", back=None, tail=None):
+def _form_page(title, form, msg="", hint="", back=None, tail=None, bar=None):
     """a small page with one form; back: its way back (the sign-in page, the student page once staff codes are off);
-    tail: the HTML at its foot (the setup warnings unless given)"""
+    tail: the HTML at its foot (the setup warnings unless given);
+    bar: (area, page) puts the top bar above it and drops the way back (the bar is the way)"""
     if back is None: back = ("/student", TO_STUDENT) if _staff_codes_off() else ("/login", "Sign in with a code")
     err = f"<p class='err'>{esc(msg)}</p>" if msg else ""
-    return page(title, f"""<main class="login"><p class="small"><a class="back" href="{back[0]}">&larr; {esc(back[1])}</a></p>
-<h1>{esc(title)}</h1><p class="muted">{esc(school_name())}</p>{form}{err}{f'<p class="muted small">{esc(hint)}</p>' if hint else ""}{_warnings() if tail is None else tail}</main>""")
+    way = "" if bar else f'<p class="small"><a class="back" href="{back[0]}">&larr; {esc(back[1])}</a></p>'
+    return page(title, f"""<main class="login">{way}
+<h1>{esc(title)}</h1><p class="muted">{esc(school_name())}</p>{form}{err}{f'<p class="muted small">{esc(hint)}</p>' if hint else ""}{_warnings() if tail is None else tail}</main>""", bar)
 
 def _field(name, label, kind="password", auto="off", focus=False):
     t = ' type="password"' if kind == "password" else ' autocapitalize="none" spellcheck="false"'
@@ -562,10 +569,9 @@ def home():
     if len(got) == 1 and not got[0][3] and not since_box: return redirect(got[0][2])
     tiles = "".join(f'<a class="tile{" off" if off else ""}" href="{link}"><b>{esc(title)}</b><span class="muted small">{esc(line)}</span></a>'
                     for title, line, link, off in got)
-    change = ' · <a href="/account/password">Change password</a>' if via() == "password" else ""
     return page("Home", f"""<main class="home"><header class="hello"><h1>Hello, {esc(p["name"])}</h1>
-<p class="muted small">{esc(_HOW.get(via(), "Signed in"))}{change} · <a href="/logout">Sign out</a></p></header>
-{since_box}<nav class="tiles">{tiles}</nav><p class="muted small foot">{esc(school_name())}</p></main>""")
+</header>
+{since_box}<nav class="tiles">{tiles}</nav><p class="muted small foot">{esc(school_name())}</p></main>""", ("home", ""))
 
 # ------------------------------------------------------------------------------------------------ the top bar
 # One answer for the bar every page shows: what this session may open, worked out from TILES and _tiles(p) (the Home
@@ -576,11 +582,11 @@ _BAR_GREYED = {title: link for title, _, link, _ in TILES if title in GREYED}   
 _BAR_KEY = {"/": "committee", "/timetable": "timetable", "/relief": "relief", "/student-codes": "codes", "/staff-reset": "reset",
             "/exams": "exams", "/admin": "admin", "/history": "history"}
 _BAR_MORE = ("codes", "reset")      # the keys that sit under More
-_BAR_TITLES = frozenset({"mr", "ms", "mrs", "mdm", "miss", "dr", "mx"})
+_HONORIFICS = frozenset({"mr", "ms", "mrs", "mdm", "miss", "dr", "mx"})
 
 def _initials(name):
     """the first letters of the first and last words of a name, without a title (Mr Ms Mrs Mdm Miss Dr Mx): "Ms Ada Koh" is AK"""
-    words = [w for w in str(name).split() if w.rstrip(".").lower() not in _BAR_TITLES]
+    words = [w for w in str(name).split() if w.rstrip(".").lower() not in _HONORIFICS]
     if not words: return "?"
     return (words[0][0] + (words[-1][0] if len(words) > 1 else "")).upper()
 
@@ -1627,10 +1633,10 @@ CODES_NO_STUDENT = "That student is not on the published timetable."
 
 def _codes_page(cls=None, shown=None, msg=""):
     """the Student codes page: the classes; a picked class with its students; shown: the one student whose code is open"""
-    back = ("/home", "Back")
-    if not access.personal_codes_on(): return _form_page("Student codes", "", NO_PERSONAL, back=back, tail="")
+    bar = ("codes", "")
+    if not access.personal_codes_on(): return _form_page("Student codes", "", NO_PERSONAL, tail="", bar=bar)
     pub = store.published()
-    if not pub: return _form_page("Student codes", "", CODES_NOT_PUBLISHED, back=back, tail="")
+    if not pub: return _form_page("Student codes", "", CODES_NOT_PUBLISHED, tail="", bar=bar)
     students = pub["model"].get("students") or []
     classes = sorted({str(x.get("cls", "")) for x in students})
     box = ""
@@ -1644,7 +1650,7 @@ def _codes_page(cls=None, shown=None, msg=""):
         if not mine: msg = msg or CODES_EMPTY_CLASS
         rows = "".join(f"""<form class="srow" method="post" action="/student-codes"><span>{esc(x.get("name", ""))}</span><input type="hidden" name="id" value="{esc(x.get("id", ""))}">
 <button type="submit">Show code</button></form>""" for x in mine)
-    return _form_page("Student codes", f"{box}<p class='classes'>{links}</p><div class='students'>{rows}</div>", msg, CODES_HINT, back=back, tail="")
+    return _form_page("Student codes", f"{box}<p class='classes'>{links}</p><div class='students'>{rows}</div>", msg, CODES_HINT, tail="", bar=bar)
 
 @app.get("/student-codes")
 @need("codes.look")
@@ -1684,7 +1690,6 @@ def _resettable(pub, d, me):
             and set(p["depts"]) & mine and rights_table.rights(p, "password") <= have]
 
 def _reset_page(me, shown=None, msg="", status=200):
-    back = ("/home", "Back")
     if shown:
         box = f"""<div class="notes"><p><strong>New temporary password for {esc(shown["name"])}</strong></p>
 <p>Username: <strong>{esc(shown["username"])}</strong></p><p>Temporary password: <strong>{esc(shown["once"])}</strong></p></div>"""
@@ -1693,7 +1698,7 @@ def _reset_page(me, shown=None, msg="", status=200):
     rows = "".join(f"""<form class="srow" method="post" action="/staff-reset"><span>{esc(p["name"])} <span class="muted small">{esc(", ".join(p["depts"]))}</span></span>
 <input type="hidden" name="name" value="{esc(p["name"])}"><button type="submit">Reset</button></form>""" for p in items)
     if not items: msg = msg or RESET_NONE
-    r = Response(_form_page("Reset a password", box + rows, msg, RESET_HINT, back=back, tail=""), status=status, mimetype="text/html")
+    r = Response(_form_page("Reset a password", box + rows, msg, RESET_HINT, tail="", bar=("reset", "")), status=status, mimetype="text/html")
     r.headers["Cache-Control"] = "no-store"
     return r
 
@@ -1704,7 +1709,7 @@ def staff_reset_page():
     except people.Unreadable: return _reset_page_unreadable()
 
 def _reset_page_unreadable():
-    r = Response(_form_page("Reset a password", "", people.UNREADABLE, back=("/home", "Back"), tail=""), status=503, mimetype="text/html")
+    r = Response(_form_page("Reset a password", "", people.UNREADABLE, tail="", bar=("reset", "")), status=503, mimetype="text/html")
     r.headers["Cache-Control"] = "no-store"
     return r
 
