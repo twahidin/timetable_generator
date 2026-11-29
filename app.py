@@ -1080,6 +1080,17 @@ def draft_fixes():
         ts = draft.last_batch_texts(); _draft_entry("fix", (f"{len(ts)} fixes: " if len(ts) != 1 else "1 fix: ") + "; ".join(t or "" for t in ts))
     return r
 
+@app.post("/api/draft/rooms")
+@need("committee")
+def draft_rooms():
+    """the Rooms list: many room changes judged in order, and made as one batch when save is true (see draft.rooms)"""
+    body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
+    save = bool(body.get("save"))
+    r = _checked(lambda: draft.rooms(body.get("changes"), stamp=_stamp_of(body), save=save), sentences=True)
+    if save and _worked(r) and r.get_json().get("made"):
+        ts = draft.last_batch_texts(); _draft_entry("fix", (f"{len(ts)} room changes: " if len(ts) != 1 else "1 room change: ") + "; ".join(t or "" for t in ts))
+    return r
+
 @app.post("/api/draft/preview")
 @need("committee")
 def draft_preview():

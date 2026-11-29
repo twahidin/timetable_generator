@@ -195,6 +195,7 @@ GUARDS = {
     "draft_download": ('committee',),
     "draft_fix": ('committee',),
     "draft_fixes": ('committee',),
+    "draft_rooms": ('committee',),
     "draft_get": ('committee',),
     "draft_renames": ('committee',),
     "draft_grid": ('committee',),

@@ -249,6 +249,14 @@ class Busy:
                 for g2 in gs:
                     if g2 != g: self.share[g][g2] += 1
 
+    def reroom(self, x, was):
+        """x (a row of the lessons this was built from) was in room `was` and has its new room now: moves it in the index of rooms, the rest as it was"""
+        for q in _span(x):
+            for s in () if _no_room(was) else self.rooms(was):
+                rows = self.at.get(("r", s, x["d"], q)); rows is not None and x in rows and rows.remove(x)
+            if not _no_room(x["room"]):
+                for s in self.rooms(x["room"]): self.at["r", s, x["d"], q].append(x)
+
     def rooms(self, room):
         """the single rooms a venue stands for (a combined venue: its rooms; else itself)"""
         return spec_mod.single_rooms(room, self.parts)
@@ -441,6 +449,10 @@ def _bears(m, spec, r, x, depts):
     if rule == "Once a day per group": return True   # it counts every lesson of a group to know how often it may meet
     test = verify.in_scope(m, spec, r); return test is None or test(x)
 
+def _reads_rooms(r):
+    """whether rule row r can change its answer when a lesson only changes room: it names venues, or its scope is a room"""
+    return r.get("rule") == "Only in venues" or r.get("scope") == "Room"
+
 WIDE = ("At most N at once", "Same time across classes")   # rules that compare lessons of different classes and teachers at once
 
 def _ctx(m, ctx=None):
@@ -525,7 +537,7 @@ def judge(m, spec, days, fix, ctx=None, pool=()):
     sk = ("scope", id(spec), kind, fix["id"]) if kind in ("move", "place") else None   # a move or a place changes only where the lesson sits, which no scope reads
     if sk is not None and sk in c["memo"]: keep, near = c["memo"][sk]
     else:
-        keep = tuple(i for i, r in enumerate(rules) if r.get("rule") != "In words" and any(_bears(m, spec, r, x, depts) for x in seen))
+        keep = tuple(i for i, r in enumerate(rules) if r.get("rule") != "In words" and (kind != "room" or _reads_rooms(r)) and any(_bears(m, spec, r, x, depts) for x in seen))
         near = _near(b, old) | _near(b, new)
         for i in keep:
             if rules[i].get("rule") in WIDE and (test := verify.in_scope(m, spec, rules[i])):

@@ -841,4 +841,81 @@ t("staffTime words the box like the teacher's published page", () => {
   assert.strictEqual(Board.staffTime(Object.assign({}, f, { t0: "7.00", t1: "5.30", before: true, after: true })), "(from 7.00 to 5.30)");
 });
 
+t("tgName: a group's code, a class's name and the subject's short", () => {
+  const b = { subjects: { Mathematics: ["MA", 1, ""] } };
+  assert.strictEqual(Board.tgName(b, "G:3-CHEM-1"), "3-CHEM-1");
+  assert.strictEqual(Board.tgName(b, "C:3A:Mathematics"), "3A MA");
+  assert.strictEqual(Board.tgName(b, "C:3A:Drama"), "3A Drama");
+  assert.strictEqual(Board.tgName(b, "C:3A:Art: Design"), "3A Art: Design");
+});
+
+// ---- rows by teaching group ----
+const tgrow = (key, subject, extra) => crow(Object.assign({ key: key, subject: subject }, extra || {}));
+const boardTg = (cards) => Object.assign(board4(cards), { subjects: { Maths: ["MA", 3, "Maths Dept"], Science: ["SC", 5, "Science Dept"], Art: ["ART", 7, ""], Chem: ["CH", 2, "Science Dept"] } });
+
+t("groups, by tg: a group per department in subject order, No department last, a band card in each of its TGs' rows, a TG with no lesson that day absent", () => {
+  const m = tcard(1, 0, 1, ["1A"], [tgrow("C:1A:Maths", "Maths")]), ar = tcard(2, 0, 2, ["1A"], [tgrow("C:1A:Art", "Art")]);
+  const band = tcard(3, 0, 3, ["1A", "1B"], [tgrow("G:1-CH-1", "Chem"), tgrow("G:1-SC-1", "Science", { group: "G2" })], { band: "SB" });
+  const off = tcard(4, 1, 1, ["1B"], [tgrow("C:1B:Maths", "Maths")]);
+  const g = Board.groups(boardTg([ar, band, m, off]), { kind: "day", d: 0, by: "tg" });
+  assert.deepStrictEqual(g.map(x => [x.name, x.rows.map(r => r.name)]),
+    [["Maths Dept", ["C:1A:Maths"]], ["Science Dept", ["G:1-SC-1", "G:1-CH-1"]], ["No department", ["C:1A:Art"]]]);
+  assert.deepStrictEqual(g[0].rows[0].label, "1A MA"); assert.strictEqual(g[1].rows[1].label, "1-CH-1");
+  assert.strictEqual(g[1].rows[0].by, "tg"); assert.strictEqual(g[1].rows[0].key, "G:1-SC-1");
+  assert.strictEqual(g[1].rows[0].cards[0].card, band); assert.strictEqual(g[1].rows[1].cards[0].card, band);
+  assert.strictEqual(g[0].rows[0].codes, "LLLLLL");
+  assert.strictEqual(Board.groups(boardTg([off]), { kind: "day", d: 0, by: "tg" }).length, 0);
+});
+
+t("groups, by tg, cycle: a row per day with only that TG's lessons", () => {
+  const a = tcard(1, 0, 1, ["1A"], [tgrow("C:1A:Maths", "Maths")]), b = tcard(2, 1, 2, ["1A"], [tgrow("C:1A:Maths", "Maths")]), c = tcard(3, 1, 3, ["1B"], [tgrow("C:1B:Maths", "Maths")]);
+  const weeks = [{ name: "Week 1", days: [{ i: 0, label: "Mon" }, { i: 1, label: "Tue" }] }];
+  const g = Board.groups(boardTg([a, b, c]), { kind: "cycle", by: "tg", name: "C:1A:Maths" }, weeks);
+  assert.deepStrictEqual(g[0].rows.map(r => [r.key, r.label, r.cards.map(x => x.card.id)]), [["0", "Mon", [1]], ["1", "Tue", [2]]]);
+  assert.strictEqual(g[0].rows[0].by, "tg"); assert.strictEqual(g[0].rows[0].name, "C:1A:Maths");
+});
+
+t("of, by tg: the rows with that key", () => {
+  const r1 = tgrow("G:1-SC-1", "Science"), r2 = tgrow("G:1-CH-1", "Chem", { group: "G2" });
+  const a = tcard(1, 0, 1, ["1A"], [r1, r2]);
+  assert.deepStrictEqual(Board.of(a, { by: "tg", name: "G:1-CH-1" }), [r2]);
+  assert.deepStrictEqual(Board.of(a, { by: "tg", name: "G:none" }), []);
+});
+
+t("lines, by tg: the subject short, then the classes and the room", () => {
+  const r1 = tgrow("G:1-SC-1", "Science", { room: "LAB1" }), r2 = tgrow("G:1-CH-1", "Chem", { group: "G2", room: "" });
+  const a = tcard(1, 0, 1, ["1A", "1B"], [r1, r2]), b = boardTg([a]);
+  assert.deepStrictEqual(Board.lines(a, b, { by: "tg", name: "G:1-SC-1" }), { title: "SC", lines: ["1A, 1B", "LAB1"], color: 5 });
+  assert.deepStrictEqual(Board.lines(a, b, { by: "tg", name: "G:1-CH-1" }), { title: "CH", lines: ["1A, 1B", "No room"], color: 2 });
+  assert.strictEqual(Board.lines(Object.assign({}, a, { band: "SB" }), b, { by: "tg", name: "G:1-SC-1" }).title, "SC");
+});
+
+t("hand and handText, by tg: null between two tg rows", () => {
+  const a = tcard(1, 0, 1, ["1A"], [tgrow("G:1-SC-1", "Science"), tgrow("G:1-CH-1", "Chem", { group: "G2" })]);
+  const f = { by: "tg", name: "G:1-SC-1" }, to = { by: "tg", name: "G:1-CH-1" };
+  assert.strictEqual(Board.hand(a, f, to, boardTg([a])), null);
+  assert.strictEqual(Board.handText(a, f, to, 1), null);
+  assert.strictEqual(Board.onRow(a, f), true);
+  const te = { by: "teacher", name: "Ms Lim" };
+  assert.strictEqual(Board.hand(a, f, te, boardTg([a])), null); assert.strictEqual(Board.hand(a, te, f, boardTg([a])), null);
+  assert.strictEqual(Board.handText(a, te, f, 1), null);
+});
+
+t("onRow, by tg: only that TG's row, as a class's row; a teacher's or room's row any", () => {
+  const a = tcard(1, 0, 1, ["1A"], [tgrow("G:1-SC-1", "Science"), tgrow("G:1-CH-1", "Chem", { group: "G2" })]), lone = tcard(2, 0, 2, ["1A"], []);
+  const bd = boardTg([a, lone]), tg = k => ({ by: "tg", name: k, cls: "" });
+  assert.deepStrictEqual(["G:1-SC-1", "G:1-CH-1", "C:1A:Maths", ""].map(k => Board.onRow(a, tg(k), bd)), [true, true, false, false]);
+  assert.strictEqual(Board.onRow(lone, tg(""), bd), false);
+  assert.strictEqual(Board.onRow(a, { by: "tg", cls: "" }), false);
+  assert.strictEqual(Board.onRow(a, { by: "teacher", name: "Ms Lim", cls: "" }, bd), true);
+});
+
+t("depts and tgOrder: first-appearance departments, No department last; subject order then name, unknown subject last", () => {
+  const b = boardTg([]);
+  assert.deepStrictEqual(Board.depts(b), ["Maths Dept", "Science Dept", "No department"]);
+  assert.deepStrictEqual(Board.depts({ subjects: { A: ["A", 1, "X"] } }), ["X"]);
+  const l = [{ subject: "Zed", name: "a" }, { subject: "Chem", name: "b" }, { subject: "Maths", name: "z" }, { subject: "Maths", name: "c" }];
+  assert.deepStrictEqual(l.sort(Board.tgOrder(b)).map(x => x.name), ["c", "z", "b", "a"]);
+});
+
 console.log(`${n} cases passed`);

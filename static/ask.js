@@ -17,6 +17,8 @@ var Ask = (function () {
       rows.some(function (r) { if ((r.teachers || []).indexOf(from.name) >= 0) { out.group = r.group; return true; } return false; });
     } else if (from && from.by === "room") {
       rows.some(function (r) { if (r.room === from.name) { out.group = r.group; return true; } return false; });
+    } else if (from && from.by === "tg") {
+      rows.some(function (r) { if (r.key === from.name) { out.group = r.group; return true; } return false; });
     }
     return out;
   }
@@ -24,8 +26,8 @@ var Ask = (function () {
   /* the question a click on a place of the board asks (a class row's name is its cls) */
   function ofPlace(at) { return { kind: "place", by: at.by, name: at.by === "class" ? at.cls : at.name, d: at.d, p: at.p }; }
 
-  /* whether a place of that row can be asked about: a class's, a teacher's or a room's, but not on the "No teacher" or "No room" row (no name), which the server always refuses */
-  function pointable(at) { return !!(at.by === "class" ? at.cls || at.name : at.name); }
+  /* whether a place of that row can be asked about: a class's, a teacher's or a room's, but not on the "No teacher" or "No room" row (no name), which the server always refuses, nor on a teaching group's row */
+  function pointable(at) { return at.by === "tg" ? false : !!(at.by === "class" ? at.cls || at.name : at.name); }
 
   /* whether no card of that row covers period p on day d */
   function empty(board, at) {

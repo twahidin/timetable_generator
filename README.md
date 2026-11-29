@@ -227,8 +227,9 @@ is not on step 3, and a named subject the class has only in groups.
    marks the lesson "Changed by hand"), the setup's rules,
    and the typed rules and choices used that the agent reported. A warning for another school than the saved setup, and
    which configuration the timetable was made from, are shown too. Below the upload, the timetable is shown as a board
-   of one day, the periods across, with a row per class, per teacher or per room (**Rows: Classes, Teachers, Rooms**; a
-   "No teacher" and a "No room" row hold the lessons with none), or of one class's, teacher's or room's whole cycle; a lesson is dragged to another time
+   of one day, the periods across, with a row per class, per teacher, per room or per teaching group (chosen under **Show**: Classes,
+   Teachers, Rooms, Teaching groups; a "No teacher" and a "No room" row hold the lessons with none), or of one class's, teacher's,
+   room's or teaching group's whole cycle; a lesson is dragged to another time
    on its row, or clicked and then a place clicked, and **Undo the last timetable change** (at the end of the counters, or
    Ctrl or Cmd+Z) puts it back. Each place is coloured: green is clean, amber bends a Prefer, red lands with a problem (a
    clash or a broken rule), blue has another lesson there and asks, grey cannot take it (a break, outside the day).
@@ -241,8 +242,8 @@ is not on step 3, and a named subject the class has only in groups.
    on another lesson asks first and lists every collision at that place (a teacher, a class, shared students, a room), at most 8 and then "and n more".
    It offers to swap with the lesson, to put the dropped one beside it (when nothing collides), or **Put it here anyway**, which leaves both lessons
    there and shows the collisions as critical mistakes until fixed. It never pushes the other lesson out: to clear a place, lift that lesson out. A place
-   where the classes are free but a teacher or room collides is still dropped at once, with its first problem said. Held over another
-   day's tab for half a second, a dragged lesson goes to that day. **Lift out** (or Ctrl or Cmd+X) takes a lesson off the
+   where the classes are free but a teacher or room collides is still dropped at once, with its first problem said. Held over the **‹** or
+   **›** beside the day for half a second, a dragged lesson goes to the day before or after (and on, each half second while held). **Lift out** (or Ctrl or Cmd+X) takes a lesson off the
    board: it waits in **Not placed**, a tab of the panel beside the board, until they
    are dragged or pasted (Ctrl or Cmd+V, where the pointer is) back onto their row, deleted, or undone. **Delete this
    lesson** asks first and says why when it should not go (step 5 asks for the lesson, or the rule it breaks); the tray's **Step 5 asks for these** lists the lessons
@@ -292,9 +293,9 @@ is not on step 3, and a named subject the class has only in groups.
    under the upload's notes, **Go to step 9** goes on. Steps 8 and 9 do not show the setup's "Things to fix" column, so the
    timetable has the page's width.
 
-   **Four panels and full screen.** On the one-day board and on a whole cycle, whatever the rows (from Teachers or Rooms rows it opens
-   them on Classes rows), **Four panels** shows three classes at once, each with its whole cycle (every week), and the side panel as the fourth panel. A list at the top of a class
-   panel changes its class or empties it ("No class here"); **All classes** goes back to the one-day board. The classes shown are
+   **Four panels and full screen.** On the one-day board and on a whole cycle, whatever is shown (from Teachers, Rooms or Teaching
+   groups it opens them on Classes), **Viewing mode: Four panels** shows three classes at once, each with its whole cycle (every week), and the side panel as the fourth panel. A list at the top of a class
+   panel changes its class or empties it ("No class here"); **Viewing mode: Single** goes back to the view the panels were opened from. The classes shown are
    remembered in this browser. Pressed with a lesson on the board chosen, the panels always show one of its classes (in an empty
    panel, else in the third panel's place). Each class panel is edited as one class's cycle is (drag, click then click, the drop box, Undo), but
    a lesson goes only on its own class's rows: dropped on another class's panel it is refused ("This lesson is 1A's. It can only
@@ -305,6 +306,42 @@ is not on step 3, and a named subject the class has only in groups.
    fill the browser window and hides the green box and the notes under the board; with the four panels only three lines stay above
    them. **Esc** first closes a question and lets go of the chosen lesson or empty period; pressed with nothing chosen it leaves
    full screen, which is not remembered when step 8 is left.
+
+   **The board's lists.** One line above the board chooses what it shows: **Viewing mode** (Single or Four panels), **Show**
+   (Classes, Teachers, Rooms, Teaching groups), which one (**All classes**, **All teachers**, **All rooms** or **All teaching
+   groups** is the one-day board; under it every class by level, teacher by department, room by kind or teaching group by
+   department, and "No teacher" or "No room" first when a lesson has none; a name shows its whole cycle, as a click on a name at the
+   left does), **Day** with **‹** and **›** to step (only on the one-day board) and **Find a subject**. They are the browser's own
+   lists: typing a few letters jumps in them, and a choice made with the keys is drawn when the keys stop for a second. On the
+   **Teaching groups** rows each teaching group has its own row, grouped and folded by department as the teachers are, and a whole
+   class's lesson is named by class and subject. A lesson moves along its own teaching group's row only ("A lesson moves along its own
+   row here."); it is not handed to another group, and an empty period there asks nothing ("Ask about an empty period on Classes,
+   Teachers or Rooms."). The green **How to change the timetable** box starts folded; **Show** opens it, and this browser remembers
+   the choice.
+
+   **Rooms list.** The switch **Board | Rooms list** beside the timetable's title puts a list of teaching groups in the board's
+   place (the counters and the side panel stay; full screen works in both). **Department** (the first one to start with,
+   **All departments**, or **No department**), **Teacher**, **Day**, **List by** (**TG**, or **Class**: a heading for each class
+   with its teaching groups under it, a band's group under each of its classes), **Find** and **No room only** choose what is
+   shown; the count at the right says how many TGs and lessons. A row has a tick box, the group's name, subject, classes and
+   teachers, then a cell for each lesson in cycle order ("Not placed" last) with its room in a list: **No room**, then step 1's
+   rooms by kind (a room only the timetable names is not offered). A room is chosen for one lesson in its cell, for the whole
+   row with **Set all**, or for every ticked row with the bar at the foot (**{n} TGs ticked, {m} lessons**, **Untick all**);
+   Set all and that bar change only the lessons the filters show (a Day chosen: that day's lessons; No room only: the lessons with
+   no room). A choice is not saved at once: the cell turns blue with the old room struck through, and the bar at the top says
+   **{n} changes waiting** with **Save changes** and **Clear**. The waiting changes are judged as they are chosen; one whose room
+   is taken then turns red with the reason and **Drop this change**. **Save changes** makes all the free ones as one change (one
+   entry under **Changes**, one **Undo** takes them all back) and keeps the red ones waiting, each now with **Put it here anyway**,
+   which puts that one lesson there and marks a clash or a broken rule, as **Yes, use it** on the Lesson tab does. At most 500
+   changes can wait at once. **Undo** (and Ctrl or Cmd+Z) says in a note what it took back ("Undone: 21 room changes."). Waiting
+   changes stay while the filters change and while the Board is shown (the bar says how many are not shown); they are judged again
+   whenever the timetable changes, and a change whose lesson is gone or was given another room meanwhile (by a colleague, or on
+   the Board) is dropped and said. Leaving step 8 by its buttons with changes waiting asks first ("7 room changes are not saved.
+   Leave step 8 and drop them?"); reloading or closing the page asks the browser's own question. A new upload or a publish drops
+   them and says how many ("The timetable was replaced: 7 waiting room changes were dropped."). A row's
+   **Change** opens the **Lesson** tab beside the list for the group's first lesson, to change its teacher for all its lessons
+   at once; that is saved at once, as on the board. Anything that shows one lesson (a counter other than No room, **Show me** on
+   a warning, a card in Not placed) goes to the Board; in the list the **No room** counter turns **No room only** on and off.
 
    **What a lesson is tied to.** In the four panels, with a lesson chosen, the same teacher's lessons get a purple outline, lessons in
    the same room (a combined venue counts with its rooms) a dotted teal one in the other classes' panels, and the rest of those
