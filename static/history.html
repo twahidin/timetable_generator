@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/topbar.css">
 <style>
 .hp{max-width:1100px;margin:0 auto;padding:20px}
 .hp .msg{border-radius:10px;padding:9px 14px;margin:0 0 12px;font-size:13.5px;line-height:1.5;background:var(--warn-bg);color:var(--warn);font-weight:600}
@@ -34,13 +35,10 @@
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="brand"><span class="logo">⇄</span><div><div class="title">History</div><div class="sub">Who changed what, and when.</div></div></div>
-  <div class="top-actions">
-    <a class="ghost filebtn" href="/home">Home</a>
-    <a class="ghost filebtn" href="/logout">Sign out</a>
-  </div>
-</header>
+<header id="topbar" class="tb" data-area="history" data-page=""></header>
+<div class="tb-row">
+  <div class="tb-head"><h1 class="tb-title" id="title">History</h1><p class="tb-sub">Who changed what, and when.</p></div>
+</div>
 <main class="hp">
   <div id="msg" role="status"></div>
   <div id="scope"></div>
@@ -49,6 +47,7 @@
   <div class="more" id="more"></div>
   <p class="muted">The history is kept for two years.</p>
 </main>
+<script src="/static/topbar.js"></script>
 <script src="/static/history.js"></script>
 </body>
 </html>

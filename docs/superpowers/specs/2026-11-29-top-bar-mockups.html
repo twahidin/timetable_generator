@@ -1,0 +1,550 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Top Bar Mockups</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: a single reading column; each option is a browser-window mock of the app itself, clickable. */
+:root{
+  --bg:#f2f5f9; --panel:#ffffff; --fg:#1b2333; --muted:#5b6578; --line:#dbe2ec;
+  --accent:#2563eb; --navy:#1f4e78; --warn:#b42318; --warn-bg:#fdecec; --ok:#067647; --ok-bg:#e5f5ec;
+  --amber:#8a5a00; --amber-bg:#fff4dc;
+  --display:"Space Grotesk",Inter,system-ui,sans-serif; --text:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  /* the app's own look, used only inside the mock windows, which always paint their own sky */
+  --a-ink:#1d2433; --a-muted:#5d6678; --a-line:rgba(30,50,90,.13); --a-navy:#1f4e78; --a-accent:#2563eb;
+  --a-glass:rgba(255,255,255,.74); --a-chip:#eef2f8; --a-tab:#3c4659;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#10151d; --panel:#171e29; --fg:#e5e9f1; --muted:#9aa3b5; --line:#2a3344;
+  --accent:#78a2ff; --navy:#9cc0ea; --warn:#ff8f85; --warn-bg:#3a1e1e; --ok:#6fd5a0; --ok-bg:#16301f;
+  --amber:#f3c46b; --amber-bg:#33280f; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#10151d; --panel:#171e29; --fg:#e5e9f1; --muted:#9aa3b5; --line:#2a3344;
+  --accent:#78a2ff; --navy:#9cc0ea; --warn:#ff8f85; --warn-bg:#3a1e1e; --ok:#6fd5a0; --ok-bg:#16301f;
+  --amber:#f3c46b; --amber-bg:#33280f; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--text);font-size:15px;line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 72px}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:56px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;letter-spacing:-.01em}
+h1{font-size:clamp(26px,4vw,34px);line-height:1.15}
+h2{font-size:22px;line-height:1.25}
+h3{font-size:16px}
+p{margin:0}
+.lead{color:var(--muted);max-width:66ch}
+.stack{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.rec{display:inline-block;font-family:var(--text);font-size:12px;font-weight:600;letter-spacing:.02em;background:var(--ok-bg);color:var(--ok);border-radius:999px;padding:2px 10px;vertical-align:middle;margin-left:8px}
+.note{font-size:13.5px;color:var(--muted)}
+code{font-size:.9em;background:var(--line);border-radius:4px;padding:0 5px}
+
+/* today table */
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table.today{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+.today th{text-align:left;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:10px 14px;border-bottom:1px solid var(--line)}
+.today td{padding:9px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+.today tr:last-child td{border-bottom:0}
+.today td:first-child{font-weight:600;white-space:nowrap}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.pill.no{background:var(--warn-bg);color:var(--warn)}
+.pill.yes{background:var(--ok-bg);color:var(--ok)}
+.pill.odd{background:var(--amber-bg);color:var(--amber)}
+.odds{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.odds div{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel);font-size:14px}
+.odds b{display:block;margin-bottom:2px}
+
+/* controls */
+.controls{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
+.seg{display:inline-flex;flex-wrap:wrap;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px}
+.seg button{border:0;background:transparent;color:var(--fg);font:inherit;font-size:14px;padding:6px 12px;border-radius:9px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--navy);color:var(--bg);font-weight:600}
+.seg button:focus-visible,.app button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ctl-label{font-size:12.5px;color:var(--muted);font-weight:600;margin-right:6px}
+
+/* browser window frame */
+.scroller{overflow-x:auto;padding-bottom:4px}
+.win{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--panel);box-shadow:0 10px 30px rgba(15,30,60,.10)}
+.win.computer{min-width:980px}
+.win.phone{width:380px;max-width:100%;margin:0 auto;border-radius:26px}
+.chrome{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.dots{display:flex;gap:6px}.dots i{width:10px;height:10px;border-radius:50%;background:var(--line);display:block}
+.addr{flex:1;max-width:420px;margin:0 auto;font-size:12px;color:var(--muted);background:var(--bg);border-radius:7px;padding:3px 10px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.addr b{color:var(--fg);font-weight:600}
+
+/* ---- the app itself ---- */
+.app{position:relative;font-family:Inter,system-ui,sans-serif;font-size:13px;line-height:1.45;color:var(--a-ink);
+  background:radial-gradient(ellipse 260px 140px at 92% 104%,rgba(255,255,255,.85),transparent 70%),
+             radial-gradient(ellipse 200px 90px at 30% -6%,rgba(255,255,255,.7),transparent 70%),
+             linear-gradient(180deg,#9cc4e2 0%,#b8d4ea 50%,#d3e2ee 100%);min-height:430px}
+.app button{font:inherit;color:inherit}
+.bar{display:flex;align-items:center;gap:14px;padding:8px 14px;background:rgba(255,255,255,.80);border-bottom:1px solid var(--a-line);position:relative;z-index:4}
+.brandA{display:flex;align-items:center;gap:8px;border:0;background:none;padding:0;cursor:pointer;font-weight:700;font-size:14px;white-space:nowrap}
+.brandA small{font-weight:500;color:var(--a-muted);font-size:13px}
+.lg{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:#fff;font-size:15px;background:linear-gradient(135deg,#3b7bf6,#1f4e78);box-shadow:0 3px 8px rgba(37,99,235,.28);flex:none}
+.areas{display:flex;gap:2px;flex:1;min-width:0;align-items:center}
+.tab{border:0;background:transparent;padding:7px 11px;border-radius:9px;color:var(--a-tab);font-weight:500;cursor:pointer;white-space:nowrap}
+.tab:hover{background:rgba(255,255,255,.85)}
+.tab.on{background:#fff;color:var(--a-navy);font-weight:650;box-shadow:0 1px 2px rgba(20,40,80,.10),inset 0 -2px 0 var(--a-accent)}
+.rel{position:relative;display:inline-flex}
+.me{display:flex;gap:8px;align-items:center;flex:none}
+.mechip{display:flex;align-items:center;gap:7px;border:1px solid var(--a-line);background:rgba(255,255,255,.7);border-radius:999px;padding:3px 10px 3px 3px;cursor:pointer;white-space:nowrap}
+.av{width:24px;height:24px;border-radius:50%;background:var(--a-navy);color:#fff;font-size:10.5px;font-weight:700;display:grid;place-items:center}
+.btnA{border:1px solid var(--a-line);background:rgba(255,255,255,.7);border-radius:9px;padding:6px 11px;cursor:pointer;white-space:nowrap}
+.btnA:hover{background:#fff}
+.btnA.primary{background:linear-gradient(180deg,#3b7bf6,#2563eb);color:#fff;border-color:#2563eb}
+.btnA.small{padding:3px 9px;font-size:12px}
+.btnA.danger{color:#b42318}
+.dd{position:absolute;top:calc(100% + 6px);right:0;background:#fff;border:1px solid var(--a-line);border-radius:12px;box-shadow:0 14px 32px rgba(20,40,80,.20);padding:6px;min-width:210px;z-index:9;text-align:left}
+.dd.left{left:0;right:auto}
+.dd button{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 10px;border-radius:8px;cursor:pointer}
+.dd button:hover{background:var(--a-chip)}
+.dd button.on{background:var(--a-chip);color:var(--a-navy);font-weight:650}
+.dd .lbl{font-size:11.5px;color:var(--a-muted);padding:6px 10px 4px}
+.dd hr{border:0;border-top:1px solid var(--a-line);margin:5px 4px}
+.dd .who{padding:6px 10px 8px}
+.dd .who b{display:block}
+
+.prow{display:flex;align-items:center;gap:10px 16px;padding:16px 20px 8px;flex-wrap:wrap}
+.pt{font-size:19px;font-weight:700;letter-spacing:-.01em}
+.ps{font-size:12.5px;color:var(--a-muted)}
+.subs{display:inline-flex;background:rgba(255,255,255,.55);border:1px solid var(--a-line);border-radius:10px;padding:3px;gap:2px}
+.subs button{border:0;background:transparent;padding:5px 11px;border-radius:7px;cursor:pointer;color:var(--a-tab);white-space:nowrap}
+.subs button.on{background:var(--a-navy);color:#fff;font-weight:600}
+.pacts{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.badgeA{background:var(--a-chip);color:var(--a-navy);border-radius:999px;padding:3px 10px;font-weight:600;font-size:12px;white-space:nowrap}
+.saved{color:var(--a-muted);font-size:12px}
+.probs{background:#fdecec;color:#b42318;border-radius:999px;padding:3px 10px;font-weight:600;font-size:12px}
+.search{border:1px solid var(--a-line);background:#fffdf3;border-radius:9px;padding:6px 10px;color:var(--a-muted);min-width:230px}
+.pbody{padding:6px 20px 24px;display:flex;flex-direction:column;gap:12px}
+.gc{background:var(--a-glass);border:1px solid rgba(255,255,255,.85);border-radius:14px;padding:14px 16px;box-shadow:0 6px 18px rgba(30,60,100,.08)}
+.gc h4{margin:0 0 4px;font-size:14.5px}
+.mut{color:var(--a-muted)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pills button{border:1px solid var(--a-line);background:rgba(255,255,255,.65);border-radius:999px;padding:5px 12px;cursor:pointer;white-space:nowrap}
+.pills button.on{background:linear-gradient(180deg,#3b7bf6,#2563eb);color:#fff;border-color:#2563eb;font-weight:600}
+.split{display:grid;grid-template-columns:180px 1fr;gap:14px;align-items:start}
+.steps{background:var(--a-glass);border-radius:14px;padding:8px;display:flex;flex-direction:column;gap:2px}
+.steps span{display:flex;justify-content:space-between;padding:6px 9px;border-radius:8px;color:var(--a-tab)}
+.steps span i{font-style:normal;color:var(--a-muted);font-variant-numeric:tabular-nums}
+.steps span.on{background:#fff;color:var(--a-accent);font-weight:650;box-shadow:inset 2px 0 0 var(--a-accent)}
+.drop{flex:1;min-width:200px;border:1.5px dashed rgba(30,50,90,.25);border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.4)}
+.num{width:22px;height:22px;border-radius:50%;background:var(--a-accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:11px;flex:none}
+.ttabs{display:flex;gap:16px;border-bottom:1px solid var(--a-line);padding:0 2px;flex-wrap:wrap}
+.ttabs span{padding:6px 0;color:var(--a-tab);white-space:nowrap}
+.ttabs span i{font-style:normal;color:var(--a-muted);font-size:11.5px;margin-left:3px}
+.ttabs span.on{color:var(--a-ink);font-weight:650;box-shadow:inset 0 -2px 0 var(--a-navy)}
+.grid{display:grid;grid-template-columns:44px repeat(5,1fr);gap:4px;font-size:11.5px}
+.grid .d{color:var(--a-muted);font-weight:600;padding-top:6px}
+.grid .c{border-radius:7px;padding:5px 7px;border:1px solid rgba(0,0,0,.06);min-height:40px}
+.grid .c b{display:block;font-size:11.5px}
+.c.e{background:#dbe8fb}.c.m{background:#dff3e2}.c.r{background:repeating-linear-gradient(135deg,rgba(255,255,255,.5) 0 6px,rgba(255,255,255,.25) 6px 12px);color:var(--a-muted);text-align:center}.c.u{background:#ece3f8}.c.s{background:#fbe0e6}.c.h{background:#fdf0c9}
+.tbl{width:100%;border-collapse:collapse;background:rgba(255,255,255,.8);border-radius:12px;overflow:hidden}
+.tbl th{text-align:left;font-size:11.5px;color:var(--a-muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--a-line);background:rgba(240,243,248,.9)}
+.tbl td{padding:7px 10px;border-bottom:1px solid var(--a-line)}
+.tbl tr:last-child td{border-bottom:0}
+.chipA{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:600}
+.chipA.t{background:#e4f4ea;color:#067647}.chipA.h{background:#e6eefb;color:#1f4e78}
+.st-on{color:#067647;font-weight:600}.st-warn{color:#8a5a00;font-weight:600}
+.atabs{display:flex;gap:6px;flex-wrap:wrap}
+.atabs button{border:1px solid transparent;background:transparent;border-radius:10px;padding:6px 13px;cursor:pointer;color:var(--a-tab)}
+.atabs button.on{background:#fff;border-color:var(--a-navy);color:var(--a-ink);font-weight:650}
+.atabs button.new{position:relative}
+.atabs .fresh{position:absolute;top:-8px;right:-6px;background:#ffe08a;color:#6b4a00;font-size:9.5px;font-weight:700;border-radius:999px;padding:0 6px;letter-spacing:.03em}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filters span{border:1px solid var(--a-line);background:#fffdf3;border-radius:8px;padding:5px 9px;color:var(--a-muted)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.tiles button{text-align:left;border:1px solid rgba(255,255,255,.85);background:var(--a-glass);border-radius:14px;padding:12px 14px;cursor:pointer;box-shadow:0 4px 12px rgba(30,60,100,.07)}
+.tiles button:hover{background:#fff}
+.tiles b{display:block;font-size:13.5px}
+.tiles span{font-size:12px;color:var(--a-muted)}
+.amber{background:#fff4dc;color:#7a4b00;border-radius:10px;padding:9px 12px;font-size:12.5px}
+.entry{display:grid;grid-template-columns:70px 110px 1fr;gap:10px;align-items:start}
+.where{display:inline-block;background:var(--a-chip);color:var(--a-navy);border-radius:6px;padding:0 7px;font-size:11.5px;font-weight:600;margin-right:6px}
+.hint{font-size:12px;color:var(--a-muted);text-align:center;padding:2px 0 0}
+
+/* phone */
+.phone .app{min-height:640px}
+.phone .bar{gap:10px;padding:10px 12px}
+.phone .areaName{font-weight:700;font-size:15px;flex:1}
+.phone .prow{flex-direction:column;align-items:stretch;padding:14px 14px 6px}
+.phone .subs{overflow-x:auto;max-width:100%}
+.phone .pacts{margin-left:0}
+.phone .search{min-width:0;flex:1}
+.phone .pbody{padding:6px 14px 20px}
+.phone .split{grid-template-columns:1fr}
+.phone .steps{display:none}
+.phone .grid{grid-template-columns:38px repeat(2,1fr)}
+.phone .grid .x3{display:none}
+.phone .tbl .hidePh{display:none}
+.phone .entry{grid-template-columns:1fr}
+.sheet{position:absolute;left:8px;right:8px;top:54px;background:#fff;border-radius:16px;box-shadow:0 18px 40px rgba(20,40,80,.25);padding:8px;z-index:9}
+.sheet button{display:flex;justify-content:space-between;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:10px;font-size:14px;cursor:pointer}
+.sheet button.on{background:var(--a-chip);color:var(--a-navy);font-weight:650}
+.sheet .lbl{font-size:11.5px;color:var(--a-muted);padding:8px 12px 2px}
+.sheet hr{border:0;border-top:1px solid var(--a-line);margin:6px 6px}
+
+/* option B */
+.bbar{display:flex;align-items:center;gap:10px;padding:8px 14px;background:rgba(255,255,255,.80);border-bottom:1px solid var(--a-line)}
+.homeB{display:flex;align-items:center;gap:6px;border:1px solid var(--a-line);background:#fff;border-radius:9px;padding:5px 11px 5px 7px;font-weight:600;cursor:default}
+.trail{display:flex;gap:6px;align-items:center;color:var(--a-muted);flex:1;white-space:nowrap}
+.trail a{color:var(--a-accent);text-decoration:none}
+.trail b{color:var(--a-ink)}
+.minis{display:flex;flex-direction:column;gap:16px}
+.mini .app{min-height:0}
+.mini .pbody{padding:4px 20px 16px}
+
+/* before / after strip */
+.ba{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.ba .app{min-height:0;padding:14px 16px;border-radius:12px}
+.ba .cap{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.words{border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow-x:auto}
+.words table{border-collapse:collapse;width:100%;min-width:560px;font-size:14px}
+.words td,.words th{padding:9px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.words th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+.words tr:last-child td{border-bottom:0}
+.words s{color:var(--muted)}
+ol.calls{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;max-width:72ch}
+ul.mine{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;max-width:72ch;color:var(--muted);font-size:14.5px}
+ul.mine b{color:var(--fg);font-weight:600}
+.pros{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.pros div{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:12px 14px;font-size:14px}
+.pros h3{margin-bottom:4px;font-size:14px}
+@media (prefers-reduced-motion:no-preference){.tab,.subs button,.seg button{transition:background .15s,color .15s}}
+</style>
+
+<div class="wrap">
+
+<header class="stack">
+  <div class="eyebrow">CTSS timetable app · navigation</div>
+  <h1>One top bar, the same on every page</h1>
+  <p class="lead">Each page today builds its own row of buttons, so Home is there on some pages and missing on others. These mockups show a bar that never changes place or order, and the Admin page with <b>Ways in</b> renamed to <b>Settings</b>. The names and numbers in the mockups are made up.</p>
+</header>
+
+<section class="stack" aria-labelledby="h-today">
+  <h2 id="h-today">What the pages have today</h2>
+  <div class="tw"><table class="today">
+    <thead><tr><th>Page</th><th>Way back to Home</th><th>Its other buttons</th></tr></thead>
+    <tbody>
+      <tr><td>Home</td><td><span class="pill yes">is Home</span></td><td>Change password and Sign out, as links in the greeting</td></tr>
+      <tr><td>Committee page</td><td><span class="pill odd">Home, only when signed in by name</span></td><td>Published timetable, Relief settings, Exams, History, Admin, Sign out</td></tr>
+      <tr><td>Published timetable</td><td><span class="pill odd">"Committee page" for you, "Home" for others</span></td><td>Excel (all), PDFs (zip), Sign out</td></tr>
+      <tr><td>Relief</td><td><span class="pill no">none</span></td><td>Your timetable, Relief settings, Sign out</td></tr>
+      <tr><td>Relief settings</td><td><span class="pill no">none</span></td><td>Committee page and Published timetable, or Relief and Your timetable, Sign out</td></tr>
+      <tr><td>Exams</td><td><span class="pill no">none</span></td><td>Exams (the same page), Exam settings, Sign out</td></tr>
+      <tr><td>Exam settings</td><td><span class="pill no">none</span></td><td>Exams, Sign out</td></tr>
+      <tr><td>Plan with AI</td><td><span class="pill no">none</span></td><td>Exams, Sign out</td></tr>
+      <tr><td>Admin</td><td><span class="pill yes">Home</span></td><td>Sign out</td></tr>
+      <tr><td>History</td><td><span class="pill yes">Home</span></td><td>Sign out</td></tr>
+      <tr><td>Compare versions</td><td><span class="pill yes">Home</span></td><td>Sign out</td></tr>
+      <tr><td>Student codes, Reset a password</td><td><span class="pill odd">"← Back" link in the card</span></td><td>No top bar at all</td></tr>
+    </tbody>
+  </table></div>
+  <div class="odds">
+    <div><b>Same icon everywhere</b>Exams, Admin and History all wear the relief arrows ⇄.</div>
+    <div><b>Two names for one page</b>The button says Admin; the page says People and access.</div>
+    <div><b>Your name shows once</b>Only the committee page says who is signed in.</div>
+  </div>
+</section>
+
+<section class="stack" aria-labelledby="h-a">
+  <h2 id="h-a">Option A · One bar with your areas <span class="rec">Recommended</span></h2>
+  <p class="lead">The bar is your Home page in a strip: the same areas, in the same order, on every page. The area you are in is lit. Pages that belong to an area, such as Exam settings, sit in a small switch under the page title, never in the bar. Click the bar, the tiles and the switches to move around.</p>
+  <div class="controls" role="group" aria-label="Mockup controls">
+    <div><span class="ctl-label">Signed in as</span><span class="seg" id="roleSeg">
+      <button type="button" data-role="lead" aria-pressed="true">Committee lead</button>
+      <button type="button" data-role="hod" aria-pressed="false">Head of department</button>
+      <button type="button" data-role="teacher" aria-pressed="false">Teacher</button>
+      <button type="button" data-role="student" aria-pressed="false">Student</button>
+    </span></div>
+    <div><span class="ctl-label">Screen</span><span class="seg" id="widthSeg">
+      <button type="button" data-width="computer" aria-pressed="true">Computer</button>
+      <button type="button" data-width="phone" aria-pressed="false">Phone</button>
+    </span></div>
+  </div>
+  <div class="scroller"><div id="mockA"></div></div>
+  <p class="hint" id="hintA">Try: Exams, then Exam settings in the switch, then Admin and its Settings tab.</p>
+  <div class="pros">
+    <div><h3>Why A</h3>Home is always the first tab. You can go from any page to any other in one click, and a teacher sees only the areas they can open.</div>
+    <div><h3>What it costs</h3>Every page gets the same new header. The published timetable keeps its own search and download row under the bar.</div>
+    <div><h3>On a phone</h3>The bar folds into one Menu button that lists the same areas, so nothing is lost on a small screen.</div>
+  </div>
+</section>
+
+<section class="stack" aria-labelledby="h-b">
+  <h2 id="h-b">Option B · Home and a trail</h2>
+  <p class="lead">A smaller change: every page starts with the same Home button and a trail showing where you are. Each page keeps its own buttons on the right. Moving from Exams to Relief means going back through Home.</p>
+  <div class="minis" id="mockB"></div>
+  <div class="pros">
+    <div><h3>Why B</h3>It is the smallest change: Home is always in the same place, and the trail shows where you are.</div>
+    <div><h3>Why not B</h3>The bar does not show what else you can open, and each page's own buttons still differ from page to page.</div>
+  </div>
+  <p class="note">I left out a menu down the left side: the committee page and the published timetable already use the left side for the steps and the lists.</p>
+</section>
+
+<section class="stack" aria-labelledby="h-set">
+  <h2 id="h-set">Ways in becomes Settings</h2>
+  <p class="lead">The Admin page's third tab is renamed, with the few lines that still say "ways in". What the tab does is the same. The History tab leaves the Admin page, because History has its own place in the bar in option A.</p>
+  <div class="ba">
+    <div><div class="cap">Now</div><div class="app"><div class="atabs"><button type="button" class="on">Staff (99)</button><button type="button">Students (0)</button><button type="button">Ways in</button><button type="button">History</button></div></div></div>
+    <div><div class="cap">After</div><div class="app"><div class="atabs"><button type="button" class="on">Staff (99)</button><button type="button">Students (0)</button><button type="button" class="new">Settings<span class="fresh">NEW NAME</span></button></div></div></div>
+  </div>
+  <div class="words"><table>
+    <thead><tr><th>Where</th><th>Now</th><th>After</th></tr></thead>
+    <tbody>
+      <tr><td>Admin tab</td><td><s>Ways in</s></td><td>Settings</td></tr>
+      <tr><td>Admin page subtitle</td><td><s>Who can do what, and the ways in.</s></td><td>Who can do what, and how they sign in.</td></tr>
+      <tr><td>Admin tile on Home</td><td><s>Staff, students and the ways in</s></td><td>Staff, students and sign-in settings</td></tr>
+      <tr><td>First column of the Settings table</td><td><s>Way in</s></td><td>Way to sign in</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="stack" aria-labelledby="h-calls">
+  <h2 id="h-calls">What I need from you</h2>
+  <ol class="calls">
+    <li><b>Option A or option B.</b> I recommend A.</li>
+    <li><b>The short names in the bar:</b> Home, Committee, Timetable, Relief, Exams, Admin, History. Teachers see "Exam duties" in place of Exams. Do these read right to your staff?</li>
+  </ol>
+  <h3>Calls I made, which you can change</h3>
+  <ul class="mine">
+    <li><b>Student codes and Reset a password</b> sit under More, because staff use them now and then.</li>
+    <li><b>Plan with AI</b> sits under Exams, beside Exam settings. <b>Relief settings</b> sits under Relief.</li>
+    <li><b>Sign out</b> stays a visible button. Your name opens a small menu with your committees and Change password.</li>
+    <li><b>One logo</b> on every page, which also takes you Home.</li>
+    <li><b>The published timetable</b> opens in the same tab, like every other area. Today the committee page opens it in a new one.</li>
+    <li><b>A student or a shared code</b> has no Home page, so their bar shows only the timetable and Sign out.</li>
+  </ul>
+</section>
+
+</div>
+
+<script>
+(function(){
+  const ROLES = {
+    lead:    {who:"Ms Tan", ini:"MT", groups:"SH · Timetable committee, Relief team, Admin", via:"Signed in with your password",
+              areas:["home","committee","timetable","relief","exams","admin","history"], more:["codes","reset"], reliefSubs:true, examsFull:true, hist:"all", tt:"committee"},
+    hod:     {who:"Mr Koh", ini:"MK", groups:"HOD · Science", via:"Signed in with your password",
+              areas:["home","committee","timetable","relief","exams","history"], more:["codes","reset"], reliefSubs:false, examsFull:false, hist:"dept", tt:"teacher"},
+    teacher: {who:"Ms Ong", ini:"MO", groups:"Teacher · Mathematics", via:"Signed in with your password",
+              areas:["home","timetable","relief","exams","history"], more:["codes"], reliefSubs:false, examsFull:false, hist:"own", tt:"teacher"},
+    student: {who:"Student", ini:"S", groups:"Signed in with a student code", via:"",
+              areas:["timetable"], more:[], reliefSubs:false, examsFull:false, hist:"own", tt:"student", noHome:true}
+  };
+  const PATH = {home:"/home", committee:"/", timetable:"/timetable", relief:"/relief", rsettings:"/relief/settings", exams:"/exams", duties:"/exams",
+                plan:"/plan", esettings:"/exams/settings", admin:"/admin", history:"/history", codes:"/student-codes", reset:"/staff-reset"};
+  const MORE = {codes:"Student codes", reset:"Reset a password"};
+  const S = {role:"lead", area:"home", view:"home", atab:"staff", width:"computer", more:false, me:false, menu:false};
+  const R = () => ROLES[S.role];
+
+  function areaLabel(a){
+    const r = R();
+    return {home:"Home", committee:"Committee", timetable: r.tt === "student" ? "Your timetable" : "Timetable", relief:"Relief",
+            exams: r.examsFull ? "Exams" : "Exam duties", admin:"Admin", history:"History", codes:"Student codes", reset:"Reset a password"}[a];
+  }
+  function subsOf(a){
+    const r = R();
+    if (a === "relief" && r.reliefSubs) return [["relief","Relief"],["rsettings","Relief settings"]];
+    if (a === "exams" && r.examsFull) return [["exams","Exams and events"],["plan","Plan with AI"],["esettings","Exam settings"]];
+    return [];
+  }
+  function firstView(a){
+    const s = subsOf(a); if (s.length) return s[0][0];
+    if (a === "exams" && !R().examsFull) return "duties";
+    return a;
+  }
+  function go(a, v){ S.area = a; S.view = v || firstView(a); S.more = S.me = S.menu = false; if (a === "admin" && !v) S.atab = "staff"; render(); }
+
+  const SUBTITLE = {
+    home: () => "", committee: () => "Build the setup step by step, download it, then publish the finished timetable.",
+    timetable: () => R().tt === "student" ? "2027 Semester 1" : "CTSS · 2027 Semester 1 · generated 29 Nov 2026",
+    relief: () => "Ask for relief, plan relief and see the reliefs you cover.", rsettings: () => "The rules for choosing relief teachers.",
+    exams: () => "Exam and test schedules, seating and invigilation.", duties: () => "Your duties, your events and the lessons that don't happen.",
+    plan: () => "Plan an exam or a common test by talking it through.", esettings: () => "Exam rooms and seats, the exams committee, invigilation rules.",
+    admin: () => "People and access: who can do what, and how they sign in.",
+    history: () => ({all:"Who changed what, and when.", dept:"Your departments' changes.", own:"Your own changes."})[R().hist],
+    codes: () => "Look up a student's forgotten code. Each look-up is recorded.", reset: () => "A new temporary password for staff in your department."
+  };
+  function title(){ return S.area === "home" ? "Hello, " + R().who : areaLabel(S.area); }
+
+  function actions(){
+    const r = R();
+    switch (S.view){
+      case "committee": return `<span class="badgeA">Secondary · CTSS</span><button type="button" class="btnA" disabled>↶ Undo</button><button type="button" class="btnA" disabled>↷ Redo</button><span class="saved">Saved</span>`;
+      case "timetable":
+        if (r.tt === "student") return `<span class="search">Search a class or subject</span><button type="button" class="btnA">Download PDF</button>`;
+        return `<span class="search">Search a class, teacher, room, student…</span>${r.tt === "committee" ? `<span class="probs">15 problems</span><button type="button" class="btnA">Excel (all)</button><button type="button" class="btnA">PDFs (zip)</button>` : `<button type="button" class="btnA">Class PDFs</button>`}<button type="button" class="btnA">◐</button>`;
+      case "exams": return `<button type="button" class="btnA primary">+ New exam or test</button><button type="button" class="btnA">+ New event</button>`;
+      case "history": return S.width === "phone" ? "" : `<button type="button" class="btnA">Download (Excel)</button>`;
+      case "home": return R().via ? `<span class="saved">${R().via} · <u>Change password</u></span>` : "";
+      default: return "";
+    }
+  }
+
+  function tilesHTML(){
+    const r = R(), out = [];
+    const T = {committee:["Committee page","Set up, check and publish the timetable"], timetable:["Timetables","Classes, teachers, rooms, Who's free"],
+      relief:["Relief","Ask for relief, your reliefs"], exams: r.examsFull ? ["Exams and events","Schedules, seating and invigilation"] : ["My exam and event duties","Your duties and your events"],
+      admin:["Admin","Staff, students and sign-in settings"], history:["History", ({all:"Who changed what, and when", dept:"Your departments' changes", own:"Your own changes"})[r.hist]],
+      codes:["Student codes","Look up a student's forgotten code"], reset:["Reset a password","A new temporary password for staff in your department"]};
+    r.areas.filter(a => a !== "home").forEach(a => { out.push(`<button type="button" data-go="${a}"><b>${T[a][0]}</b><span>${T[a][1]}</span></button>`);
+      if (a === "exams" && r.examsFull) out.push(`<button type="button" data-go="exams" data-v="plan"><b>Plan with AI</b><span>Plan an exam or a common test by talking it through</span></button>`); });
+    r.more.forEach(a => out.push(`<button type="button" data-go="${a}"><b>${T[a][0]}</b><span>${T[a][1]}</span></button>`));
+    return `<div class="tiles">${out.join("")}</div>`;
+  }
+
+  function weekGrid(){
+    const rows = [["Mon",[["e","English","G1 · G2 · G3"],["m","Mathematics","G1 · G2 · G3"],["r","Recess",""],["u","Music","Music Room"],["h","Humanities","Geog · Hist"]]],
+                  ["Tue",[["s","Science","Lab 2"],["m","Mathematics","G1 · G2 · G3"],["r","Recess",""],["e","PE","Hall"],["u","Music","Music Room"]]]];
+    const head = `<span></span>${["8.00","9.00","10.00","10.40","11.40"].map((t,i)=>`<span class="d ${i>1?"x3":""}">${t}</span>`).join("")}`;
+    return `<div class="grid">${head}${rows.map(([d,cs]) => `<span class="d">${d}</span>` + cs.map(([k,a,b],i) => `<span class="c ${k} ${i>1?"x3":""}"><b>${a}</b>${b}</span>`).join("")).join("")}</div>`;
+  }
+
+  function body(){
+    const r = R();
+    switch (S.view){
+      case "home": return tilesHTML();
+      case "committee": return `<div class="split"><div class="steps">${[["Start",""],["School & day",""],["1 Venues","79"],["2 Classes","32"],["3 Subjects","68"],["4 Teachers","98"],["5 Deployment","598"],["6 Configuration","64"],["7 Download",""],["8 Upload and edit",""],["9 Publish",""],["Students","0"]].map(([a,n])=>`<span class="${a.startsWith("8 ")?"on":""}">${a}<i>${n}</i></span>`).join("")}</div>
+        <div class="stack"><div class="gc"><h4>Step 8 · Upload and edit</h4><p class="mut">Bring back the timetable the AI agent made and check it. Change it here until it is right, then publish it on step 9.</p></div>
+        <div class="gc"><div class="row" style="justify-content:space-between"><h4>Upload a timetable</h4><span class="row"><button type="button" class="btnA">Re-fit to the setup</button><button type="button" class="btnA">Versions (10)</button></span></div>
+        <div class="row" style="margin-top:8px"><div class="drop"><span class="num">1</span><div><b>Timetable file</b><div class="mut">.sqlite or .xlsx</div></div></div><div class="drop"><span class="num">2</span><div><b>Its setup workbook</b><div class="mut">.xlsx · only with a timetable workbook</div></div></div></div></div></div></div>`;
+      case "timetable": {
+        const tabs = r.tt === "student" ? [["Classes",""],["Students",""],["Exams and events",""]] : r.tt === "committee"
+          ? [["Classes","32"],["Teachers","94"],["Rooms","66"],["Students","0"],["Lessons","1016"],["Who's free",""],["Exams and events",""],["Checks",""]]
+          : [["Classes","32"],["Teachers","94"],["Rooms","66"],["Students","0"],["Lessons","1016"],["Who's free",""],["Exams and events",""]];
+        return `<div class="ttabs">${tabs.map(([t,n],i)=>`<span class="${i===0?"on":""}">${t}${n?`<i>${n}</i>`:""}</span>`).join("")}</div>
+          <div class="gc"><div class="row"><span class="badgeA" style="background:#1d2433;color:#fff">CLASS</span><h4 style="margin:0">Class 1A1</h4><span class="mut">Sec 1 · home room B1-1</span></div><div style="margin-top:10px">${weekGrid()}</div></div>`;
+      }
+      case "relief": {
+        const pills = S.role === "lead" ? ["My absences","Ask for relief","Reliefs I'm covering","Relief Planning","All Relief Requests","Today's Relief Assignments","Planned Relief Assignments","Term Relief Report","Weekly summary"]
+          : ["My absences","Ask for relief","Reliefs I'm covering"];
+        return `<div class="row pills">${pills.map((p,i)=>`<button type="button" class="${i===0?"on":""}">${p}</button>`).join("")}</div>
+          <div class="gc"><h4>Telegram</h4><p class="mut">Not linked yet. Link it to get your reliefs as messages.</p></div>
+          <div class="gc"><p class="mut">No absences yet. When you ask for relief, or someone plans relief for you, it shows here.</p><div style="margin-top:8px"><button type="button" class="btnA primary">Ask for relief</button></div></div>`;
+      }
+      case "rsettings": return `<div class="gc"><h4>Rules, in order</h4><p class="mut">The app tries rule 1 first, then rule 2, and so on.</p>
+          <ol style="margin:8px 0 0;padding-left:18px"><li>Someone from the same department first</li><li>The fewest reliefs so far this term</li><li>Not more than two reliefs in a day</li></ol></div>
+          <div class="gc"><h4>Who plans relief</h4><p class="mut">The relief team, and heads for their own departments.</p></div>`;
+      case "exams": return `<div class="gc"><p class="mut">No exams, tests or events yet.</p></div>`;
+      case "duties": return `<div class="gc"><h4>My exam and event duties</h4><p class="mut">No duties yet. When you are given an invigilation or an event, it shows here.</p></div>`;
+      case "plan": return `<div class="gc"><h4>What would you like to plan?</h4>
+          <div class="amber" style="margin:8px 0 6px">The published timetable has no students yet, so clashes between papers cannot be checked.</div>
+          <div class="amber">No exam rooms are set yet. Seats cannot be made until the rooms are set in Exam settings.</div>
+          <div class="row" style="margin-top:10px"><button type="button" class="btnA">Plan an exam</button><button type="button" class="btnA">Plan a common test</button></div>
+          <div class="row" style="margin-top:10px"><span class="search" style="flex:1">Type here. For example: I would like to plan an exam timetable</span><button type="button" class="btnA primary">Send</button></div></div>`;
+      case "esettings": return `<div class="gc"><h4>Exam rooms</h4><p class="mut">No exam rooms yet.</p><div style="margin-top:8px"><button type="button" class="btnA">Add a room</button></div></div>
+          <div class="gc"><h4>Exams committee</h4><p class="mut">They can open Exams and change everything in it. The timetable committee always can.</p></div>`;
+      case "admin": return adminBody();
+      case "history": return `<div class="filters"><span>Who: anyone</span><span>Where: all steps</span>${S.role==="teacher"?"":"<span>Department: all</span>"}<span>From</span><span>To</span></div>
+          <div class="gc entry"><span class="mut">5:41 pm</span><b>${S.role==="lead"?"Ms Tan":R().who}</b><span><span class="where">${S.role==="teacher"?"Relief":"Step 8 · Upload and edit"}</span>${S.role==="teacher"?"Asked for relief on Wed 2 Dec.":"Moved 2E3 Mathematics from Mon period 3 to Tue period 5."}</span></div>
+          <div class="gc entry"><span class="mut">5:12 pm</span><b>${S.role==="teacher"?R().who:"Mr Koh"}</b><span><span class="where">${S.role==="teacher"?"Exams and events":"Relief"}</span>${S.role==="teacher"?"Started the event Sports Day briefing.":"Planned relief for Thu 3 Dec."}</span></div>`;
+      case "codes": return `<div class="gc"><p class="mut">Pick the class, then press Show code beside the student.</p><div class="row pills" style="margin-top:8px">${["1A1","1A2","1A3","1A4","1A5","2A1","2A2","3A1"].map(c=>`<button type="button">${c}</button>`).join("")}</div></div>`;
+      case "reset": return `<div class="gc"><p class="mut">Give the new temporary password to the person yourself. They choose their own when they sign in.</p></div>
+          ${[["Amy Ong","SCI"],["Ben Lee","SCI"],["Chloe Ng","SCI"]].map(([n,d])=>`<div class="gc row" style="justify-content:space-between;padding:10px 14px"><span><b>${n}</b> <span class="mut">${d}</span></span><button type="button" class="btnA small">Reset</button></div>`).join("")}`;
+    }
+    return "";
+  }
+
+  function adminBody(){
+    const t = S.atab;
+    const tabs = `<div class="atabs">${[["staff","Staff (99)"],["students","Students (0)"],["settings","Settings"]].map(([k,l])=>`<button type="button" data-atab="${k}" class="${t===k?"on":""}">${l}</button>`).join("")}</div>`;
+    if (t === "staff") return tabs + `<div class="row" style="justify-content:space-between"><div class="filters"><span>Search a name</span><span>Role: all</span><span>Committee: any</span><span>Department: all</span></div><span class="row"><button type="button" class="btnA">Print code slips</button><button type="button" class="btnA primary">Add a person</button></span></div>
+      <table class="tbl"><thead><tr><th>Name</th><th>Role</th><th class="hidePh">Committees</th><th class="hidePh">Department</th><th class="hidePh">Last signed in</th><th></th></tr></thead><tbody>
+      ${[["Amy Ong","Teacher","t","–","AE","Never"],["Ben Lee","Teacher","t","–","AE","Never"],["Chloe Ng","SH","h","Relief team","SCI","Today"],["Daniel Goh","HOD","h","–","MA","Yesterday"]].map(([n,g,c,cm,d,l])=>`<tr><td style="color:#2563eb;font-weight:600">${n}</td><td><span class="chipA ${c}">${g}</span></td><td class="hidePh">${cm}</td><td class="hidePh">${d}</td><td class="hidePh mut">${l}</td><td><button type="button" class="btnA small">Edit</button></td></tr>`).join("")}</tbody></table>`;
+    if (t === "students") return tabs + `<div class="gc"><p class="mut">No students yet. Add them on the committee page's Students step.</p></div>`;
+    return tabs + `<div class="gc" style="padding:12px 14px"><h4>How people sign in</h4><p class="mut">Turn each way to sign in on or off, and print the slips.</p></div>
+      <table class="tbl"><thead><tr><th style="width:30%">Way to sign in</th><th>State</th><th></th></tr></thead><tbody>
+      <tr><td><b>Student codes</b></td><td>On · 0 students</td><td><button type="button" class="btnA small">Print slips</button></td></tr>
+      <tr><td><b>Staff codes</b></td><td>On · 72 staff without a password yet</td><td><span class="row"><button type="button" class="btnA small">Print code slips</button><button type="button" class="btnA small danger">Turn off</button></span></td></tr>
+      <tr><td><b>Username and password</b></td><td>On · 27 of 99 staff</td><td><button type="button" class="btnA small">Make accounts and print slips</button></td></tr>
+      <tr><td><b>Recovery code</b></td><td class="st-on">Set in Railway variables</td><td></td></tr>
+      <tr><td>Shared committee code</td><td class="st-warn">Still on · used 3 times this week</td><td><button type="button" class="btnA small danger">Turn off</button></td></tr>
+      <tr><td>Shared teacher code</td><td class="st-on">Off since 20 Nov</td><td><button type="button" class="btnA small">Turn on</button></td></tr></tbody></table>`;
+  }
+
+  function moreMenu(){
+    const r = R(); if (!r.more.length) return "";
+    return `<span class="rel"><button type="button" class="tab ${r.more.includes(S.area)?"on":""}" data-tog="more" aria-expanded="${S.more}">More ▾</button>${S.more ? `<div class="dd">${r.more.map(a=>`<button type="button" data-go="${a}" class="${S.area===a?"on":""}">${MORE[a]}</button>`).join("")}</div>` : ""}</span>`;
+  }
+  function meMenu(){
+    const r = R();
+    if (r.noHome) return `<span class="mechip" style="cursor:default"><span class="av">${r.ini}</span>${r.who}</span>`;
+    return `<span class="rel"><button type="button" class="mechip" data-tog="me" aria-expanded="${S.me}"><span class="av">${r.ini}</span>${r.who} ▾</button>${S.me ? `<div class="dd"><div class="who"><b>${r.who}</b><span class="mut" style="font-size:12px">${r.groups}</span></div><hr><button type="button">Change password</button></div>` : ""}</span>`;
+  }
+  function brand(){
+    const r = R();
+    return `<button type="button" class="brandA" ${r.noHome ? "" : `data-go="home"`} title="${r.noHome ? "CTSS Timetable" : "Home"}"><span class="lg">▦</span>${S.width === "phone" ? "" : `<span>CTSS <small>Timetable</small></span>`}</button>`;
+  }
+
+  function barComputer(){
+    const r = R();
+    const tabs = r.areas.map(a => `<button type="button" class="tab ${S.area===a?"on":""}" data-go="${a}">${areaLabel(a)}</button>`).join("");
+    return `<div class="bar">${brand()}<nav class="areas" aria-label="Areas">${tabs}${moreMenu()}</nav><div class="me">${meMenu()}<button type="button" class="btnA">Sign out</button></div></div>`;
+  }
+  function barPhone(){
+    const r = R();
+    const list = r.areas.map(a => `<button type="button" class="${S.area===a?"on":""}" data-go="${a}">${areaLabel(a)}</button>`).join("")
+      + (r.more.length ? `<div class="lbl">More</div>` + r.more.map(a => `<button type="button" class="${S.area===a?"on":""}" data-go="${a}">${MORE[a]}</button>`).join("") : "")
+      + `<hr><div class="lbl">${r.who} · ${r.groups}</div>${r.noHome ? "" : `<button type="button">Change password</button>`}<button type="button">Sign out</button>`;
+    return `<div class="bar">${brand()}<span class="areaName">${S.area==="home"?"Home":areaLabel(S.area)}</span><button type="button" class="btnA" data-tog="menu" aria-expanded="${S.menu}">${S.menu ? "✕ Close" : "☰ Menu"}</button></div>${S.menu ? `<div class="sheet">${list}</div>` : ""}`;
+  }
+
+  function render(){
+    const r = R();
+    if (!r.areas.includes(S.area) && !r.more.includes(S.area)) { S.area = r.areas[0]; S.view = firstView(S.area); }
+    if (S.area === "exams") { const ok = subsOf("exams").map(s=>s[0]); if (ok.length ? !ok.includes(S.view) : S.view !== "duties") S.view = firstView("exams"); }
+    if (S.area === "relief") { const ok = subsOf("relief").map(s=>s[0]); if (ok.length ? !ok.includes(S.view) : S.view !== "relief") S.view = firstView("relief"); }
+    const subs = subsOf(S.area);
+    const subsHTML = subs.length ? `<div class="subs" role="group" aria-label="${areaLabel(S.area)} pages">${subs.map(([k,l])=>`<button type="button" data-sub="${k}" class="${S.view===k?"on":""}">${l}</button>`).join("")}</div>` : "";
+    const sub = SUBTITLE[S.view] ? SUBTITLE[S.view]() : "";
+    const acts = actions();
+    const path = PATH[S.view] || "/";
+    const html = `<div class="win ${S.width}"><div class="chrome"><span class="dots"><i></i><i></i><i></i></span><span class="addr">timetable · <b>${path}</b></span></div>
+      <div class="app">${S.width === "phone" ? barPhone() : barComputer()}
+        <div class="prow"><div><div class="pt">${title()}</div>${sub ? `<div class="ps">${sub}</div>` : ""}</div>${subsHTML}${acts ? `<div class="pacts">${acts}</div>` : ""}</div>
+        <div class="pbody">${body()}</div></div></div>`;
+    document.getElementById("mockA").innerHTML = html;
+  }
+
+  const root = document.getElementById("mockA");
+  root.addEventListener("click", e => {
+    const t = e.target.closest("[data-go],[data-sub],[data-atab],[data-tog]");
+    if (!t) { if (S.more || S.me) { S.more = S.me = false; render(); } return; }
+    if (t.dataset.go) { go(t.dataset.go, t.dataset.v); return; }
+    if (t.dataset.sub) { S.view = t.dataset.sub; S.more = S.me = false; render(); return; }
+    if (t.dataset.atab) { S.atab = t.dataset.atab; render(); return; }
+    const k = t.dataset.tog; const was = S[k]; S.more = S.me = false; if (k !== "menu") S.menu = false; S[k] = !was; render();
+  });
+  document.addEventListener("click", e => { if (!root.contains(e.target) && (S.more || S.me)) { S.more = S.me = false; render(); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && (S.more || S.me || S.menu)) { S.more = S.me = S.menu = false; render(); } });
+
+  function seg(id, key, attr){
+    const box = document.getElementById(id);
+    box.addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b) return;
+      S[key] = b.dataset[attr]; S.more = S.me = S.menu = false;
+      box.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      render();
+    });
+  }
+  seg("roleSeg", "role", "role"); seg("widthSeg", "width", "width");
+  render();
+
+  /* option B: three pages, static */
+  function bWin(path, trail, t, sub, acts, inner){
+    return `<div class="scroller"><div class="win computer mini"><div class="chrome"><span class="dots"><i></i><i></i><i></i></span><span class="addr">timetable · <b>${path}</b></span></div>
+      <div class="app"><div class="bbar"><span class="homeB"><span class="lg" style="width:22px;height:22px;font-size:12px;border-radius:6px">▦</span>Home</span>
+      <span class="trail">${trail}</span><span class="mechip" style="cursor:default"><span class="av">MT</span>Ms Tan</span><span class="btnA">Sign out</span></div>
+      <div class="prow"><div><div class="pt">${t}</div><div class="ps">${sub}</div></div><div class="pacts">${acts}</div></div><div class="pbody">${inner}</div></div></div></div>`;
+  }
+  document.getElementById("mockB").innerHTML =
+    bWin("/exams/settings", `› <a>Exams</a> › <b>Exam settings</b>`, "Exam settings", "Exam rooms and seats, the exams committee, invigilation rules.",
+      `<span class="btnA">Plan with AI</span>`, `<div class="gc"><h4>Exam rooms</h4><p class="mut">No exam rooms yet.</p></div>`) +
+    bWin("/relief", `› <b>Relief</b>`, "Relief", "Ask for relief, plan relief and see the reliefs you cover.",
+      `<span class="btnA">Your timetable</span><span class="btnA">Relief settings</span>`, `<div class="row pills"><button type="button" class="on">My absences</button><button type="button">Ask for relief</button><button type="button">Reliefs I'm covering</button><button type="button">Relief Planning</button></div>`) +
+    bWin("/admin", `› <a>Admin</a> › <b>Settings</b>`, "Admin", "People and access: who can do what, and how they sign in.",
+      ``, `<div class="atabs"><button type="button">Staff (99)</button><button type="button">Students (0)</button><button type="button" class="on">Settings</button></div>`);
+})();
+</script>
+
+</html>

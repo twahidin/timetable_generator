@@ -371,6 +371,7 @@ GUARDS = {
     "students_update": ('committee',),
     "students_skeleton": ('committee',),
     "timetable": ('timetable',),
+    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'exams', 'files', 'history', 'history.dept', 'history.own', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
 }
 
 @t
@@ -519,10 +520,10 @@ def home_shows_exactly_the_tiles_of_the_table():
     assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("History", "/history")] and greyed == [], (shown, greyed)
     assert "Exams and events" not in page, "no Exams and events extra: her own exam duties only"
     assert "Your own changes" in page and "Who changed what, and when" not in page
-    assert f"Hello, {TINA}" in page and "Signed in with your code" in page and 'href="/logout"' in page and "Sign out" in page
+    assert f"Hello, {TINA}" in page and "Signed in with your code" not in page and "Sign out" not in page and 'id="topbar"' in page   # that line moved into the bar
     shown, greyed, page = tiles(client(person(ADA, "password")))
     assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exams and events", "/exams"), ("Admin", "/admin"), ("History", "/history")], shown
-    assert greyed == [] and "Signed in with your password" in page
+    assert greyed == [] and "Signed in with your password" not in page and "Change password" not in page
     assert "Who changed what, and when" in page and "Your own changes" not in page
     assert "Until" not in page.split("Exams and events")[1].split("</a>")[0], "the committee's tile has no end date"
     shown, greyed, _ = tiles(client(person(ADA, "code")))           # the committee's code: all but the setup and the admin page
@@ -688,8 +689,7 @@ def the_committee_page_links_the_first_admin_admin_and_history_by_right():
     page = open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read()
     js = open(os.path.join(ROOT, "static", "app.js"), encoding="utf-8").read()
     assert re.search(r'<div id="firstAdmin"[^>]*hidden>No admin account yet\. <a href="/admin/first">Make the first admin</a></div>', page), "the first admin line"
-    assert re.search(r'<a [^>]*id="adminLink" href="/admin" hidden>Admin</a>', page) and re.search(r'<a [^>]*id="historyLink" href="/history" hidden>History</a>', page)
-    assert 'al.hidden = !rights.includes("admin")' in js and 'hy.hidden = !rights.includes("history")' in js
+    assert 'id="adminLink"' not in page and 'id="historyLink"' not in page and 'id="topbar"' in page   # the shared top bar carries Admin and History now
     assert 'fa.hidden = !(G.st.admin_exists === false && rights.includes("committee"))' in js
     j = client(dict(role="committee")).get("/api/status").get_json()   # what the page reads: the rights and whether an admin exists
     assert "committee" in j["rights"] and "history" in j["rights"] and "admin" not in j["rights"] and j["admin_exists"] is True, j

@@ -699,7 +699,6 @@
     document.title = `Relief · ${me.name}`;
     $("#title").textContent = `Relief · ${me.name}`;
     $("#ttLink").href = `/timetable#teachers/${enc(me.name)}`;
-    $("#settingsLink").hidden = !me.can_settings;
     const note = me.published === false ? `<p class="muted small">The timetable is not published yet.</p>` : "";
     const about = [(me.depts || []).join(", "), me.on_management ? "Management" : "", me.on_team ? "Relief team" : ""].filter(Boolean).join(" · ");
     const w = $("#who"); w.textContent = about; w.hidden = !about;

@@ -7,26 +7,21 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/topbar.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand"><span class="logo">▦</span><div><div class="title">Timetable committee</div><div class="sub">Committee: build the setup step by step, download it, then publish the finished timetable.</div></div></div>
-  <div class="top-actions">
+<header id="topbar" class="tb" data-area="committee" data-page=""></header>
+<div class="tb-row pin">
+  <div class="tb-head"><h1 class="tb-title">Timetable committee</h1></div>
+  <nav id="tbswitch" class="tb-switch" hidden></nav>
+  <div class="tb-acts">
     <span id="kindBadge" class="badge"></span>
     <button class="ghost" id="undo" title="Undo the last change (⌘Z / Ctrl+Z)" disabled>↶ Undo</button>
     <button class="ghost" id="redo" title="Redo (⇧⌘Z / Ctrl+Y)" disabled>↷ Redo</button>
     <span id="saveState" class="savestate"></span>
     <span id="others" class="badge" hidden></span>
-    <a class="ghost filebtn" href="/timetable" target="_blank">Published timetable</a>
-    <a class="ghost filebtn" id="reliefLink" href="/relief/settings" hidden>Relief settings</a>
-    <a class="ghost filebtn" id="examsLink" href="/exams" hidden>Exams</a>
-    <a class="ghost filebtn" id="historyLink" href="/history" hidden>History</a>
-    <a class="ghost filebtn" id="adminLink" href="/admin" hidden>Admin</a>
-    <span id="whoami" class="savestate" hidden></span>
-    <a class="ghost filebtn" id="homeLink" href="/home" hidden>Home</a>
-    <a class="ghost filebtn" href="/logout">Sign out</a>
   </div>
-</header>
+</div>
 <div id="firstAdmin" class="notice" style="margin:10px 16px 0;max-width:none" hidden>No admin account yet. <a href="/admin/first">Make the first admin</a></div>
 <div id="sharedWarn" class="notice" style="margin:10px 16px 0;max-width:none" hidden>You are signed in with a shared code: your changes show in the history without a name. Ask an admin for your own account.</div>
 <div class="layout">
@@ -36,6 +31,7 @@
 </div>
 <div id="pop" class="pop" hidden></div>
 <div id="toast" class="toast" hidden></div>
+<script src="/static/topbar.js"></script>
 <script src="/static/sync.js"></script>
 <script src="/static/people.js"></script>
 <script src="/static/map.js"></script>

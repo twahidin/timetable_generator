@@ -3005,7 +3005,7 @@ document.addEventListener("keydown", e => {   /* Tab stays inside the open stude
 }, true);
 document.addEventListener("focusin", e => {   /* the page behind is not reachable while the panel is open */
   const b = $("#stuBack"); if (!b || !S.stuOpen || b.contains(e.target)) return;
-  const t = e.target, behind = t && t.closest && t.closest(".layout, header.top"); if (!behind) return;
+  const t = e.target, behind = t && t.closest && t.closest(".layout, .tb, .tb-row"); if (!behind) return;
   const f = $("#stuCard").querySelector(SV_FOCUSABLE); if (f) f.focus({ preventScroll: true });
 });
 function stuBar() {
@@ -3378,20 +3378,6 @@ async function postTry(url, body) {   // as post, but a refusal is not said: {j}
   if (!r.ok) return { error: j.error || "Something went wrong." };
   return { j };
 }
-/* "Exams · 2 waiting": the exams, tests and events the timetable committee has still to approve (looked up about every half minute) */
-const XW = { n: null, at: 0 };
-async function examsWaiting() {
-  const xl = $("#examsLink"); if (!xl || xl.hidden) return;
-  if (Date.now() - XW.at > 30000) {
-    XW.at = Date.now();
-    try {
-      const waiting = x => x.status === "waiting" || x.status === "changes";
-      const r = await fetch("/api/exams", { cache: "no-store" }), r2 = await fetch("/api/events", { cache: "no-store" });
-      if (r.ok) { const j = await r.json(), j2 = r2.ok ? await r2.json() : {}; XW.n = (j.schedules || []).filter(waiting).length + (j2.schedules || []).filter(waiting).length; }
-    } catch (e) { }
-  }
-  xl.textContent = XW.n ? `Exams · ${XW.n} waiting` : "Exams";
-}
 async function poll() {   // every few seconds: the published timetable and the deployment's state (G.st)
   clearTimeout(G.timer);
   if (G.inflight) { G.timer = setTimeout(poll, 500); return; }
@@ -3400,17 +3386,10 @@ async function poll() {   // every few seconds: the published timetable and the 
     const r = await fetch("/api/status");
     if (r.status === 401) { location.href = "/login"; return; }
     G.st = await r.json(); G.stT = Date.now();
-    const rl = $("#reliefLink"); if (rl) rl.hidden = G.st.role !== "committee";   /* the relief settings are the committee's, not the heads' */
-    const xl = $("#examsLink"); if (xl) xl.hidden = G.st.role !== "committee";   /* exams are the committee's too */
-    examsWaiting();
-    const wl = $("#whoami"), hl = $("#homeLink"), sw = $("#sharedWarn"), me = G.st.who;   /* a person: their name and group, and the way to their home page; nothing for a shared code */
-    if (wl) { wl.hidden = !me; wl.textContent = me ? [me, G.st.group].filter(Boolean).join(" · ") : ""; }
-    if (hl) hl.hidden = !me;
+    const sw = $("#sharedWarn");
     if (sw) sw.hidden = !(["committee", "head"].includes(G.st.shared) && G.st.admin_exists);   /* a shared code while an admin can give accounts */
-    const rights = Array.isArray(G.st.rights) ? G.st.rights : [];   /* the links of the rights this session holds: the server decides again on each page */
-    const al = $("#adminLink"), hy = $("#historyLink"), fa = $("#firstAdmin");
-    if (al) al.hidden = !rights.includes("admin");
-    if (hy) hy.hidden = !rights.includes("history");
+    const rights = Array.isArray(G.st.rights) ? G.st.rights : [];   /* the rights this session holds: the server decides again on each page */
+    const fa = $("#firstAdmin");
     if (fa) fa.hidden = !(G.st.admin_exists === false && rights.includes("committee"));   /* deploy day: the committee code makes the first admin */
     paintPublished(); draftWatch(); loadRenames(); if (!VS.open) { VS.list = null; } vsPaintBtn(); rfPaintBtn();
   } catch (e) { }
