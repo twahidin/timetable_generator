@@ -134,4 +134,82 @@ t("the school's name sits next to the logo, escaped", () => {
   assert.ok(/class="tb-logo"[^>]*>.*<span class="tb-mark"[^>]*>▦<\/span><span class="tb-school">CTSS &amp; Co &lt;x&gt;<\/span>/.test(h));
 });
 
-console.log(`topbar: ${n} passed`);
+
+/* ---- mount(): the wiring, on a small stand-in for the page. A redraw makes the old elements detached, as in a browser. ---- */
+const tick = () => new Promise(r => setImmediate(r));
+function page(answers) {
+  const doc = { activeElement: null, docL: {}, readyState: "complete" };
+  const el = { gen: 0, html: "", attrs: { "data-area": "exams", "data-page": "exams" }, L: {}, nodes: [] };
+  el.getAttribute = k => (k in el.attrs ? el.attrs[k] : null);
+  el.addEventListener = (k, f) => { el.L[k] = f; };
+  Object.defineProperty(el, "innerHTML", { get: () => el.html, set: h => {
+    el.html = h; el.gen++; el.nodes = [];
+    const mk = (tag, attrs) => { const nd = { tag, gen: el.gen, attrs };
+      nd.getAttribute = k => (k in attrs ? attrs[k] : null); nd.focus = () => { doc.activeElement = nd; };
+      nd.closest = sel => (sel === "[data-tb]" && "data-tb" in attrs) || (sel === "a" && tag === "a") ? nd : null; el.nodes.push(nd); return nd; };
+    (h.match(/<(button|a)\b[^>]*>/g) || []).forEach(m => { const at = {}; m.replace(/([\w-]+)="([^"]*)"/g, (_, k, v) => { at[k] = v; }); mk(m.slice(1).split(/[\s>]/)[0], at); });
+  } });
+  el.contains = nd => !!nd && nd.gen === el.gen;
+  el.querySelector = sel => { const k = /data-tb="(\w+)"/.exec(sel)[1]; return el.nodes.find(nd => nd.attrs["data-tb"] === k) || null; };
+  el.querySelectorAll = () => el.nodes.filter(nd => nd.tag === "a");
+  doc.getElementById = id => (id === "topbar" ? el : null);
+  doc.addEventListener = (k, f) => { (doc.docL[k] = doc.docL[k] || []).push(f); };
+  let call = 0, timer = null;
+  global.document = doc;
+  global.setInterval = f => { timer = f; return 1; }; global.clearInterval = () => { timer = null; };
+  global.fetch = () => { const a = answers[Math.min(call++, answers.length - 1)];
+    return Promise.resolve(typeof a === "number" ? { ok: false, status: a } : { ok: true, status: 200, json: () => Promise.resolve(a) }); };
+  delete require.cache[require.resolve("../static/topbar.js")];
+  require("../static/topbar.js");
+  const fire = (type, ev) => { if (type === "click" && ev.inBar !== false) el.L.click(ev); (doc.docL[type] || []).forEach(f => f(ev)); };
+  const node = k => el.querySelector(`[data-tb="${k}"]`);
+  const click = nd => { const ev = { type: "click", target: nd }; if (el.contains(nd)) el.L.click(ev); (doc.docL.click || []).forEach(f => f(ev)); };
+  return { doc, el, node, click, refresh: () => timer(), hasTimer: () => !!timer, key: k => (doc.docL.keydown || []).forEach(f => f({ key: k })) };
+}
+const state = pg => ["more", "me", "menu"].filter(k => pg.node(k) && pg.node(k).attrs["aria-expanded"] === "true");
+
+(async () => {
+  const ANS = JSON.parse(JSON.stringify(LEAD));
+  let pg = page([ANS]); await tick(); await tick();
+  assert.ok(pg.el.html.includes("tb-tabs"), "the answer is drawn");
+  for (const k of ["more", "me", "menu"]) {
+    pg.click(pg.node(k)); assert.deepStrictEqual(state(pg), [k], k + " stays open after its click");
+    assert.strictEqual(pg.doc.activeElement, pg.node(k), k + " keeps the focus");
+    pg.click(pg.node(k)); assert.deepStrictEqual(state(pg), [], k + " closes on a second click");
+  }
+  n++;
+  pg.click(pg.node("more")); pg.click(pg.node("me"));
+  assert.deepStrictEqual(state(pg), ["me"], "switching from one menu to another"); n++;
+  pg.key("Escape");
+  assert.deepStrictEqual(state(pg), []); assert.strictEqual(pg.doc.activeElement, pg.node("me"), "Escape puts the focus back on its button"); n++;
+  pg.click(pg.node("more")); pg.click({ outside: true });
+  assert.deepStrictEqual(state(pg), [], "a click outside closes"); n++;
+  pg.click(pg.node("menu")); const link = pg.el.nodes.find(nd => nd.tag === "a" && nd.attrs.href === "/exams");
+  pg.click(link); assert.deepStrictEqual(state(pg), [], "a link in the phone panel closes it"); n++;
+
+  /* a refresh with a menu open leaves it alone; with none open it redraws and keeps the focus in the bar */
+  assert.ok(pg.hasTimer());
+  const fresh = JSON.parse(JSON.stringify(ANS)); fresh.waiting = 7;
+  pg = page([ANS, fresh, fresh]); await tick(); await tick();
+  pg.click(pg.node("me")); const before = pg.el.html, g = pg.el.gen;
+  pg.refresh(); await tick(); await tick();
+  assert.strictEqual(pg.el.gen, g); assert.strictEqual(pg.el.html, before); assert.deepStrictEqual(state(pg), ["me"], "an open menu is not redrawn"); n++;
+  pg.click(pg.node("me")); pg.doc.activeElement = pg.node("more");
+  pg.refresh(); await tick(); await tick();
+  assert.ok(pg.el.html.includes("Exams · 7 waiting"), "a closed bar takes the new count");
+  assert.strictEqual(pg.doc.activeElement, pg.node("more"), "the refresh keeps the focus in the bar"); n++;
+
+  /* the session ended: the refresh turns Sign out into Sign in and stops asking */
+  pg = page([ANS, 401]); await tick(); await tick();
+  pg.refresh(); await tick(); await tick();
+  assert.ok(pg.el.html.includes('href="/login"') && pg.el.html.includes("Sign in") && !pg.el.html.includes("Sign out"));
+  assert.ok(!pg.hasTimer()); n++;
+
+  /* the answer never comes: the bar keeps the logo and Sign out (Sign in after a 401) */
+  pg = page([500]); await tick(); await tick();
+  assert.ok(pg.el.html.includes("Sign out") && !pg.hasTimer()); n++;
+  pg = page([401]); await tick(); await tick();
+  assert.ok(pg.el.html.includes("Sign in")); n++;
+
+  console.log(`topbar: ${n} passed`);
+})().catch(e => { console.error(e); process.exit(1); });

@@ -67,18 +67,25 @@ html[data-theme="dark"] .tb[data-dark]{--tb-ink:#e5e9f1;--tb-muted:#9aa3b5;--tb-
 /* between 901 and about 1150 pixels the most tabs plus Sign out must stay on one line: the name gives way to the initials */
 @media (min-width:901px) and (max-width:1150px){.tb-name{display:none}.tb-chip{padding:3px}.tb-tab{padding:7px 8px}}
 
-/* the page title row under the bar: title left, the switch and the page's buttons right; wraps on a narrow screen */
-.tb-row{color:inherit;display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:14px 20px 8px;background:transparent}
+/* the page title row under the bar: title left, the switch and the page's buttons right; wraps on a narrow screen.
+   It sits beside the placeholder, not inside it, so its dark values are keyed on the page holding a .tb[data-dark] (:has: Chrome 105+, Safari 15.4+). */
+.tb-row{--tr-sub:var(--muted,#5d6678);--tr-pin:rgba(255,255,255,.72);--tr-line:rgba(30,50,90,.10);--tr-sw:rgba(255,255,255,.55);--tr-swline:rgba(30,50,90,.13);
+  --tr-swink:#3c4659;--tr-swhover:rgba(255,255,255,.85);--tr-swon:#1f4e78;--tr-swonink:#fff;
+  color:inherit;display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:14px 20px 8px;background:transparent}
+@media (prefers-color-scheme:dark){html:not([data-theme="light"]):has(.tb[data-dark]) .tb-row{--tr-sub:#9aa3b5;--tr-pin:rgba(23,30,41,.82);--tr-line:rgba(255,255,255,.12);--tr-sw:rgba(255,255,255,.06);--tr-swline:rgba(255,255,255,.14);
+  --tr-swink:#c3cad8;--tr-swhover:rgba(255,255,255,.10);--tr-swon:#9cc0ea;--tr-swonink:#10151d}}
+html[data-theme="dark"]:has(.tb[data-dark]) .tb-row{--tr-sub:#9aa3b5;--tr-pin:rgba(23,30,41,.82);--tr-line:rgba(255,255,255,.12);--tr-sw:rgba(255,255,255,.06);--tr-swline:rgba(255,255,255,.14);
+  --tr-swink:#c3cad8;--tr-swhover:rgba(255,255,255,.10);--tr-swon:#9cc0ea;--tr-swonink:#10151d}
 .tb-head{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
 .tb-title{margin:0;font-size:19px;font-weight:700;letter-spacing:-.01em}
-.tb-sub{font-size:12.5px;color:var(--muted,#5d6678)}
-.tb-switch{display:inline-flex;gap:2px;background:rgba(255,255,255,.55);border:1px solid rgba(30,50,90,.13);border-radius:10px;padding:3px}
+.tb-sub{font-size:12.5px;color:var(--tr-sub)}
+.tb-switch{display:inline-flex;gap:2px;background:var(--tr-sw);border:1px solid var(--tr-swline);border-radius:10px;padding:3px}
 .tb-switch[hidden]{display:none}
-.tb-sw{border:0;background:transparent;padding:5px 11px;border-radius:7px;cursor:pointer;color:#3c4659;white-space:nowrap;text-decoration:none;font-size:13px}
-.tb-sw:hover{background:rgba(255,255,255,.85)}
-.tb-sw.on{background:#1f4e78;color:#fff;font-weight:600}
+.tb-sw{border:0;background:transparent;padding:5px 11px;border-radius:7px;cursor:pointer;color:var(--tr-swink);white-space:nowrap;text-decoration:none;font-size:13px}
+.tb-sw:hover{background:var(--tr-swhover)}
+.tb-sw.on{background:var(--tr-swon);color:var(--tr-swonink);font-weight:600}
 .tb-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-left:auto}
-.tb-row.pin{position:sticky;top:var(--tb-h);z-index:29;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid rgba(30,50,90,.10)}
+.tb-row.pin{position:sticky;top:var(--tb-h);z-index:29;background:var(--tr-pin);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--tr-line)}
 @media (max-width:900px){
   .tb-row.pin{position:static}
   .tb-row{padding:12px 14px 6px}

@@ -141,7 +141,22 @@ var TopBar = (function () {
       sw.innerHTML = h;
       if (h) sw.removeAttribute("hidden"); else sw.setAttribute("hidden", "");
     }
-    function draw() { if (st.ans) el.innerHTML = bar(st.ans, here, st.open); }
+    // redraws the whole bar; keeps the keyboard where it was: on the toggle just used (focusKey), or on what had it inside the bar
+    function draw(focusKey) {
+      if (!st.ans) return;
+      var a = document.activeElement, key = focusKey || null, href = null;
+      if (!key && a && a !== el && el.contains(a)) {
+        key = a.getAttribute("data-tb");
+        if (!key) href = a.getAttribute("href");
+      }
+      el.innerHTML = bar(st.ans, here, st.open);
+      var target = key ? el.querySelector('[data-tb="' + key + '"]') : null;
+      if (!target && href) {
+        var links = el.querySelectorAll("a");
+        for (var i = 0; i < links.length; i++) if (links[i].getAttribute("href") === href) { target = links[i]; break; }
+      }
+      if (target) target.focus();
+    }
     function failed(status) {
       st.ans = null; st.open = null;
       el.innerHTML = fallback(status);
@@ -166,25 +181,25 @@ var TopBar = (function () {
 
     el.innerHTML = fallback(0);
     el.addEventListener("click", function (e) {
+      e.tbHandled = true;   /* the redraw below detaches the clicked element: the document's handler must not take it for a click outside */
       var tog = e.target.closest ? e.target.closest("[data-tb]") : null;
       if (tog && st.ans) {
         var which = tog.getAttribute("data-tb");
         st.open = st.open === which ? null : which;
-        draw();
+        draw(which);
         return;
       }
       var a = e.target.closest ? e.target.closest("a") : null;
       if (a && st.open) { st.open = null; draw(); }
     });
     document.addEventListener("click", function (e) {
+      if (e.tbHandled) return;
       if (st.open && !el.contains(e.target)) { st.open = null; draw(); }
     });
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape" || !st.open) return;
       var was = st.open;
-      st.open = null; draw();
-      var b = el.querySelector('[data-tb="' + was + '"]');
-      if (b) b.focus();
+      st.open = null; draw(was);
     });
     ask(true);
   }
