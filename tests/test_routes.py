@@ -689,8 +689,7 @@ def the_committee_page_links_the_first_admin_admin_and_history_by_right():
     page = open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read()
     js = open(os.path.join(ROOT, "static", "app.js"), encoding="utf-8").read()
     assert re.search(r'<div id="firstAdmin"[^>]*hidden>No admin account yet\. <a href="/admin/first">Make the first admin</a></div>', page), "the first admin line"
-    assert re.search(r'<a [^>]*id="adminLink" href="/admin" hidden>Admin</a>', page) and re.search(r'<a [^>]*id="historyLink" href="/history" hidden>History</a>', page)
-    assert 'al.hidden = !rights.includes("admin")' in js and 'hy.hidden = !rights.includes("history")' in js
+    assert 'id="adminLink"' not in page and 'id="historyLink"' not in page and 'id="topbar"' in page   # the shared top bar carries Admin and History now
     assert 'fa.hidden = !(G.st.admin_exists === false && rights.includes("committee"))' in js
     j = client(dict(role="committee")).get("/api/status").get_json()   # what the page reads: the rights and whether an admin exists
     assert "committee" in j["rights"] and "history" in j["rights"] and "admin" not in j["rights"] and j["admin_exists"] is True, j

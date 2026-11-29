@@ -237,7 +237,9 @@ def nothing_published():
 def nobody_gets_no_answer():
     assert by_guard(client({}).get("/api/topbar"))
 
-PAGES = [("admin by password", "/home", "home", ""), ("admin by password", "/student-codes", "codes", ""), ("hod by password", "/staff-reset", "reset", "")]
+PAGES = [("admin by password", "/home", "home", ""), ("admin by password", "/student-codes", "codes", ""), ("hod by password", "/staff-reset", "reset", ""),
+         ("admin by password", "/", "committee", ""), ("admin by password", "/compare", "committee", "")]
+STATIC = ("/", "/compare")   # served from static/ with style.css, which has no dark mode: no data-dark
 
 @t
 def pages_carry_the_bar():
@@ -245,7 +247,7 @@ def pages_carry_the_bar():
         r = client(KINDS[kind][0]).get(path); h = r.get_data(as_text=True); r.close()
         assert r.status_code == 200, (path, r.status_code)
         assert 'id="topbar"' in h and f'data-area="{area}"' in h and f'data-page="{page_key}"' in h and "/static/topbar.js" in h and "/static/topbar.css" in h, (path, h[:600])
-        assert "data-dark" in h, path
+        assert ("data-dark" in h) == (path not in STATIC), path
     h = client(KINDS["admin by password"][0]).get("/home").get_data(as_text=True)
     assert ">Sign out<" not in h and "Change password" not in h, h
     assert "Hello, Ms Ada Koh" in h and 'class="tiles"' in h and 'class="tile' in h, h
