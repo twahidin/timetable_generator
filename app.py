@@ -492,7 +492,7 @@ TILES = (("Committee page", "Set up, check and publish the timetable", "/", ("se
          ("Reset a password", "A new temporary password for staff in your department", "/staff-reset", ("staff.reset",)),
          ("Exams and events", "", "/exams", ("exams", "committee")),
          ("Plan with AI", "Plan an exam or a common test by talking it through", "/plan", ("exams", "committee")),
-         ("Admin", "Staff, students and the ways in", "/admin", ("admin",)),
+         ("Admin", "Staff, students and sign-in settings", "/admin", ("admin",)),
          ("History", "Who changed what, and when", "/history", ("history", "history.dept", "history.own")))
 OWN_HISTORY = "Your own changes"
 GREYED = ("Committee page", "Admin", "Reset a password")   # signed in with a code, these wait for the password

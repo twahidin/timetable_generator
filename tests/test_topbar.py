@@ -241,8 +241,9 @@ PAGES = [("admin by password", "/home", "home", ""), ("admin by password", "/stu
          ("admin by password", "/", "committee", ""), ("admin by password", "/compare", "committee", ""),
          ("admin by password", "/relief", "relief", "relief"), ("admin by password", "/relief/settings", "relief", "rsettings"),
          ("admin by password", "/exams", "exams", "exams"), ("admin by password", "/events/x", "exams", "exams"),
-         ("admin by password", "/exams/settings", "exams", "esettings"), ("admin by password", "/plan", "exams", "plan")]
-STATIC = ("/", "/compare", "/relief", "/relief/settings", "/exams", "/events/x", "/exams/settings", "/plan")   # served from static/ with style.css, which has no dark mode: no data-dark
+         ("admin by password", "/exams/settings", "exams", "esettings"), ("admin by password", "/plan", "exams", "plan"),
+         ("admin by password", "/admin", "admin", ""), ("admin by password", "/history", "history", "")]
+STATIC = ("/", "/compare", "/relief", "/relief/settings", "/exams", "/events/x", "/exams/settings", "/plan", "/admin", "/history")   # served from static/ with style.css, which has no dark mode: no data-dark
 
 @t
 def pages_carry_the_bar():
@@ -259,6 +260,16 @@ def pages_carry_the_bar():
     assert "Hello, Ms Ada Koh" in h and 'class="tiles"' in h and 'class="tile' in h, h
     assert "&larr;" not in client(KINDS["admin by password"][0]).get("/student-codes").get_data(as_text=True)
     assert "&larr;" not in client(KINDS["hod by password"][0]).get("/staff-reset").get_data(as_text=True)
+
+@t
+def admin_says_settings():
+    c = client(KINDS["admin by password"][0])
+    h = c.get("/admin").get_data(as_text=True)
+    assert "People and access: who can do what, and how they sign in." in h and "the ways in" not in h and "<title>Admin</title>" in h, h[:900]
+    assert 'href="/history"' not in open("static/admin.js").read()
+    js = open("static/admin.js").read()
+    assert '"Settings"' in js and "Way to sign in" in js and ">Way in<" not in js and '"Ways in"' not in js
+    assert "Staff, students and sign-in settings" in c.get("/home").get_data(as_text=True)
 
 @t
 def sign_in_pages_have_none():
