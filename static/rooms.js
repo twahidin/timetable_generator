@@ -115,10 +115,84 @@ var Rooms = (function () {
     return { wait: out, gone: wait.length - out.length };
   }
 
+  /* two lessons that are both placed, on one day, and share a period */
+  function overlaps(a, b) {
+    return !!(a.placed && b.placed && a.d === b.d && a.p < b.p + b.n && b.p < a.p + a.n);
+  }
+
+  /* the room a lesson shows now: its waiting entry's room, else its own ("" for none) */
+  function shownRoom(wait, l) {
+    for (var i = 0; i < wait.length; i++) if (wait[i].id === l.id && wait[i].group === l.group) return own(wait[i].room);
+    return own(l.room);
+  }
+
+  function roomSet(wait, ls) {
+    var seen = {}, out = [];
+    ls.forEach(function (l) { var r = shownRoom(wait, l); if (!seen[r]) { seen[r] = true; out.push(r); } });
+    return out;
+  }
+
+  /* the rooms A's shown lessons and row B's lessons trade, group by group of lessons that meet; groups with two or more rooms on a side are left */
+  function swap(wait, shownA, B) {
+    var as = shownA.filter(function (l) { return l.placed; }), bs = B.lessons.filter(function (l) { return l.placed; });
+    var items = [], parent = [];
+    as.forEach(function (l) { items.push({ l: l, side: "A" }); });
+    function find(i) { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
+    var bIdx = bs.map(function () { return -1; });
+    bs.forEach(function (bl, j) {
+      if (as.some(function (al) { return overlaps(al, bl); })) { bIdx[j] = items.length; items.push({ l: bl, side: "B" }); }
+    });
+    items.forEach(function (x, i) { parent[i] = i; });
+    as.forEach(function (al, i) {
+      bs.forEach(function (bl, j) {
+        if (bIdx[j] >= 0 && overlaps(al, bl)) { var x = find(i), y = find(bIdx[j]); if (x !== y) parent[x] = y; }
+      });
+    });
+    var groups = {}, order = [];
+    items.forEach(function (x, i) {
+      if (x.side === "A" && !items.some(function (y, k) { return y.side === "B" && find(k) === find(i); })) return;
+      var r = find(i);
+      if (!groups[r]) { groups[r] = []; order.push(r); }
+      groups[r].push(x);
+    });
+    var out = wait.slice(), n = 0, left = 0, aMany = false, bMany = false;
+    order.forEach(function (r) {
+      var g = groups[r];
+      var ga = g.filter(function (x) { return x.side === "A"; }).map(function (x) { return x.l; });
+      var gb = g.filter(function (x) { return x.side === "B"; }).map(function (x) { return x.l; });
+      var ra = roomSet(wait, ga), rb = roomSet(wait, gb);
+      if (ra.length === 1 && rb.length === 1) {
+        ga.forEach(function (l) { if (shownRoom(wait, l) !== rb[0]) n++; out = want(out, l, rb[0]); });
+        gb.forEach(function (l) { if (shownRoom(wait, l) !== ra[0]) n++; out = want(out, l, ra[0]); });
+      } else {
+        left += g.length;
+        if (ra.length >= 2) aMany = true;
+        if (rb.length >= 2) bMany = true;
+      }
+    });
+    return { wait: out, n: n, left: left, who: !left ? "" : aMany && !bMany ? "A" : "B" };
+  }
+
+  /* the rows A could swap with: [{key, name, dept, k}], A's department first, then the others in the order they first appear, larger k first */
+  function swapCands(all, A, shownA, wait) {
+    var as = shownA.filter(function (l) { return l.placed; }), list = [];
+    all.forEach(function (row, i) {
+      if (row === A || row.key === A.key) return;
+      if (swap(wait, shownA, row).n <= 0) return;
+      var k = as.filter(function (al) { return row.lessons.some(function (bl) { return overlaps(al, bl); }); }).length;
+      list.push({ key: row.key, name: row.name, dept: row.dept, k: k, i: i });
+    });
+    var depts = [];
+    all.forEach(function (row) { if (depts.indexOf(row.dept) < 0) depts.push(row.dept); });
+    function rank(d) { return d === A.dept ? -1 : d === "" ? depts.length + 1 : depts.indexOf(d); }
+    list.sort(function (x, y) { return rank(x.dept) - rank(y.dept) || y.k - x.k || x.i - y.i; });
+    return list.map(function (c) { return { key: c.key, name: c.name, dept: c.dept, k: c.k }; });
+  }
+
   function payload(wait) {
     return wait.map(function (w) { return { id: w.id, group: w.group, room: w.room }; });
   }
 
-  return { tgs: tgs, depts: depts, roomGroups: roomGroups, classesOf: classesOf, filter: filter, byClass: byClass, count: count, want: want, setAll: setAll, prune: prune, payload: payload };
+  return { tgs: tgs, depts: depts, roomGroups: roomGroups, classesOf: classesOf, filter: filter, byClass: byClass, count: count, want: want, setAll: setAll, prune: prune, overlaps: overlaps, swap: swap, swapCands: swapCands, payload: payload };
 })();
 if (typeof module !== "undefined") module.exports = Rooms;

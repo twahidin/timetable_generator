@@ -152,4 +152,64 @@ t("byClass: only the chosen classes get a heading", () => {
   assert.deepStrictEqual(Rooms.byClass(shown, b.levels).map(g => g.cls), ["3A", "3B"]);
 });
 
+const sb = () => ({
+  days: ["Mon", "Tue"], NP: 8, levels: [{ level: "Sec 4", classes: ["4A", "4B", "4C"] }], teachers: [], rooms: [],
+  subjects: { English: ["EL", 1, "EL"], Art: ["ART", 2, "Art"], Maths: ["MA", 3, "Maths"] },
+  cards: [
+    card(10, 0, 1, 2, ["4A", "4B"], [row("A1", "English", [], "R1", "G:A1"), row("A2", "English", [], "R2", "G:A2")]),   // one band lesson, two rows
+    card(11, 0, 1, 1, ["4C"], [row("Entire Class", "Art", [], "R3", "C:4C:Art")]),
+    card(12, 0, 4, 2, ["4A"], [row("D", "English", [], "R4", "G:D")]),                                                  // a double ...
+    card(13, 0, 4, 1, ["4B"], [row("Entire Class", "Maths", [], "R5", "C:4B:Maths")]),                                // ... against two singles in two rooms
+    card(14, 0, 5, 1, ["4B"], [row("Entire Class", "Maths", [], "R6", "C:4B:Maths")]),
+    card(15, 1, 6, 1, ["4A"], [row("A1", "English", [], "R1", "G:A1")]),                                              // Tue: A1 again ...
+    card(17, 1, 6, 1, ["4C"], [row("Entire Class", "Art", [], "R7", "C:4C:Art")]),                                    // ... with 4C Art then
+    card(18, 0, 2, 1, ["4C"], [row("Entire Class", "Maths", [], "R1", "C:4C:Maths")]),                               // in A1's room at a shared time: nothing to trade
+    card(19, 0, 7, 1, ["4C"], [row("Entire Class", "Maths", [], "", "C:4C:Maths")])
+  ],
+  unplaced: [Object.assign(card(16, null, null, 1, ["4A"], [row("A2", "English", [], "R2", "G:A2")]), { d: null, p: null })]
+});
+const TG = (all, k) => all.find(x => x.key === k), SH = (all, k, f) => Rooms.filter(all, F(f || {})).find(s => s.tg.key === k).lessons;
+const W = r => r.wait.map(w => [w.id, w.group, w.room, w.was]).sort();
+
+t("overlaps: same day, shared period, both placed", () => {
+  const L = TG(Rooms.tgs(sb()), "G:D").lessons[0], M = Rooms.tgs(sb());
+  assert.strictEqual(Rooms.overlaps(L, TG(M, "C:4B:Maths").lessons[1]), true);    // p4-5 against p5
+  assert.strictEqual(Rooms.overlaps(TG(M, "G:A1").lessons[0], TG(M, "C:4C:Art").lessons[0]), true);
+  assert.strictEqual(Rooms.overlaps(TG(M, "G:A1").lessons[0], L), false);       // p1-2 against p4-5
+  assert.strictEqual(Rooms.overlaps(TG(M, "G:A1").lessons[1], TG(M, "C:4C:Art").lessons[0]), false);   // Tue against Mon
+  assert.strictEqual(Rooms.overlaps(TG(M, "G:A2").lessons[1], TG(M, "G:A1").lessons[0]), false);       // not placed
+});
+t("swap trades two rows of one band lesson", () => {
+  const all = Rooms.tgs(sb()), r = Rooms.swap([], SH(all, "G:A1"), TG(all, "G:A2"));
+  assert.deepStrictEqual(W(r), [[10, "A1", "R2", "R1"], [10, "A2", "R1", "R2"]]);   // id 15 (no A2 then) and id 16 (not placed) untouched
+  assert.deepStrictEqual([r.n, r.left, r.who], [2, 0, ""]);
+});
+t("swap: a double against two singles in two rooms is left, both sides", () => {
+  const all = Rooms.tgs(sb()), r = Rooms.swap([], SH(all, "G:D"), TG(all, "C:4B:Maths"));
+  assert.deepStrictEqual([r.wait, r.n, r.left, r.who], [[], 0, 3, "B"]);
+});
+t("swap: No room on one side gives the other No room there", () => {
+  const b = sb(); b.cards.push(card(20, 0, 7, 1, ["4A"], [row("D", "English", [], "R4", "G:D")]));
+  const all = Rooms.tgs(b), r = Rooms.swap([], SH(all, "G:D").filter(l => l.id === 20), TG(all, "C:4C:Maths"));
+  assert.deepStrictEqual(W(r), [[19, "Entire Class", "R4", ""], [20, "D", "", "R4"]]);
+});
+t("swap trades the rooms the cells show, and a lesson back in its saved room leaves the list", () => {
+  const all = Rooms.tgs(sb()), A1 = TG(all, "G:A1").lessons[0];
+  const r = Rooms.swap([{ id: 10, group: "A1", room: "R9", was: "R1" }], SH(all, "G:A1"), TG(all, "G:A2"));
+  assert.deepStrictEqual(W(r), [[10, "A1", "R2", "R1"], [10, "A2", "R9", "R2"]]);
+  const back = Rooms.swap(Rooms.swap([], SH(all, "G:A1"), TG(all, "G:A2")).wait, SH(all, "G:A1"), TG(all, "G:A2"));
+  assert.deepStrictEqual([back.wait, back.n], [[], 2]);
+  assert.strictEqual(A1.room, "R1");   // inputs unchanged
+});
+t("swap with Day chosen: only the shown lessons of A count", () => {
+  const all = Rooms.tgs(sb());
+  assert.deepStrictEqual(W(Rooms.swap([], SH(all, "G:A1"), TG(all, "C:4C:Art"))), [[10, "A1", "R3", "R1"], [11, "Entire Class", "R1", "R3"], [15, "A1", "R7", "R1"], [17, "Entire Class", "R1", "R7"]]);
+  assert.deepStrictEqual(W(Rooms.swap([], SH(all, "G:A1", { day: 0 }), TG(all, "C:4C:Art"))), [[10, "A1", "R3", "R1"], [11, "Entire Class", "R1", "R3"]]);
+});
+t("swapCands: own department first, most shared first, nothing-to-trade rows left out", () => {
+  const all = Rooms.tgs(sb()), A = TG(all, "G:A1");
+  assert.deepStrictEqual(Rooms.swapCands(all, A, SH(all, "G:A1"), []).map(c => [c.key, c.k]), [["G:A2", 1], ["C:4C:Art", 2]]);   // not C:4C:Maths (R1 already), not G:D, not A
+  assert.deepStrictEqual(Rooms.swapCands(all, A, SH(all, "G:A1", { day: 1 }), []).map(c => [c.key, c.k]), [["C:4C:Art", 1]]);
+});
+
 console.log(`${n} cases passed`);
