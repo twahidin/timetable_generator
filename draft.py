@@ -625,9 +625,10 @@ def _rooms_judge(m, spec, days, pool, fl):
         st["ctx"]["memo"] = depts(st["ctx"]["memo"])
     def judged(i):
         """the judgement of change i on the copies. The judge counts a lesson's own rows by their rooms in the lessons, so the lesson's other rows that are out of
-        the index are out of their rooms for it too (a band's two rows can trade rooms), with what is worked out for the rules then kept apart"""
+        the index are out of their rooms for it too (a band's two rows can trade rooms), with what is worked out for the rules then kept apart. Out is the row
+        itself (st["rows"] of a key out), never another row of the same group: a group code used twice in a lesson has only its first row out"""
         f, ctx = fl[i], st["ctx"]; x = st["rows"][key(f)]
-        sib = [y for y in ctx["busy"].ids.get(f["id"], ()) if y is not x and key(y) in st["out"] and not fixes._no_room(y["room"])]
+        sib = [y for y in ctx["busy"].ids.get(f["id"], ()) if y is not x and key(y) in st["out"] and st["rows"][key(y)] is y and not fixes._no_room(y["room"])]
         was, memo = [y["room"] for y in sib], ctx["memo"]
         if sib: ctx["memo"] = depts(memo)
         for y in sib: y["room"] = ""

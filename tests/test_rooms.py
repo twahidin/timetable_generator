@@ -306,6 +306,18 @@ def test_a_row_sent_twice():
     fresh(); r = draft.rooms([ch(2, R1), ch(2, R1)], save=True)   # the second finds the row in R1 already, as one after another
     assert (r["made"], r["refused"], r["same"]) == ([0], [], [1]) and room_of(2) == R1, r
 
+def test_two_rows_of_one_group_in_one_lesson():
+    """a band whose group code is used twice (the setup only warns about it): only the first G1 row is the one the change moves and the one out of the
+    index, so the second still holds R4 and the first cannot join it there, as when judged alone"""
+    fresh([dict(id=3, day=DAYS[2], p=L1, n=1, classes=[CLASSES[0]], subject=SUBJ, group="G1", teachers=[TEACHERS[2]], room=R3, **BAND),
+           dict(id=3, day=DAYS[2], p=L1, n=1, classes=[CLASSES[1]], subject=SUBJ2, group="G1", teachers=[TEACHERS[3]], room=R4, **BAND)])
+    assert [x["room"] for x in lessons() if x["id"] == 3] == [R3, R4]
+    j = alone(3, R4, "G1"); assert j["state"] == "no" and j["why"].startswith(R4), j
+    n = len(stored())
+    r = draft.rooms([ch(3, R4, "G1")]); assert r == dict(made=[], refused=[dict(i=0, why=j["why"])], same=[]), r
+    r = draft.rooms([ch(3, R4, "G1")], save=True); assert r["made"] == [] and r["refused"] == [dict(i=0, why=j["why"])] and len(stored()) == n, r
+    assert [x["room"] for x in lessons() if x["id"] == 3] == [R3, R4] and doubled() == [], doubled()
+
 def test_three_hundred_changes_are_judged_quickly():
     classes = [x["class"] for x in SPEC["classes"] if x["level"] == LEVEL] + [f"9{k}" for k in "VWXYZ"]   # the sample's classes and some the setup does not have
     rows, i = [], 1
