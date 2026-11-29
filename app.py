@@ -1784,7 +1784,7 @@ def timetable():
     if key not in pub["views"]:
         view = {"student": "student", "staff": "staff"}.get(r, "full")
         app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=files_for(r), dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
-                       placeholder="Search a class" if r in ("student", "staff") else None, home=home, homeLabel=label)
+                       placeholder="Search a class" if r in ("student", "staff") else None, home=home, homeLabel=label, topbar=dict(area="timetable", page=""))   # the shared top bar: drawn per person by /static/topbar.js, so the kept page stays one per kind of viewer
         if r == "staff": app_cfg["me"] = _ME if me is not None else None
         pub["views"][key] = render_html(pub["model"], view, app=app_cfg)
     text = pub["views"][key]
@@ -1812,7 +1812,7 @@ def me():
     if not pub or sid not in {s["id"] for s in pub["model"]["students"]}:
         session.clear()
         return page("Timetable", "<main class='login'><h1>Code no longer valid</h1><p class='muted'>Your timetable is not in the published timetable. Ask your form teacher for a new code.</p><p><a href='/login'>Back</a></p></main>")
-    return Response(render_html(pub["model"], "personal", student_id=sid, app=dict(mode="personal", tabs=[], pdf=True, logout="/logout", exams=True)), mimetype="text/html")
+    return Response(render_html(pub["model"], "personal", student_id=sid, app=dict(mode="personal", tabs=[], pdf=True, logout="/logout", exams=True, topbar=dict(area="timetable", page=""))), mimetype="text/html")
 
 def _pdf(v, name):
     from ttgen.export import pdf_bytes, safe_name

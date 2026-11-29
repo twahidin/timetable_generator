@@ -207,10 +207,14 @@ def initials():
 
 @t
 def waiting_count():
-    real = A.exams_schedules.listing
+    real, asked = A.exams_schedules.listing, []
     try:
-        A.exams_schedules.listing = lambda *a, **k: [dict(status="waiting"), dict(status="changes"), dict(status="approved"), dict(status="draft")]
+        def rows(*a, **k):
+            asked.append(k.get("kinds", a[2] if len(a) > 2 else None))
+            return [dict(status="waiting"), dict(status="changes"), dict(status="approved"), dict(status="draft")]
+        A.exams_schedules.listing = rows
         assert answer("committee by password")["waiting"] == 2
+        assert asked and all(k is not None and "event" in k for k in asked), asked    # the lead's waiting count takes in events too
         def boom(*a, **k): raise RuntimeError("no")
         A.exams_schedules.listing = boom
         with contextlib.redirect_stderr(io.StringIO()) as err: assert answer("committee by password")["waiting"] is None
@@ -270,6 +274,52 @@ def admin_says_settings():
     js = open("static/admin.js").read()
     assert '"Settings"' in js and "Way to sign in" in js and ">Way in<" not in js and '"Ways in"' not in js
     assert "Staff, students and sign-in settings" in c.get("/home").get_data(as_text=True)
+
+SLOT = '<link rel="stylesheet" href="/static/topbar.css"><script src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="timetable" data-page="" data-dark></header>'
+
+def sample_model():
+    """a model made from the sample setup with one lesson, as the last test in tests/test_routes.py makes one"""
+    from ttgen import export as X, reader
+    sp = secondary(); reader.derive(sp); lv = sp["school"]["levels"][0]; days = list(sp["day_structure"][lv].keys()); p0 = sp["day_structure"][lv][days[0]].index("L")
+    L = [dict(id=1, d=0, p=p0, n=1, level=lv, block="", classes=["1A"], subject=sp["lessons"][0]["subject"], group=X.ENTIRE, teachers=[sp["teachers"][0]["name"]], room=sp["venues"][0]["room"], ext=False, rain="")]
+    m = X._model(sp, days, L); m["students"] = [dict(id="S001", name="Sam Student", cls="1A", level=lv, groups=[])]
+    return m
+
+@t
+def timetable_pages():
+    """the published timetable and a student's own one are made with the bar asked for; the kept pages stay keyed by kind of viewer"""
+    from ttgen import export as E
+    seen, real = [], E.render_html
+    E.render_html = lambda *a, **k: seen.append(k.get("app")) or "a page"
+    store.published()["views"].clear()
+    try:
+        for kind, path in (("admin by password", "/timetable"), ("teacher by code", "/timetable"), ("personal student", "/me")):
+            n = len(seen)
+            r = client(KINDS[kind][0]).get(path); assert r.status_code == 200, (kind, path, r.status_code); r.close()
+            assert len(seen) == n + 1 and seen[-1]["topbar"] == {"area": "timetable", "page": ""}, (kind, path, seen[n:])
+        assert sorted(store.published()["views"]) == [("view", "committee", "/"), ("view", "teacher", "/home")], store.published()["views"].keys()
+    finally: E.render_html = real; publish()
+
+@t
+def render_slot():
+    """render_html puts the bar's slot right after <body>, before the page's own header, only when the app asks for it"""
+    from ttgen import export as E
+    m, base = sample_model(), dict(mode="committee", tabs=None)
+    on = E.render_html(m, "full", app=dict(base, topbar=dict(area="timetable", page="")))
+    assert on.count('id="topbar"') == 1 and on.index("<body>" + SLOT + '\n<header class="top">') == on.index("<body>"), on[on.index("<body>"):][:400]
+    strip = lambda s: re.sub(r"<script>const DATA = .*?;</script>", "", s, flags=re.S)
+    off = E.render_html(m, "full", app=base)
+    assert strip(on).replace(SLOT, "", 1) == strip(off)       # outside the page's data, the slot is the only change
+    for page in (off, E.render_html(m), E.render_html(m, "personal", student_id="S001"), E.render_html(m, "full", app=dict(base, topbar=None))):
+        assert 'id="topbar"' not in page and "/static/topbar.js" not in page and "/static/topbar.css" not in page
+    odd = E.render_html(m, "full", app=dict(base, topbar=dict(area='a"<b>&c', page="x'y")))
+    assert '<header id="topbar" class="tb" data-area="a&quot;&lt;b&gt;&amp;c" data-page="x&#39;y" data-dark></header>' in odd, odd[odd.index("<body>"):][:400]
+
+@t
+def copies_match():
+    for name in ("export.py", "timetable_page.html"):
+        with open(os.path.join(ROOT, "ttgen", name), "rb") as a, open(os.path.join(ROOT, "skill", "school-timetable-generator", "scripts", "ttgen", name), "rb") as b:
+            assert a.read() == b.read(), f"the skill's copy of {name} is not the same"
 
 @t
 def sign_in_pages_have_none():
