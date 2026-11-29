@@ -136,10 +136,10 @@ html.inapp:not([data-theme="dark"]) .card,html.inapp:not([data-theme="dark"]) .b
 @media print{html.inapp{background:#fff}html.inapp .card{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}}
 /* served by the app with the shared top bar (render_html puts its slot right before this header; a saved copy has none): this header pins under the bar
    and below it (the bar is z-index 19 and its menus open inside it), the list follows; at the bar's phone width only the bar stays pinned */
-#topbar + header.top{top:var(--tb-h);z-index:17}
-#topbar ~ main .browse{top:calc(122px + var(--tb-h));max-height:calc(100vh - 140px - var(--tb-h))}
-html:has(#topbar){scroll-padding-top:var(--tb-h)}   /* a box brought into view (the search on "/", a list name) is not left under the bar */
-@media (max-width:900px){#topbar + header.top{position:static}#topbar ~ main .browse{top:calc(16px + var(--tb-h));max-height:calc(100vh - 34px - var(--tb-h))}}
+#topbar + header.top{top:var(--tb-h,52px);z-index:17}
+#topbar ~ main .browse{top:calc(122px + var(--tb-h,52px));max-height:calc(100vh - 140px - var(--tb-h,52px))}
+html:has(#topbar){scroll-padding-top:var(--tb-h,52px)}   /* a box brought into view (the search on "/", a list name) is not left under the bar */
+@media (max-width:900px){#topbar + header.top{position:relative;top:0}#topbar ~ main .browse{top:calc(16px + var(--tb-h,52px));max-height:calc(100vh - 34px - var(--tb-h,52px))}}   /* relative, not pinned: its z-index keeps the search results over the page */
 @media (max-width:860px){#topbar ~ main .browse{max-height:300px}}   /* the list in the page's flow keeps its phone height */
 @media (max-width:860px){main{grid-template-columns:minmax(0,1fr);padding:12px 16px 30px}header.top{gap:10px}.brand{flex:1 1 0}.status{font-size:11px;padding:4px 8px}.browse{position:static;max-height:300px}header.top{flex-wrap:wrap;padding:10px 16px}.search{order:3;max-width:none;flex-basis:100%}
   nav.tabs{padding:4px 16px 0}.stats{margin-left:0}.card{padding:14px}}
