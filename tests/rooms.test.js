@@ -219,6 +219,32 @@ t("swap with Day chosen: only the shown lessons of A count", () => {
   assert.deepStrictEqual(W(Rooms.swap([], SH(all, "G:A1"), TG(all, "C:4C:Art"))), [[10, "A1", "R3", "R1"], [11, "Entire Class", "R1", "R3"], [15, "A1", "R7", "R1"], [17, "Entire Class", "R1", "R7"]]);
   assert.deepStrictEqual(W(Rooms.swap([], SH(all, "G:A1", { day: 0 }), TG(all, "C:4C:Art"))), [[10, "A1", "R3", "R1"], [11, "Entire Class", "R1", "R3"]]);
 });
+t("swap: who is A when the clicked row shows two rooms in a left group", () => {
+  const all = Rooms.tgs(sb()), r = Rooms.swap([], SH(all, "C:4B:Maths"), TG(all, "G:D"));
+  assert.deepStrictEqual([r.wait, r.n, r.left, r.who], [[], 0, 3, "A"]);
+});
+t("swap: a group whose traded room is not on step 1 is left whole, and said", () => {
+  const all = Rooms.tgs(sb()), offered = ["R1", "R2", "R3", "R4", "R5", "R6"];   // not R7 (4C Art's Tuesday room)
+  [offered, new Set(offered)].forEach(o => {
+    const r = Rooms.swap([], SH(all, "G:A1"), TG(all, "C:4C:Art"), o);
+    assert.deepStrictEqual(W(r), [[10, "A1", "R3", "R1"], [11, "Entire Class", "R1", "R3"]]);   // the Tuesday pair (15 in R1, 17 in R7) is left
+    assert.deepStrictEqual([r.n, r.left, r.who, r.off, r.offRoom], [2, 0, "", 2, "R7"]);
+  });
+  const from = Rooms.swap([], SH(all, "C:4C:Art"), TG(all, "G:A1"), offered);   // R7 on the clicked side: the same pair left
+  assert.deepStrictEqual([W(from), from.off, from.offRoom], [[[10, "A1", "R3", "R1"], [11, "Entire Class", "R1", "R3"]], 2, "R7"]);
+  const all4 = Rooms.swap([], SH(all, "G:A1"), TG(all, "C:4C:Art"));   // no list given: every room may be traded
+  assert.deepStrictEqual([all4.n, all4.off, all4.offRoom], [4, 0, ""]);
+  const b = sb(); b.cards.push(card(20, 0, 7, 1, ["4A"], [row("D", "English", [], "R4", "G:D")]));   // No room is not a room of step 1, and always allowed
+  const t2 = Rooms.tgs(b), nr = Rooms.swap([], SH(t2, "G:D").filter(l => l.id === 20), TG(t2, "C:4C:Maths"), offered);
+  assert.deepStrictEqual([W(nr), nr.off], [[[19, "Entire Class", "R4", ""], [20, "D", "", "R4"]], 0]);
+  const same = Rooms.swap([{ id: 15, group: "A1", room: "R7", was: "R1" }], SH(all, "G:A1", { day: 1 }), TG(all, "C:4C:Art"), offered);   // both show R7: nothing to trade, nothing left
+  assert.deepStrictEqual([same.n, same.off], [0, 0]);
+});
+t("swapCands: a row whose only trades need a room not on step 1 is not listed", () => {
+  const all = Rooms.tgs(sb()), A = TG(all, "G:A1"), offered = new Set(["R1", "R2", "R3", "R4", "R5", "R6"]);
+  assert.deepStrictEqual(Rooms.swapCands(all, A, SH(all, "G:A1", { day: 1 }), [], offered), []);
+  assert.deepStrictEqual(Rooms.swapCands(all, A, SH(all, "G:A1"), [], offered).map(c => [c.key, c.k]), [["G:A2", 1], ["C:4C:Art", 2]]);
+});
 t("swapCands: own department first, most shared first, nothing-to-trade rows left out", () => {
   const all = Rooms.tgs(sb()), A = TG(all, "G:A1");
   assert.deepStrictEqual(Rooms.swapCands(all, A, SH(all, "G:A1"), []).map(c => [c.key, c.k]), [["G:A2", 1], ["C:4C:Art", 2]]);   // not C:4C:Maths (R1 already), not G:D, not A

@@ -134,8 +134,11 @@ var Rooms = (function () {
     return out;
   }
 
-  /* the rooms A's shown lessons and row B's lessons trade, group by group of lessons that meet; groups with two or more rooms on a side are left */
-  function swap(wait, shownA, B) {
+  /* the rooms A's shown lessons and row B's lessons trade, group by group of lessons that meet; groups with two or more rooms on a side are left (left,
+     who: the side with two rooms), and so are groups that would trade a room not offered (offered: a Set or an array of the rooms on step 1; absent:
+     every room may be traded; No room always may) -> {wait, n, left, who, off: how many lessons were left for a room not offered, offRoom: one such room} */
+  function swap(wait, shownA, B, offered) {
+    var has = !offered ? function () { return true; } : typeof offered.has === "function" ? function (r) { return offered.has(r); } : function (r) { return offered.indexOf(r) >= 0; };
     var as = shownA.filter(function (l) { return l.placed; }), bs = B.lessons.filter(function (l) { return l.placed; });
     var items = [], parent = [];
     as.forEach(function (l) { items.push({ l: l, side: "A" }); });
@@ -157,13 +160,17 @@ var Rooms = (function () {
       if (!groups[r]) { groups[r] = []; order.push(r); }
       groups[r].push(x);
     });
-    var out = wait.slice(), n = 0, left = 0, aMany = false, bMany = false;
+    var out = wait.slice(), n = 0, left = 0, aMany = false, bMany = false, off = 0, offRoom = "";
     order.forEach(function (r) {
       var g = groups[r];
       var ga = g.filter(function (x) { return x.side === "A"; }).map(function (x) { return x.l; });
       var gb = g.filter(function (x) { return x.side === "B"; }).map(function (x) { return x.l; });
       var ra = roomSet(wait, ga), rb = roomSet(wait, gb);
-      if (ra.length === 1 && rb.length === 1) {
+      var not = ra.length === 1 && rb.length === 1 && ra[0] !== rb[0] ? [rb[0], ra[0]].filter(function (x) { return x && !has(x); }) : [];
+      if (not.length) {   // a room the server would refuse the whole list for: the group is left as it is
+        off += g.length;
+        if (!offRoom) offRoom = not[0];
+      } else if (ra.length === 1 && rb.length === 1) {
         ga.forEach(function (l) { if (shownRoom(wait, l) !== rb[0]) n++; out = want(out, l, rb[0]); });
         gb.forEach(function (l) { if (shownRoom(wait, l) !== ra[0]) n++; out = want(out, l, ra[0]); });
       } else {
@@ -172,15 +179,16 @@ var Rooms = (function () {
         if (rb.length >= 2) bMany = true;
       }
     });
-    return { wait: out, n: n, left: left, who: !left ? "" : aMany && !bMany ? "A" : "B" };
+    return { wait: out, n: n, left: left, who: !left ? "" : aMany && !bMany ? "A" : "B", off: off, offRoom: offRoom };
   }
 
-  /* the rows A could swap with: [{key, name, dept, k}], A's department first, then the others in the order they first appear, larger k first */
-  function swapCands(all, A, shownA, wait) {
+  /* the rows A could swap with (a swap that changes a room, with only the rooms offered: see swap): [{key, name, dept, k}], A's department first, then the
+     others in the order they first appear, larger k first */
+  function swapCands(all, A, shownA, wait, offered) {
     var as = shownA.filter(function (l) { return l.placed; }), list = [];
     all.forEach(function (row, i) {
       if (row === A || row.key === A.key) return;
-      if (swap(wait, shownA, row).n <= 0) return;
+      if (swap(wait, shownA, row, offered).n <= 0) return;
       var k = as.filter(function (al) { return row.lessons.some(function (bl) { return overlaps(al, bl); }); }).length;
       list.push({ key: row.key, name: row.name, dept: row.dept, k: k, i: i });
     });
