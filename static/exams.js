@@ -93,10 +93,6 @@
     $("#main").innerHTML = `<div class="card"><h1>Exams</h1><p class="msg bad">${esc(text)}</p><p><a href="${back || "/exams"}">${back ? "Back" : "Back to Exams"}</a></p></div>`;
   }
 
-  function links(member) {
-    $("#links").innerHTML = `<a class="ghost filebtn" href="/exams">Exams</a>${member === false ? "" : `<a class="ghost filebtn" href="/exams/settings">Exam settings</a>`}<a class="ghost filebtn" href="/logout">Sign out</a>`;
-  }
-
   /* ================================================================ the list */
   function blankForm() { return { kind: "exam", name: "", levels: [], classes: [], start: "", end: "", open: false }; }
 
@@ -152,14 +148,13 @@
     const calOk = (!L || L.calendar_ok) && E.calendar_ok;
     const cal = calOk ? "" : `<p class="notice">${esc(NO_CALENDAR)} <a href="/relief/settings">Relief settings</a></p>`;
     $("#main").innerHTML = `<div class="head"><h1>${use ? "Exams, tests and events" : "Exams and events"}</h1>
-      <div class="row">${use ? planButton(L) : ""}${use ? `<button type="button" class="primary" data-act="newOpen" ${L.calendar_ok && !nf.open ? "" : "disabled"}>+ New exam or test</button>` : ""}<button type="button" ${use ? "" : `class="primary"`} data-act="evOpen" ${E.calendar_ok && !ne.open ? "" : "disabled"}>+ New event</button></div></div>
+      <div class="row">${use ? `<button type="button" class="primary" data-act="newOpen" ${L.calendar_ok && !nf.open ? "" : "disabled"}>+ New exam or test</button>` : ""}<button type="button" ${use ? "" : `class="primary"`} data-act="evOpen" ${E.calendar_ok && !ne.open ? "" : "disabled"}>+ New event</button></div></div>
       ${cal}${nf.open ? newForm() : ""}${ne.open ? newEvForm() : ""}${dutiesCard()}
       ${rows || `<div class="card"><p class="muted">${use ? "No exams, tests or events yet." : "You are not in charge of an event yet."}</p></div>`}${use ? "" : `<p><a href="${esc(S.home || "/home")}">Back to Home</a></p>`}`;
   }
 
-  /* Plan with AI: a button-like link on the list when the list's reply says the server has it (plan), and a line in an exam's
+  /* Plan with AI: a line in an exam's
      head while the chat may change that exam (a draft, sent back included, or withdrawn, and not Ended); never on an event */
-  function planButton(L) { return L && L.plan === true ? `<a class="filebtn" href="/plan">Plan with AI</a>` : ""; }
   function planLine(plan, s, ev, label) {
     if (plan !== true || ev || !s || label === "Ended" || !["draft", "withdrawn"].includes(s.status || "draft")) return "";
     return `<div class="line"><a href="/plan?exam=${encodeURIComponent(s.id)}">Open in Plan with AI</a></div>`;
@@ -252,8 +247,7 @@
   async function startList() {
     const me = await api("GET", "/api/exams/me");
     if (me.status === 401 || me.status === 403) return;
-    if (!me.ok) { links(); fail(me.j.error || "Something went wrong."); return; }
-    links(me.j.can_use);
+    if (!me.ok) { fail(me.j.error || "Something went wrong."); return; }
     const du = await api("GET", "/api/exams/my-duties");
     S.duties = du.ok ? du.j : null;
     S.home = me.j.home || "/home";   /* a person's way back is their home page */
@@ -1458,13 +1452,12 @@
   function dropNote() { try { sessionStorage.removeItem("examsNote"); } catch (e) { /* no storage */ } }
 
   async function startOne(id, ev) {
-    links();
     S.id = id;
     if (ev) { S.base = "/api/events"; S.tabs = EV_TABS; S.tab = "ewhen"; }
     const [r, v, l, me] = await Promise.all([api("GET", `${S.base}/${id}`), api("GET", `${S.base}/${id}/view`), api("GET", ev ? "/api/events" : "/api/exams"), api("GET", "/api/exams/me")]);
     for (const x of [r, v, l, me]) if (x.status === 401 || x.status === 403) { dropNote(); return; }
     for (const x of [r, v, l, me]) if (!x.ok) { dropNote(); fail(x.j.error || "Something went wrong."); return; }
-    S.me = me.j; links(S.me.can_use); S.label = ((l.j.schedules || []).find(x => x.id === id) || {}).label || "Draft"; S.plan = l.j.plan === true;
+    S.me = me.j; S.label = ((l.j.schedules || []).find(x => x.id === id) || {}).label || "Draft"; S.plan = l.j.plan === true;
     S.sched = r.j; S.known = copyOf(r.j); S.view = v.j; S.levels = l.j.levels || []; S.classes = l.j.classes || [];
     document.title = r.j.name + (ev ? " · Events" : " · Exams");
     render();

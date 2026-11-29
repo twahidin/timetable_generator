@@ -239,13 +239,18 @@ def nobody_gets_no_answer():
 
 PAGES = [("admin by password", "/home", "home", ""), ("admin by password", "/student-codes", "codes", ""), ("hod by password", "/staff-reset", "reset", ""),
          ("admin by password", "/", "committee", ""), ("admin by password", "/compare", "committee", ""),
-         ("admin by password", "/relief", "relief", "relief"), ("admin by password", "/relief/settings", "relief", "rsettings")]
-STATIC = ("/", "/compare", "/relief", "/relief/settings")   # served from static/ with style.css, which has no dark mode: no data-dark
+         ("admin by password", "/relief", "relief", "relief"), ("admin by password", "/relief/settings", "relief", "rsettings"),
+         ("admin by password", "/exams", "exams", "exams"), ("admin by password", "/events/x", "exams", "exams"),
+         ("admin by password", "/exams/settings", "exams", "esettings"), ("admin by password", "/plan", "exams", "plan")]
+STATIC = ("/", "/compare", "/relief", "/relief/settings", "/exams", "/events/x", "/exams/settings", "/plan")   # served from static/ with style.css, which has no dark mode: no data-dark
 
 @t
 def pages_carry_the_bar():
     for kind, path, area, page_key in PAGES:
-        r = client(KINDS[kind][0]).get(path); h = r.get_data(as_text=True); r.close()
+        real_ai = A.plan_ai.enabled
+        if path == "/plan": A.plan_ai.enabled = lambda: True
+        try: r = client(KINDS[kind][0]).get(path); h = r.get_data(as_text=True); r.close()
+        finally: A.plan_ai.enabled = real_ai
         assert r.status_code == 200, (path, r.status_code)
         assert 'id="topbar"' in h and f'data-area="{area}"' in h and f'data-page="{page_key}"' in h and "/static/topbar.js" in h and "/static/topbar.css" in h, (path, h[:600])
         assert ("data-dark" in h) == (path not in STATIC), path

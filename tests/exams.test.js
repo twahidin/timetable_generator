@@ -755,10 +755,8 @@ t("opening the page with a hash draws that tab once; with no hash or an unknown 
   s = S(); assert.deepStrictEqual(openTab(s, "#approval"), ["render", "review false"]); assert.strictEqual(s.abMsg, "");
   s = S(); s.sched = null; assert.deepStrictEqual(openTab(s, "#papers"), [], "a page that did not open");
 });
-const planBits = new Function("esc", `${cut("planButton")}\n${cut("planLine")}; return { planButton, planLine };`)(esc);
-t("Plan with AI on the list only when the list says plan, and on an exam's head only for a draft or withdrawn exam", () => {
-  assert(planBits.planButton({ plan: true }).includes('<a class="filebtn" href="/plan">Plan with AI</a>'));
-  assert.strictEqual(planBits.planButton({ plan: false }), ""); assert.strictEqual(planBits.planButton({}), ""); assert.strictEqual(planBits.planButton(null), "");
+const planBits = new Function("esc", `${cut("planLine")}; return { planLine };`)(esc);
+t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's link is in the top bar)", () => {
   const line = (plan, s, ev) => planBits.planLine(plan, Object.assign({ id: "ab12cd34" }, s), ev);
   for (const st of [undefined, "draft", "withdrawn"]) assert(line(true, { status: st }, false).includes('<a href="/plan?exam=ab12cd34">Open in Plan with AI</a>'), String(st));
   assert(line(true, { status: "draft", note: "Fix Sec 2" }, false).includes("Open in Plan with AI"), "sent back");
