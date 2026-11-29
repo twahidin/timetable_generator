@@ -768,7 +768,7 @@ def test_the_preview_is_the_draft_as_the_published_page_would_show_it():
     m = draft._now()[0]; assert sorted({x[0] for x in data["lessons"]}) == sorted({x["id"] for x in m["lessons"]}) and data["lessons"]   # the draft's lessons, as they are now
     app_cfg = data["app"]; assert app_cfg["pdf"] is False and app_cfg["files"] == [] and app_cfg["tabs"] is None and app_cfg["home"] == "/" and app_cfg["mode"] == "committee"   # nothing on it leads to the published files
     assert app_cfg["banner"].startswith("Preview: this is the draft as it stands, not the published timetable.") and "Not placed" not in app_cfg["banner"]
-    assert app_cfg["topbar"] == {"area": "committee", "page": ""} and '<body><link rel="stylesheet" href="/static/topbar.css"><script src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="committee" data-page="" data-dark></header>\n<header class="top">' in html   # the shared top bar, the Committee tab lit
+    assert app_cfg["topbar"] == {"area": "committee", "page": ""} and '<body><link rel="stylesheet" href="/static/topbar.css"><script defer src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="committee" data-page="" data-dark></header>\n<header class="top">' in html   # the shared top bar, the Committee tab lit
     assert "Preview" in re.search(r"<title>(.*?)</title>", html, re.S).group(1)
     n = len({x[0] for x in data["lessons"]}); draft.fix(dict(kind="lift", id=PLAIN_ID))   # a lesson lifted out is not on the page, and the banner says so
     data = json.loads(re.search(r"<script>const DATA = (.*?);</script>", c.get("/draft/preview").get_data(as_text=True), re.S).group(1).replace("<\\/", "</"))

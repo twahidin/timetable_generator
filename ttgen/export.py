@@ -1157,7 +1157,7 @@ def html_data(m, view="full", student_id=None, app=None):
         d["checks"] = dict(d["checks"], after=[], notes=[])
     return d
 
-TOPBAR = '<link rel="stylesheet" href="/static/topbar.css"><script src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="{area}" data-page="{page}" data-dark></header>'
+TOPBAR = '<link rel="stylesheet" href="/static/topbar.css"><script defer src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="{area}" data-page="{page}" data-dark></header>'
 
 def _attr(s):
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")

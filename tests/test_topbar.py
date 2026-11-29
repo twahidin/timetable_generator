@@ -3,7 +3,7 @@ import contextlib, datetime, io, hashlib, html, itertools, json, os, pickle, re,
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
 CODES = {k: secrets.token_hex(4) for k in ("COMMITTEE_CODE", "TEACHER_CODE", "STUDENT_CODE", "HEADS_CODE")}
-for k in ("ADMIN_RECOVERY_CODE", "ANTHROPIC_API_KEY", "AI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "TYPED_REQUEST_MODEL", "AI_MODEL", "TELEGRAM_BOT_TOKEN"): os.environ.pop(k, None)
+for k in ("ADMIN_RECOVERY_CODE", "ANTHROPIC_API_KEY", "AI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "TYPED_REQUEST_MODEL", "AI_MODEL", "TELEGRAM_BOT_TOKEN", "SCHOOL_NAME"): os.environ.pop(k, None)
 os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="", **CODES)
 sys.path.insert(0, ROOT)
 import app as A, history as H, store, sync  # noqa: E402
@@ -270,12 +270,12 @@ def admin_says_settings():
     c = client(KINDS["admin by password"][0])
     h = c.get("/admin").get_data(as_text=True)
     assert "People and access: who can do what, and how they sign in." in h and "the ways in" not in h and "<title>Admin</title>" in h, h[:900]
-    assert 'href="/history"' not in open("static/admin.js").read()
-    js = open("static/admin.js").read()
+    js = open(os.path.join(ROOT, "static", "admin.js")).read()
+    assert 'href="/history"' not in js
     assert '"Settings"' in js and "Way to sign in" in js and ">Way in<" not in js and '"Ways in"' not in js
     assert "Staff, students and sign-in settings" in c.get("/home").get_data(as_text=True)
 
-SLOT = '<link rel="stylesheet" href="/static/topbar.css"><script src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="timetable" data-page="" data-dark></header>'
+SLOT = '<link rel="stylesheet" href="/static/topbar.css"><script defer src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="timetable" data-page="" data-dark></header>'
 
 def sample_model():
     """a model made from the sample setup with one lesson, as the last test in tests/test_routes.py makes one"""
@@ -323,7 +323,7 @@ def copies_match():
 
 @t
 def sign_in_pages_have_none():
-    for path, keys_ in (("/login", {}), ("/login/password", {}), ("/student", {}), ("/admin/first", {})):
+    for path, keys_ in (("/login", {}), ("/login/password", {}), ("/student", {}), ("/admin/first", {}), ("/login/recover", {}), ("/account/password", {})):
         r = client(keys_).get(path); h = r.get_data(as_text=True); r.close()
         assert 'id="topbar"' not in h and "topbar.js" not in h and "topbar.css" not in h, (path, r.status_code)
 

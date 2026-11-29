@@ -205,7 +205,7 @@ def page(title, body, bar=None):
     css, head = "", ""
     if bar:
         css = '\n<link rel="stylesheet" href="/static/topbar.css">'
-        head = f'<header id="topbar" class="tb" data-area="{esc(bar[0])}" data-page="{esc(bar[1])}" data-dark></header><script src="/static/topbar.js"></script>'
+        head = f'<header id="topbar" class="tb" data-area="{esc(bar[0])}" data-page="{esc(bar[1])}" data-dark></header><script defer src="/static/topbar.js"></script>'
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)}</title>
 <link rel="stylesheet" href="/static/login.css">{css}</head><body>{head}{body}</body></html>"""
 

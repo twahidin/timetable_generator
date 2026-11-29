@@ -133,12 +133,14 @@ var TopBar = (function () {
     if (!el) return;
     var here = { area: el.getAttribute("data-area") || "", page: el.getAttribute("data-page") || "" };
     var sw = document.getElementById("tbswitch");
-    var st = { ans: null, open: null, timer: null };
+    var st = { ans: null, open: null, timer: null, sig: null };
+    var SW_NAMES = { relief: "Relief pages", exams: "Exams pages" };
 
     function drawSwitch() {
       if (!sw) return;
       var h = st.ans ? switchHtml(st.ans, here) : "";
       sw.innerHTML = h;
+      if (SW_NAMES[here.area]) sw.setAttribute("aria-label", SW_NAMES[here.area]);   /* the switch is a nav: it needs a name */
       if (h) sw.removeAttribute("hidden"); else sw.setAttribute("hidden", "");
     }
     // redraws the whole bar; keeps the keyboard where it was: on the toggle just used (focusKey), or on what had it inside the bar
@@ -158,7 +160,7 @@ var TopBar = (function () {
       if (target) target.focus();
     }
     function failed(status) {
-      st.ans = null; st.open = null;
+      st.ans = null; st.open = null; st.sig = null;
       el.innerHTML = fallback(status);
       drawSwitch();
     }
@@ -169,13 +171,17 @@ var TopBar = (function () {
       }, function () { return { status: 0 }; }).then(function (res) {
         if (first) {
           if (res.status !== 200) return failed(res.status);
-          st.ans = res.ans; draw(); drawSwitch();
+          st.ans = res.ans; st.sig = JSON.stringify(res.ans); draw(); drawSwitch();
           if (st.ans.waiting !== null) st.timer = setInterval(function () { ask(false); }, REFRESH_MS);
           return;
         }
         var what = afterRefresh(st.open, res.status);
         if (what === "signin") { clearInterval(st.timer); failed(401); }
-        else if (what === "redraw") { st.ans = res.ans; draw(); }
+        else if (what === "redraw") {
+          var sig = JSON.stringify(res.ans);
+          if (sig === st.sig) return;   /* nothing changed: no redraw, so a click between mousedown and mouseup is not lost */
+          st.ans = res.ans; st.sig = sig; draw();
+        }
       });
     }
 

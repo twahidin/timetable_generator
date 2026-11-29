@@ -91,3 +91,4 @@ html[data-theme="dark"]:has(.tb[data-dark]) .tb-row{--tr-sub:#9aa3b5;--tr-pin:rg
   .tb-row{padding:12px 14px 6px}
   .tb-switch{max-width:100%;overflow-x:auto}
 }
+@media print{.tb{display:none}}   /* the title row stays: it is the page's title */

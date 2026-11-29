@@ -251,6 +251,11 @@
     const du = await api("GET", "/api/exams/my-duties");
     S.duties = du.ok ? du.j : null;
     S.home = me.j.home || "/home";   /* a person's way back is their home page */
+    if (!me.j.can_use) {   /* a teacher's title row says what the tab and the Home tile say */
+      const tt = $("#title"), ts = $("#titlesub");
+      if (tt) tt.textContent = "Exam duties";
+      if (ts) ts.textContent = "Your duties, your events and the lessons that don't happen.";
+    }
     const ev = await api("GET", "/api/events");
     if (ev.status === 401 || ev.status === 403) return;
     if (!ev.ok) { fail(ev.j.error || "Something went wrong.", me.j.can_use ? "" : S.home); return; }

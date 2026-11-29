@@ -97,11 +97,12 @@ tr.picked td{background:#f2f7ff}
 @media (min-width:1101px){.layout.wide{grid-template-columns:200px 1fr}}
 /* the committee page's pinned title row is one line of this height; the sticky columns sit below it */
 :root{--tb-row-h:52px}
+html:has(.tb-row.pin){scroll-padding-top:calc(var(--tb-h) + var(--tb-row-h))}   /* a scrolled-to target stops below the bar and the pinned row */
 .tb-row.pin{box-sizing:border-box;height:var(--tb-row-h);flex-wrap:nowrap;padding-top:0;padding-bottom:0}
 .tb-row.pin .tb-head{flex:1 1 auto}
 .tb-row.pin .tb-acts{flex-wrap:nowrap;min-width:0}
 .tb-row.pin #kindBadge{min-width:0;max-width:26ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
-@media (max-width:900px){:root{--tb-row-h:0px}.tb-row.pin{height:auto;flex-wrap:wrap;padding:12px 14px 6px}.tb-row.pin .tb-acts{flex-wrap:wrap}.steps,.issues,.bulk{top:calc(var(--tb-h) + 12px)}}
+@media (max-width:900px){html:has(.tb-row.pin){scroll-padding-top:var(--tb-h)}:root{--tb-row-h:0px}.tb-row.pin{height:auto;flex-wrap:wrap;padding:12px 14px 6px}.tb-row.pin .tb-acts{flex-wrap:wrap}.steps,.issues,.bulk{top:calc(var(--tb-h) + 12px)}}
 @media (max-width:1100px){.layout{grid-template-columns:1fr}.steps{position:static;flex-direction:row;overflow:auto}.issues{position:static;max-height:none}}
 @media (max-width:640px){.layout{padding:12px}.top{padding:10px 12px}.sub{display:none}}
 .pop{max-width:560px}

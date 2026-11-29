@@ -137,9 +137,9 @@ t("the school's name sits next to the logo, escaped", () => {
 
 /* ---- mount(): the wiring, on a small stand-in for the page. A redraw makes the old elements detached, as in a browser. ---- */
 const tick = () => new Promise(r => setImmediate(r));
-function page(answers) {
+function page(answers, area) {
   const doc = { activeElement: null, docL: {}, readyState: "complete" };
-  const el = { gen: 0, html: "", attrs: { "data-area": "exams", "data-page": "exams" }, L: {}, nodes: [] };
+  const el = { gen: 0, html: "", attrs: { "data-area": area || "exams", "data-page": area || "exams" }, L: {}, nodes: [] };
   el.getAttribute = k => (k in el.attrs ? el.attrs[k] : null);
   el.addEventListener = (k, f) => { el.L[k] = f; };
   Object.defineProperty(el, "innerHTML", { get: () => el.html, set: h => {
@@ -152,7 +152,10 @@ function page(answers) {
   el.contains = nd => !!nd && nd.gen === el.gen;
   el.querySelector = sel => { const k = /data-tb="(\w+)"/.exec(sel)[1]; return el.nodes.find(nd => nd.attrs["data-tb"] === k) || null; };
   el.querySelectorAll = () => el.nodes.filter(nd => nd.tag === "a");
-  doc.getElementById = id => (id === "topbar" ? el : null);
+  const sw = { html: "", attrs: {}, hidden: true };
+  sw.setAttribute = (k, v) => { sw.attrs[k] = v; if (k === "hidden") sw.hidden = true; }; sw.removeAttribute = k => { delete sw.attrs[k]; if (k === "hidden") sw.hidden = false; };
+  Object.defineProperty(sw, "innerHTML", { get: () => sw.html, set: h => { sw.html = h; } });
+  doc.getElementById = id => (id === "topbar" ? el : id === "tbswitch" ? sw : null);
   doc.addEventListener = (k, f) => { (doc.docL[k] = doc.docL[k] || []).push(f); };
   let call = 0, timer = null;
   global.document = doc;
@@ -164,7 +167,7 @@ function page(answers) {
   const fire = (type, ev) => { if (type === "click" && ev.inBar !== false) el.L.click(ev); (doc.docL[type] || []).forEach(f => f(ev)); };
   const node = k => el.querySelector(`[data-tb="${k}"]`);
   const click = nd => { const ev = { type: "click", target: nd }; if (el.contains(nd)) el.L.click(ev); (doc.docL.click || []).forEach(f => f(ev)); };
-  return { doc, el, node, click, refresh: () => timer(), hasTimer: () => !!timer, key: k => (doc.docL.keydown || []).forEach(f => f({ key: k })) };
+  return { doc, el, sw, node, click, refresh: () => timer(), hasTimer: () => !!timer, key: k => (doc.docL.keydown || []).forEach(f => f({ key: k })) };
 }
 const state = pg => ["more", "me", "menu"].filter(k => pg.node(k) && pg.node(k).attrs["aria-expanded"] === "true");
 
@@ -198,6 +201,20 @@ const state = pg => ["more", "me", "menu"].filter(k => pg.node(k) && pg.node(k).
   pg.refresh(); await tick(); await tick();
   assert.ok(pg.el.html.includes("Exams · 7 waiting"), "a closed bar takes the new count");
   assert.strictEqual(pg.doc.activeElement, pg.node("more"), "the refresh keeps the focus in the bar"); n++;
+
+  /* a refresh with the same answer does not redraw the bar (a click between mousedown and mouseup would be lost) */
+  pg = page([ANS, JSON.parse(JSON.stringify(ANS)), fresh]); await tick(); await tick();
+  const g2 = pg.el.gen, h2 = pg.el.html;
+  pg.refresh(); await tick(); await tick();
+  assert.strictEqual(pg.el.gen, g2, "an identical answer does not redraw"); assert.strictEqual(pg.el.html, h2); n++;
+  pg.refresh(); await tick(); await tick();
+  assert.ok(pg.el.gen > g2 && pg.el.html.includes("Exams · 7 waiting"), "a changed waiting count redraws"); n++;
+
+  /* the switch names itself for a screen reader */
+  pg = page([ANS], "relief"); await tick(); await tick();
+  assert.strictEqual(pg.sw.attrs["aria-label"], "Relief pages"); n++;
+  pg = page([ANS], "exams"); await tick(); await tick();
+  assert.strictEqual(pg.sw.attrs["aria-label"], "Exams pages"); n++;
 
   /* the session ended: the refresh turns Sign out into Sign in and stops asking */
   pg = page([ANS, 401]); await tick(); await tick();
