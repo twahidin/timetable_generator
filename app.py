@@ -567,6 +567,80 @@ def home():
 <p class="muted small">{esc(_HOW.get(via(), "Signed in"))}{change} · <a href="/logout">Sign out</a></p></header>
 {since_box}<nav class="tiles">{tiles}</nav><p class="muted small foot">{esc(school_name())}</p></main>""")
 
+# ------------------------------------------------------------------------------------------------ the top bar
+# One answer for the bar every page shows: what this session may open, worked out from TILES and _tiles(p) (the Home
+# tiles), so the bar and Home never disagree. Plan with AI is not a tab: it is in the Exams switch.
+_BAR_LABEL = {"/": "Committee", "/timetable": "Timetable", "/relief": "Relief", "/student-codes": "Student codes", "/staff-reset": "Reset a password",
+              "/exams": "Exams", "/admin": "Admin", "/history": "History"}
+_BAR_GREYED = {title: link for title, _, link, _ in TILES if title in GREYED}    # a greyed tile's link is the sign-in page: found by title
+_BAR_KEY = {"/": "committee", "/timetable": "timetable", "/relief": "relief", "/student-codes": "codes", "/staff-reset": "reset",
+            "/exams": "exams", "/admin": "admin", "/history": "history"}
+_BAR_MORE = ("codes", "reset")      # the keys that sit under More
+_BAR_TITLES = frozenset({"mr", "ms", "mrs", "mdm", "miss", "dr", "mx"})
+
+def _initials(name):
+    """the first letters of the first and last words of a name, without a title (Mr Ms Mrs Mdm Miss Dr Mx): "Ms Ada Koh" is AK"""
+    words = [w for w in str(name).split() if w.rstrip(".").lower() not in _BAR_TITLES]
+    if not words: return "?"
+    return (words[0][0] + (words[-1][0] if len(words) > 1 else "")).upper()
+
+def _bar_item(link, grey=False, label=None):
+    return dict(key=_BAR_KEY[link], label=label or _BAR_LABEL[link], href="/login/password" if grey else link, grey=TO_PASSWORD if grey else None)
+
+def _bar_items():
+    """every tab and More item the session may open, in the Home tiles' order (Plan with AI is a page of Exams, not an item)"""
+    if via() == "personal": return [dict(key="timetable", label="Your timetable", href="/me", grey=None)]
+    p, out = who(), []
+    if p is not None:
+        for title, _, link, off in _tiles(p):
+            if link == "/plan": continue
+            if off: out.append(_bar_item(_BAR_GREYED[title], grey=True))
+            else: out.append(_bar_item(link, label="Exam duties" if title == DUTIES_TILE[0] else None))
+        return out
+    mine = rights()
+    for title, _, link, need_ in TILES:
+        if link == "/plan" or not mine & set(need_): continue
+        if link == "/exams" and _exams_rights(store.published()) is None: continue
+        out.append(dict(_bar_item(link), href="/relief/settings") if link == "/relief" and "relief" not in mine else _bar_item(link))
+    return out
+
+def _bar_subs():
+    """the pages of the Relief and Exams switches that this session may open"""
+    relief = [dict(key="relief", label="Relief", href="/relief")] if has("relief") else []
+    if has("committee") or has("relief.save"): relief.append(dict(key="rsettings", label="Relief settings", href="/relief/settings"))
+    exams = []
+    if has("exams") or has("committee"):
+        exams.append(dict(key="exams", label="Exams and events", href="/exams"))
+        if plan_ai.enabled(): exams.append(dict(key="plan", label="Plan with AI", href="/plan"))
+        exams.append(dict(key="esettings", label="Exam settings", href="/exams/settings"))
+    return dict(relief=relief, exams=exams)
+
+def _bar_waiting():
+    """how many exams, tests and events wait for the committee (the filter the committee page's Exams button used), or None
+    when this session is not the committee's, nothing is published or it cannot be counted"""
+    try:
+        pub = store.published()
+        if not has("committee") or not pub: return None
+        rows = exams_schedules.listing(_exams_today(), exams_make.published_at(pub), kinds=("exam", "test", "event"))
+        return sum(1 for x in rows if x["status"] in ("waiting", "changes"))
+    except Exception as e:
+        print(f"WARNING: the top bar could not count what waits ({type(e).__name__})", file=sys.stderr, flush=True)
+        return None
+
+@app.get("/api/topbar")
+@need(*sorted(RIGHTS))
+def topbar_answer():
+    """what the top bar draws for this session: see _bar_items"""
+    p, items = who(), _bar_items()
+    tabs = [i for i in items if i["key"] not in _BAR_MORE]
+    more = [i for i in items if i["key"] in _BAR_MORE]
+    if p is not None: tabs.insert(0, dict(key="home", label="Home", href="/home", grey=None))
+    me = dict(name=p["name"], initials=_initials(p["name"]), line=_group_label(p), via=_HOW.get(via(), ""), password=via() == "password") if p is not None else None
+    badge = SHARED_AS[shared()] if shared() else "Student" if via() == "personal" else None
+    r = jsonify(school=school_name(), home="/home" if p is not None else None, tabs=tabs, more=more, subs=_bar_subs(), me=me, badge=badge, waiting=_bar_waiting())
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
 # ------------------------------------------------------------------------------------------------ every request
 @app.before_request
 def same_site_only():

@@ -1,0 +1,240 @@
+"""Plain-assert tests for the top bar's server answer, GET /api/topbar: .venv/bin/python tests/test_topbar.py"""
+import contextlib, datetime, io, hashlib, html, itertools, json, os, pickle, re, secrets, sys, tempfile, time, urllib.parse
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = tempfile.mkdtemp()
+CODES = {k: secrets.token_hex(4) for k in ("COMMITTEE_CODE", "TEACHER_CODE", "STUDENT_CODE", "HEADS_CODE")}
+for k in ("ADMIN_RECOVERY_CODE", "ANTHROPIC_API_KEY", "AI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "TYPED_REQUEST_MODEL", "AI_MODEL", "TELEGRAM_BOT_TOKEN"): os.environ.pop(k, None)
+os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="", **CODES)
+sys.path.insert(0, ROOT)
+import app as A, history as H, store, sync  # noqa: E402
+from accounts import passwords as PW, people as P, rights as R  # noqa: E402
+from relief import links as TL, people as RP, tg, tgdb  # noqa: E402
+from ttgen.samples import secondary  # noqa: E402
+
+def no_network(*a, **k): raise AssertionError("a test reached the network")
+tg._send = no_network
+from plan import ai as _plan_ai  # noqa: E402
+def _no_real_client(): raise AssertionError("a test tried to build the real AI client")
+_plan_ai._client = _no_real_client
+
+AGAIN = {"error": "Please sign in again."}
+GREY = "Sign in with your password to open this."
+TOMORROW = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+YESTERDAY = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+
+# made-up people: four on the published timetable, four added by name
+TINA, HAL, RIA, ELI = "Ms Tina Teo", "Mr Hal Ong", "Ms Ria Tan", "Mr Eli Ng"
+CORA, ADA, LEE, EVE = "Ms Cora Lim", "Ms Ada Koh", "Mr Lee Chua", "Mdm Eve Sim"
+MAX = "Mr Max Ho"   # a teacher added by name whose Exams and events extra ended yesterday
+TEACHERS = [dict(name=TINA, dept="SC"), dict(name=HAL, dept="SC", role="HOD"), dict(name=RIA, dept="MA"), dict(name=ELI, dept="EL")]
+PW_HASH = PW.hash_pw(secrets.token_hex(8))   # a password session ends when its record holds no password
+RECORDS = {HAL: dict(group="hod", depts=["SC", "MA"], username="hal.ong", pw=PW_HASH),
+           RIA: dict(extras=dict(relief=True, exams=None, admin=False)),
+           ELI: dict(extras=dict(relief=False, exams=TOMORROW, admin=False)),
+           CORA: dict(group="executive", added=True, username="cora.lim", pw=PW_HASH, extras=dict(timetable=True, relief=False, exams=None, admin=False)),
+           ADA: dict(group="committee", added=True, username="ada.koh", pw=PW_HASH, extras=dict(relief=False, exams=None, admin=True)),   # the old shape: still an admin
+           LEE: dict(group="leader", added=True, username="lee.chua", pw=PW_HASH),
+           EVE: dict(group="executive", added=True),
+           MAX: dict(group="teacher", added=True, extras=dict(relief=False, exams=YESTERDAY, admin=False))}
+
+def publish():
+    """what store.published() reads: a fake school with the teachers, one class and one student"""
+    pub = RP.fake_pub(TEACHERS)
+    pub["meta"].update(published_at="1 Nov 2026, 09:00", ok=True)
+    pub["model"].update(classes=[dict(name="1A", level="Sec 1")], class_ix={}, teacher_ix={}, room_ix={}, students=[dict(id="S001", name="Sam Student", cls="1A")])
+    pub["model"]["school"]["timetable"] = "2027 Timetable"
+    os.makedirs(store.PUB, exist_ok=True)
+    with open(os.path.join(store.PUB, "model.pkl"), "wb") as f: pickle.dump(pub["model"], f)
+    store.write_json(os.path.join(store.PUB, "meta.json"), pub["meta"])
+    store._cache.update(stamp=None, value=None)
+    views = store.published()["views"]   # the pages already made, so no page is rendered from the fake model
+    for mode, home in itertools.product(("committee", "teacher", "student"), (None, "/", "/home", "/relief")):
+        views[("view", mode, home)] = f"the {mode} page {home}"
+
+publish()
+P.update(lambda d: [d["people"].setdefault(n, {}).update(r) for n, r in RECORDS.items()])
+
+def person(name, via):
+    s = dict(who=name, via=via, n=0)
+    if via == "password": s["exp"] = time.time() + 3600
+    return s
+
+BASE = {"timetable", "files", "relief"}
+# every kind of session, and the rights it must hold (worked out here by hand, not by the app)
+KINDS = {
+    "nobody": ({}, set()),
+    "shared committee": (dict(role="committee"), {"committee", "setup", "timetable", "files", "history", "codes", "relief.settings", "relief.save"}),
+    "shared head": (dict(role="head"), {"setup", "timetable", "files"}),
+    "shared teacher": (dict(role="teacher"), {"timetable", "files"}),
+    "shared student": (dict(role="student"), {"timetable"}),
+    "personal student": (dict(role="personal", sid="S001"), {"own"}),
+    "committee by password": (person(CORA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own"}),
+    "committee by code": (person(CORA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
+    "hod by password": (person(HAL, "password"), BASE | {"codes.look", "staff.reset", "relief.plan", "relief.settings", "setup", "history.dept", "history.own"}),
+    "hod by code": (person(HAL, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "history.own"}),
+    "leader by password": (person(LEE, "password"), BASE | {"codes.look", "relief.plan", "relief.settings", "history.own"}),
+    "teacher by code": (person(TINA, "code"), BASE | {"codes.look", "history.own"}),
+    "executive by code": (person(EVE, "code"), {"codes.look", "timetable", "files", "history.own"}),
+    "teacher on the relief team": (person(RIA, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}),
+    "teacher on exams until tomorrow": (person(ELI, "code"), BASE | {"codes.look", "exams", "history.own"}),
+    "teacher whose exams ended yesterday": (person(MAX, "code"), BASE | {"codes.look", "history.own"}),
+    "admin by password": (person(ADA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "admin", "history.own"}),
+    "admin by code": (person(ADA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
+    "relief stage 1 session": (dict(role="staff", who=TINA), BASE | {"codes.look", "history.own"}),
+}
+
+def client(keys):
+    c = A.app.test_client()
+    if keys:
+        with c.session_transaction() as s: s.update(keys)
+    return c
+
+def kept(c):
+    with c.session_transaction() as s: return dict(s)
+
+def to_login(r): return r.status_code == 302 and urllib.parse.urlsplit(r.headers["Location"]).path == "/login"
+
+def went(r, where): return r.status_code == 302 and urllib.parse.urlsplit(r.headers["Location"]).path == where
+
+def by_guard(r):
+    """the guard's refusal: 401 or 403 with its one sentence on the API, or a redirect to the sign-in page"""
+    return (r.status_code in (401, 403) and r.get_json(silent=True) == AGAIN) or to_login(r)
+
+def unpublish():
+    p = os.path.join(store.PUB, "meta.json")
+    if os.path.exists(p): os.remove(p)
+    store._cache.update(stamp=None, value=None)
+
+COUNT = 0
+def t(f):
+    global COUNT
+    f(); COUNT += 1
+    return f
+
+TILE_KEYS = {"Committee page": "committee", "Timetables": "timetable", "Relief": "relief", "Student codes": "codes", "Reset a password": "reset",
+             "Exams and events": "exams", "My exam and event duties": "exams", "Plan with AI": "plan", "Admin": "admin", "History": "history"}
+MORE_KEYS = ["codes", "reset"]
+
+def answer(kind):
+    r = client(KINDS[kind][0]).get("/api/topbar")
+    assert r.status_code == 200, (kind, r.status_code, r.get_data(as_text=True)[:200])
+    assert r.headers["Cache-Control"] == "no-store", kind
+    return r.get_json()
+
+def keys(items): return [i["key"] for i in items]
+
+def every_item(a):
+    return list(a["tabs"]) + list(a["more"]) + [p for pages in a["subs"].values() for p in pages]
+
+def tiles_of(kind):
+    html_ = client(KINDS[kind][0]).get("/home").get_data(as_text=True)
+    return [(TILE_KEYS[title], bool(off), href) for off, href, title in re.findall(r'<a class="tile( off)?" href="([^"]+)"><b>([^<]+)</b>', html_)]
+
+def with_plan(on):
+    A.plan_ai.enabled = lambda: on
+
+@t
+def bar_matches_home():
+    for kind, (keys_, have) in KINDS.items():
+        if "timetable" not in have or not keys_.get("who"): continue
+        for ai in (False, True):
+            real = A.plan_ai.enabled
+            with_plan(ai)
+            try:
+                got = tiles_of(kind)
+                if len(got) == 1 and not got[0][1]: continue    # one tile: Home opens it at once
+                a = answer(kind)
+            finally: A.plan_ai.enabled = real
+            tile_keys = [k for k, _, _ in got if k != "plan"]
+            assert a["tabs"][0]["key"] == "home" and a["home"] == "/home", kind
+            assert keys(a["tabs"][1:]) + keys(a["more"]) == [k for k in tile_keys if k not in MORE_KEYS] + [k for k in tile_keys if k in MORE_KEYS], (kind, tile_keys, a["tabs"], a["more"])
+            assert ("plan" in [k for k, _, _ in got]) == ("plan" in keys(a["subs"]["exams"])), (kind, ai)
+            off = sorted(k for k, o, _ in got if o)
+            assert sorted(i["key"] for i in a["tabs"] + a["more"] if i["grey"]) == off, (kind, off)
+            for i in a["tabs"] + a["more"]:
+                if i["grey"]: assert i["href"] == "/login/password" and i["grey"] == GREY, (kind, i)
+
+@t
+def every_link_opens():
+    from ttgen import export as E
+    real, real_page = A.plan_ai.enabled, E.render_html
+    E.render_html = lambda *a, **k: "a page"      # this is about the links: no page is made from the fake school
+    try:
+        for ai in (False, True):
+            with_plan(ai)
+            for kind, (keys_, _) in KINDS.items():
+                if kind == "nobody": continue
+                c = client(keys_)
+                for i in every_item(answer(kind)):
+                    if i.get("grey"): continue
+                    r = c.get(i["href"])
+                    assert r.status_code == 200, (kind, ai, i, r.status_code, r.headers.get("Location"))
+                    r.close()
+    finally: A.plan_ai.enabled, E.render_html = real, real_page
+
+@t
+def answer_for_each_kind():
+    a = answer("shared committee")
+    assert a["home"] is None and keys(a["tabs"]) == ["committee", "timetable", "relief", "exams", "history"] and a["more"] == [], a["tabs"]
+    assert a["tabs"][2]["href"] == "/relief/settings" and a["me"] is None and a["badge"] == "Shared committee code" and keys(a["subs"]["relief"]) == ["rsettings"], a
+    assert keys(answer("shared head")["tabs"]) == ["committee", "timetable"]
+    for kind in ("shared teacher", "shared student"):
+        a = answer(kind); assert keys(a["tabs"]) == ["timetable"] and a["tabs"][0]["label"] == "Timetable" and a["badge"] == "Shared " + kind.split()[1] + " code", (kind, a)
+    a = answer("personal student")
+    assert a["tabs"] == [dict(key="timetable", label="Your timetable", href="/me", grey=None)] and a["badge"] == "Student" and a["me"] is None and a["home"] is None, a
+    a = answer("admin by password")
+    assert keys(a["tabs"]) == ["home", "committee", "timetable", "relief", "exams", "admin", "history"] and keys(a["more"]) == ["codes"], a
+    assert keys(a["subs"]["relief"]) == ["relief", "rsettings"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a["subs"]
+    me = a["me"]
+    assert me["name"] == ADA and me["initials"] == "AK" and me["password"] is True and me["via"] == "Signed in with your password", me
+    assert me["line"] == A._group_label(P.find(ADA, store.published(), P.load())) and a["badge"] is None and a["home"] == "/home", me
+    a = answer("hod by code")
+    assert [i["grey"] for i in a["tabs"] if i["key"] == "committee"] == [GREY] and a["me"]["password"] is False and a["me"]["via"] == "Signed in with your code", a
+    a = answer("teacher whose exams ended yesterday")
+    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam duties"] and a["subs"]["exams"] == [], a
+    a = answer("teacher on exams until tomorrow")
+    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exams"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a
+    for kind in KINDS:
+        if kind == "nobody": continue
+        want = 0 if kind in ("shared committee", "committee by password", "admin by password") else None
+        assert answer(kind)["waiting"] == want, (kind, answer(kind)["waiting"])
+        assert answer(kind)["school"], kind
+
+@t
+def initials():
+    for name, want in (("Ms Ada Koh", "AK"), ("Mdm Eve Sim", "ES"), ("Dr. Lee", "L"), ("Cher", "C"), ("", "?")):
+        assert A._initials(name) == want, (name, A._initials(name))
+
+@t
+def waiting_count():
+    real = A.exams_schedules.listing
+    try:
+        A.exams_schedules.listing = lambda *a, **k: [dict(status="waiting"), dict(status="changes"), dict(status="approved"), dict(status="draft")]
+        assert answer("committee by password")["waiting"] == 2
+        def boom(*a, **k): raise RuntimeError("no")
+        A.exams_schedules.listing = boom
+        with contextlib.redirect_stderr(io.StringIO()) as err: assert answer("committee by password")["waiting"] is None
+        assert "could not count" in err.getvalue()
+    finally: A.exams_schedules.listing = real
+
+@t
+def nothing_published():
+    from ttgen import export as E
+    real_page, E.render_html = E.render_html, lambda *a, **k: "a page"
+    unpublish()
+    try:
+        for kind, (keys_, _) in KINDS.items():
+            if kind == "nobody": continue
+            a = answer(kind)
+            assert a["school"] == "School timetable" and a["waiting"] is None, (kind, a)
+            c = client(keys_)
+            for i in every_item(a):
+                if i.get("grey"): continue
+                r = c.get(i["href"]); assert not by_guard(r), (kind, i, r.status_code); r.close()
+    finally: E.render_html = real_page; publish()
+
+@t
+def nobody_gets_no_answer():
+    assert by_guard(client({}).get("/api/topbar"))
+
+print(f"{COUNT} top bar tests passed")
