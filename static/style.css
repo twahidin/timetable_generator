@@ -735,6 +735,7 @@ table.sv-grid td.clash small{display:none}
 .rltg>input{margin:3px 0 0}
 .rlnm{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 .rlteach button{font-size:11.5px;padding:0 6px;margin-left:2px}   /* a row's Change: the Lesson tab for its teachers */
+.rlswap{display:block;margin-top:3px;padding:3px 5px;background:#eef3fb;border-radius:6px}.rlswap select{max-width:100%;font-size:12.5px}.rlswap button{font-size:11.5px;padding:0 6px}   /* a row's Venue swap chooser */
 .rlcells{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .rlcell{display:flex;flex-direction:column;gap:2px;min-width:132px;padding:3px 6px;border:1px solid var(--line);border-radius:8px;background:#fff}
 .rlcell select{width:100%;font-size:13px;padding:1px 3px}

@@ -4523,7 +4523,7 @@ function bdHTML() {   // the timetable card: the board with its side panel, the 
 /* the Rooms list (S.board.list, in place of the board while on): one row a teaching group (TG) with each of its lessons and the lesson's room,
    narrowed by Department, Teacher, Day, Find and No room only, listed by TG or under each class. The sums are Rooms' (rooms.js). The
    choice and the filters last while step 8 is open; wait and judged hold the room changes waiting to be saved and the server's word on them */
-function rlNew() { return { on: false, dept: null, teacher: "", level: "", cls: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: { refused: new Map(), tried: new Set() }, ver: 0, prev: null, dropped: 0, teach: null }; }   // teach: the TG whose Change opened the Lesson tab in the list (null: none); dept null: the first department, once the board is in; ver: counts the changes to wait (an answer for an older wait is not used); prev: wait before its last change (taken back when the server refuses the whole); dropped: how many the last board fetch dropped
+function rlNew() { return { on: false, dept: null, teacher: "", level: "", cls: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: { refused: new Map(), tried: new Set() }, ver: 0, prev: null, dropped: 0, teach: null, swap: null }; }   // swap: the key of the row whose Venue swap chooser is open (null: none); teach: the TG whose Change opened the Lesson tab in the list (null: none); dept null: the first department, once the board is in; ver: counts the changes to wait (an answer for an older wait is not used); prev: wait before its last change (taken back when the server refuses the whole); dropped: how many the last board fetch dropped
 const rlOn = () => !!(S.board && S.board.list && S.board.list.on);
 function rlDroppedSay(L, how) {   // a new upload or a publish took the draft the waiting changes were for: how many were dropped is said
   const n = L && L.wait ? L.wait.length : 0; if (!n) return;
@@ -4602,10 +4602,32 @@ function rlRowHTML(s, L, wm) {   // a TG: its tick box, name, subject and classe
   const t = s.tg, k = esc(t.key), on = L.ticked.has(t.key);
   const cells = s.lessons.map(l => rlCellHTML(l, t, L, wm)).join("");
   return `<div class="rltg${on ? " ticked" : ""}"><input type="checkbox" data-rltick="${k}"${on ? " checked" : ""} aria-label="${esc(`Tick ${t.name}`)}">`
-    + `<div class="rlnm"><b>${esc(t.name)}</b><span class="muted small">${esc([t.short, t.classes.join(", ")].filter(Boolean).join(" · "))}</span><span class="small rlteach">${esc(t.tshorts.join(", ") || "No teacher")} <button data-rlteach="${k}" aria-label="${esc(`Change the teacher of ${t.name}`)}">Change</button></span></div>`
+    + `<div class="rlnm"><b>${esc(t.name)}</b><span class="muted small">${esc([t.short, t.classes.join(", ")].filter(Boolean).join(" · "))}</span><span class="small rlteach">${esc(t.tshorts.join(", ") || "No teacher")} <button data-rlteach="${k}" aria-label="${esc(`Change the teacher of ${t.name}`)}">Change</button> <button data-rlswap="${k}" aria-label="${esc(`Swap the rooms of ${t.name} with another TG or class`)}">Venue swap</button></span>${L.swap === t.key ? rlSwapHTML(s, L) : ""}</div>`
     + `<div class="rlcells">${cells}</div>`
     + `<label class="rlset">Set all<select data-rlall="${k}" data-rlfill aria-label="${esc(`Set all for ${t.name}`)}">${rlRoomOpts(null, false)}</select></label></div>`;
 }
+function rlSwapHTML(s, L) {   // a row's Venue swap chooser: the rows that could trade rooms with it, by department
+  const t = s.tg, dis = FX.busy ? " disabled" : "", cs = Rooms.swapCands(RL.all, t, s.lessons, L.wait);
+  if (!cs.length) return `<span class="small rlswap">No other TG or class has a lesson at the same time. <button data-rlswapx="1">Cancel</button></span>`;
+  const gs = []; cs.forEach(c => { let g = gs.find(x => x.dept === c.dept); if (!g) { g = { dept: c.dept, list: [] }; gs.push(g); } g.list.push(c); });
+  return `<span class="small rlswap">Swap rooms with <select data-rlswapto="${esc(t.key)}"${dis} aria-label="${esc(`Swap the rooms of ${t.name} with`)}"><option value="__">Choose a TG or class</option>`
+    + gs.map(g => `<optgroup label="${esc(g.dept || "No department")}">${g.list.map(c => `<option value="${esc(c.key)}">${esc(c.name)} · ${c.k} at the same time</option>`).join("")}</optgroup>`).join("")
+    + `</select> <button data-rlswapx="1">Cancel</button></span>`;
+}
+function rlSwapDo(key, to) {   // the chosen row's rooms and the clicked row's shown lessons trade, as waiting changes
+  const b = S.board, L = b.list, A = RL.all.find(x => x.key === key), B = RL.all.find(x => x.key === to), sa = RL.shown.find(x => x.tg.key === key);
+  L.swap = null; if (!A || !B || !sa || FX.busy) { rlDraw(true); return; }
+  const r = Rooms.swap(L.wait, sa.lessons, B);
+  if (r.n <= 0) { rlDraw(true); toast("Those lessons already have those rooms."); return; }
+  rlWaitSet(r.wait); rlDraw(true);
+  const who = r.who === "A" ? A.name : B.name;
+  toast(`${A.name} ↔ ${B.name}: ${r.n === 1 ? "1 room change" : `${r.n} room changes`} waiting. Save changes to keep them.` + (r.left ? ` ${r.left === 1 ? "1 lesson left as it is" : `${r.left} lessons left as they are`}: ${who} has two rooms then.` : ""));
+}
+document.addEventListener("keydown", e => {   // Escape closes an open Venue swap chooser, unless the focus is in a text box
+  const b = S.board; if (e.key !== "Escape" || e.isComposing || !b || !b.list || b.list.swap === null || !rlOn()) return;
+  const t = e.target, tag = t && t.tagName; if (tag === "TEXTAREA" || (tag === "INPUT" && !/^(checkbox|radio|button|submit)$/.test(t.type))) return;
+  b.list.swap = null; rlDraw(true);
+});
 function rlTeach(key) {   // a row's Change: the side panel's Lesson tab, inside the list, for the TG's first placed lesson in cycle order (else its first lesson not placed), with the TG's own group chosen; nothing on the board is selected
   const b = S.board; if (!b || !b.data || !rlOn() || b.drag !== null) return;
   rlTake(b.data);
@@ -4847,6 +4869,7 @@ document.addEventListener("change", e => {   // the list's filters and tick boxe
   if (el.id === "rlNoroom") { L.noroom = el.checked; bdDraw(); return; }   // the No room counter shows it too
   if (ds.rltick !== undefined) { if (el.checked) L.ticked.add(ds.rltick); else L.ticked.delete(ds.rltick); rlTickPaint(); return; }   // a band's TG is a row under each of its classes: all of them follow
   if (el.id === "rlTickAll") { RL.shown.forEach(s => { if (el.checked) L.ticked.add(s.tg.key); else L.ticked.delete(s.tg.key); }); rlTickPaint(); return; }
+  if (ds.rlswapto !== undefined) { if (el.value !== "__") rlSwapDo(ds.rlswapto, el.value); return; }   // a Venue swap's choice: made at once
   if (ds.rlall !== undefined) { rlSetPick(el); return; }   // Set all, or the ticked bar's room
   if (ds.rlid !== undefined) { const x = RL.les.get(`${ds.rlid}|${ds.rlgroup}`); if (x) rlWaitSet(Rooms.want(L.wait, x.l, el.value)); return; }   // one lesson's room
 });
@@ -5383,6 +5406,8 @@ function bdClick(b) {   // true when the click was the board's
   if (d.rldrop !== undefined) { if (!FX.busy) rlWaitSet(bd.list.wait.filter(w => rlK(w) !== d.rldrop)); return true; }
   if (d.rlanyway !== undefined) { const k = d.rlanyway, i = k.indexOf("|"); rlAnyway(Number(k.slice(0, i)), k.slice(i + 1)); return true; }
   if (d.rluntick !== undefined) { bd.list.ticked.clear(); rlTickPaint(); return true; }
+  if (d.rlswap !== undefined) { bd.list.swap = bd.list.swap === d.rlswap ? null : d.rlswap; rlDraw(true); return true; }   // a row's Venue swap: its chooser (one open at a time)
+  if (d.rlswapx !== undefined) { bd.list.swap = null; rlDraw(true); return true; }
   if (d.rlteach !== undefined) { rlTeach(d.rlteach); return true; }   // a row's Change: its Lesson tab in the side panel
   if (d.bdstep !== undefined) { if (bd.drag !== null || bd.wait || bd.mode.kind !== "day") return true; const had = document.activeElement === b; bd.mode = { kind: "day", d: bdStepDay(Number(d.bdstep)), by: bdBy() }; bd.place = null; bdDraw(); if (had) bdRefocus(`[data-bdstep="${d.bdstep}"]`); return true; }   // ‹ and ›: the day before or after, wrapping round the cycle; the button keeps the focus it had (Enter or Space steps again)
   if (d.bdcls !== undefined) { bd.mode = { kind: "cycle", cls: d.bdcls, d: bd.mode.d }; bd.place = null; bdDraw(); return true; }   // a row's name: its whole cycle (the second list then names it)
