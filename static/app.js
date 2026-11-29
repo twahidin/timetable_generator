@@ -4581,8 +4581,8 @@ function rlRowHTML(s, L, wm) {   // a TG: its tick box, name, subject and classe
 function rlTeach(key) {   // a row's Change: the side panel's Lesson tab, inside the list, for the TG's first placed lesson in cycle order (else its first lesson not placed), with the TG's own group chosen; nothing on the board is selected
   const b = S.board; if (!b || !b.data || !rlOn() || b.drag !== null) return;
   rlTake(b.data);
-  const t = RL.all.find(x => x.key === key), l = t && t.lessons[0], c = l ? bdCard(l.id) : null;   // Rooms.tgs sorts a TG's lessons placed first, by day and period
-  if (!c || c.entry) { toast(BDWHY.gone); return; }
+  const t = RL.all.find(x => x.key === key), l = t && t.lessons.find(x => { const y = bdCard(x.id); return y && !y.entry; }), c = l ? bdCard(l.id) : null;   // Rooms.tgs sorts a TG's lessons placed first, by day and period; an entry of step 5's list has no page
+  if (!c) { toast(BDWHY.gone); return; }
   b.sel = null; b.place = null; b.ask = null; b.del = null; b.note = ""; b.held = null; b.step = null; b.from = null;
   akOpen(Object.assign(Ask.ofCard(c, null), { group: l.group }), true, key); bdLineDraw();
   const el = $("#bdSide"); if (el) el.scrollIntoView({ block: "nearest" });
@@ -5371,7 +5371,11 @@ function bdClick(b) {   // true when the click was the board's
     bdStep(d.bdcount); return true;
   }
   if (d.bdwarn !== undefined) { bd.side = "warn"; bdSideDraw(); const el = $("#bdSide"); if (el) el.scrollIntoView({ block: "nearest" }); return true; }   // the counter opens the panel's Warnings
-  if (d.bdside !== undefined) { bd.side = d.bdside; if (d.bdside !== "ask") bd.list.teach = null; bdSideDraw(); return true; }   // another tab picked in the Rooms list: its Lesson tab goes
+  if (d.bdside !== undefined) {   // another tab picked in the Rooms list: its Lesson tab goes, with a question from the page (the line's, or the delete's)
+    bd.side = d.bdside;
+    if (d.bdside !== "ask" && bd.list.teach !== null) { bd.list.teach = null; if (bd.ask || bd.del) { bd.ask = null; bd.del = null; bdLineDraw(); } }
+    bdSideDraw(); return true;
+  }
   if (d.bdshow !== undefined) { bdShowWarning(d.bdshow, false); return true; }
   if (d.card !== undefined && bd.list.on) bd.list.on = false;   // a lesson of Not placed clicked in the Rooms list: the board shows it, chosen
   if (d.card !== undefined && b.classList.contains("swap") && bd.sel !== null && Number(d.card) !== bd.sel) {   // a lesson that can be swapped with the selected one: the same question a drop gives
@@ -5782,7 +5786,8 @@ function akHTML(b) {   // the page: what it is about, Lift out and Delete this l
   let head = `<p class="aktitle">${gone ? esc(title) : `<b>${esc(title)}</b>`}</p>`;   // a place's row, day and period; a deleted lesson's sentence
   if (c && !gone) {
     const tray = bdInTray(c), day = tray ? "" : (d.days || [])[c.d] || "", time = tray ? "" : ((d.times || [])[c.p] || [])[0] || "", was = tray ? bdWas(d, c) : "";
-    head = `<p class="aktitle"><b>${esc(c.what)}</b><br><span class="muted">${esc(Ask.where(c, day, time, was))}</span></p>`;
+    const gr = !A.pick && sub.group !== null && sub.group !== undefined && (c.rows || []).length > 1 ? c.rows.find(x => String(x.group) === String(sub.group)) : null;   // a band's group chosen for the page (a Rooms list row's Change, a teacher's or room's row): its own name, not the band's first group's
+    head = `<p class="aktitle"><b>${esc(gr ? (gr.key ? Board.keyName(null, gr.key) : `group ${gr.group}`) : c.what)}</b><br><span class="muted">${esc(Ask.where(c, day, time, was))}</span></p>`;
   }
   let acts = "";
   if (c && b.del && b.del.id === A.card) {   // "Delete this lesson" asks first, saying why when the delete is a "no": step 5 asks for the lesson, or the rule it breaks
