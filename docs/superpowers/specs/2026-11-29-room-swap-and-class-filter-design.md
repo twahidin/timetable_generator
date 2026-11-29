@@ -89,6 +89,20 @@ Department [EL ▾]  Teacher [All teachers ▾]  Level [All levels ▾]  Class [
 - A level or class the board no longer has goes back to All (as `rlFit` does for a teacher or day).
 - The controls may wrap onto a second line in a narrow window.
 
+## Part 1b: Venue (added later on 2026-11-29)
+
+The lead, during the build: "add one more filter by venues".
+
+- A **Venue** drop-down after Class: "All venues", then the rooms by kind as the board lists them (the payload's `rooms`, the
+  "Not in the setup" rooms that only a lesson names included, since lessons sit in them).
+- One venue chosen: only the lessons whose room is that venue, or a combined venue made of it (the payload's `room_parts`), and
+  only the rows with at least one such lesson. It narrows lessons as Day does, so Set all, the ticked bar and Venue swap change only
+  the lessons shown. Example: Venue = Lab 1, Tick all shown, choose Lab 3: every lesson in Lab 1 waits to move to Lab 3.
+- The saved room counts, not a waiting one: a lesson waiting to leave the venue stays in the list until it is saved, so the list does
+  not jump while changes are made. (My call.)
+- It works with every other filter (with No room only it shows nothing, as a lesson with no room is in no venue).
+- A venue the board no longer has goes back to All venues.
+
 ## Part 2: Venue swap
 
 ### Where it sits

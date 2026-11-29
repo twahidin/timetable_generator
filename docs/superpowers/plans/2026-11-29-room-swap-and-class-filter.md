@@ -289,6 +289,54 @@ git commit -m "feat: step 8 Rooms list: the Venue swap button"
 
 ---
 
+### Task 5: The Venue filter (spec Part 1b)
+
+**Files:**
+- Modify: `static/rooms.js` (`filter`)
+- Modify: `static/app.js` (`rlNew`, `rlFit`, `rlShown`, `rlCtlHTML`, the `change` listener)
+- Test: `tests/rooms.test.js`
+
+**Interfaces:**
+- `Rooms.filter(list, f)` reads `f.venue` (a room name; `""` or absent: any) and `f.parts` (the payload's `room_parts`: `{combined venue: [its rooms]}`; absent: none). A lesson passes when its saved room is `f.venue`, or is a combined venue whose parts include `f.venue`.
+- Page state: `rlNew()` gains `venue: ""`.
+
+- [ ] **Step 1: Write the failing tests** in `tests/rooms.test.js`, on the file's `board()` (LAB1 holds id 1's 3-CHEM-1 row and id 5; LAB2 holds id 1's 3-PHY-1 row; R1 holds id 3):
+
+```js
+t("filter: venue narrows lessons and rows", () => {
+  const tgs = Rooms.tgs(board());
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "LAB1" })).map(s => [s.tg.name, s.lessons.map(l => l.id)]), [["3-CHEM-1", [5, 1]]]);
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "R1" })).map(s => [s.tg.name, s.lessons.map(l => l.id)]), [["3A MA", [3]]]);
+  assert.strictEqual(Rooms.filter(tgs, F({ venue: "LAB1", noroom: true })).length, 0);
+  assert.strictEqual(Rooms.filter(tgs, F({ venue: "" })).length, 4);
+});
+t("filter: a combined venue shows under each of its rooms", () => {
+  const b = board(); b.cards.push(card(7, 0, 4, 1, ["3B"], [row("Entire Class", "Art", ["Mrs Ho"], "HALL", "C:3B:Art")]));
+  const tgs = Rooms.tgs(b), parts = { HALL: ["LAB1", "LAB2"] };
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "LAB2", parts })).map(s => [s.tg.name, s.lessons.map(l => l.id)]), [["3-PHY-1", [1]], ["3B ART", [7]]]);
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "HALL", parts })).map(s => s.tg.name), ["3B ART"]);
+});
+```
+
+- [ ] **Step 2: Run** `node tests/rooms.test.js` — expect `FAILED: filter: venue narrows lessons and rows`.
+
+- [ ] **Step 3: Implement** the venue test in `filter`'s lesson test (beside the Day test).
+
+- [ ] **Step 4: Run** `node tests/rooms.test.js` — all pass.
+
+- [ ] **Step 5: The page.** In `rlCtlHTML`, after Class: `<label>Venue <select id="rlVenue">` with `All venues` then each group of `d.rooms` as `<optgroup label="{kind}">` (the "Not in the setup" group included). `rlShown` passes `venue: L.venue, parts: d.room_parts || {}`. `rlFit`: a venue in no group of `d.rooms` → `""`. The `change` listener: `rlVenue` sets `L.venue`, then `rlDraw(false)`. Words: `Venue`, `All venues`.
+
+- [ ] **Step 6: Check** `node --check static/app.js` and `node tests/board.test.js`; in the browser on the scratch server: Venue alone, with Department, with Tick all shown and a room for every ticked lesson, with Venue swap.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add static/rooms.js static/app.js tests/rooms.test.js
+git commit -m "feat: step 8 Rooms list: a Venue filter"
+```
+
+---
+
 ## After the tasks (the controller)
 
 - Whole-branch review on the most capable model, one fix wave, one re-review.
