@@ -481,11 +481,14 @@ def _allowance(v):
     try: return float(str(v))
     except ValueError: return None
 
-def judge(m, spec, days, fix, ctx=None, pool=()):
+def judge(m, spec, days, fix, ctx=None, pool=(), saved=None, out=()):
     """how a fix would leave the timetable -> dict(state, why, must, prefer): "na" it cannot go there, "no" a clash, a period
     count away from the plan or a Must rule broken anew, "prefer" only a Prefer rule or a teacher's allowance gives, else "ok".
     Broken anew: a rule warning about a subject (rule_subjects) that had none before.
     ctx: the shared index of one request (slots and the option lists pass it); pool: the rows of the lessons not placed now.
+    The Rooms list's judging (draft._rooms_judge) passes saved and out: saved, {lesson id: its rows as saved}, the rules' before for a changed lesson
+    some of whose rows have moved already (so a breach it had saved is not new); out, the id()s of the lesson's rows that are out of ctx's index of
+    rooms: such a row, its room unchanged, is in no room for the room count (so a band's two rows can trade rooms).
     A lift is "ok" when it can apply; a place is judged as a move of the lesson from nowhere (no "changes nothing", no count
     against the plan); the lessons a fix pushes out (out) are off the timetable before and after, so they neither clash with
     it nor count for a rule. For the periods against the plan and a teacher's load a lesson in the pool counts as timetabled,
@@ -527,9 +530,9 @@ def judge(m, spec, days, fix, ctx=None, pool=()):
     if kind != "delete":
         for i, rows in after.items():
             if i in moved: cand = rows
-            else:   # in place: only a teacher who was not there and a room that changed can clash
+            else:   # in place: only a teacher who was not there and a room that changed can clash (with the lesson's own rows in it, but for one out)
                 had = {t for y in before[i] for t in y["teachers"]}; rooms = {y["room"] for y, z in zip(rows, before[i]) if y["room"] != z["room"]}
-                cand = [dict(y, teachers=[t for t in y["teachers"] if t not in had], classes=[], group=ENTIRE, rain="", room=y["room"] if y["room"] in rooms else "") for y in rows]
+                cand = [dict(y, teachers=[t for t in y["teachers"] if t not in had], classes=[], group=ENTIRE, rain="", room=y["room"] if y["room"] in rooms and (y["room"] != z["room"] or id(z) not in out) else "") for y, z in zip(rows, before[i])]
             x = rows[0]; why = b.clash(cand, x["d"], x["p"], x["n"], ignore=changed)
             if not why and len(after) > 1: why = Busy(m, [y for j, r in after.items() if j != i for y in r], base=b).clash(cand, x["d"], x["p"], x["n"])
             if why: return res("no", why)
@@ -557,6 +560,15 @@ def judge(m, spec, days, fix, ctx=None, pool=()):
         if mk not in c["memo"]:
             L0 = [x for x in m["lessons"] if x["id"] in near]; c["memo"][mk] = (L0, rule_subjects(m, sp, L0))
         L0, s0 = c["memo"][mk]; L1, put = [], set()
+        sv = tuple(sorted(i for i in changed if saved and i in saved and [y["room"] for y in before.get(i, ())] != [y["room"] for y in saved[i]])) if saved else ()
+        if sv:   # the rules' before: those lessons' rows in their saved rooms (some have moved already), the rest as they are
+            if (mk, "saved", sv) not in c["memo"]:
+                L0s, done = [], set()
+                for x in L0:
+                    if x["id"] not in sv: L0s.append(x)
+                    elif x["id"] not in done: done.add(x["id"]); L0s += saved[x["id"]]
+                c["memo"][mk, "saved", sv] = rule_subjects(m, sp, L0s)
+            s0 = c["memo"][mk, "saved", sv]
         if gone:
             if (mk, frozenset(gone)) not in c["memo"]: c["memo"][mk, frozenset(gone)] = rule_subjects(m, sp, [x for x in L0 if x["id"] not in gone])
             s0 = c["memo"][mk, frozenset(gone)]

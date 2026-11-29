@@ -1,7 +1,7 @@
 """The draft: the timetable the committee uploaded, kept on the server beside the saved setup. It is checked against the
 setup as it is now (ttgen.verify), each difference is decided on (change step 5, or still open), and the
 draft is published when the committee is ready. Files and decisions live in DATA_DIR/draft."""
-import copy, hashlib, json, os, re, secrets, shutil, sys, threading, uuid
+import collections, copy, hashlib, json, os, re, secrets, shutil, sys, threading, uuid
 from ttgen.export import ENTIRE, PALETTE, model_from_files, staff_cells
 from ttgen.database import write_db
 from ttgen.spec import typed_rules
@@ -599,46 +599,62 @@ def _room_all(m, spec, days, pool, f):
     return info()
 
 ROOMS_MAX = 500
-ROOMS_ROUNDS = 10   # at most this many rounds of the Rooms list's judging refuse changes (each costs a judgement of every change not held)
+ROOMS_ROUNDS = 10   # at most this many rounds of the Rooms list's judging refuse changes (each costs a judgement of every change not held); a chain settles in about two
 NOTHING_TO_CHANGE = "There is nothing to change."
 
 def _rooms_judge(m, spec, days, pool, fl):
     """the Rooms list's room changes (whole fixes, fl) judged together, so lessons at one time can trade rooms in one Save, on copies of the draft's lessons and pool.
     same: the changes to the room the row has on the draft. A round starts from the draft with every placed row that has a change not held (nor same) taken out of
-    the index of rooms only: its room stays, so step 6's rules still read the room it has (a breach the lesson had already is not new). The round judges the changes
-    not held in the order sent, each on the timetable the earlier ones leave, and puts each one made in its new room; when it refuses any, they are held and a new
-    round starts. The last round's made ones are made; then the held ones are judged again in the order sent on the timetable it left (held rows in their own rooms),
-    each one made put in, and the pass is repeated until it makes nothing. The rest are refused with the final pass's sentence, true of the timetable the Save leaves.
-    A change whose row has its room by then (a row changed twice) is left out too. After ROOMS_ROUNDS rounds that refuse, every change is held, so the last passes
-    judge them one by one from the draft as it is. "na" refuses the whole request: ValueError(sentence).
+    the index of rooms only: its room stays, so step 6's rules still read the room it has, and their before is the lesson in its saved rooms (a breach the lesson
+    had already is not new). The round judges the changes not held in the order sent, each on the timetable the earlier ones leave, and puts each one made in its
+    new room; when it refuses any, they are held, and so is each change it made into a room (for one) where a held row stays then, and so on (such a change would
+    be refused in the next round: so a chain of changes blocked at its end is held at once, not a link a round), and a new round starts. The last round's made ones
+    are made; then the held ones are judged again in the order sent on the timetable it left (held rows in their own rooms), each one made put in, and the pass is
+    repeated until it makes nothing. The rest are refused with the final pass's sentence, true of the timetable the Save leaves. A change whose row has its room
+    by then (a row changed twice) is left out too. After ROOMS_ROUNDS rounds that refuse (a last resort), every change is held, so the last passes judge them one
+    by one from the draft as it is. "na" refuses the whole request: ValueError(sentence).
     -> (made: in the order put in, refused: [dict(i, why)], same, lessons, pool, mf: the fixes made, texts)"""
     key = lambda f: (f["id"], f["group"]); depts = lambda memo: {k: v for k, v in memo.items() if k[0] == "depts"}
     def rows_of(lessons, pl):   # (id, group) -> the first such row, on the timetable or waiting (as apply_one finds it)
         got = {}
         for y in lessons + pl: got.setdefault(key(y), y)
         return got
-    saved = rows_of(m["lessons"], pool); same = [i for i, f in enumerate(fl) if _has_room(saved[key(f)], f["room"])]
-    todo, held, st, rounds = [i for i in range(len(fl)) if i not in set(same)], set(), {}, 0
+    saved = rows_of(m["lessons"], pool); same = [i for i, f in enumerate(fl) if _has_room(saved[key(f)], f["room"])]; skip = set(same)
+    by_id = {}   # each lesson's rows as saved: the rules' before for a lesson some of whose rows have moved
+    for y in m["lessons"]: by_id.setdefault(y["id"], []).append(y)
+    todo, held, st, rounds, cap = [i for i in range(len(fl)) if i not in skip], set(), {}, 0, m["room_cap"]
     def put(i):   # the change made on the copies, its row in its new room in the index, and what was worked out for the rules dropped (as for one change)
         f = fl[i]; x = st["rows"][key(f)]; was = x["room"]; st["texts"].append(fixes.apply_one(st["lessons"], f, spec, days, pool=st["pool"])); st["made"].append(i); st["mf"].append(f)
         if key(f) in st["placed"]: st["ctx"]["busy"].reroom(x, was); st["out"].discard(key(f))
         st["ctx"]["memo"] = depts(st["ctx"]["memo"])
     def judged(i):
-        """the judgement of change i on the copies. The judge counts a lesson's own rows by their rooms in the lessons, so the lesson's other rows that are out of
-        the index are out of their rooms for it too (a band's two rows can trade rooms), with what is worked out for the rules then kept apart. Out is the row
-        itself (st["rows"] of a key out), never another row of the same group: a group code used twice in a lesson has only its first row out"""
+        """the judgement of change i on the copies. The lesson's other rows that are out of the index are out of their rooms for the room count only (a band's
+        two rows can trade rooms); the rules read every row's room as it is now, against the lesson's saved rows. Out is the row itself (st["rows"] of a key
+        out), never another row of the same group: a group code used twice in a lesson has only its first row out"""
         f, ctx = fl[i], st["ctx"]; x = st["rows"][key(f)]
-        sib = [y for y in ctx["busy"].ids.get(f["id"], ()) if y is not x and key(y) in st["out"] and st["rows"][key(y)] is y and not fixes._no_room(y["room"])]
-        was, memo = [y["room"] for y in sib], ctx["memo"]
-        if sib: ctx["memo"] = depts(memo)
-        for y in sib: y["room"] = ""
-        try: j = fixes.judge(st["cur"], spec, days, f, ctx, pool=st["pool"])
-        finally:
-            for y, r in zip(sib, was): y["room"] = r
-            if sib: ctx["memo"] = memo
+        out = {id(y) for y in ctx["busy"].ids.get(f["id"], ()) if y is not x and key(y) in st["out"] and st["rows"][key(y)] is y}
+        j = fixes.judge(st["cur"], spec, days, f, ctx, pool=st["pool"], saved=by_id, out=out)
         if j["state"] == "na": raise ValueError(j["why"])
         return j
     def again(i): return _has_room(st["rows"][key(fl[i])], fl[i]["room"])   # changed to that room by an earlier change of its row (in the index again then)
+    def cells(x, room):   # where the row x stands in room: (single room, day, period), only rooms for one (a row that stays in one refuses any other then)
+        return () if fixes._no_room(room) else [(s, x["d"], q) for s in st["ctx"]["busy"].rooms(room) if cap.get(s, 1) == 1 for q in range(x["p"], x["p"] + x["n"])]
+    def hold_blocked():
+        """after a round that refused: each change it made into a cell where a held row stays (every change of that row held) is held too, and its own row
+        then stays where it was, which may block another made one, and so on"""
+        into = collections.defaultdict(list)   # a cell -> the changes made this round into it
+        for i in st["made"]:
+            if key(fl[i]) in st["placed"]:
+                for c in cells(saved[key(fl[i])], fl[i]["room"]): into[c].append(i)
+        moving = collections.Counter(key(fl[i]) for i in todo if i not in held)   # a row -> its changes not held: it moves in the next round while any is
+        stays = lambda k: [(c, k) for c in cells(saved[k], saved[k]["room"])] if k in st["placed"] and not moving[k] else []
+        stack = [x for k in {key(fl[i]) for i in held} for x in stays(k)]
+        while stack:
+            c, k0 = stack.pop()
+            for i in into.get(c, ()):
+                k = key(fl[i])
+                if i in held or k == k0: continue
+                held.add(i); moving[k] -= 1; stack += stays(k)
     while True:   # a round
         lessons, pl = copy.deepcopy(m["lessons"]), copy.deepcopy(pool); cur = dict(m, lessons=lessons); ctx = fixes._ctx(cur); rows = rows_of(lessons, pl)
         st.update(lessons=lessons, pool=pl, cur=cur, ctx=ctx, rows=rows, placed={key(y) for y in lessons}, made=[], mf=[], texts=[], out=set())
@@ -650,10 +666,10 @@ def _rooms_judge(m, spec, days, pool, fl):
             elif judged(i)["state"] == "no": no.append(i)
             else: put(i)
         if not no: same += left; break
-        held |= set(no); back = taken - {key(fl[i]) for i in todo if i not in held}   # rows in their rooms again in a new round
+        held |= set(no); hold_blocked(); back = taken - {key(fl[i]) for i in todo if i not in held}   # rows in their rooms again in a new round
         if all(fixes._no_room(rows[k]["room"]) for k in back): same += left; break   # they hold no room (nor do they now): a new round would judge the rest as this one did
         rounds += 1
-        if rounds >= ROOMS_ROUNDS: held = set(todo)   # a list that cascades this long: every change waits for the last passes, judged one by one from the draft as it is
+        if rounds >= ROOMS_ROUNDS: held = set(todo)   # a last resort: every change waits for the last passes, judged one by one from the draft as it is
     why, more = {}, True
     while more:   # the last pass, repeated until it makes nothing
         more = False
