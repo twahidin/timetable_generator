@@ -63,6 +63,19 @@ t("filter: department, teacher, find, day, noroom", () => {
   assert.deepStrictEqual(nr[0].lessons.map(l => l.id), [2]);
 });
 
+t("filter: venue narrows lessons and rows", () => {
+  const tgs = Rooms.tgs(board());
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "LAB1" })).map(s => [s.tg.name, s.lessons.map(l => l.id)]), [["3-CHEM-1", [5, 1]]]);
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "R1" })).map(s => [s.tg.name, s.lessons.map(l => l.id)]), [["3A MA", [3]]]);
+  assert.strictEqual(Rooms.filter(tgs, F({ venue: "LAB1", noroom: true })).length, 0);
+  assert.strictEqual(Rooms.filter(tgs, F({ venue: "" })).length, 4);
+});
+t("filter: a combined venue shows under each of its rooms", () => {
+  const b = board(); b.cards.push(card(7, 0, 4, 1, ["3B"], [row("Entire Class", "Art", ["Mrs Ho"], "HALL", "C:3B:Art")]));
+  const tgs = Rooms.tgs(b), parts = { HALL: ["LAB1", "LAB2"] };
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "LAB2", parts })).map(s => [s.tg.name, s.lessons.map(l => l.id)]), [["3-PHY-1", [1]], ["3B ART", [7]]]);
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "HALL", parts })).map(s => s.tg.name), ["3B ART"]);
+});
 t("filter: a day hides the unplaced lesson", () => {
   const tgs = Rooms.tgs(board());
   const mon = Rooms.filter(tgs, F({ day: 0 }));

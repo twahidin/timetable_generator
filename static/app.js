@@ -4523,7 +4523,7 @@ function bdHTML() {   // the timetable card: the board with its side panel, the 
 /* the Rooms list (S.board.list, in place of the board while on): one row a teaching group (TG) with each of its lessons and the lesson's room,
    narrowed by Department, Teacher, Day, Find and No room only, listed by TG or under each class. The sums are Rooms' (rooms.js). The
    choice and the filters last while step 8 is open; wait and judged hold the room changes waiting to be saved and the server's word on them */
-function rlNew() { return { on: false, dept: null, teacher: "", level: "", cls: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: { refused: new Map(), tried: new Set() }, ver: 0, prev: null, dropped: 0, teach: null, swap: null }; }   // swap: the key of the row whose Venue swap chooser is open (null: none); teach: the TG whose Change opened the Lesson tab in the list (null: none); dept null: the first department, once the board is in; ver: counts the changes to wait (an answer for an older wait is not used); prev: wait before its last change (taken back when the server refuses the whole); dropped: how many the last board fetch dropped
+function rlNew() { return { on: false, dept: null, teacher: "", level: "", cls: "", venue: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: { refused: new Map(), tried: new Set() }, ver: 0, prev: null, dropped: 0, teach: null, swap: null }; }   // swap: the key of the row whose Venue swap chooser is open (null: none); teach: the TG whose Change opened the Lesson tab in the list (null: none); dept null: the first department, once the board is in; ver: counts the changes to wait (an answer for an older wait is not used); prev: wait before its last change (taken back when the server refuses the whole); dropped: how many the last board fetch dropped
 const rlOn = () => !!(S.board && S.board.list && S.board.list.on);
 function rlDroppedSay(L, how) {   // a new upload or a publish took the draft the waiting changes were for: how many were dropped is said
   const n = L && L.wait ? L.wait.length : 0; if (!n) return;
@@ -4558,9 +4558,10 @@ function rlFit(L, d) {   // the filters made to fit the board: a department, tea
   if (L.teacher && !(d.teachers || []).some(g => (g.teachers || []).some(t => t.name === L.teacher))) L.teacher = "";
   if (L.level && !(d.levels || []).some(v => v.level === L.level)) L.level = "";
   if (L.cls && !(L.level ? Rooms.classesOf(d.levels, L.level, "") : (d.levels || []).reduce((a, v) => a.concat(v.classes || []), [])).includes(L.cls)) L.cls = "";
+  if (L.venue && !(d.rooms || []).some(g => (g.rooms || []).includes(L.venue))) L.venue = "";
   if (L.day !== "" && !(Number(L.day) >= 0 && Number(L.day) < (d.days || []).length)) L.day = "";
 }
-const rlShown = (L, d) => Rooms.filter(rlAll(d), { dept: L.dept, teacher: L.teacher, classes: Rooms.classesOf(d.levels, L.level, L.cls), day: L.day, find: L.find.trim(), noroom: L.noroom });
+const rlShown = (L, d) => Rooms.filter(rlAll(d), { dept: L.dept, teacher: L.teacher, classes: Rooms.classesOf(d.levels, L.level, L.cls), venue: L.venue, parts: d.room_parts || {}, day: L.day, find: L.find.trim(), noroom: L.noroom });
 const rlOpt = (v, label, cur) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(label)}</option>`;
 const RLCHOOSE = `<option value="__">Choose a room</option>`;   // Set all's first line
 function rlRoomOpts(cur, all) {   // a room list's options: "No room" and cur ("" none; null: Set all, "Choose a room" chosen); all: then the setup's rooms by kind (a room not offered stays as its own option)
@@ -4583,11 +4584,12 @@ function rlCtlHTML(L, d, shown) {   // the list's own controls, and at the right
   const teacher = `<label>Teacher <select id="rlTeacher">${rlOpt("", "All teachers", L.teacher)}${(d.teachers || []).map(g => `<optgroup label="${esc(g.dept || "No department")}">${(g.teachers || []).map(t => rlOpt(t.name, t.name, L.teacher)).join("")}</optgroup>`).join("")}</select></label>`;
   const level = `<label>Level <select id="rlLevel">${rlOpt("", "All levels", L.level)}${(d.levels || []).map(v => rlOpt(v.level, v.level, L.level)).join("")}</select></label>`;
   const cls = `<label>Class <select id="rlCls">${rlClsOpts(L, d)}</select></label>`;
+  const venue = `<label>Venue <select id="rlVenue">${rlOpt("", "All venues", L.venue)}${(d.rooms || []).map(g => `<optgroup label="${esc(g.kind)}">${(g.rooms || []).map(r => rlOpt(r, r, L.venue)).join("")}</optgroup>`).join("")}</select></label>`;
   const day = `<label>Day <select id="rlDay">${rlOpt("", "All days", L.day)}${(d.days || []).map((x, i) => rlOpt(i, rlDay(i), L.day)).join("")}</select></label>`;
   const by = `<span>List by</span><span class="bdseg" role="group" aria-label="List by">${[["tg", "TG"], ["class", "Class"]].map(([k, l]) => `<button data-rlby="${k}" class="${L.by === k ? "on" : ""}" aria-pressed="${L.by === k}">${l}</button>`).join("")}</span>`;
   const find = `<label>Find <input type="text" id="rlFind" value="${esc(L.find)}" placeholder="code, subject or class" size="16" autocomplete="off"></label>`;
   const nr = `<label><input type="checkbox" id="rlNoroom"${L.noroom ? " checked" : ""}> No room only</label>`;
-  return `<div class="row rlctl">${dept}${teacher}${level}${cls}${day}${by}${find}${nr}<span class="rln muted small" id="rlN">${rlCount(Rooms.count(shown))}</span></div>`;
+  return `<div class="row rlctl">${dept}${teacher}${level}${cls}${venue}${day}${by}${find}${nr}<span class="rln muted small" id="rlN">${rlCount(Rooms.count(shown))}</span></div>`;
 }
 const rlK = x => `${x.id}|${x.group}`;   // a lesson row's key, as wait and judged use it
 const rlWaitMap = L => new Map(L.wait.map(w => [rlK(w), w]));
@@ -4865,6 +4867,7 @@ document.addEventListener("change", e => {   // the list's filters and tick boxe
     rlDraw(false); return;
   }
   if (el.id === "rlCls") { L.cls = el.value; rlDraw(false); return; }
+  if (el.id === "rlVenue") { L.venue = el.value; rlDraw(false); return; }
   if (el.id === "rlDay") { L.day = el.value; rlDraw(false); return; }
   if (el.id === "rlNoroom") { L.noroom = el.checked; bdDraw(); return; }   // the No room counter shows it too
   if (ds.rltick !== undefined) { if (el.checked) L.ticked.add(ds.rltick); else L.ticked.delete(ds.rltick); rlTickPaint(); return; }   // a band's TG is a row under each of its classes: all of them follow

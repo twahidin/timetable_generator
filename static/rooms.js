@@ -58,6 +58,7 @@ var Rooms = (function () {
   function filter(list, f) {
     f = f || {};
     var find = String(f.find || "").toLowerCase(), day = f.day === "" || f.day === null || f.day === undefined ? null : Number(f.day);
+    var venue = f.venue || "", parts = f.parts || {};
     var out = [];
     list.forEach(function (tg) {
       if (f.dept && (tg.dept || NONE) !== f.dept) return;
@@ -66,6 +67,7 @@ var Rooms = (function () {
       if (find && ![tg.name, tg.subject].concat(tg.classes).some(function (s) { return String(s).toLowerCase().indexOf(find) >= 0; })) return;
       var lessons = tg.lessons.filter(function (l) {
         if (day !== null && !(l.placed && l.d === day)) return false;
+        if (venue && !(l.room === venue || (parts[l.room] || []).indexOf(venue) >= 0)) return false;
         return !(f.noroom && l.room);
       });
       if (lessons.length) out.push({ tg: tg, lessons: lessons });
