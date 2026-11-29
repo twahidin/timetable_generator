@@ -46,17 +46,28 @@ var Rooms = (function () {
     return ((board && board.rooms) || []).filter(function (g) { return g.kind !== "Not in the setup"; });
   }
 
+  /* the classes a Level and Class choice means: the class alone, else the level's classes in order, else none (any class) */
+  function classesOf(levels, level, cls) {
+    if (cls) return [cls];
+    if (!level) return [];
+    for (var i = 0; i < (levels || []).length; i++) if (levels[i].level === level) return (levels[i].classes || []).slice();
+    return [];
+  }
+
   /* the groups that pass the filters, each with the lessons that pass: [{tg, lessons}] */
   function filter(list, f) {
     f = f || {};
     var find = String(f.find || "").toLowerCase(), day = f.day === "" || f.day === null || f.day === undefined ? null : Number(f.day);
+    var venue = f.venue || "", parts = f.parts || {};
     var out = [];
     list.forEach(function (tg) {
       if (f.dept && (tg.dept || NONE) !== f.dept) return;
       if (f.teacher && tg.teachers.indexOf(f.teacher) < 0) return;
+      if (f.classes && f.classes.length && !tg.classes.some(function (c) { return f.classes.indexOf(c) >= 0; })) return;
       if (find && ![tg.name, tg.subject].concat(tg.classes).some(function (s) { return String(s).toLowerCase().indexOf(find) >= 0; })) return;
       var lessons = tg.lessons.filter(function (l) {
         if (day !== null && !(l.placed && l.d === day)) return false;
+        if (venue && !(l.room === venue || (parts[l.room] || []).indexOf(venue) >= 0)) return false;
         return !(f.noroom && l.room);
       });
       if (lessons.length) out.push({ tg: tg, lessons: lessons });
@@ -64,8 +75,8 @@ var Rooms = (function () {
     return out;
   }
 
-  /* the shown groups under each of their classes: [{cls, rows}] in level order, then the classes no level lists */
-  function byClass(shown, levels) {
+  /* the shown groups under each of their classes (only: just these classes; empty or absent: all): [{cls, rows}] in level order, then the classes no level lists */
+  function byClass(shown, levels, only) {
     var order = [], by = {};
     (levels || []).forEach(function (lv) { (lv.classes || []).forEach(function (c) { if (order.indexOf(c) < 0) order.push(c); }); });
     var extra = [];
@@ -75,7 +86,7 @@ var Rooms = (function () {
         by[c].push(s);
       });
     });
-    return order.concat(extra.sort()).filter(function (c) { return by[c]; }).map(function (c) { return { cls: c, rows: by[c] }; });
+    return order.concat(extra.sort()).filter(function (c) { return by[c] && (!only || !only.length || only.indexOf(c) >= 0); }).map(function (c) { return { cls: c, rows: by[c] }; });
   }
 
   function count(shown) {
@@ -106,10 +117,92 @@ var Rooms = (function () {
     return { wait: out, gone: wait.length - out.length };
   }
 
+  /* two lessons that are both placed, on one day, and share a period */
+  function overlaps(a, b) {
+    return !!(a.placed && b.placed && a.d === b.d && a.p < b.p + b.n && b.p < a.p + a.n);
+  }
+
+  /* the room a lesson shows now: its waiting entry's room, else its own ("" for none) */
+  function shownRoom(wait, l) {
+    for (var i = 0; i < wait.length; i++) if (wait[i].id === l.id && wait[i].group === l.group) return own(wait[i].room);
+    return own(l.room);
+  }
+
+  function roomSet(wait, ls) {
+    var seen = {}, out = [];
+    ls.forEach(function (l) { var r = shownRoom(wait, l); if (!seen[r]) { seen[r] = true; out.push(r); } });
+    return out;
+  }
+
+  /* the rooms A's shown lessons and row B's lessons trade, group by group of lessons that meet; groups with two or more rooms on a side are left (left,
+     who: the side with two rooms), and so are groups that would trade a room not offered (offered: a Set or an array of the rooms on step 1; absent:
+     every room may be traded; No room always may) -> {wait, n, left, who, off: how many lessons were left for a room not offered, offRoom: one such room} */
+  function swap(wait, shownA, B, offered) {
+    var has = !offered ? function () { return true; } : typeof offered.has === "function" ? function (r) { return offered.has(r); } : function (r) { return offered.indexOf(r) >= 0; };
+    var as = shownA.filter(function (l) { return l.placed; }), bs = B.lessons.filter(function (l) { return l.placed; });
+    var items = [], parent = [];
+    as.forEach(function (l) { items.push({ l: l, side: "A" }); });
+    function find(i) { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
+    var bIdx = bs.map(function () { return -1; });
+    bs.forEach(function (bl, j) {
+      if (as.some(function (al) { return overlaps(al, bl); })) { bIdx[j] = items.length; items.push({ l: bl, side: "B" }); }
+    });
+    items.forEach(function (x, i) { parent[i] = i; });
+    as.forEach(function (al, i) {
+      bs.forEach(function (bl, j) {
+        if (bIdx[j] >= 0 && overlaps(al, bl)) { var x = find(i), y = find(bIdx[j]); if (x !== y) parent[x] = y; }
+      });
+    });
+    var groups = {}, order = [];
+    items.forEach(function (x, i) {
+      if (x.side === "A" && !items.some(function (y, k) { return y.side === "B" && find(k) === find(i); })) return;
+      var r = find(i);
+      if (!groups[r]) { groups[r] = []; order.push(r); }
+      groups[r].push(x);
+    });
+    var out = wait.slice(), n = 0, left = 0, aMany = false, bMany = false, off = 0, offRoom = "";
+    order.forEach(function (r) {
+      var g = groups[r];
+      var ga = g.filter(function (x) { return x.side === "A"; }).map(function (x) { return x.l; });
+      var gb = g.filter(function (x) { return x.side === "B"; }).map(function (x) { return x.l; });
+      var ra = roomSet(wait, ga), rb = roomSet(wait, gb);
+      var not = ra.length === 1 && rb.length === 1 && ra[0] !== rb[0] ? [rb[0], ra[0]].filter(function (x) { return x && !has(x); }) : [];
+      if (not.length) {   // a room the server would refuse the whole list for: the group is left as it is
+        off += g.length;
+        if (!offRoom) offRoom = not[0];
+      } else if (ra.length === 1 && rb.length === 1) {
+        ga.forEach(function (l) { if (shownRoom(wait, l) !== rb[0]) n++; out = want(out, l, rb[0]); });
+        gb.forEach(function (l) { if (shownRoom(wait, l) !== ra[0]) n++; out = want(out, l, ra[0]); });
+      } else {
+        left += g.length;
+        if (ra.length >= 2) aMany = true;
+        if (rb.length >= 2) bMany = true;
+      }
+    });
+    return { wait: out, n: n, left: left, who: !left ? "" : aMany && !bMany ? "A" : "B", off: off, offRoom: offRoom };
+  }
+
+  /* the rows A could swap with (a swap that changes a room, with only the rooms offered: see swap): [{key, name, dept, k}], A's department first, then the
+     others in the order they first appear, larger k first */
+  function swapCands(all, A, shownA, wait, offered) {
+    var as = shownA.filter(function (l) { return l.placed; }), list = [];
+    all.forEach(function (row, i) {
+      if (row === A || row.key === A.key) return;
+      if (swap(wait, shownA, row, offered).n <= 0) return;
+      var k = as.filter(function (al) { return row.lessons.some(function (bl) { return overlaps(al, bl); }); }).length;
+      list.push({ key: row.key, name: row.name, dept: row.dept, k: k, i: i });
+    });
+    var depts = [];
+    all.forEach(function (row) { if (depts.indexOf(row.dept) < 0) depts.push(row.dept); });
+    function rank(d) { return d === A.dept ? -1 : d === "" ? depts.length + 1 : depts.indexOf(d); }
+    list.sort(function (x, y) { return rank(x.dept) - rank(y.dept) || y.k - x.k || x.i - y.i; });
+    return list.map(function (c) { return { key: c.key, name: c.name, dept: c.dept, k: c.k }; });
+  }
+
   function payload(wait) {
     return wait.map(function (w) { return { id: w.id, group: w.group, room: w.room }; });
   }
 
-  return { tgs: tgs, depts: depts, roomGroups: roomGroups, filter: filter, byClass: byClass, count: count, want: want, setAll: setAll, prune: prune, payload: payload };
+  return { tgs: tgs, depts: depts, roomGroups: roomGroups, classesOf: classesOf, filter: filter, byClass: byClass, count: count, want: want, setAll: setAll, prune: prune, overlaps: overlaps, swap: swap, swapCands: swapCands, payload: payload };
 })();
 if (typeof module !== "undefined") module.exports = Rooms;
