@@ -238,8 +238,9 @@ def nobody_gets_no_answer():
     assert by_guard(client({}).get("/api/topbar"))
 
 PAGES = [("admin by password", "/home", "home", ""), ("admin by password", "/student-codes", "codes", ""), ("hod by password", "/staff-reset", "reset", ""),
-         ("admin by password", "/", "committee", ""), ("admin by password", "/compare", "committee", "")]
-STATIC = ("/", "/compare")   # served from static/ with style.css, which has no dark mode: no data-dark
+         ("admin by password", "/", "committee", ""), ("admin by password", "/compare", "committee", ""),
+         ("admin by password", "/relief", "relief", "relief"), ("admin by password", "/relief/settings", "relief", "rsettings")]
+STATIC = ("/", "/compare", "/relief", "/relief/settings")   # served from static/ with style.css, which has no dark mode: no data-dark
 
 @t
 def pages_carry_the_bar():

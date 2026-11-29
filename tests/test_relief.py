@@ -333,7 +333,7 @@ def a_dropped_teacher_loses_the_teacher_routes_too():
 def the_relief_home_is_the_staff_page():
     with published(PUB):
         c = staff("Mr Darren Lim")
-        r = c.get("/relief"); assert r.status_code == 200 and b"/static/relief.js" in r.data and b"Relief settings" in r.data, r.status_code; r.close()
+        r = c.get("/relief"); assert r.status_code == 200 and b"/static/relief.js" in r.data and b"/static/topbar.js" in r.data and b"Your timetable" in r.data, r.status_code; r.close()
     assert all(os.path.exists(os.path.join(ROOT, "static", f)) for f in ("relief.html", "relief.js", "relief-settings.html", "relief-settings.js"))
 
 @t
