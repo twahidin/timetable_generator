@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/topbar.css">
 <style>
 .rs{max-width:1060px;margin:0 auto;padding:20px}
 .rs fieldset{border:0;margin:0;padding:0;min-width:0}
@@ -74,16 +75,16 @@
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="brand"><span class="logo">⇄</span><div><div class="title">Relief settings</div><div class="sub">The rules relief follows, the limits, the times and the school calendar.</div></div></div>
-  <div class="top-actions" id="links">
-    <a class="ghost filebtn" href="/logout">Sign out</a>
-  </div>
-</header>
+<header id="topbar" class="tb" data-area="relief" data-page="rsettings"></header>
+<div class="tb-row">
+  <div class="tb-head"><h1 class="tb-title">Relief settings</h1><p class="tb-sub">The rules relief follows, the limits, the times and the school calendar.</p></div>
+  <nav id="tbswitch" class="tb-switch" hidden></nav>
+</div>
 <main class="rs">
   <div id="main"><div class="card"><p class="muted">Loading…</p></div></div>
   <section id="telegram" aria-label="Telegram" hidden></section>
 </main>
+<script src="/static/topbar.js"></script>
 <script src="/static/relief-settings.js"></script>
 </body>
 </html>

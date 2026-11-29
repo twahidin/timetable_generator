@@ -17,7 +17,7 @@ button.ghost,.filebtn{background:transparent}
 button.small{padding:3px 8px;font-size:12.5px}
 button.danger{color:var(--warn)}
 .layout{display:grid;grid-template-columns:200px 1fr 280px;gap:16px;padding:16px 20px;align-items:start}
-.steps{position:sticky;top:76px;display:flex;flex-direction:column;gap:4px}
+.steps{position:sticky;top:calc(var(--tb-h) + var(--tb-row-h) + 12px);display:flex;flex-direction:column;gap:4px}
 .steps button{text-align:left;border:none;background:transparent;padding:8px 10px;border-radius:8px;color:var(--muted);display:flex;justify-content:space-between}
 .steps button.on{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .steps .n{font-variant-numeric:tabular-nums;color:var(--muted);font-weight:500}
@@ -62,7 +62,7 @@ tr.rowmsg.bad td{color:var(--warn);background:var(--warn-bg)}
 .chips{display:flex;gap:4px;flex-wrap:wrap;cursor:pointer;min-height:28px;align-items:center;border:1px dashed #cdd5e1;border-radius:6px;padding:3px 6px;background:var(--input)}
 .chip{background:var(--chip);border-radius:999px;padding:2px 8px;font-size:12px;white-space:nowrap}
 .muted{color:var(--muted)}
-.issues{position:sticky;top:76px;max-height:calc(100vh - 96px);overflow:auto}
+.issues{position:sticky;top:calc(var(--tb-h) + var(--tb-row-h) + 12px);max-height:calc(100vh - var(--tb-h) - var(--tb-row-h) - 32px);overflow:auto}
 .issues .card{padding:14px 16px}
 .issue{font-size:12.5px;padding:6px 8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);margin-bottom:6px;cursor:pointer}
 .okmsg{font-size:13px;padding:8px 10px;border-radius:6px;background:var(--ok-bg);color:var(--ok)}
@@ -86,7 +86,7 @@ tr.rowmsg.bad td{color:var(--warn);background:var(--warn-bg)}
 .dl .card{margin:0}
 ol.howto li{margin:6px 0;line-height:1.5}
 details.bands{margin-top:14px}details.bands summary{cursor:pointer;list-style-position:outside;margin-left:18px}details.bands summary h2{display:inline;margin:0}
-.bulk{position:sticky;top:76px;gap:8px;z-index:3;background:#eef5ff;border:1px solid #bcd3f5;border-radius:10px;padding:8px 12px;margin:8px 0;box-shadow:0 2px 8px rgba(30,50,90,.08)}
+.bulk{position:sticky;top:calc(var(--tb-h) + var(--tb-row-h) + 12px);gap:8px;z-index:3;background:#eef5ff;border:1px solid #bcd3f5;border-radius:10px;padding:8px 12px;margin:8px 0;box-shadow:0 2px 8px rgba(30,50,90,.08)}
 .bulk .over{color:#b45309;font-weight:600}
 input[data-pat]::placeholder{color:#9aa5b4}
 .bulk select{max-width:280px}
@@ -95,6 +95,14 @@ tr.picked td{background:#f2f7ff}
 .stat{display:inline-block;margin-right:16px;color:var(--muted)}.stat b{color:var(--ink);font-size:16px}
 .layout.wide .issues{display:none}   /* steps 8 and 9: the setup's "Things to fix" is not shown, the timetable takes its width */
 @media (min-width:1101px){.layout.wide{grid-template-columns:200px 1fr}}
+/* the committee page's pinned title row is one line of this height; the sticky columns sit below it */
+:root{--tb-row-h:52px}
+html:has(.tb-row.pin){scroll-padding-top:calc(var(--tb-h) + var(--tb-row-h))}   /* a scrolled-to target stops below the bar and the pinned row */
+.tb-row.pin{box-sizing:border-box;height:var(--tb-row-h);flex-wrap:nowrap;padding-top:0;padding-bottom:0}
+.tb-row.pin .tb-head{flex:1 1 auto}
+.tb-row.pin .tb-acts{flex-wrap:nowrap;min-width:0}
+.tb-row.pin #kindBadge{min-width:0;max-width:26ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
+@media (max-width:900px){html:has(.tb-row.pin){scroll-padding-top:var(--tb-h)}:root{--tb-row-h:0px}.tb-row.pin{height:auto;flex-wrap:wrap;padding:12px 14px 6px}.tb-row.pin .tb-acts{flex-wrap:wrap}.steps,.issues,.bulk{top:calc(var(--tb-h) + 12px)}}
 @media (max-width:1100px){.layout{grid-template-columns:1fr}.steps{position:static;flex-direction:row;overflow:auto}.issues{position:static;max-height:none}}
 @media (max-width:640px){.layout{padding:12px}.top{padding:10px 12px}.sub{display:none}}
 .pop{max-width:560px}

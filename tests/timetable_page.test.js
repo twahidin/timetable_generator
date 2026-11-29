@@ -82,11 +82,11 @@ function boot(answers, app, tweak, narrow, opt = {}) {   /* opt.day: the device 
   const scan = e => { for (const m of e._html.matchAll(/id="([^"]+)"/g)) if (!reg.has(m[1])) reg.set(m[1], el(m[1])); };
   for (const id of ["q", "results", "status", "theme", "tabs", "main", "browse", "fq", "chips", "list", "view", "dlg", "dlgT", "dlgB", "school", "ttl"]) reg.set(id, el(id));
   const mq = { matches: !!narrow, ls: [], addEventListener(t, f) { if (t === "change") this.ls.push(f); } }, focused = [];
-  const header = el("", "header"), on = {}, wins = {};   /* on: the page's own document listeners (click, keydown), to call with a fake event */
+  const header = el("", "header"), on = {}, wins = {}, made = [];   /* on: the page's own document listeners (click, keydown), to call with a fake event; made: every element the page makes */
   const document = {
     documentElement: { classList: el("html").classList, dataset: {} },
     querySelector: sel => sel === "header.top" ? header : sel === ".search" ? el("") : /^\[data-p[dwv]="[^"]*"\]$/.test(sel) ? opt.noFocus ? null : { focus(o) { focused.push(sel + JSON.stringify(o || null)); } } : (/^#([\w-]+)$/.exec(sel) ? reg.get(sel.slice(1)) || null : null),
-    querySelectorAll: () => [], createElement: t => el("", t), addEventListener: (t, f) => { (on[t] = on[t] || []).push(f); }, activeElement: { tagName: "BODY" }, visibilityState: "visible"
+    querySelectorAll: () => [], createElement: t => { const e = el("", t); made.push(e); return e; }, addEventListener: (t, f) => { (on[t] = on[t] || []).push(f); }, activeElement: { tagName: "BODY" }, visibilityState: "visible"
   };
   const loc = { hash: "", href: "http://x/timetable" };
   const ctx = {
@@ -110,7 +110,7 @@ function boot(answers, app, tweak, narrow, opt = {}) {   /* opt.day: the device 
   vm.runInContext(SCRIPT, ctx);
   const tick = () => new Promise(r => setImmediate(r)).then(() => new Promise(r => setImmediate(r))).then(() => new Promise(r => setImmediate(r)));
   const pick = async iso => { reg.get("onDate").listeners.change[0]({ target: { value: iso } }); await tick(); };
-  return { run: c => vm.runInContext(c, ctx), view: () => reg.get("view")._html, el: id => reg.get(id), fetched, tick, pick, on, wins, opt, document, focused, setNarrow: m => { mq.matches = m; mq.ls.forEach(f => f({ matches: m })); } };
+  return { run: c => vm.runInContext(c, ctx), view: () => reg.get("view")._html, el: id => reg.get(id), fetched, tick, pick, on, wins, opt, document, focused, made, setNarrow: m => { mq.matches = m; mq.ls.forEach(f => f({ matches: m })); } };
 }
 
 const APP = { mode: "teacher", tabs: ["classes", "teachers", "rooms", "students", "lessons", "free", "exams"], pdf: true, logout: "/logout", files: [], dates: true, exams: true, published_at: STAMP };
@@ -850,5 +850,30 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     await Y.tick(); Y.run("show('exams', null)");
     const y = Y.view();
     assert(y.includes("<td>8.00–9.00</td>") && y.includes("<td>1.00–2.00</td>") && y.indexOf("<td>8.00–9.00</td>") < y.indexOf("<td>1.00–2.00</td>") && !/\d\d:\d\d/.test(y), y);
+  });
+
+  await t("with the shared top bar the header box has no way back and no Sign out; the files and the date stay; without it, as before", async () => {
+    const BAR = { area: "timetable", page: "" }, FILES = [["Excel (all)", "/files/excel"], ["PDFs (zip)", "/files/zip"]];
+    const box = P => { const b = P.made.filter(e => e.className === "applinks"); assert.strictEqual(b.length, 1, "one header box"); return b[0].innerHTML; };
+    const WAY = Object.assign({}, APP, { files: FILES, home: "/home", homeLabel: "Home" });
+    const on = boot({ "/api/published/exams": LIST }, Object.assign({}, WAY, { topbar: BAR })); await on.tick();
+    const h = box(on);
+    assert(!h.includes("Sign out") && !h.includes('href="/logout"') && !h.includes('href="/home"'), h);
+    assert.strictEqual(h, '<a class="btn" href="/files/excel">Excel (all)</a><a class="btn" href="/files/zip">PDFs (zip)</a>', h);
+    assert(on.el("onDate") && on.el("onUsual"), "the date stays");
+    const off = boot({ "/api/published/exams": LIST }, WAY); await off.tick();
+    assert.strictEqual(box(off), h + '<a class="btn" href="/home">Home</a><a class="btn" href="/logout">Sign out</a>', box(off));
+    /* the step 8 preview: no way back to the committee page with the bar, the way back without it */
+    const PRE = { mode: "committee", tabs: null, pdf: false, files: [], home: "/", homeLabel: "Back to the committee page", banner: "Preview: this is the draft as it stands, not the published timetable." };
+    const pv = boot({}, Object.assign({}, PRE, { topbar: { area: "committee", page: "" } })); await pv.tick();
+    assert.strictEqual(box(pv), "", box(pv));
+    const pv0 = boot({}, PRE); await pv0.tick();
+    assert.strictEqual(box(pv0), '<a class="btn" href="/">Back to the committee page</a>', box(pv0));
+    /* a student's own timetable: no Sign out with the bar */
+    const ME = { mode: "personal", exams: true, pdf: true, logout: "/logout", files: [] };
+    const me = boot({ "/api/me/exams": [200, { schedules: [] }] }, Object.assign({}, ME, { topbar: BAR })); await me.tick();
+    assert(!box(me).includes("Sign out"), box(me));
+    const me0 = boot({ "/api/me/exams": [200, { schedules: [] }] }, ME); await me0.tick();
+    assert(box(me0).includes('<a class="btn" href="/logout">Sign out</a>'), box(me0));
   });
 })().then(() => console.log(`${n} published page tests passed`), e => { console.error(e); process.exit(1); });

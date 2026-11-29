@@ -131,7 +131,7 @@
   function drawTabs() {
     const ns = S.students ? S.students.length.toLocaleString() : "…";
     const t = (k, text) => `<button type="button" data-tab="${k}" class="${S.tab === k ? "on" : ""}" ${S.tab === k ? 'aria-current="page"' : ""}>${text}</button>`;
-    $("#tabs").innerHTML = t("staff", `Staff (${S.people.length})`) + t("students", `Students (${ns})`) + t("ways", "Ways in") + `<a href="/history">History</a>`;
+    $("#tabs").innerHTML = t("staff", `Staff (${S.people.length})`) + t("students", `Students (${ns})`) + t("ways", "Settings");
   }
 
   /* ---------------------------------------------------------------- staff */
@@ -399,7 +399,7 @@
       <div class="r"><div class="l">Admin</div>
         <label class="ck2"><input type="checkbox" data-pc="admin" ${x.admin ? "checked" : ""}${x.timetable ? "" : " disabled"} aria-describedby="padmw"> Admin <span class="w" id="padmw">${x.timetable ? "· opens this page" : "· needs the Timetable committee"}</span></label></div>
       <div class="r"><div class="l">What this gives them</div><div class="can"><ul>${gives}</ul></div>${noPw ? `<div class="w" style="margin-top:4px">${esc(noPw)}</div>` : ""}</div>
-      <div class="r"><div class="l">Way in</div>${acct}</div>
+      <div class="r"><div class="l">Way to sign in</div>${acct}</div>
       <div class="r"><div class="l">Note</div><input type="text" data-pnote="1" maxlength="200" value="${esc(p.note || "")}" aria-label="Note" style="width:100%" placeholder="Only admins see this"></div>
       <div class="btns">${resetBtn}<a class="filebtn" href="/history?who=${encodeURIComponent(p.name)}">Their changes</a>
         <button type="button" class="${p.off ? "" : "danger"}" data-act="${p.off ? "swon" : "swoff"}">${p.off ? "Switch on" : "Switch off"}</button></div>
@@ -551,7 +551,7 @@
       <td><span style="display:inline-flex;gap:6px;flex-wrap:wrap">${r.buttons.map(wayButton).join("")}</span></td></tr>`).join("");
     $("#view").innerHTML = `${w.secret_key ? "" : `<div class="hint">Accounts need SECRET_KEY in Railway variables.</div>`}
       ${w.recovery_warn ? `<div class="hint">${esc(w.recovery_warn)}</div>` : ""}
-      <div class="tw ways"><table><thead><tr><th style="width:34%">Way in</th><th>State</th><th></th></tr></thead><tbody>
+      <div class="tw ways"><table><thead><tr><th style="width:34%">Way to sign in</th><th>State</th><th></th></tr></thead><tbody>
       ${rows}</tbody></table></div>
       <div id="wbox" style="margin-top:10px">${waysBox()}</div>
       <div class="w" style="margin-top:8px">"Used … times" counts sign-ins with the shared code in the last week, so you can see when it is safe to turn off.</div>`;

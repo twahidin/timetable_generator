@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/topbar.css">
 <style>
 .pl{max-width:1180px;margin:0 auto;padding:20px}
 .pl h1{margin:0 0 12px}
@@ -72,16 +73,15 @@ h2 .chip{font-size:12px;vertical-align:middle;font-weight:500}
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="brand"><span class="logo">⇄</span><div><div class="title">Plan with AI</div><div class="sub">Plan an exam or a common test by talking it through.</div></div></div>
-  <div class="top-actions" id="links">
-    <a class="ghost filebtn" href="/exams">Exams</a>
-    <a class="ghost filebtn" href="/logout">Sign out</a>
-  </div>
-</header>
+<header id="topbar" class="tb" data-area="exams" data-page="plan"></header>
+<div class="tb-row">
+  <div class="tb-head"><h1 class="tb-title">Plan with AI</h1><p class="tb-sub">Plan an exam or a common test by talking it through.</p></div>
+  <nav id="tbswitch" class="tb-switch" hidden></nav>
+</div>
 <main class="pl" id="main">
   <div class="card"><p class="muted">Loading…</p></div>
 </main>
+<script src="/static/topbar.js"></script>
 <script src="/static/plan.js"></script>
 </body>
 </html>

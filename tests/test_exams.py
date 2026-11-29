@@ -2162,7 +2162,7 @@ def the_exams_pages_carry_the_approval_words():
         assert words in js, words
     assert "g.includes(` is on ${m[1]} then`)" not in js and "f.includes(` is on ${m[1]} then`)" in js, "a takes line goes only when a free line names that schedule, with or without a room"
     assert "S.abMsg" in js, "a refusal shows beside the Approval buttons"
-    assert "Exams · " in _page("app.js"), "the committee page counts the schedules waiting"
+    assert "Exams · " in _page("topbar.js"), "the top bar counts the schedules waiting"
 
 
 # ---- the final review's fix wave
@@ -3257,7 +3257,7 @@ def the_exams_pages_carry_the_event_words():
                   "You are not in charge of an event yet.", "People going: ", " goes in their place on the main site now. The timetable committee sees it under Done without approval.",
                   "/api/events"):
         assert words in js, words
-    assert "/api/events" in _page("app.js"), "the committee page counts the events waiting too"
+    assert "waiting" in _page("topbar.js"), "the top bar counts the schedules and events waiting (the server adds them in /api/topbar)"
     assert "ev-kind" in _page("exams.html"), "the Event chip has a colour"
 
 # ---- the school's date and time: the live server runs on UTC, 8 hours behind the school

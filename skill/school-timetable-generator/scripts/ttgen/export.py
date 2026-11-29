@@ -1157,9 +1157,17 @@ def html_data(m, view="full", student_id=None, app=None):
         d["checks"] = dict(d["checks"], after=[], notes=[])
     return d
 
+TOPBAR = '<link rel="stylesheet" href="/static/topbar.css"><script defer src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="{area}" data-page="{page}" data-dark></header>'
+
+def _attr(s):
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+
 def render_html(m, view="full", student_id=None, app=None, title=None):
     here = os.path.dirname(os.path.abspath(__file__))
     tpl = open(os.path.join(here, "timetable_page.html"), encoding="utf-8").read()
+    bar = (app or {}).get("topbar")
+    if bar:   # served by the app: the shared top bar (the app's /static/topbar.js draws it) right before the page's own header; a saved copy has none
+        tpl = tpl.replace("<body>", "<body>" + TOPBAR.format(area=_attr(bar.get("area", "")), page=_attr(bar.get("page", ""))), 1)
     data = json.dumps(html_data(m, view, student_id, app), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     title = title or f"{m['school']['name']} · {m['school']['timetable']}"
     return tpl.replace("/*__DATA__*/null", data).replace("__TITLE__", title.replace("&", "&amp;").replace("<", "&lt;"))

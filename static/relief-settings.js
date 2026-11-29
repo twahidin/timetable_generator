@@ -133,13 +133,6 @@
 
   function paintBars() { document.querySelectorAll("[data-bar]").forEach(b => { b.innerHTML = barInner(); }); }
 
-  function links() {
-    const committee = S.data && S.data.can_codes;   /* only the committee may have the codes */
-    const own = committee ? `<a class="ghost filebtn" href="/">Committee page</a><a class="ghost filebtn" href="/timetable" target="_blank">Published timetable</a>`
-      : `<a class="ghost filebtn" href="/relief">Relief</a><a class="ghost filebtn" href="/timetable">Your timetable</a>`;
-    $("#links").innerHTML = own + `<a class="ghost filebtn" href="/logout">Sign out</a>`;
-  }
-
   function render() {
     const f = S.f, d = S.data, missing = f.missing || [];
     $("#main").innerHTML = `<div class="card">
@@ -250,7 +243,7 @@
     if (r.status === 401) { location.href = "/login"; return; }
     if (!r.ok) { S.bad = true; S.msg = j.error || "Nothing was saved. Try again."; paintBars(); return; }
     S.data = j; S.f = clone(j.settings); S.dirty = false; S.bad = false; S.msg = "Saved."; S.open = null; S.q = "";
-    links(); render();
+    render();
   }
 
   async function download(a) {
@@ -279,7 +272,7 @@
     if (r.status === 401) { location.href = "/login"; return; }
     if (!r.ok) { fail(j.error || "Something went wrong."); return; }
     S.data = j; S.f = clone(j.settings);
-    links(); render();
+    render();
   }
 
   /* ================================================================ Telegram */
