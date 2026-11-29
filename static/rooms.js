@@ -46,6 +46,14 @@ var Rooms = (function () {
     return ((board && board.rooms) || []).filter(function (g) { return g.kind !== "Not in the setup"; });
   }
 
+  /* the classes a Level and Class choice means: the class alone, else the level's classes in order, else none (any class) */
+  function classesOf(levels, level, cls) {
+    if (cls) return [cls];
+    if (!level) return [];
+    for (var i = 0; i < (levels || []).length; i++) if (levels[i].level === level) return (levels[i].classes || []).slice();
+    return [];
+  }
+
   /* the groups that pass the filters, each with the lessons that pass: [{tg, lessons}] */
   function filter(list, f) {
     f = f || {};
@@ -54,6 +62,7 @@ var Rooms = (function () {
     list.forEach(function (tg) {
       if (f.dept && (tg.dept || NONE) !== f.dept) return;
       if (f.teacher && tg.teachers.indexOf(f.teacher) < 0) return;
+      if (f.classes && f.classes.length && !tg.classes.some(function (c) { return f.classes.indexOf(c) >= 0; })) return;
       if (find && ![tg.name, tg.subject].concat(tg.classes).some(function (s) { return String(s).toLowerCase().indexOf(find) >= 0; })) return;
       var lessons = tg.lessons.filter(function (l) {
         if (day !== null && !(l.placed && l.d === day)) return false;
@@ -64,8 +73,8 @@ var Rooms = (function () {
     return out;
   }
 
-  /* the shown groups under each of their classes: [{cls, rows}] in level order, then the classes no level lists */
-  function byClass(shown, levels) {
+  /* the shown groups under each of their classes (only: just these classes; empty or absent: all): [{cls, rows}] in level order, then the classes no level lists */
+  function byClass(shown, levels, only) {
     var order = [], by = {};
     (levels || []).forEach(function (lv) { (lv.classes || []).forEach(function (c) { if (order.indexOf(c) < 0) order.push(c); }); });
     var extra = [];
@@ -75,7 +84,7 @@ var Rooms = (function () {
         by[c].push(s);
       });
     });
-    return order.concat(extra.sort()).filter(function (c) { return by[c]; }).map(function (c) { return { cls: c, rows: by[c] }; });
+    return order.concat(extra.sort()).filter(function (c) { return by[c] && (!only || !only.length || only.indexOf(c) >= 0); }).map(function (c) { return { cls: c, rows: by[c] }; });
   }
 
   function count(shown) {
@@ -110,6 +119,6 @@ var Rooms = (function () {
     return wait.map(function (w) { return { id: w.id, group: w.group, room: w.room }; });
   }
 
-  return { tgs: tgs, depts: depts, roomGroups: roomGroups, filter: filter, byClass: byClass, count: count, want: want, setAll: setAll, prune: prune, payload: payload };
+  return { tgs: tgs, depts: depts, roomGroups: roomGroups, classesOf: classesOf, filter: filter, byClass: byClass, count: count, want: want, setAll: setAll, prune: prune, payload: payload };
 })();
 if (typeof module !== "undefined") module.exports = Rooms;

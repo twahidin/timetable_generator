@@ -131,4 +131,25 @@ t("payload", () => {
   assert.deepStrictEqual(Rooms.payload([{ id: 1, group: "g", room: "B", was: "A" }]), [{ id: 1, group: "g", room: "B" }]);
 });
 
+t("classesOf: a class, a level, or none", () => {
+  const lv = board().levels;
+  assert.deepStrictEqual(Rooms.classesOf(lv, "", ""), []);
+  assert.deepStrictEqual(Rooms.classesOf(lv, "Sec 3", ""), ["3A", "3B"]);
+  assert.deepStrictEqual(Rooms.classesOf(lv, "Sec 3", "3B"), ["3B"]);
+  assert.deepStrictEqual(Rooms.classesOf(lv, "", "4A"), ["4A"]);
+  assert.deepStrictEqual(Rooms.classesOf(lv, "Sec 9", ""), []);
+});
+t("filter: classes, with the other filters", () => {
+  const tgs = Rooms.tgs(board());
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ classes: ["3B"] })).map(s => s.tg.name), ["3-CHEM-1", "3-PHY-1"]);
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ classes: ["3A", "3B"], dept: "Maths" })).map(s => s.tg.name), ["3A MA"]);
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ classes: ["4A"] })).map(s => s.tg.name), ["4A ART"]);
+  assert.strictEqual(Rooms.filter(tgs, F({ classes: [] })).length, 4);
+});
+t("byClass: only the chosen classes get a heading", () => {
+  const b = board(), shown = Rooms.filter(Rooms.tgs(b), F({ classes: ["3B"] }));
+  assert.deepStrictEqual(Rooms.byClass(shown, b.levels, ["3B"]).map(g => g.cls), ["3B"]);
+  assert.deepStrictEqual(Rooms.byClass(shown, b.levels).map(g => g.cls), ["3A", "3B"]);
+});
+
 console.log(`${n} cases passed`);
