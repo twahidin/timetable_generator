@@ -1,5 +1,5 @@
 """Plain-assert tests for the Rooms list route (many room changes judged and saved at once): .venv/bin/python tests/test_rooms.py"""
-import io, os, secrets, sys, tempfile, time
+import collections, io, os, secrets, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
 CODE = secrets.token_hex(4)
@@ -184,6 +184,127 @@ def test_a_room_change_meets_the_rules_that_read_rooms():
         assert fixes_mod._reads_rooms(dict(rule="Only in venues", scope="School")) and fixes_mod._reads_rooms(dict(rule="Not available", scope="Room"))
         assert not fixes_mod._reads_rooms(dict(rule="Not in periods", scope="Class")) and not fixes_mod._reads_rooms(dict(rule="Not available", scope="Teacher"))
     with_rules([at_l1(scope="Class", target=CLASSES[0], rule="Not in periods")], one, not_read)
+
+THREE = [x["class"] for x in SPEC["classes"] if x["level"] == LEVEL]; assert len(THREE) == 3   # rows at one time need different classes
+assert SPEC["day_structure"][LEVEL][DAYS[0]][L1:L1 + 3] == "LLL"
+
+def lesson(i, cls, room, p=L1, n=1, subject=None, teachers=()):
+    """a lesson of one class on DAYS[0] (no teacher unless given, so three can be at one time)"""
+    return dict(id=i, day=DAYS[0], p=p, n=n, level=LEVEL, classes=[cls], subject=subject or SUBJ, teachers=list(teachers), room=room)
+
+def alone(i, room, group="Entire Class"):
+    """the judgement of one room change on the saved draft, which a forced fix ("Put it here anyway") is checked against"""
+    m, _, fx = draft._now(); return fixes_mod.judge(m, m["checked_setup"], m["days"], dict(kind="room", id=i, group=group, room=room), pool=fx["pool"])
+
+def doubled():
+    """[(room, day, period)] where two rows are in one room at once on the saved draft"""
+    seen = collections.Counter((x["room"], x["d"], q) for x in lessons() if x["room"] for q in range(x["p"], x["p"] + x["n"]))
+    return sorted(k for k, v in seen.items() if v > 1)
+
+def test_a_swap_is_made_in_one_save():
+    fresh([lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), lesson(2, THREE[1], R1, subject=SUBJ2, teachers=[TEACHERS[1]])]); n = len(stored())
+    swap = [ch(1, R1), ch(2, R0)]
+    r = draft.rooms(swap); assert r == dict(made=[0, 1], refused=[], same=[]), r   # the dry run
+    assert len(stored()) == n and (room_of(1), room_of(2)) == (R0, R1)
+    r = draft.rooms(swap, save=True); assert (r["made"], r["refused"], r["same"]) == ([0, 1], [], []), r
+    new = stored()[n:]; assert len(new) == 2 and len({f["batch"] for f in new}) == 1 and [f["id"] for f in new] == [1, 2], new
+    assert (room_of(1), room_of(2)) == (R1, R0) and doubled() == [], doubled()
+    draft.undo(); assert len(stored()) == n and (room_of(1), room_of(2)) == (R0, R1)   # one Undo puts both back
+
+def test_a_band_swap_is_made():
+    fresh([dict(x, room=R3) if (x["id"], x.get("group")) == (3, "G1") else x for x in ROWS])
+    assert (room_of(3, "G1"), room_of(3, "G2")) == (R3, R4)
+    swap = [ch(3, R4, "G1"), ch(3, R3, "G2")]
+    r = draft.rooms(swap); assert r == dict(made=[0, 1], refused=[], same=[]), r
+    r = draft.rooms(swap, save=True); assert r["made"] == [0, 1] and r["refused"] == [], r
+    assert (room_of(3, "G1"), room_of(3, "G2")) == (R4, R3) and doubled() == [], doubled()
+
+def test_three_rooms_rotate():
+    fresh([lesson(1, THREE[0], R0), lesson(2, THREE[1], R1), lesson(3, THREE[2], R2)])
+    turn = [ch(1, R1), ch(2, R2), ch(3, R0)]
+    r = draft.rooms(turn); assert r == dict(made=[0, 1, 2], refused=[], same=[]), r
+    r = draft.rooms(turn, save=True); assert r["made"] == [0, 1, 2] and r["refused"] == [], r
+    assert [room_of(i) for i in (1, 2, 3)] == [R1, R2, R0] and doubled() == [], doubled()
+
+def test_a_change_freed_by_a_later_one_is_made():
+    """lesson 1 goes to R1, which lesson 2 leaves for R2 later in the list (judged one after another, the first was refused)"""
+    fresh([lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), lesson(2, THREE[1], R1, subject=SUBJ2, teachers=[TEACHERS[1]])])
+    r = draft.rooms([ch(1, R1), ch(2, R2)], save=True); assert r["made"] == [0, 1] and r["refused"] == [] and r["same"] == [], r
+    assert (room_of(1), room_of(2)) == (R1, R2) and doubled() == [], doubled()
+
+def test_a_swap_whose_one_side_a_rule_refuses():
+    """R0 is not available at L1 (lesson 1 is there already, which is not new): 1 -> R1 passes the rule, 2 -> R0 breaks it anew. Neither is made, and
+    each reason is the final pass's: true of the draft the Save leaves (the other lesson is still in the room) and the sentence a forced fix is checked against"""
+    rows = [lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), lesson(2, THREE[1], R1, subject=SUBJ2, teachers=[TEACHERS[1]])]
+    def f():
+        n = len(stored()); r = draft.rooms([ch(1, R1), ch(2, R0)], save=True)
+        assert r["made"] == [] and r["same"] == [] and [x["i"] for x in r["refused"]] == [0, 1] and len(stored()) == n, r
+        why = {x["i"]: x["why"] for x in r["refused"]}
+        assert why[0].startswith(R1) and why[1].startswith(R0), why
+        assert why == {0: alone(1, R1)["why"], 1: alone(2, R0)["why"]}, (why, alone(1, R1), alone(2, R0))
+        draft.fix(dict(kind="room", id=1, group="Entire Class", room=R1, force=True, why=why[0]))   # "Put it here anyway" with the reason shown is taken
+        assert room_of(1) == R1 and len(stored()) == n + 1
+    with_rules([at_l1(scope="Room", target=R0, rule="Not available")], rows, f)
+
+def test_the_last_pass_makes_a_held_one():
+    """at P: Z (a double, P and P + 1) R5 -> R3, X R1 -> R2, Y R2 -> R3; at P + 1: W R3 -> R4, where V stays. Round 1 makes Z and X and refuses Y (Z took R3)
+    and W (V is in R4); round 2 refuses Z (W is in R3) and X (Y is in R2); the last pass makes Y (R3 is free at P), then X (Y left R2); Z and W stay as they are"""
+    P = L1; a, b, c = THREE
+    fresh([lesson(1, a, R5, p=P, n=2), lesson(2, b, R1, p=P), lesson(3, c, R2, p=P), lesson(4, b, R3, p=P + 1), lesson(5, c, R4, p=P + 1)]); n = len(stored())
+    r = draft.rooms([ch(1, R3), ch(2, R2), ch(3, R3), ch(4, R4)], save=True)
+    assert r["made"] == [2, 1] and sorted(x["i"] for x in r["refused"]) == [0, 3] and r["same"] == [], r
+    assert [f["id"] for f in stored()[n:]] == [3, 2]   # written in the order made
+    why = {x["i"]: x["why"] for x in r["refused"]}
+    assert why[3].startswith(R4) and why[0].startswith(R3), why
+    assert why == {0: alone(1, R3)["why"], 3: alone(4, R4)["why"]}, why
+    assert [room_of(i) for i in (2, 3, 1, 4, 5)] == [R2, R3, R5, R3, R4] and doubled() == [], doubled()
+
+def test_rules_keep_todays_meaning():
+    """lesson 1 already breaks "Only in venues" in R0; moving it to R1, which breaks it too, is not new, as for a single change today: the rules see
+    the saved rooms while the judging has the changing rows out of the index of rooms"""
+    venues = dict(scope="School", target="Whole school", subject=SUBJ, rule="Only in venues", venues=f"{R2}, {R3}")
+    rows = [lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), lesson(2, THREE[1], R1, subject=SUBJ2, teachers=[TEACHERS[1]])]
+    def f():
+        assert alone(1, R4)["state"] == "ok", alone(1, R4)   # a single change from one room outside the venues to another
+        r = draft.rooms([ch(1, R1), ch(2, R0)], save=True); assert r["made"] == [0, 1] and r["refused"] == [], r
+        assert (room_of(1), room_of(2)) == (R1, R0)
+    with_rules([at_l1(**venues)], rows, f)
+
+def swap_and_held():
+    """lessons 1 (R0) and 2 (R1) at L1 trade rooms; lesson 3 at L1 + 1 goes from R3 to R2, which lesson 4 holds then (it stays)"""
+    fresh([lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), lesson(2, THREE[1], R1, subject=SUBJ2, teachers=[TEACHERS[1]]),
+           lesson(3, THREE[0], R3, p=L1 + 1, teachers=[TEACHERS[0]]), lesson(4, THREE[1], R2, p=L1 + 1, subject=SUBJ2, teachers=[TEACHERS[1]])])
+    return [ch(1, R1), ch(2, R0), ch(3, R2)]
+
+def test_a_new_round_only_when_a_held_row_holds_a_room():
+    built, ctx = [], fixes_mod._ctx
+    def counted(m, c=None):
+        if c is None: built.append(1)
+        return ctx(m, c)
+    fixes_mod._ctx = counted
+    try:
+        fresh(); r = draft.rooms([ch(5, R2), ch(6, R2)])   # lesson 6, refused, has no room: a second round would judge lesson 5 as the first did
+        assert r["made"] == [0] and [x["i"] for x in r["refused"]] == [1] and len(built) == 1, (r, len(built))
+        built.clear(); r = draft.rooms(swap_and_held()); k = len(built)   # lesson 3, refused, is back in R3 for round 2
+        assert r["made"] == [0, 1] and r["refused"] == [dict(i=2, why=alone(3, R2)["why"])] and r["refused"][0]["why"].startswith(R2) and k == 2, (r, k)
+    finally:
+        fixes_mod._ctx = ctx
+
+def test_a_long_cascade_is_judged_one_by_one():
+    """past ROOMS_ROUNDS rounds that refuse, every change is held and the last passes judge them one by one from the draft as it is (as before rounds)"""
+    assert draft.ROOMS_ROUNDS == 10
+    draft.ROOMS_ROUNDS = 1
+    try:
+        changes = swap_and_held(); n = len(stored())
+        r = draft.rooms(changes, save=True); assert r["made"] == [] and [x["i"] for x in r["refused"]] == [0, 1, 2] and len(stored()) == n, r
+        assert {x["i"]: x["why"] for x in r["refused"]} == {0: alone(1, R1)["why"], 1: alone(2, R0)["why"], 2: alone(3, R2)["why"]}, r
+    finally:
+        draft.ROOMS_ROUNDS = 10
+    r = draft.rooms(changes, save=True); assert r["made"] == [0, 1] and [x["i"] for x in r["refused"]] == [2], r
+
+def test_a_row_sent_twice():
+    fresh(); r = draft.rooms([ch(2, R1), ch(2, R1)], save=True)   # the second finds the row in R1 already, as one after another
+    assert (r["made"], r["refused"], r["same"]) == ([0], [], [1]) and room_of(2) == R1, r
 
 def test_three_hundred_changes_are_judged_quickly():
     classes = [x["class"] for x in SPEC["classes"] if x["level"] == LEVEL] + [f"9{k}" for k in "VWXYZ"]   # the sample's classes and some the setup does not have

@@ -257,6 +257,13 @@ class Busy:
             if not _no_room(x["room"]):
                 for s in self.rooms(x["room"]): self.at["r", s, x["d"], q].append(x)
 
+    def unroom(self, x):
+        """takes x (a row of the lessons this was built from) out of the index of rooms in each of its periods; x["room"] is not changed, so a later
+        reroom(x, was) with was its room puts it in its new room (the removal then finds nothing)"""
+        for q in _span(x):
+            for s in () if _no_room(x["room"]) else self.rooms(x["room"]):
+                rows = self.at.get(("r", s, x["d"], q)); rows is not None and x in rows and rows.remove(x)
+
     def rooms(self, room):
         """the single rooms a venue stands for (a combined venue: its rooms; else itself)"""
         return spec_mod.single_rooms(room, self.parts)

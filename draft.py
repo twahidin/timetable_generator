@@ -599,11 +599,73 @@ def _room_all(m, spec, days, pool, f):
     return info()
 
 ROOMS_MAX = 500
+ROOMS_ROUNDS = 10   # at most this many rounds of the Rooms list's judging refuse changes (each costs a judgement of every change not held)
 NOTHING_TO_CHANGE = "There is nothing to change."
 
+def _rooms_judge(m, spec, days, pool, fl):
+    """the Rooms list's room changes (whole fixes, fl) judged together, so lessons at one time can trade rooms in one Save, on copies of the draft's lessons and pool.
+    same: the changes to the room the row has on the draft. A round starts from the draft with every placed row that has a change not held (nor same) taken out of
+    the index of rooms only: its room stays, so step 6's rules still read the room it has (a breach the lesson had already is not new). The round judges the changes
+    not held in the order sent, each on the timetable the earlier ones leave, and puts each one made in its new room; when it refuses any, they are held and a new
+    round starts. The last round's made ones are made; then the held ones are judged again in the order sent on the timetable it left (held rows in their own rooms),
+    each one made put in, and the pass is repeated until it makes nothing. The rest are refused with the final pass's sentence, true of the timetable the Save leaves.
+    A change whose row has its room by then (a row changed twice) is left out too. After ROOMS_ROUNDS rounds that refuse, every change is held, so the last passes
+    judge them one by one from the draft as it is. "na" refuses the whole request: ValueError(sentence).
+    -> (made: in the order put in, refused: [dict(i, why)], same, lessons, pool, mf: the fixes made, texts)"""
+    key = lambda f: (f["id"], f["group"]); depts = lambda memo: {k: v for k, v in memo.items() if k[0] == "depts"}
+    def rows_of(lessons, pl):   # (id, group) -> the first such row, on the timetable or waiting (as apply_one finds it)
+        got = {}
+        for y in lessons + pl: got.setdefault(key(y), y)
+        return got
+    saved = rows_of(m["lessons"], pool); same = [i for i, f in enumerate(fl) if _has_room(saved[key(f)], f["room"])]
+    todo, held, st, rounds = [i for i in range(len(fl)) if i not in set(same)], set(), {}, 0
+    def put(i):   # the change made on the copies, its row in its new room in the index, and what was worked out for the rules dropped (as for one change)
+        f = fl[i]; x = st["rows"][key(f)]; was = x["room"]; st["texts"].append(fixes.apply_one(st["lessons"], f, spec, days, pool=st["pool"])); st["made"].append(i); st["mf"].append(f)
+        if key(f) in st["placed"]: st["ctx"]["busy"].reroom(x, was); st["out"].discard(key(f))
+        st["ctx"]["memo"] = depts(st["ctx"]["memo"])
+    def judged(i):
+        """the judgement of change i on the copies. The judge counts a lesson's own rows by their rooms in the lessons, so the lesson's other rows that are out of
+        the index are out of their rooms for it too (a band's two rows can trade rooms), with what is worked out for the rules then kept apart"""
+        f, ctx = fl[i], st["ctx"]; x = st["rows"][key(f)]
+        sib = [y for y in ctx["busy"].ids.get(f["id"], ()) if y is not x and key(y) in st["out"] and not fixes._no_room(y["room"])]
+        was, memo = [y["room"] for y in sib], ctx["memo"]
+        if sib: ctx["memo"] = depts(memo)
+        for y in sib: y["room"] = ""
+        try: j = fixes.judge(st["cur"], spec, days, f, ctx, pool=st["pool"])
+        finally:
+            for y, r in zip(sib, was): y["room"] = r
+            if sib: ctx["memo"] = memo
+        if j["state"] == "na": raise ValueError(j["why"])
+        return j
+    def again(i): return _has_room(st["rows"][key(fl[i])], fl[i]["room"])   # changed to that room by an earlier change of its row (in the index again then)
+    while True:   # a round
+        lessons, pl = copy.deepcopy(m["lessons"]), copy.deepcopy(pool); cur = dict(m, lessons=lessons); ctx = fixes._ctx(cur); rows = rows_of(lessons, pl)
+        st.update(lessons=lessons, pool=pl, cur=cur, ctx=ctx, rows=rows, placed={key(y) for y in lessons}, made=[], mf=[], texts=[], out=set())
+        live = [i for i in todo if i not in held]; taken = {key(fl[i]) for i in live} & st["placed"]
+        for k in taken: ctx["busy"].unroom(rows[k]); st["out"].add(k)   # out of the index of rooms only: its room stays
+        no, left = [], []
+        for i in live:
+            if again(i): left.append(i)
+            elif judged(i)["state"] == "no": no.append(i)
+            else: put(i)
+        if not no: same += left; break
+        held |= set(no); back = taken - {key(fl[i]) for i in todo if i not in held}   # rows in their rooms again in a new round
+        if all(fixes._no_room(rows[k]["room"]) for k in back): same += left; break   # they hold no room (nor do they now): a new round would judge the rest as this one did
+        rounds += 1
+        if rounds >= ROOMS_ROUNDS: held = set(todo)   # a list that cascades this long: every change waits for the last passes, judged one by one from the draft as it is
+    why, more = {}, True
+    while more:   # the last pass, repeated until it makes nothing
+        more = False
+        for i in sorted(held):
+            if again(i): held.discard(i); same.append(i); continue
+            j = judged(i)
+            if j["state"] == "no": why[i] = j["why"]
+            else: put(i); held.discard(i); more = True
+    return st["made"], [dict(i=i, why=why[i]) for i in sorted(held)], sorted(same), st["lessons"], st["pool"], st["mf"], st["texts"]
+
 def rooms(changes, stamp=None, save=False):
-    """many room changes at once (the Rooms list), each for one row (a lesson id and a group of it, on the timetable or waiting in Not placed), judged in order
-    on the timetable the earlier ones leave. changes: [dict(id, group, room)]. A change to the room the row has is left out (same); one judged "no" is refused with the judge's
+    """many room changes at once (the Rooms list), each for one row (a lesson id and a group of it, on the timetable or waiting in Not placed), judged together
+    (_rooms_judge: so two lessons at one time can trade rooms). changes: [dict(id, group, room)]. A change to the room the row has is left out (same); one judged "no" is refused with the judge's
     sentence (refused); one judged "ok" or "prefer" is made. "na" (a room not on step 1, a lesson that cannot take it) refuses the whole request with ValueError(sentence), as does a list
     that is empty, longer than ROOMS_MAX, a lesson or group that is not there, or a stamp that is not the draft's now. Never forced. save: the made ones are written as one batch
     (one undo takes them back), none when none was made; without save nothing is written. -> dict(made, refused: [dict(i, why)], same: indexes into changes), with info() added when save"""
@@ -616,16 +678,7 @@ def rooms(changes, stamp=None, save=False):
             rows = [y for y in m["lessons"] + pool if y["id"] == f["id"]]
             if not rows: raise ValueError(NOT_FOUND_LESSON)
             if not any(y["group"] == f["group"] for y in rows): raise ValueError(f"There is no row of {f['group']} in that lesson.")
-        lessons, pl = copy.deepcopy(m["lessons"]), copy.deepcopy(pool); made, refused, same, mf, texts = [], [], [], [], []
-        cur = dict(m, lessons=lessons); ctx = fixes._ctx(cur)   # one index for the request: a room change only moves a row in its rooms (Busy.reroom) and drops what was worked out for the rules
-        for i, f in enumerate(fl):
-            x = next((y for y in lessons + pl if y["id"] == f["id"] and y["group"] == f["group"]), None)
-            if _has_room(x, f["room"]): same.append(i); continue
-            j = fixes.judge(cur, spec, days, f, ctx, pool=pl)
-            if j["state"] == "na": raise ValueError(j["why"])
-            if j["state"] == "no": refused.append(dict(i=i, why=j["why"])); continue
-            was = x["room"]; texts.append(fixes.apply_one(lessons, f, spec, days, pool=pl)); made.append(i); mf.append(f)
-            ctx["busy"].reroom(x, was) if x in lessons else None; ctx["memo"] = {k: v for k, v in ctx["memo"].items() if k[0] == "depts"}
+        made, refused, same, _, _, mf, texts = _rooms_judge(m, spec, days, pool, fl)
         out = dict(made=made, refused=refused, same=same)
         if not (save and made): return dict(out, **info()) if save else out
         batch, at = secrets.token_hex(4), store.now(); meta = store.read_json(_p("meta.json"), {})

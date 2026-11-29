@@ -106,8 +106,7 @@ fresh reviewer a task, a fix round where the review asked for one, then a re-rev
     ("Only in venues", a room's "Not available"), not a lesson in the room. These are the plan's words; "refused" would be exact.
 12. **The 500 limit says** "At most 500 room changes can wait at once. Save the ones waiting first." (the plan had "Send at most
     500 room changes at once.", which gave no next step).
-13. **Changes are judged in the order chosen**: a change refused only because a later change frees its room stays red until the
-    next Save; two lessons at one time cannot swap rooms in one Save.
+13. **Changes are judged together** since branch room-swap: a swap or a rotation is made in one Save.
 
 ## What the lead will meet, in numbers
 
