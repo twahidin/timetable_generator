@@ -386,9 +386,11 @@ var Board = (function () {
              anyway: a.anyway ? "Put it here anyway" : null };
   }
 
-  /* with the board, the "No class" row (cls "") also takes a card none of whose classes is in a level */
+  /* with the board, the "No class" row (cls "") also takes a card none of whose classes is in a level; a TG's row (name: its key) only
+     that TG's lessons, as a class's row its class's: a lesson moves along its own row there */
   function onRow(card, r, board) {
-    if (r.by === "teacher" || r.by === "room" || r.by === "tg") return true;
+    if (r.by === "tg") return inRow(card, "tg", r.name || "");
+    if (r.by === "teacher" || r.by === "room") return true;
     if (board && r.cls === "") return classless(card, known(board));
     return holds(card, r.cls);
   }

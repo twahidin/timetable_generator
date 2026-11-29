@@ -443,18 +443,18 @@ table.classtable td:nth-child(4) select{min-width:104px}
 .chip.pbmark{background:var(--warn-bg);color:var(--warn);margin-right:6px;white-space:normal}
 /* step 8's board */
 #bdBox{--bdlab:84px;--bdw:44px;--bdh:46px;--bdstrip:6px}
-.bdctl{align-items:center;gap:8px 14px;flex-wrap:wrap;margin:6px 0}
-.bdweek{display:inline-flex;gap:4px;align-items:center;margin-right:6px}
-.bdtab.on{background:var(--navy);color:#fff;border-color:var(--navy)}
-.bdrows{align-items:center;gap:6px;margin:6px 0 0}
-.bdrows button.on{background:var(--navy);color:#fff;border-color:var(--navy)}   /* the kind of rows shown */
-.bdin.people{--bdlab:128px}   /* a teacher's or room's name is longer than a class's */
+.bdctl{align-items:center;gap:8px 12px;flex-wrap:wrap;margin:6px 0}
+.bdctl label,.bdday,.bdtitle .bdview{display:inline-flex;gap:6px;align-items:center}   /* Viewing mode, Show, the second list, Day with ‹ ›, Find a subject */
+.bdctl select{max-width:240px}.bdctl #bdFind{max-width:200px}
+.bdday{gap:4px}
+.bdday button{padding:3px 9px;min-width:28px}
+.bdtitle .bdview{flex:0 0 auto}
+.bdin.people{--bdlab:128px}   /* a teacher's, room's or teaching group's name is longer than a class's */
 .bdsel .bdq,.bdpop .bdq{font-weight:600}   /* a yes or no question's own words */
-.bdtab.hover{outline:3px solid var(--accent);outline-offset:1px}   /* a card in the air waits over this day's tab */
+.bdday button.hover{outline:3px solid var(--accent);outline-offset:1px}   /* a card in the air waits over ‹ or › */
 #bdBox .bdold{display:none}   /* the board's rows and tray as they were when a drag began, kept (hidden) until it ends */
 #bdTray h3.bdshort{margin-top:10px}
 .bdcard.tray.short b{white-space:normal}
-.bdfind select{margin-left:4px}
 .bdsel{display:flex;gap:6px 8px;align-items:center;background:var(--chip);border-radius:8px;padding:0 10px;margin:6px 0;height:30px;overflow:hidden;box-sizing:border-box;font-size:13px}   /* one line, a fixed height: the rows never move under the pointer when it changes */
 .bdsel span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #bdBox{position:relative}
@@ -703,7 +703,8 @@ table.sv-grid td.clash small{display:none}
 .sv-differ{margin:4px 0 8px;padding-left:20px;font-size:13px}.sv-differ li{margin:2px 0}
 /* full screen: the timetable card fixed over the whole window (above the page's header, 5, and its pop-ups, 20; below its overlays, 25 and 26, and the toast, 30) */
 .bdfullb{margin-left:auto;flex:0 0 auto}
-.bdtitle .bdfind{flex:0 1 auto;min-width:0}
+.bdtitle .bdfind{flex:0 1 auto;min-width:0;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}.bdtitle .bdfind select{min-width:60px;max-width:200px;flex:0 1 auto}
+.bdtitle .bdview{white-space:nowrap}
 #bdBox.bdfull{position:fixed;inset:0;z-index:22;margin:0;border-radius:0;box-sizing:border-box;width:auto;max-width:none;height:auto;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;background:var(--panel);-webkit-backdrop-filter:none;backdrop-filter:none}
 #bdBox.bdfull>*{flex:0 0 auto}
 #bdBox.bdfull .bdhow,#bdBox.bdfull #bdFoot{display:none}

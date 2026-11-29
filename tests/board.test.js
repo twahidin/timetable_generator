@@ -901,6 +901,15 @@ t("hand and handText, by tg: null between two tg rows", () => {
   assert.strictEqual(Board.handText(a, te, f, 1), null);
 });
 
+t("onRow, by tg: only that TG's row, as a class's row; a teacher's or room's row any", () => {
+  const a = tcard(1, 0, 1, ["1A"], [tgrow("G:1-SC-1", "Science"), tgrow("G:1-CH-1", "Chem", { group: "G2" })]), lone = tcard(2, 0, 2, ["1A"], []);
+  const bd = boardTg([a, lone]), tg = k => ({ by: "tg", name: k, cls: "" });
+  assert.deepStrictEqual(["G:1-SC-1", "G:1-CH-1", "C:1A:Maths", ""].map(k => Board.onRow(a, tg(k), bd)), [true, true, false, false]);
+  assert.strictEqual(Board.onRow(lone, tg(""), bd), false);
+  assert.strictEqual(Board.onRow(a, { by: "tg", cls: "" }), false);
+  assert.strictEqual(Board.onRow(a, { by: "teacher", name: "Ms Lim", cls: "" }, bd), true);
+});
+
 t("depts and tgOrder: first-appearance departments, No department last; subject order then name, unknown subject last", () => {
   const b = boardTg([]);
   assert.deepStrictEqual(Board.depts(b), ["Maths Dept", "Science Dept", "No department"]);

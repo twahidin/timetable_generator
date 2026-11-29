@@ -28,6 +28,13 @@ t("pointable: every row's place but the No teacher and No room rows", () => {
   assert.strictEqual(Ask.pointable({ cls: "", by: "room", name: "R1", d: 0, p: 1 }), true);
   assert.strictEqual(Ask.pointable({ cls: "", by: "teacher", name: "", d: 0, p: 1 }), false);
   assert.strictEqual(Ask.pointable({ cls: "", by: "room", name: "", d: 0, p: 1 }), false);
+  assert.strictEqual(Ask.pointable({ cls: "", by: "tg", name: "G:1-SC-1", d: 0, p: 1 }), false);
+});
+
+t("ofCard: a TG's row chooses that TG's group", () => {
+  assert.deepStrictEqual(Ask.ofCard(band, { by: "tg", name: "Group 2Art" }), { kind: "lesson", id: 7, group: "Group 2", teacher: null });
+  assert.deepStrictEqual(Ask.ofCard(band, { by: "tg", name: "Group 1Maths" }), { kind: "lesson", id: 7, group: "Group 1", teacher: null });
+  assert.deepStrictEqual(Ask.ofCard(band, { by: "tg", name: "nothing" }), { kind: "lesson", id: 7, group: null, teacher: null });
 });
 
 t("empty: nothing covers the period; a two-period card covers its second period", () => {
