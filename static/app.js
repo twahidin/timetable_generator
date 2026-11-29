@@ -3470,11 +3470,11 @@ function paintPublished() {   // the Publish step's lower card: what teachers an
 /* ---------------- downloads */
 document.addEventListener("change", e => {
   if (e.target.id === "exSetup" || e.target.id === "exTT") upPaint();
-  if (e.target.id === "bdFind" && S.board) { S.board.find = e.target.value; bdDraw(); return; }
+  if (e.target.id === "bdFind" && S.board) { S.board.find = e.target.value; bdPickDraw("bdFind", e.target); return; }
   if (S.board && S.board.data && ["bdView", "bdShow", "bdWhich", "bdDay"].includes(e.target.id)) {   // the board's control line; nothing is drawn under a drag or a waiting drop (the list goes back)
     const bd = S.board, id = e.target.id;
     if (bd.wait || bd.drag !== null) { const o = [...e.target.options].find(x => x.defaultSelected); e.target.value = o ? o.value : ""; return; }
-    bdPick(id, e.target.value); bdDraw(); bdWant(); return;   // drawn again, the list lets go of the focus (as Find a subject does), so the board's keys work at once
+    bdPick(id, e.target.value); bdPickDraw(id, e.target); return;
   }
   if (e.target.dataset && e.target.dataset.bdpane !== undefined && S.board) {   // a class panel's list: that panel shows the class chosen ("" empties it)
     const bd = S.board, p = bdFour(), i = Number(e.target.dataset.bdpane);
@@ -4473,6 +4473,24 @@ function bdPickHTML(b, d, by, cycle) {   // Show, which one, and Day (for "All �
   const day = cycle ? "" : `<span class="bdday">Day <button data-bdstep="-1" aria-label="Day before">‹</button><select id="bdDay" aria-label="Day">${(d.days || []).map((x, i) => `<option value="${i}"${i === m.d ? " selected" : ""}>${esc(rlDay(i))}</option>`).join("")}</select><button data-bdstep="1" aria-label="Day after">›</button></span>`;
   return show + which + day;
 }
+function bdRefocus(sel) { const el = [...document.querySelectorAll("#bdBox " + sel)].find(x => !x.closest(".bdold")); if (el) el.focus({ preventScroll: true }); }   // a control drawn again gets back the focus it had (the card is drawn anew on each choice)
+/* a choice in one of the board's lists (Viewing mode, Show, the second list, Day, Find a subject): chosen with the pointer, the card is drawn at
+   once; chosen by a key (a letter or an arrow on the closed list), it is drawn once the keys stop for a second, so typing a few letters goes on
+   jumping in the same list (the browser forgets the letters typed when the list leaves the page); leaving the list draws it at once. The list
+   keeps the focus either way */
+const BDKEY = { at: 0, t: 0, id: "" };   // at: the last key pressed in one of the board's lists; t: the draw waiting for the keys to stop, for list id
+document.addEventListener("keydown", e => { if (e.target && e.target.closest && e.target.closest("#bdBox select")) BDKEY.at = Date.now(); }, true);
+function bdPickDraw(id, el) {
+  clearTimeout(BDKEY.t); BDKEY.t = 0;
+  if (Date.now() - BDKEY.at < 300 && el === document.activeElement) { BDKEY.id = id; BDKEY.t = setTimeout(() => bdPickNow(true), 1000); return; }
+  BDKEY.id = id; bdPickNow(true);
+}
+function bdPickNow(back) {   // the waiting draw, now; back: the list gets the focus again (else whatever had it is found again by its id)
+  const id = BDKEY.id; clearTimeout(BDKEY.t); BDKEY.t = 0; if (!S.board) return;
+  const a = document.activeElement, key = back ? "#" + id : a && a.id && a.closest && a.closest("#bdBox") ? "#" + a.id : a && a.dataset && a.dataset.bdstep !== undefined ? `[data-bdstep="${a.dataset.bdstep}"]` : "";
+  bdDraw(); bdWant(); if (key) bdRefocus(key);
+}
+document.addEventListener("focusout", e => { if (BDKEY.t && e.target && e.target.id === BDKEY.id) setTimeout(() => { if (BDKEY.t) bdPickNow(false); }, 0); });   // the focus left a list whose draw waits: drawn now, the focus kept where it went
 const bdStepDay = k => { const n = ((S.board && S.board.data && S.board.data.days) || []).length; return n ? (((S.board.mode.d + k) % n) + n) % n : 0; };   // the day ‹ (k -1) or › (k 1) goes to, wrapping round the cycle
 function bdHTML() {   // the timetable card: the board with its side panel, the notes of the upload and the way to step 9
   const b = S.board, d = b.data, parts = bdParts(), head = bdTitleHTML(b);
@@ -5327,7 +5345,7 @@ function bdClick(b) {   // true when the click was the board's
   if (d.rlanyway !== undefined) { const k = d.rlanyway, i = k.indexOf("|"); rlAnyway(Number(k.slice(0, i)), k.slice(i + 1)); return true; }
   if (d.rluntick !== undefined) { bd.list.ticked.clear(); rlTickPaint(); return true; }
   if (d.rlteach !== undefined) { rlTeach(d.rlteach); return true; }   // a row's Change: its Lesson tab in the side panel
-  if (d.bdstep !== undefined) { if (bd.drag !== null || bd.wait || bd.mode.kind !== "day") return true; bd.mode = { kind: "day", d: bdStepDay(Number(d.bdstep)), by: bdBy() }; bd.place = null; bdDraw(); return true; }   // ‹ and ›: the day before or after, wrapping round the cycle
+  if (d.bdstep !== undefined) { if (bd.drag !== null || bd.wait || bd.mode.kind !== "day") return true; const had = document.activeElement === b; bd.mode = { kind: "day", d: bdStepDay(Number(d.bdstep)), by: bdBy() }; bd.place = null; bdDraw(); if (had) bdRefocus(`[data-bdstep="${d.bdstep}"]`); return true; }   // the button keeps the focus it had (Enter or Space steps again)   // ‹ and ›: the day before or after, wrapping round the cycle
   if (d.bdcls !== undefined) { bd.mode = { kind: "cycle", cls: d.bdcls, d: bd.mode.d }; bd.place = null; bdDraw(); return true; }   // a row's name: its whole cycle (the second list then names it)
   if (d.bdname !== undefined) { bd.mode = { kind: "cycle", by: bdBy(), name: d.bdname, d: bd.mode.d }; bd.place = null; bdDraw(); return true; }   // a teacher's, room's or TG's whole cycle
   if (d.bdfull !== undefined) { if (bd.drag !== null) return true; bd.full = !bd.full; bdDraw(); return true; }   // Full screen / Exit full screen: the card fills the window (the chosen lesson, the question and the side panel's tab stay); the first line has returned while a drop waits
