@@ -102,6 +102,12 @@ fresh reviewer a task, a fix round where the review asked for one, then a re-rev
 8. **The Board does not say that room changes wait in the list**; the list's bar does, when the list is shown again.
 9. **Viewing mode: Single** goes back to where Four panels was opened from, not always to All classes.
 10. **The How to change the timetable box starts folded.**
+11. **"· {k} in a taken room" and "{k} not saved: the room is taken then."** are also said when the refusal is a step 6 rule
+    ("Only in venues", a room's "Not available"), not a lesson in the room. These are the plan's words; "refused" would be exact.
+12. **The 500 limit says** "At most 500 room changes can wait at once. Save the ones waiting first." (the plan had "Send at most
+    500 room changes at once.", which gave no next step).
+13. **Changes are judged in the order chosen**: a change refused only because a later change frees its room stays red until the
+    next Save; two lessons at one time cannot swap rooms in one Save.
 
 ## What the lead will meet, in numbers
 
@@ -213,6 +219,10 @@ The draft was left with 0 changes after every task.
 - Lifting a lesson out from the list keeps its waiting room change (judged and saved for a lesson not placed); a waiting change is
   dropped as "its lesson changed meanwhile" after the person changed that room from the Lesson tab; no automated test for the Change button's choice of lesson.
 - The delete question on a band's Lesson page still names the band's first group (it deletes the whole lesson, so acceptable).
+- The ticked bar's room, chosen with the keys, can be lost with no message if a judging answer redraws the bar in its one-second
+  wait (choose it again); a one-line guard is the fix. In Safari a Set all typed with the keys could land after Clear or Save as new
+  waiting changes (nothing is saved unasked; not tried).
+- A colleague removing the draft (rather than uploading or publishing) drops waiting changes with no message.
 - The board's second list lacks "No class" and the "Not in the setup" teachers and rooms (they open by clicking the row's name);
   holding over ‹ › to a far day takes about 2.5 seconds; the How box folds on each draw when this browser's storage is blocked;
   no tests for the page code of the lists (`bdWhich`, `bdStepDay`, `bdSingle`, `bdPick`).
@@ -226,3 +236,11 @@ Each task had its own review. They sent back: the full room list drawn in every 
 hidden TGs (Task 4); a second copy of the department and TG order (Task 6); a band's Lesson page naming the band's first group
 (Task 5); a board list losing the focus after a choice made with the keys (Task 7). Each was fixed in one round and re-reviewed
 clean.
+
+**Whole-branch review** (most capable model): no Critical; three Important, fixed in one wave (9d5f491): the list now says Undo,
+Put it here anyway and Lift out ("Undone: {n} room changes." for a batch); a test pins the room-fix rule filter (tests/test_rooms.py,
+"Not available" by room, "Only in venues" Must and Prefer, a broken non-room rule not read) and the speed test has both room rules
+(300 changes 0.52 s); waiting changes dropped by a colleague's upload or publish are said ("The timetable was replaced: {n} waiting
+room changes were dropped."). The same wave: typed letters keep jumping in the room lists, Save waits while the board is being
+fetched again, the 500 sentence, comments and README wording. The re-review of the wave was clean. On the final code (9d5f491)
+74 of 74 quick suites pass; the slow `--full` runs passed on c1a4b91, before the wave (which changed no solver or judging code).
