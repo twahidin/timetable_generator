@@ -4,7 +4,7 @@ draft is published when the committee is ready. Files and decisions live in DATA
 import collections, copy, hashlib, json, os, re, secrets, shutil, sys, threading, uuid
 from ttgen.export import ENTIRE, PALETTE, _split_list, model_from_files, staff_cells
 from ttgen.database import write_db
-from ttgen.spec import typed_rules
+from ttgen.spec import typed_rules, names_twice
 from ttgen import choices, verify
 import store, sync, fixes, helper, typed
 import ask as lookups   # the look-ups of Ask about this (this module has its own ask)
@@ -15,7 +15,16 @@ _lock = threading.RLock()   # always taken before store's locks, never inside th
 class NoDraft(Exception): pass
 class Critical(Exception):
     """the draft has critical mistakes, so it cannot be published; count: how many"""
-    def __init__(self, count): super().__init__(critical_text(count)); self.count = count
+    def __init__(self, count, text=None): super().__init__(text or critical_text(count)); self.count = count
+class NamesTwice(Exception):
+    """a room, class or teacher name is on two rows of the setup, so nothing can be published, printed or downloaded; the message is the first one's sentence"""
+SETUP_GROUP = {"venues": "Step 1 · Venues", "classes": "Step 2 · Classes", "teachers": "Step 4 · Teachers"}
+def names_refusal(spec):
+    """the sentence of the first name used twice in the setup, "" when none is"""
+    got = names_twice(spec or {}); return got[0]["text"] if got else ""
+def _setup_warnings(spec):
+    """one critical warning for each name used twice on step 1, 2 or 4 of the setup (it goes when the setup is fixed)"""
+    return [verify.warning(f"setup:{n['list']}:{n['name'].lower()}", "setup", n["text"], group=SETUP_GROUP[n["list"]], where=dict(step=n["list"]), crit="name") for n in names_twice(spec or {})]
 def critical_text(n):
     """the sentence that says why Publish is refused"""
     return ("1 critical mistake" if n == 1 else f"{n} critical mistakes") + " must be settled on step 8 before the timetable can be published."
@@ -195,7 +204,7 @@ def _warned(m, fx):
     """verify.warnings of the model with the warnings of the draft's own laid on (what step 8 lists, before decisions)"""
     pool = fx.get("pool") or []
     ws = verify.warnings(m, touched=fx["touched"], was=fx.get("was") or ())
-    ws["warnings"] = ws["warnings"] + _own_warnings(m, pool); _withhold(ws["warnings"], pool); _no_teacher(ws["warnings"])
+    ws["warnings"] = _setup_warnings(m["checked_setup"]) + ws["warnings"] + _own_warnings(m, pool); _withhold(ws["warnings"], pool); _no_teacher(ws["warnings"])
     return ws
 
 def _live(warnings, decisions):
@@ -317,7 +326,7 @@ def publish():
         rec = store.setup_record(); j = info(rec=rec)   # one read of the setup: the one checked against is the one published with
         if j is None: raise FileNotFoundError("no draft")
         meta = store.read_json(_p("meta.json"), {}); decisions = store.read_json(_p("decisions.json"), {}) or {}
-        if j["critical"]: raise Critical(j["critical"])   # judged and written under this one lock: none can arrive in between
+        if j["critical"]: raise Critical(j["critical"], names_refusal(rec["spec"]) or None)   # judged and written under this one lock: none can arrive in between
         left = [w["text"] for w in j["warnings"] if not w["decision"]]   # the warnings open at publishing
         fl = meta.get("fixes") or []; fx = model_now(rec)[2]; texts = fx["texts"]
         if fx["pool"]: raise NotPlaced(_count(fx["pool"]))   # a second guard: the critical count refuses first, but a lesson waiting is never published without
@@ -342,6 +351,8 @@ def printouts(out_dir, individual):
     if not rec["spec"]: raise LookupError("no setup")
     with _lock:
         meta = store.read_json(_p("meta.json"), {}); fl = meta.get("fixes") or []; sp, tp = paths()
+    why = names_refusal(rec["spec"])
+    if why: raise NamesTwice(why)
     fx = {}; m = model_from_files(sp, tp, spec=rec["spec"], edit=fixes.editor(fl, fx)); m["fixes"] = fx.get("texts") or []
     if fx.get("pool"): raise NotPlaced(_count(fx["pool"]))
     base = safe_name(f"{m['school']['name']} {m['school']['timetable']}")
@@ -921,6 +932,8 @@ def database(path, folder=None):
     """the draft with its fixes as a timetable database at path, its setup labelled with the setup's version now (on a copy:
     the cached model is shared). NotPlaced while a lesson waits in Not placed."""
     m, rec, fx = model_in(folder) if folder else _now()
+    why = names_refusal(rec["spec"])
+    if why: raise NamesTwice(why)
     if fx["pool"]: raise NotPlaced(_count(fx["pool"]))
     setup = dict(m["setup"]); setup["school"] = dict(setup.get("school") or {}, config_id=f"v{rec['v']}")
     write_db(m, path, spec=setup)
