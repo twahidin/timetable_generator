@@ -570,13 +570,13 @@ var Board = (function () {
     return "Give " + what + " to " + to.name + " in place of " + from.name + "?" + tail;
   }
 
-  /* whether the server refused a teacher or room fix because that teacher (kind "teacher") or room (kind "room") is busy then: its
+  /* whether the server refused a teacher or room fix because that teacher (kind "teacher") or room (kind "room", or "rain": a wet-weather room) is busy then: its
      sentence is "{name} is teaching ... then." or "{room} is in use then." (fixes.Busy); only then may the fix be forced with it */
   function busyRefusal(sentence, who, kind) {
     var s = typeof sentence === "string" ? sentence : "";
     if (!who) return false;
     if (kind === "teacher") return s.indexOf(who + " is teaching ") === 0 && / then\.$/.test(s);
-    if (kind === "room") return s === who + " is in use then.";
+    if (kind === "room" || kind === "rain") return s === who + " is in use then.";
     return false;
   }
 

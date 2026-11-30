@@ -1,4 +1,4 @@
-/* The Rooms list's sums: teaching groups with their lessons and rooms, the filters, the classes view and the waiting room changes.
+/* The Rooms list's sums: teaching groups with their lessons and rooms, the filters, the classes view and the waiting changes (rooms, and wet-weather rooms).
    Plain functions over the board payload, no page access, so they run under Node (tests/rooms.test.js). None changes its input. */
 var Rooms = (function () {
   "use strict";
@@ -13,7 +13,7 @@ var Rooms = (function () {
     return (a.d - b.d) || (a.p - b.p) || (a.id - b.id);
   }
 
-  /* every teaching group of the draft, with its lessons: [{key, name, subject, short, dept, classes, teachers, tshorts, lessons}]; a lesson's rain: its row's wet-weather rooms (a copy, TBC left out) */
+  /* every teaching group of the draft, with its lessons: [{key, name, subject, short, dept, classes, teachers, tshorts, lessons}]; a lesson's rain: its row's wet-weather rooms (a copy, TBC kept) */
   function tgs(board) {
     var by = {}, keys = [], subj = (board && board.subjects) || {};
     function add(card, placed) {
@@ -28,7 +28,7 @@ var Rooms = (function () {
         (r.teachers || []).forEach(function (x, i) {
           if (tg.teachers.indexOf(x) < 0) { tg.teachers.push(x); tg.tshorts.push((r.tshorts || [])[i] || x); }
         });
-        tg.lessons.push({ id: card.id, group: r.group, d: placed ? card.d : null, p: placed ? card.p : null, n: card.n, room: own(r.room), placed: placed, rain: (r.rain || []).filter(function (h) { return !!own(h); }) });
+        tg.lessons.push({ id: card.id, group: r.group, d: placed ? card.d : null, p: placed ? card.p : null, n: card.n, room: own(r.room), placed: placed, rain: (r.rain || []).filter(function (h) { return !!h; }) });
       });
     }
     ((board && board.cards) || []).forEach(function (c) { add(c, true); });
@@ -75,9 +75,9 @@ var Rooms = (function () {
     return out;
   }
 
-  /* the placed lessons the venue is the wet-weather room of: one of a lesson's rain rooms shares a single room with the venue (a combined venue's single rooms are
-     parts[it]; any other room is its own), on f.day when set, in day and period order (the list's order within) -> [{tg, lesson}]. Only the venue and the day
-     count: the department, teacher, class, Find and No room filters do not hide them. f = {venue, parts, day} */
+  /* the placed lessons the venue is the wet-weather room of: one of a lesson's rain rooms (not TBC) shares a single room with the venue (a combined venue's single
+     rooms are parts[it]; any other room is its own), on f.day when set, in day and period order (the list's order within) -> [{tg, lesson}]. Only the venue and
+     the day count: the department, teacher, class, Find and No room filters do not hide them. f = {venue, parts, day} */
   function wet(list, f) {
     f = f || {};
     var venue = f.venue || "", parts = f.parts || {}, day = f.day === "" || f.day === null || f.day === undefined ? null : Number(f.day);
@@ -86,7 +86,7 @@ var Rooms = (function () {
     (list || []).forEach(function (tg) {
       tg.lessons.forEach(function (l) {
         if (!l.placed || (day !== null && l.d !== day)) return;
-        if ((l.rain || []).some(function (h) { return single(h).some(function (s) { return mine.indexOf(s) >= 0; }); })) out.push({ tg: tg, lesson: l });
+        if ((l.rain || []).some(function (h) { return !!own(h) && single(h).some(function (s) { return mine.indexOf(s) >= 0; }); })) out.push({ tg: tg, lesson: l });
       });
     });
     return out.sort(function (a, b) { return (a.lesson.d - b.lesson.d) || (a.lesson.p - b.lesson.p); });
@@ -112,9 +112,12 @@ var Rooms = (function () {
     return { tgs: shown.length, lessons: n };
   }
 
-  /* the waiting changes with this lesson set to room (replacing its earlier entry; none when it is its own room again) */
+  var isRain = function (w) { return w.kind === "rain"; };
+  var sameRow = function (w, l) { return w.id === l.id && w.group === l.group; };
+
+  /* the waiting changes with this lesson set to room (replacing its earlier room entry, its wet-weather entry kept; none when it is its own room again) */
   function want(wait, lesson, room) {
-    var out = wait.filter(function (w) { return !(w.id === lesson.id && w.group === lesson.group); });
+    var out = wait.filter(function (w) { return isRain(w) || !sameRow(w, lesson); });
     if (own(room) !== own(lesson.room)) out.push({ id: lesson.id, group: lesson.group, room: room, was: own(lesson.room) });
     return out;
   }
@@ -123,13 +126,62 @@ var Rooms = (function () {
     return lessons.reduce(function (w, l) { return want(w, l, room); }, wait.slice());
   }
 
-  /* drop the entries whose lesson is gone or whose room is no longer the one they were made against */
+  function sameList(a, b) { return a.length === b.length && a.every(function (x, i) { return x === b[i]; }); }
+  var filled = function (rain) { return rain.filter(function (h) { return !!h; }); };   // the list as sent: an entry set to none ("") left out
+
+  /* the waiting changes with this lesson's row given the wet-weather rooms rain (in its entries' order; "" an entry set to none, kept in its place), replacing
+     only its earlier wet-weather entry (its room entry kept); none when the list sent would be the row's own: {id, group, kind: "rain", rain, was} */
+  function wantRain(wait, lesson, rain) {
+    var out = wait.filter(function (w) { return !isRain(w) || !sameRow(w, lesson); }), was = (lesson.rain || []).slice();
+    if (!sameList(filled(rain), was)) out.push({ id: lesson.id, group: lesson.group, kind: "rain", rain: rain.slice(), was: was });
+    return out;
+  }
+
+  /* the wet-weather rooms a lesson shows now, entry by entry: its waiting entry's ("" an entry set to none), else its own (a copy) */
+  function rainOf(wait, lesson) {
+    for (var i = 0; i < wait.length; i++) if (isRain(wait[i]) && sameRow(wait[i], lesson)) return wait[i].rain.slice();
+    return (lesson.rain || []).slice();
+  }
+
+  /* a refusal's way out (wet = {rain, at}: the list of the row in the way the server judged, and its entry in the way): the list it changes, its waiting list when
+     that is the list judged (at counts its entries that are not none), else the list judged; and the entry's index in it (-1: no such entry) -> {base, k} */
+  function outSlot(wait, lesson, wet) {
+    var shown = rainOf(wait, lesson), judged = ((wet && wet.rain) || []).slice(), at = wet ? Number(wet.at) : -1, k = -1;
+    if (!sameList(filled(shown), judged)) return { base: judged, k: at >= 0 && at < judged.length ? at : -1 };
+    for (var i = 0, seen = -1; i < shown.length; i++) if (shown[i] && ++seen === at) { k = i; break; }
+    return { base: shown, k: k };
+  }
+  function outAt(wait, lesson, wet) { return outSlot(wait, lesson, wet).k; }
+
+  /* the waiting changes with that row given room for that entry ("" none), as wantRain; an entry that is not there changes nothing */
+  function wantOut(wait, lesson, wet, room) {
+    var o = outSlot(wait, lesson, wet);
+    if (o.k < 0) return wait.slice();
+    o.base[o.k] = room;
+    return wantRain(wait, lesson, o.base);
+  }
+
+  /* the rooms the list of entry at offers: home (the class's home room, when offered and free of the others) first, then each kind's rooms (groups: Rooms.roomGroups),
+     leaving out the row's other entries and every venue sharing a single room with one of them (parts: a combined venue's single rooms) -> {home, groups} */
+  function rainRooms(groups, rain, at, home, parts) {
+    parts = parts || {};
+    var single = function (x) { return parts[x] || [x]; }, taken = {};
+    (rain || []).forEach(function (h, i) { if (i !== at && own(h)) { taken[h] = true; single(h).forEach(function (s) { taken["\u0000" + s] = true; }); } });
+    var free = function (r) { return !taken[r] && !single(r).some(function (s) { return taken["\u0000" + s]; }); };
+    var offered = (groups || []).some(function (g) { return (g.rooms || []).indexOf(home) >= 0; }), first = home && offered && free(home) ? home : "";
+    var out = (groups || []).map(function (g) { return { kind: g.kind, rooms: (g.rooms || []).filter(function (r) { return r !== first && free(r); }) }; })
+      .filter(function (g) { return g.rooms.length; });
+    return { home: first, groups: out };
+  }
+
+  /* drop the entries whose lesson is gone or whose room (a wet-weather entry: whose row's wet-weather rooms) is no longer the one they were made against */
   function prune(wait, list) {
     var now = {};
-    list.forEach(function (tg) { tg.lessons.forEach(function (l) { now[l.id + "\u0000" + l.group] = l.room; }); });
+    list.forEach(function (tg) { tg.lessons.forEach(function (l) { now[l.id + "\u0000" + l.group] = l; }); });
     var out = wait.filter(function (w) {
-      var k = w.id + "\u0000" + w.group;
-      return Object.prototype.hasOwnProperty.call(now, k) && now[k] === own(w.was);
+      var k = w.id + "\u0000" + w.group, l = Object.prototype.hasOwnProperty.call(now, k) ? now[k] : null;
+      if (!l) return false;
+      return isRain(w) ? sameList(l.rain || [], w.was || []) : l.room === own(w.was);
     });
     return { wait: out, gone: wait.length - out.length };
   }
@@ -139,9 +191,9 @@ var Rooms = (function () {
     return !!(a.placed && b.placed && a.d === b.d && a.p < b.p + b.n && b.p < a.p + a.n);
   }
 
-  /* the room a lesson shows now: its waiting entry's room, else its own ("" for none) */
+  /* the room a lesson shows now: its waiting room entry's room, else its own ("" for none) */
   function shownRoom(wait, l) {
-    for (var i = 0; i < wait.length; i++) if (wait[i].id === l.id && wait[i].group === l.group) return own(wait[i].room);
+    for (var i = 0; i < wait.length; i++) if (!isRain(wait[i]) && sameRow(wait[i], l)) return own(wait[i].room);
     return own(l.room);
   }
 
@@ -216,10 +268,12 @@ var Rooms = (function () {
     return list.map(function (c) { return { key: c.key, name: c.name, dept: c.dept, k: c.k }; });
   }
 
+  /* the changes as /api/draft/rooms takes them: {id, group, room}, or {id, group, rain} with the entries set to none left out ([]: none) */
   function payload(wait) {
-    return wait.map(function (w) { return { id: w.id, group: w.group, room: w.room }; });
+    return wait.map(function (w) { return isRain(w) ? { id: w.id, group: w.group, rain: filled(w.rain) } : { id: w.id, group: w.group, room: w.room }; });
   }
 
-  return { tgs: tgs, depts: depts, roomGroups: roomGroups, classesOf: classesOf, filter: filter, wet: wet, byClass: byClass, count: count, want: want, setAll: setAll, prune: prune, overlaps: overlaps, swap: swap, swapCands: swapCands, payload: payload };
+  return { tgs: tgs, depts: depts, roomGroups: roomGroups, classesOf: classesOf, filter: filter, wet: wet, byClass: byClass, count: count, want: want, setAll: setAll,
+           wantRain: wantRain, rainOf: rainOf, wantOut: wantOut, outAt: outAt, rainRooms: rainRooms, prune: prune, overlaps: overlaps, swap: swap, swapCands: swapCands, payload: payload };
 })();
 if (typeof module !== "undefined") module.exports = Rooms;

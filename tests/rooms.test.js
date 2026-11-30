@@ -251,7 +251,7 @@ t("swapCands: own department first, most shared first, nothing-to-trade rows lef
   assert.deepStrictEqual(Rooms.swapCands(all, A, SH(all, "G:A1", { day: 1 }), []).map(c => [c.key, c.k]), [["C:4C:Art", 1]]);
 });
 
-// the wet-weather rooms: a row's rain (its wet-weather rooms, TBC left out by the server) and the lessons a venue is the wet-weather room of
+// the wet-weather rooms: a row's rain (its wet-weather rooms, TBC kept) and the lessons a venue is the wet-weather room of
 const rainRow = (group, subject, teachers, room, key, rain) => Object.assign(row(group, subject, teachers, room, key), { rain });
 const wb = () => ({
   days: ["Mon", "Tue"], NP: 8, levels: [{ level: "Sec 2", classes: ["2A", "2B"] }], teachers: [], rooms: [],
@@ -303,15 +303,122 @@ t("wet: the Day filter's day when set", () => {
   assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R5", parts, day: "" })), [["2A PE", 31], ["2B PE", 30]]);
   assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R5", parts, day: null })), [["2A PE", 31], ["2B PE", 30]]);
 });
-t("wet: the department, teacher, class, find and No room filters do not hide it", () => {
+t("wet: the department, teacher, class, find and No room filters do not hide it (filter shows nothing for them)", () => {
   const tgs = Rooms.tgs(wb()), parts = { HALL: ["R5", "R6"] };
   const f = { venue: "R5", parts, dept: "Maths", teacher: "Mr Tan", classes: ["2B"], find: "zzz", noroom: true };
-  assert.deepStrictEqual(WET(Rooms.wet(tgs, f)), [["2A PE", 31], ["2B PE", 30]]);
+  assert.deepStrictEqual(Rooms.filter(tgs, F(f)), []);   // these filters hide every row of the list
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, f)), [["2A PE", 31], ["2B PE", 30]]);   // and the wet-weather uses are still listed
 });
 t("wet is not in filter: the Venue filter does not list a lesson only because the venue is its wet-weather room", () => {
   const tgs = Rooms.tgs(wb()), parts = { HALL: ["R5", "R6"] };
   assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "R5", parts })).map(s => [s.tg.name, s.lessons.map(l => l.id)]), [["2B MA", [33]]]);
   assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "R6", parts })).map(s => s.tg.name), []);
+});
+
+t("tgs keeps a TBC entry of a row's wet-weather rooms; wet does not list it", () => {
+  const b = wb();
+  b.cards.push(card(35, 1, 6, 1, ["2A"], [rainRow("Entire Class", "PE", ["Mr Ong"], "FIELD", "C:2A:PE", ["TBC"])]));
+  b.cards.push(card(36, 1, 7, 1, ["2A", "2B"], [rainRow("PE-1", "PE", ["Mr Ong"], "FIELD", "G:PE-1", ["R5", "TBC"])]));
+  const tgs = Rooms.tgs(b);
+  assert.deepStrictEqual(TG(tgs, "C:2A:PE").lessons.map(l => [l.id, l.rain]), [[31, ["HALL"]], [35, ["TBC"]]]);
+  assert.deepStrictEqual(TG(tgs, "G:PE-1").lessons[0].rain, ["R5", "TBC"]);
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R5", day: 1 })), [["2B PE", 30], ["PE-1", 36]]);
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "TBC" })), []);
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R5", parts: { TBC: ["R5"] } })).map(x => x[1]), [30, 36]);   // a TBC entry never stands on a room
+});
+
+// the waiting wet-weather changes: {id, group, kind: "rain", rain, was}, beside the room changes {id, group, room, was} of the same rows
+const PE = (id, rain, room) => ({ id, group: "Entire Class", room: room === undefined ? "FIELD" : room, rain });
+const RW = (id, rain, was) => ({ id, group: "Entire Class", kind: "rain", rain, was });
+
+t("wantRain: adds the row's wet-weather change, replaces it, and none when it is the row's own list again", () => {
+  const l = PE(30, ["R5"]);
+  let w = Rooms.wantRain([], l, ["R6"]);
+  assert.deepStrictEqual(w, [RW(30, ["R6"], ["R5"])]);
+  w = Rooms.wantRain(w, l, ["R7"]);
+  assert.deepStrictEqual(w, [RW(30, ["R7"], ["R5"])]);
+  assert.deepStrictEqual(Rooms.wantRain(w, l, ["R5"]), []);
+  const other = [RW(31, ["R1"], ["HALL"])];
+  assert.deepStrictEqual(Rooms.wantRain(other, l, ["R6"]), [RW(31, ["R1"], ["HALL"]), RW(30, ["R6"], ["R5"])]);
+  assert.strictEqual(other.length, 1);   // the input is not changed
+  const given = ["R6"], got = Rooms.wantRain([], l, given)[0];
+  given.push("X"); l.rain.push("Y");
+  assert.deepStrictEqual([got.rain, got.was], [["R6"], ["R5"]]);   // copies
+});
+t("wantRain: an entry set to none waits in its place (\"\"), a list of none is a change, and the row's own list again leaves", () => {
+  const l = PE(36, ["R5", "R6"]);
+  assert.deepStrictEqual(Rooms.wantRain([], l, ["", "R6"]), [RW(36, ["", "R6"], ["R5", "R6"])]);
+  assert.deepStrictEqual(Rooms.wantRain([], l, ["", ""]), [RW(36, ["", ""], ["R5", "R6"])]);
+  assert.deepStrictEqual(Rooms.wantRain([], PE(30, ["R5"]), [""]), [RW(30, [""], ["R5"])]);
+  assert.deepStrictEqual(Rooms.wantRain([RW(36, ["", "R6"], ["R5", "R6"])], l, ["R5", "R6"]), []);
+  assert.deepStrictEqual(Rooms.wantRain([], PE(35, ["TBC"]), ["TBC"]), []);   // TBC is its own
+});
+t("wantRain keeps the room change", () => {
+  const l = PE(30, ["R5"]), room = { id: 30, group: "Entire Class", room: "R1", was: "FIELD" };
+  const w = Rooms.wantRain(Rooms.want([], l, "R1"), l, ["R6"]);
+  assert.deepStrictEqual(w, [room, RW(30, ["R6"], ["R5"])]);
+  assert.deepStrictEqual(Rooms.wantRain(w, l, ["R5"]), [room]);
+});
+t("want keeps the row's wet-weather change, and setAll does too", () => {
+  const l = PE(30, ["R5"]), rain = RW(30, ["R6"], ["R5"]);
+  assert.deepStrictEqual(Rooms.want([rain], l, "R1"), [rain, { id: 30, group: "Entire Class", room: "R1", was: "FIELD" }]);
+  assert.deepStrictEqual(Rooms.want(Rooms.want([rain], l, "R1"), l, "FIELD"), [rain]);
+  assert.deepStrictEqual(Rooms.setAll([rain], [l, PE(31, ["HALL"])], "FIELD"), [rain]);
+  assert.deepStrictEqual(Rooms.setAll([rain], [l], "R2").map(w => w.kind || w.room), ["rain", "R2"]);
+});
+t("swap: a wet-weather change waiting is not a room the cell shows, and is left as it is", () => {
+  const all = Rooms.tgs(sb()), rain = { id: 10, group: "A1", kind: "rain", rain: ["R8"], was: ["R9"] };
+  const r = Rooms.swap([rain], SH(all, "G:A1"), TG(all, "G:A2"));
+  assert.deepStrictEqual(r.wait.filter(w => w.kind === "rain"), [rain]);
+  assert.deepStrictEqual(r.wait.filter(w => w.kind !== "rain").map(w => [w.id, w.group, w.room, w.was]).sort(), [[10, "A1", "R2", "R1"], [10, "A2", "R1", "R2"]]);
+  assert.deepStrictEqual(Rooms.swapCands(all, TG(all, "G:A1"), SH(all, "G:A1"), [rain]).map(c => c.key), ["G:A2", "C:4C:Art"]);
+});
+t("payload: a room change, a wet-weather change, an entry set to none left out, none at all", () => {
+  assert.deepStrictEqual(Rooms.payload([{ id: 1, group: "g", room: "B", was: "A" }, RW(1, ["R7", "R6"], ["R5", "R6"]), RW(2, ["", "R6"], ["R5", "R6"]), RW(3, [""], ["R5"]), RW(4, ["TBC", "R2"], ["TBC", "R1"])]),
+    [{ id: 1, group: "g", room: "B" }, { id: 1, group: "Entire Class", rain: ["R7", "R6"] }, { id: 2, group: "Entire Class", rain: ["R6"] }, { id: 3, group: "Entire Class", rain: [] }, { id: 4, group: "Entire Class", rain: ["TBC", "R2"] }]);
+});
+t("prune: a wet-weather change is dropped when its row's wet-weather rooms changed or its lesson is gone, and kept beside the room change", () => {
+  const tgs = Rooms.tgs(wb());
+  const wait = [RW(30, ["R6"], ["R5"]), RW(31, ["R1"], ["R6"]), RW(99, ["R1"], ["R5"]), { id: 30, group: "Entire Class", room: "R1", was: "FIELD" }, RW(32, [""], ["R6"])];
+  const r = Rooms.prune(wait, tgs);
+  assert.deepStrictEqual(r.wait.map(w => [w.id, w.kind || "room"]), [[30, "rain"], [30, "room"], [32, "rain"]]);
+  assert.strictEqual(r.gone, 2);
+  const b = wb(); b.cards[0].rows[0].rain = ["R5", "R6"];   // the row's list changed meanwhile
+  assert.deepStrictEqual(Rooms.prune([RW(30, ["R6"], ["R5"])], Rooms.tgs(b)), { wait: [], gone: 1 });
+});
+t("rainOf: the list a lesson shows now, its waiting one else its own, a copy", () => {
+  const l = PE(36, ["R5", "R6"]), w = [RW(36, ["", "R6"], ["R5", "R6"]), { id: 36, group: "Entire Class", room: "R1", was: "FIELD" }];
+  assert.deepStrictEqual(Rooms.rainOf(w, l), ["", "R6"]);
+  assert.deepStrictEqual(Rooms.rainOf([], l), ["R5", "R6"]);
+  Rooms.rainOf(w, l).push("X"); Rooms.rainOf([], l).push("X");
+  assert.deepStrictEqual([w[0].rain, l.rain], [["", "R6"], ["R5", "R6"]]);
+});
+t("wantOut: the row in the way gets another wet-weather room for its entry at (none: \"\"), its waiting list kept when the server judged that one", () => {
+  const l = PE(36, ["R5", "R6"]);
+  const wet = { id: 36, group: "Entire Class", rain: ["R5", "R6"], at: 1, free: ["R7"] };
+  assert.deepStrictEqual(Rooms.wantOut([], l, wet, "R7"), [RW(36, ["R5", "R7"], ["R5", "R6"])]);
+  assert.deepStrictEqual(Rooms.wantOut([], l, wet, ""), [RW(36, ["R5", ""], ["R5", "R6"])]);
+  const w = [RW(36, ["", "R6"], ["R5", "R6"])], wet2 = { id: 36, group: "Entire Class", rain: ["R6"], at: 0, free: ["R7"] };   // its waiting list (R5's entry none) was the one judged
+  assert.deepStrictEqual(Rooms.wantOut(w, l, wet2, "R7"), [RW(36, ["", "R7"], ["R5", "R6"])]);
+  assert.deepStrictEqual(Rooms.wantOut([RW(36, ["R8", "R6"], ["R5", "R6"])], l, wet, "R7"), [RW(36, ["R5", "R7"], ["R5", "R6"])]);   // its waiting list was not the one judged: the list judged
+  assert.deepStrictEqual(Rooms.wantOut([], l, Object.assign({}, wet, { at: 5 }), "R7"), []);   // no such entry: nothing
+  assert.deepStrictEqual(Rooms.wantOut([], PE(30, ["R5"]), { id: 30, group: "Entire Class", rain: ["R5"], at: 0, free: [] }, ""), [RW(30, [""], ["R5"])]);
+  assert.deepStrictEqual([Rooms.outAt([], l, wet), Rooms.outAt(w, l, wet2), Rooms.outAt([], l, Object.assign({}, wet, { at: 5 }))], [1, 1, -1]);   // the entry's place in the row's list
+});
+t("rainRooms: the rooms an entry's list offers: the class's home room first, then each kind's rooms, the row's other entries left out", () => {
+  const gs = [{ kind: "classroom", rooms: ["R1", "R2", "R3"] }, { kind: "Labs", rooms: ["LAB1"] }];
+  assert.deepStrictEqual(Rooms.rainRooms(gs, ["R1", "R3"], 0, "R2"), { home: "R2", groups: [{ kind: "classroom", rooms: ["R1"] }, { kind: "Labs", rooms: ["LAB1"] }] });
+  assert.deepStrictEqual(Rooms.rainRooms(gs, ["R1", "R3"], 1, "R1"), { home: "", groups: [{ kind: "classroom", rooms: ["R2", "R3"] }, { kind: "Labs", rooms: ["LAB1"] }] });   // the home room is another entry: left out
+  assert.deepStrictEqual(Rooms.rainRooms(gs, ["", "R3"], 0, "R9"), { home: "", groups: [{ kind: "classroom", rooms: ["R1", "R2"] }, { kind: "Labs", rooms: ["LAB1"] }] });   // a home room not offered is not put first
+  assert.deepStrictEqual(Rooms.rainRooms(gs, ["R1"], 0, "R1"), { home: "R1", groups: [{ kind: "classroom", rooms: ["R2", "R3"] }, { kind: "Labs", rooms: ["LAB1"] }] });
+  assert.deepStrictEqual(Rooms.rainRooms([{ kind: "Labs", rooms: ["LAB1"] }], ["TBC", "LAB1"], 0, ""), { home: "", groups: [] });   // a kind with no room left is left out
+});
+t("rainRooms: a venue sharing a single room with another entry is left out too (a combined venue either way)", () => {
+  const gs = [{ kind: "classroom", rooms: ["R1", "R2", "R3"] }, { kind: "Hall", rooms: ["HALL", "STAGE"] }], parts = { HALL: ["R1", "R2"], STAGE: ["R3"] };
+  assert.deepStrictEqual(Rooms.rainRooms(gs, ["R5", "R1"], 0, "", parts), { home: "", groups: [{ kind: "classroom", rooms: ["R2", "R3"] }, { kind: "Hall", rooms: ["STAGE"] }] });   // another entry R1: the Hall takes it in
+  assert.deepStrictEqual(Rooms.rainRooms(gs, ["HALL", "R5"], 1, "R2", parts), { home: "", groups: [{ kind: "classroom", rooms: ["R3"] }, { kind: "Hall", rooms: ["STAGE"] }] });   // another entry the Hall: its rooms, and the home room R2 in it
+  assert.deepStrictEqual(Rooms.rainRooms(gs, ["STAGE", "R5"], 1, "R1", parts), { home: "R1", groups: [{ kind: "classroom", rooms: ["R2"] }, { kind: "Hall", rooms: ["HALL"] }] });   // the Stage is R3 alone
+  assert.deepStrictEqual(Rooms.rainRooms(gs, ["R1", "R5"], 1, "", {}), { home: "", groups: [{ kind: "classroom", rooms: ["R2", "R3"] }, { kind: "Hall", rooms: ["HALL", "STAGE"] }] });   // no combined venues: only the entry itself
 });
 
 console.log(`${n} cases passed`);
