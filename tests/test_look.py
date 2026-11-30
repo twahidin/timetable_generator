@@ -227,5 +227,22 @@ def a_lone_zero_length_cell_draws():
     assert export.pdf_bytes(m, z)[:4] == b"%PDF"
 t(a_lone_zero_length_cell_draws)
 
+def a_class_or_student_box_gives_the_room_then_the_teachers_full_names():
+    m = school(); assert m["teacher_ix"][TEACHER]["short"] != TEACHER                   # the sample's short names differ from the full ones
+    first = lambda v: next(c for c in v["cells"] if c["d"] == 0 and c["p"] == 1)
+    assert first(export.class_view(m, CLASS))["lines"] == [ROOM, TEACHER]                # students and parents read these: the full name, after the room so a long name is what gets cut
+    s = next(s for s in m["students"] if s["cls"] == CLASS)
+    assert first(export.student_view(m, s))["lines"] == [ROOM, TEACHER]
+    assert first(export.custom_view(m, CLASS, []))["lines"] == [ROOM, TEACHER]
+    g = dict(m["lessons"][0], id=99, d=1, p=20, n=2, group="1XY1", teachers=[TEACHER, "Benjamin Teo"], room="Science Lab 1")   # a group lesson of the class, outside any band
+    m2 = dict(m, lessons=m["lessons"] + [g])
+    assert next(c for c in export.class_view(m2, CLASS)["cells"] if c["id"] == 99)["lines"] == ["1XY1", "Science Lab 1", f"{TEACHER}, Benjamin Teo"]
+    band = [dict(g, id=98, block="1 Band", group="1XY1"), dict(g, id=98, block="1 Band", group="1XY2", subject="Mathematics G3", teachers=["Benjamin Teo"], room=ROOM)]
+    m3 = dict(m, lessons=m["lessons"] + band)
+    leg = next(e for e in export.class_view(m3, CLASS)["legend"] if "1XY1" in e["text"])
+    assert f"({TEACHER}, Benjamin Teo, Science Lab 1)" in leg["text"] and "(Benjamin Teo, " + ROOM + ")" in leg["text"], leg   # the band's line under the grid: full names too
+    assert export.room_view(m, ROOM)["cells"][0]["lines"][-1] == m["teacher_ix"][TEACHER]["short"]   # a room's timetable keeps the short names (staff read it)
+t(a_class_or_student_box_gives_the_room_then_the_teachers_full_names)
+
 # tests are added above this line by each task
 if __name__ == "__main__": print(f"{n} checks passed")

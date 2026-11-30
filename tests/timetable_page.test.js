@@ -508,7 +508,7 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     const z = P.run('gridHTML({ cells: [{ d: 0, a: 500, b: 500, exam: true, title: "X", lines: [], when: "w" }], codes: null })');
     assert(z.includes('--w:1.8px') && !/NaN|Infinity/.test(z), z.slice(0, 300));
     assert(h.includes('<div class="bk v"') && h.includes("<span>Recess</span>"), "a 20-minute band is turned on its side, its name whole");
-    assert(h.includes('<b>EL</b><span class="m">Ms Aisha Rahman · 3-01</span></div>'), "one detail line, joined with a dot");
+    assert(h.includes('<b>EL</b><span class="m">3-01 · Ms Aisha Rahman</span></div>'), "one detail line, joined with a dot: the room, then the teacher");
     assert(count(h, '<i class="vl h"') === 3 * 10 && h.includes('<i class="vl"'), "a strong line at 8, 9 and 10 on each day, faint lines at period edges");
     assert(count(h, 'class="track" style="--h:62px"') === 10, "a row with nothing side by side is 62px");
     assert(PAGE.includes(".tt .track{position:relative;height:var(--h)}"), "the track's height comes from --h");
@@ -654,7 +654,7 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     assert.strictEqual(P.run('JSON.stringify(dayItems(classView("3A"), 0).map(x => [x.a, x.b, x.name || x.c.title]))'),
       JSON.stringify([[460, 500, "EL"], [540, 560, "Recess"], [580, 640, "CS"]]));
     assert(L.includes('<div class="tm">7.40–8.20</div><div class="it" data-id="0"') && L.includes('<div class="tm q">9.00–9.20</div><div class="bkr">Recess</div>') && !L.includes("Lunch"), L);
-    assert(L.includes('<div class="tm">9.40–10.40</div><div class="it" data-id="2" tabindex="0" style="--t:#edd;--a:#322"><b>CS</b><span>3CS1</span><span>Ms Grace Yeo</span><span>3-02</span></div>') && !L.includes("…"), "the title and every line whole: " + L);
+    assert(L.includes('<div class="tm">9.40–10.40</div><div class="it" data-id="2" tabindex="0" style="--t:#edd;--a:#322"><b>CS</b><span>3CS1</span><span>3-02</span><span>Ms Grace Yeo</span></div>') && !L.includes("…"), "the title and every line whole (the room before the teacher): " + L);
     assert.strictEqual(P.run("S.pdBy"), false, "no button pressed yet");
     P.run("pickDay(1)"); L = list(P.view());
     assert(L.includes('<button data-pd="1" aria-pressed="true" class="on">Tue</button>') && L.includes('<div class="empty">No lessons this day.</div>') && P.run("S.pdBy") === true, L);
@@ -875,5 +875,26 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     assert(!box(me).includes("Sign out"), box(me));
     const me0 = boot({ "/api/me/exams": [200, { schedules: [] }] }, ME); await me0.tick();
     assert(box(me0).includes('<a class="btn" href="/logout">Sign out</a>'), box(me0));
+  });
+
+  await t("a class's and a student's boxes give the room, then the teachers' full names; a room's timetable keeps the short ones", async () => {
+    const SH = n => n.split(" ")[1].slice(0, 3) + "X";   /* short names unlike the full ones: "AisX" for Ms Aisha Rahman */
+    const tw = d => { d.teachers = d.teachers.map(r => [r[0], SH(r[0]), r[2], r[3]]);
+      d.lessons.push([4, 1, 0, 2, "Sec 4", "Sec 4 Band", ["4A"], "Mathematics", "4MA1", ["Mr Daniel Koh", "Ms Grace Yeo"], "4-01", 0],
+                     [4, 1, 0, 2, "Sec 4", "Sec 4 Band", ["4A"], "English", "4EL1", ["Mr Ben Ong"], "LT2", 0]);
+      d.students[2][3] = ["4MA1"]; };
+    const P = boot({ "/api/published/exams": LIST }, APP, tw); await P.tick();
+    const lines = (v, d, p) => P.run(`JSON.stringify(${v}.cells.filter(c => c.d === ${d} && c.p === ${p}).map(c => c.lines))`);
+    assert.strictEqual(lines('classView("3A")', 0, 0), JSON.stringify([["3-01", "Ms Aisha Rahman"]]));
+    assert.strictEqual(lines('classView("3A")', 0, 6), JSON.stringify([["3CS1", "3-02", "Ms Grace Yeo"]]));
+    assert.strictEqual(lines('studentView("3A-01")', 0, 0), JSON.stringify([["3-01", "Ms Aisha Rahman"]]));
+    assert.strictEqual(lines('studentView("4A-01")', 1, 0), JSON.stringify([["4-01", "Mr Daniel Koh, Ms Grace Yeo"]]));
+    const band = P.run('classView("4A").legend.find(e => e.text.includes("4MA1")).text');
+    assert(band.includes("(Mr Daniel Koh, Ms Grace Yeo, 4-01)") && band.includes("(Mr Ben Ong, LT2)"), band);
+    assert.strictEqual(P.run('roomView("3-01").cells[0].lines[1]'), "AisX");
+    P.run('show("students", "3A-01")');
+    assert(grid(P.view()).includes("3-01 · Ms Aisha Rahman") && !P.view().includes("AisX"), grid(P.view()));
+    P.run('show("students", "__build")');
+    assert(P.view().includes("3CS1 · Combined Science · Ms Grace Yeo") && !P.view().includes("GraX"), P.view());
   });
 })().then(() => console.log(`${n} published page tests passed`), e => { console.error(e); process.exit(1); });
