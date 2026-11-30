@@ -13,7 +13,7 @@ var Rooms = (function () {
     return (a.d - b.d) || (a.p - b.p) || (a.id - b.id);
   }
 
-  /* every teaching group of the draft, with its lessons: [{key, name, subject, short, dept, classes, teachers, tshorts, lessons}] */
+  /* every teaching group of the draft, with its lessons: [{key, name, subject, short, dept, classes, teachers, tshorts, lessons}]; a lesson's rain: its row's wet-weather rooms (a copy, TBC left out) */
   function tgs(board) {
     var by = {}, keys = [], subj = (board && board.subjects) || {};
     function add(card, placed) {
@@ -28,7 +28,7 @@ var Rooms = (function () {
         (r.teachers || []).forEach(function (x, i) {
           if (tg.teachers.indexOf(x) < 0) { tg.teachers.push(x); tg.tshorts.push((r.tshorts || [])[i] || x); }
         });
-        tg.lessons.push({ id: card.id, group: r.group, d: placed ? card.d : null, p: placed ? card.p : null, n: card.n, room: own(r.room), placed: placed });
+        tg.lessons.push({ id: card.id, group: r.group, d: placed ? card.d : null, p: placed ? card.p : null, n: card.n, room: own(r.room), placed: placed, rain: (r.rain || []).filter(function (h) { return !!own(h); }) });
       });
     }
     ((board && board.cards) || []).forEach(function (c) { add(c, true); });
@@ -73,6 +73,23 @@ var Rooms = (function () {
       if (lessons.length) out.push({ tg: tg, lessons: lessons });
     });
     return out;
+  }
+
+  /* the placed lessons the venue is the wet-weather room of: one of a lesson's rain rooms shares a single room with the venue (a combined venue's single rooms are
+     parts[it]; any other room is its own), on f.day when set, in day and period order (the list's order within) -> [{tg, lesson}]. Only the venue and the day
+     count: the department, teacher, class, Find and No room filters do not hide them. f = {venue, parts, day} */
+  function wet(list, f) {
+    f = f || {};
+    var venue = f.venue || "", parts = f.parts || {}, day = f.day === "" || f.day === null || f.day === undefined ? null : Number(f.day);
+    if (!venue) return [];
+    var single = function (x) { return parts[x] || [x]; }, mine = single(venue), out = [];
+    (list || []).forEach(function (tg) {
+      tg.lessons.forEach(function (l) {
+        if (!l.placed || (day !== null && l.d !== day)) return;
+        if ((l.rain || []).some(function (h) { return single(h).some(function (s) { return mine.indexOf(s) >= 0; }); })) out.push({ tg: tg, lesson: l });
+      });
+    });
+    return out.sort(function (a, b) { return (a.lesson.d - b.lesson.d) || (a.lesson.p - b.lesson.p); });
   }
 
   /* the shown groups under each of their classes (only: just these classes; empty or absent: all): [{cls, rows}] in level order, then the classes no level lists */
@@ -203,6 +220,6 @@ var Rooms = (function () {
     return wait.map(function (w) { return { id: w.id, group: w.group, room: w.room }; });
   }
 
-  return { tgs: tgs, depts: depts, roomGroups: roomGroups, classesOf: classesOf, filter: filter, byClass: byClass, count: count, want: want, setAll: setAll, prune: prune, overlaps: overlaps, swap: swap, swapCands: swapCands, payload: payload };
+  return { tgs: tgs, depts: depts, roomGroups: roomGroups, classesOf: classesOf, filter: filter, wet: wet, byClass: byClass, count: count, want: want, setAll: setAll, prune: prune, overlaps: overlaps, swap: swap, swapCands: swapCands, payload: payload };
 })();
 if (typeof module !== "undefined") module.exports = Rooms;

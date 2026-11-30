@@ -251,4 +251,67 @@ t("swapCands: own department first, most shared first, nothing-to-trade rows lef
   assert.deepStrictEqual(Rooms.swapCands(all, A, SH(all, "G:A1", { day: 1 }), []).map(c => [c.key, c.k]), [["C:4C:Art", 1]]);
 });
 
+// the wet-weather rooms: a row's rain (its wet-weather rooms, TBC left out by the server) and the lessons a venue is the wet-weather room of
+const rainRow = (group, subject, teachers, room, key, rain) => Object.assign(row(group, subject, teachers, room, key), { rain });
+const wb = () => ({
+  days: ["Mon", "Tue"], NP: 8, levels: [{ level: "Sec 2", classes: ["2A", "2B"] }], teachers: [], rooms: [],
+  subjects: { PE: ["PE", 1, "PE"], Art: ["ART", 2, "Art"], Maths: ["MA", 3, "Maths"] },
+  cards: [
+    card(30, 1, 3, 2, ["2B"], [rainRow("Entire Class", "PE", ["Mr Ong"], "FIELD", "C:2B:PE", ["R5"])]),    // Tue 3-4 on the field; on a wet day in R5
+    card(31, 0, 2, 1, ["2A"], [rainRow("Entire Class", "PE", ["Mr Ong"], "FIELD", "C:2A:PE", ["HALL"])]),  // Mon 2; on a wet day in the Hall (R5 and R6)
+    card(32, 0, 1, 1, ["2A"], [rainRow("Entire Class", "Art", ["Ms Lim"], "", "C:2A:Art", ["R6"])]),       // Mon 1, no room; on a wet day in R6
+    card(33, 0, 4, 1, ["2B"], [row("Entire Class", "Maths", ["Mr Tan"], "R5", "C:2B:Maths")])               // in R5 itself, no wet-weather room
+  ],
+  unplaced: [Object.assign(card(34, null, null, 1, ["2B"], [rainRow("Entire Class", "PE", ["Mr Ong"], "FIELD", "C:2B:PE", ["R5"])]), { d: null, p: null })]
+});
+const WET = (r) => r.map(x => [x.tg.name, x.lesson.id]);
+
+t("tgs: each lesson has its row's wet-weather rooms, a copy; none when the row has none", () => {
+  const b = wb(), tgs = Rooms.tgs(b), pe = TG(tgs, "C:2B:PE");
+  assert.deepStrictEqual(pe.lessons.map(l => [l.id, l.rain]), [[30, ["R5"]], [34, ["R5"]]]);
+  assert.notStrictEqual(pe.lessons[0].rain, b.cards[0].rows[0].rain);
+  assert.deepStrictEqual(TG(tgs, "C:2B:Maths").lessons[0].rain, []);
+  assert.deepStrictEqual(Rooms.tgs(board())[0].lessons[0].rain, []);
+  pe.lessons[0].rain.push("X");
+  assert.deepStrictEqual(b.cards[0].rows[0].rain, ["R5"]);   // the input is not changed
+});
+t("wet: the placed lessons whose wet-weather room is the venue, in day and period order", () => {
+  const tgs = Rooms.tgs(wb()), r = Rooms.wet(tgs, { venue: "R5", parts: {} });
+  assert.deepStrictEqual(WET(r), [["2B PE", 30]]);   // not 34 (not placed), not 33 (in R5, no wet-weather room)
+  assert.strictEqual(r[0].tg, TG(tgs, "C:2B:PE"));
+  assert.strictEqual(r[0].lesson, TG(tgs, "C:2B:PE").lessons[0]);
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R6" })), [["2A ART", 32]]);
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R9", parts: {} })), []);
+});
+t("wet: through a combined venue either way, and two combined venues sharing a room", () => {
+  const tgs = Rooms.tgs(wb()), parts = { HALL: ["R5", "R6"], STAGE: ["R6", "R7"] };
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R5", parts })), [["2A PE", 31], ["2B PE", 30]]);   // 31's Hall takes in R5: Mon 2 before Tue 3
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "HALL", parts })), [["2A ART", 32], ["2A PE", 31], ["2B PE", 30]]);   // the Hall takes in R5 and R6
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "STAGE", parts })), [["2A ART", 32], ["2A PE", 31]]);   // shares R6 with the Hall
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R7", parts })), []);
+});
+t("wet: none for no venue", () => {
+  const tgs = Rooms.tgs(wb());
+  assert.deepStrictEqual(Rooms.wet(tgs, { venue: "", parts: { HALL: ["R5", "R6"] } }), []);
+  assert.deepStrictEqual(Rooms.wet(tgs, {}), []);
+  assert.deepStrictEqual(Rooms.wet(tgs), []);
+});
+t("wet: the Day filter's day when set", () => {
+  const tgs = Rooms.tgs(wb()), parts = { HALL: ["R5", "R6"] };
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R5", parts, day: 1 })), [["2B PE", 30]]);
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R5", parts, day: "0" })), [["2A PE", 31]]);
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R5", parts, day: "" })), [["2A PE", 31], ["2B PE", 30]]);
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, { venue: "R5", parts, day: null })), [["2A PE", 31], ["2B PE", 30]]);
+});
+t("wet: the department, teacher, class, find and No room filters do not hide it", () => {
+  const tgs = Rooms.tgs(wb()), parts = { HALL: ["R5", "R6"] };
+  const f = { venue: "R5", parts, dept: "Maths", teacher: "Mr Tan", classes: ["2B"], find: "zzz", noroom: true };
+  assert.deepStrictEqual(WET(Rooms.wet(tgs, f)), [["2A PE", 31], ["2B PE", 30]]);
+});
+t("wet is not in filter: the Venue filter does not list a lesson only because the venue is its wet-weather room", () => {
+  const tgs = Rooms.tgs(wb()), parts = { HALL: ["R5", "R6"] };
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "R5", parts })).map(s => [s.tg.name, s.lessons.map(l => l.id)]), [["2B MA", [33]]]);
+  assert.deepStrictEqual(Rooms.filter(tgs, F({ venue: "R6", parts })).map(s => s.tg.name), []);
+});
+
 console.log(`${n} cases passed`);
