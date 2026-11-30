@@ -4315,7 +4315,7 @@ async function bdLoad() {   // the board again for the draft the page has; with 
   const gen = ++BD.gen, up = S.draft.upload_id || null, air = b.drag !== null || !!b.wait, other = b.up !== undefined && b.up !== up;   // up: the upload the board is for (undefined: none yet)
   b.sig = bdSig(S.draft); b.up = up;
   if (b.ask || b.del) toast("The timetable changed. Ask again.");
-  if (other) { b.sel = null; b.note = ""; b.about = null; b.place = null; if (air) b.lost = true; const L = b.list; rlDroppedSay(L, "replaced"); L.wait = []; L.judged = { refused: new Map(), said: new Map(), alone: new Set() }; L.ver++; L.prev = null; L.dropped = 0; rlGuard(); }   // lesson ids restart with each upload: the old id may now be another lesson (the open page's too)
+  if (other) { b.sel = null; b.note = ""; b.about = null; b.place = null; if (air) b.lost = true; const L = b.list; rlDroppedSay(L, "replaced"); L.wait = []; L.judged = rlJudgedNew(); L.ver++; L.prev = null; L.dropped = 0; rlGuard(); }   // lesson ids restart with each upload: the old id may now be another lesson (the open page's too)
   b.slots = null; b.slotsFor = null; b.asking = null; b.ask = null; b.del = null; b.failFor = null; b.hv = "";   // the slots belong to the draft they were asked on; their colours go at once
   if (air) { b.changed = true; b.pt = b.lost ? BDWHY.gone : BDWHY.changed; bdOver(null); } else { b.drag = null; b.pt = ""; }
   bdPaint(); if (air) { bdLineDraw(); bdWant(); }   // in the air: the dragged card's slots for the new draft are fetched at once
@@ -4508,7 +4508,8 @@ function bdHTML() {   // the timetable card: the board with its side panel, the 
    the way is another lesson there as a wet-weather use (the server's wet); judged.alone: the keys whose reason is the change judged alone on the saved draft, after
    Put it here anyway was refused (rlJudgeOne): the whole list's answers leave those as they are while they still refuse the change, so the next click sends the
    reason the server checks it against, until the change is dropped or made again or a board comes) */
-function rlNew() { return { on: false, dept: null, teacher: "", level: "", cls: "", venue: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: { refused: new Map(), said: new Map(), wet: new Map(), alone: new Set() }, ver: 0, prev: null, dropped: 0, teach: null, swap: null, swapAt: 0 }; }   // swap: the key of the row whose Venue swap chooser is open (null: none), under its copy swapAt (0: the first; a band's TG is a row under each of its classes); teach: the TG whose Change opened the Lesson tab in the list (null: none); dept null: the first department, once the board is in; ver: counts the changes to wait (an answer for an older wait is not used); prev: wait before its last change (taken back when the server refuses the whole); dropped: how many the last board fetch dropped
+function rlJudgedNew() { return { refused: new Map(), said: new Map(), wet: new Map(), alone: new Set() }; }   // the server's word on the waiting changes, none yet: rlNew and every reset build it here, so none misses a map
+function rlNew() { return { on: false, dept: null, teacher: "", level: "", cls: "", venue: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: rlJudgedNew(), ver: 0, prev: null, dropped: 0, teach: null, swap: null, swapAt: 0 }; }   // swap: the key of the row whose Venue swap chooser is open (null: none), under its copy swapAt (0: the first; a band's TG is a row under each of its classes); teach: the TG whose Change opened the Lesson tab in the list (null: none); dept null: the first department, once the board is in; ver: counts the changes to wait (an answer for an older wait is not used); prev: wait before its last change (taken back when the server refuses the whole); dropped: how many the last board fetch dropped
 const rlOn = () => !!(S.board && S.board.list && S.board.list.on);
 function rlDroppedSay(L, how) {   // a new upload or a publish took the draft the waiting changes were for: how many were dropped is said
   const n = L && L.wait ? L.wait.length : 0; if (!n) return;
@@ -4754,27 +4755,28 @@ function rlPaint(keys) {
     document.querySelectorAll(`#rlList .rlcell[data-rlk="${CSS.escape(k)}"]`).forEach(el => {
       const t = document.createElement("template"); t.innerHTML = rlCellHTML(x.l, x.t, L, wm);
       const nw = t.content.firstElementChild, or = el.querySelector(":scope > .rlrain"), nr = nw.querySelector(":scope > .rlrain");
-      if (or && nr) nr.replaceWith(or);
-      el.className = nw.className; rlKeep(el, nw);
+      el.className = nw.className; rlKeep(el, nw, or && nr ? [or, nr] : null);   // its Wet weather lists stay where they are (rlPaint of its |rain key paints them)
     });
   });
   rlBarsPaint();
 }
-function rlKeep(el, from) {   // el's contents become from's, its own room list kept (the same element, set to from's choice) when that list holds the choice: the focus stays, and letters typed on it go on jumping (the browser forgets them when the list leaves the page)
-  const os = el.querySelector("select"), ns = from.querySelector("select"), kids = [...from.childNodes], i = ns ? kids.indexOf(ns) : -1;
-  if (!os || i < 0 || os.parentNode !== el || ![...os.options].some(o => o.value === ns.value)) { el.replaceChildren(...kids); return; }
-  if (os.value !== ns.value) os.value = ns.value;
-  [...el.childNodes].forEach(x => { if (x !== os) x.remove(); });
-  os.before(...kids.slice(0, i)); os.after(...kids.slice(i + 1));
+function rlSwapIn(el, list) {   // el's children become list, those of list already in el (in the same order) never taken out: one holding the focus keeps it
+  const keep = new Set(list.filter(x => x.parentNode === el));
+  [...el.childNodes].forEach(x => { if (!keep.has(x)) x.remove(); });
+  let at = null;
+  list.forEach(x => { if (!keep.has(x)) { if (at) at.after(x); else el.prepend(x); } at = x; });
 }
-function rlKeepRain(el, from) {   // a cell's Wet weather lists: el's contents become from's, each list kept (the same element, set to from's choice) when it holds that choice, so the focus stays; a list kept is filled afresh when next pressed (the row's other entries may have changed)
-  const olds = new Map([...el.querySelectorAll("select[data-rlat]")].map(x => [x.dataset.rlat, x]));
-  [...from.querySelectorAll("select[data-rlat]")].forEach(ns => {
-    const os = olds.get(ns.dataset.rlat); if (!os || ![...os.options].some(o => o.value === ns.value)) return;
-    if (os.value !== ns.value) os.value = ns.value;
-    os.setAttribute("aria-label", ns.getAttribute("aria-label") || ""); os.dataset.rlfill = ""; ns.replaceWith(os);
-  });
-  el.replaceChildren(...from.childNodes);
+function rlKeep(el, from, also) {   // el's contents become from's, its own room list kept (the same element, set to from's choice) when that list holds the choice: the focus stays, and letters typed on it go on jumping (the browser forgets them when the list leaves the page); also: [old, new], another of el's children kept in place of from's new one (a cell's Wet weather lists)
+  const os = el.querySelector("select"), ns = from.querySelector("select"), kids = [...from.childNodes], i = ns ? kids.indexOf(ns) : -1;
+  const mine = !!os && i >= 0 && os.parentNode === el && [...os.options].some(o => o.value === ns.value);
+  if (mine && os.value !== ns.value) os.value = ns.value;
+  rlSwapIn(el, kids.map(x => mine && x === ns ? os : also && x === also[1] && also[0].parentNode === el ? also[0] : x));
+}
+function rlKeepRain(el, from) {   // a cell's Wet weather lists: el's contents become from's, the list with the focus kept in its place (the same element, set to from's choice) when it holds that choice, as rlKeep does: the focus stays, and letters typed on it go on jumping; kept, it is filled afresh when next pressed (the row's other entries may have changed)
+  const a = document.activeElement, os = a && a.tagName === "SELECT" && a.parentNode === el && a.dataset.rlat !== undefined ? a : null;
+  const ns = os ? [...from.children].find(x => x.tagName === "SELECT" && x.dataset.rlat === os.dataset.rlat) : null, mine = !!ns && [...os.options].some(o => o.value === ns.value);
+  if (mine) { if (os.value !== ns.value) os.value = ns.value; os.setAttribute("aria-label", ns.getAttribute("aria-label") || ""); os.dataset.rlfill = ""; }
+  rlSwapIn(el, [...from.childNodes].map(x => mine && x === ns ? os : x));
 }
 function rlBarsPaint() {
   const b = S.board, L = b && b.list; if (!L || !rlOn()) return;
@@ -4816,7 +4818,7 @@ async function rlDry(changes) {   // a dry run of these changes; one is out at a
 async function rlJudge() {
   const b = S.board; clearTimeout(RL.jt); if (!b || !b.data) return;
   const L = b.list;
-  if (!L.wait.length) { const ks = [...L.judged.refused.keys()]; L.judged.refused = new Map(); L.judged.said = new Map(); L.judged.wet = new Map(); L.judged.alone = new Set(); rlPaint(ks); return; }
+  if (!L.wait.length) { const ks = [...L.judged.refused.keys()]; L.judged = rlJudgedNew(); rlPaint(ks); return; }
   if (FX.busy) { rlJudgeSoon(400); return; }   // a change is being saved: judged once it is in
   if (RL.dry) { RL.again = true; return; }
   const sent = L.wait.slice(), ver = L.ver, round = ++RL.round;

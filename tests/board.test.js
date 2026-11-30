@@ -737,8 +737,8 @@ t("busyRefusal: only the server's two busy sentences, for that teacher or room",
   assert.strictEqual(Board.busyRefusal(null, "A1-01", "room"), false);
 });
 t("busyRefusal: a wet-weather room (kind rain) as a room", () => {
-  assert.strictEqual(Board.busyRefusal("B2-5 is in use then.", "B2-5", "rain"), true);
-  assert.strictEqual(Board.busyRefusal("B2-5 is in use then.", "B2-6", "rain"), false);
+  assert.strictEqual(Board.busyRefusal("R5 is in use then.", "R5", "rain"), true);
+  assert.strictEqual(Board.busyRefusal("R5 is in use then.", "R6", "rain"), false);
   assert.strictEqual(Board.busyRefusal("Rule Room · Hall · Not available: Hall is not available.", "Hall", "rain"), false);
   assert.strictEqual(Board.busyRefusal("Jasper Goh is teaching X then.", "Jasper Goh", "rain"), false);
 });

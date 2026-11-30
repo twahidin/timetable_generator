@@ -98,5 +98,38 @@ const WET = { id: 2, group: "Entire Class", rain: ["R2"], at: 0, free: ["R7"] };
     assert.deepStrictEqual([L.wait, L.judged.refused.size], [[RAIN], 0]);
     assert.deepStrictEqual(p.st.painted.pop(), [KR, KW]);
   });
+  // every reset of the judging state builds what rlNew builds (rlJudgedNew), so rlForget works at once after it: a new upload's reset in bdLoad, the empty list's in rlJudge
+  const fn1 = head => { const m = src.match(new RegExp("^" + head + "\\(.*$", "m")); assert.ok(m, head + " not found in static/app.js"); return m[0]; };   // a function written on one line
+  const fresh = () => new Function(fn1("function rlJudgedNew") + "\n" + fn1("function rlNew") + "\nreturn { rlJudgedNew, rlNew };")();
+  const shape = j => Object.keys(j).sort().map(k => [k, j[k] instanceof Map ? "Map" : j[k] instanceof Set ? "Set" : typeof j[k], j[k].size]);
+  const stale = () => ({ refused: new Map([[KR, "R2 is in use then."]]), said: new Map([[KR, "R2 has 2A Maths then."]]), alone: new Set([KR]) });   // a judged without wet, as an older reset left it
+  await t("rlNew's judging state: refused, said, wet and alone, all empty", () => {
+    const f = fresh();
+    assert.deepStrictEqual(shape(f.rlNew().judged), [["alone", "Set", 0], ["refused", "Map", 0], ["said", "Map", 0], ["wet", "Map", 0]]);
+    assert.deepStrictEqual(shape(f.rlJudgedNew()), shape(f.rlNew().judged));
+    assert.notStrictEqual(f.rlJudgedNew().refused, f.rlJudgedNew().refused);   // a new one each time
+  });
+  await t("a new upload's reset (bdLoad) builds rlNew's judging state, and rlForget works right after it", () => {
+    const at = src.indexOf("\nasync function bdLoad("), end = src.indexOf("\n}\n", at), line = src.slice(at, end).split("\n").find(x => /^\s*if \(other\) \{/.test(x));
+    assert.ok(line, "the reset for another upload not found in bdLoad");
+    const f = fresh(), p = page(), L = Object.assign(list([ROOM, RAIN]), { judged: stale(), ver: 3 }), b = { list: L, sel: 1, note: "x", about: {}, place: {} };
+    new Function("b", "air", "other", "rlDroppedSay", "rlGuard", "rlJudgedNew", line)(b, false, true, () => {}, () => {}, f.rlJudgedNew);
+    assert.deepStrictEqual([L.wait, L.ver], [[], 4]);
+    assert.deepStrictEqual(shape(L.judged), shape(f.rlNew().judged));
+    p.rlForget(L, KR); p.rlForget(L, KW);   // threw "reading 'delete'" when the reset left wet out
+    p.rlJudged(L, [], { refused: [], same: [] });
+  });
+  await t("the empty list's reset (rlJudge) builds rlNew's judging state", async () => {
+    const f = fresh(), L = Object.assign(list([]), { judged: stale() }), painted = [];
+    const judge = new Function("S", "RL", "rlPaint", "rlJudgedNew", block("async function rlJudge") + "\nreturn rlJudge;")({ board: { data: {}, list: L } }, { jt: 0 }, k => painted.push(k), f.rlJudgedNew);
+    await judge();
+    assert.deepStrictEqual(shape(L.judged), shape(f.rlNew().judged));
+    assert.deepStrictEqual(painted, [[KR]]);   // the cell that was red is painted again
+  });
+  await t("no judging state is built by hand outside rlJudgedNew", () => {
+    const body = fn1("function rlJudgedNew"), rest = src.replace(body, "");
+    assert.deepStrictEqual(rest.match(/judged(\s*=|:)\s*\{/g), null);
+    assert.deepStrictEqual(rest.match(/judged\.(refused|said|wet)\s*=\s*new /g), null);   // (rlAfterBoard empties judged.alone alone, on purpose)
+  });
   console.log(`${n} cases passed`);
 })().catch(e => { console.error(e); process.exit(1); });
