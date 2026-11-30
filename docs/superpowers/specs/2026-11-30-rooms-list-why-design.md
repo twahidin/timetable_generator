@@ -61,7 +61,10 @@ say why.
      anyway, {room} holds one more than it takes then."`); wet-weather: `"If it goes here anyway, on a wet day both are in
      {room}."`; moved there by a waiting change: `"If it goes here anyway, it is saved now and that waiting change cannot go
      there."`
-   - No lesson found in the way (a lesson's own two rows, an edge): `said = why`, `then = ""`.
+   - another row of the same lesson in the room (a band's other group; found on the real setup: 639 of 1394 refusals in a
+     rotation of every department): `"{room} holds {W} of this same lesson then."`, `then = "If it goes here anyway, both groups
+     are in {room} then."` (added 2026-11-30 after the real-setup check).
+   - No lesson found in the way at all: `said = why`, `then = ""`.
 3. **The Lesson tab** (`draft.lesson` rooms): a room in use also gets `said` (the same sentence, this lesson set aside, no
    waiting list); `holding` stays as it is for the option label.
 4. **The board payload**: each card row gets `rain`, the list of its wet-weather rooms (`_split_list`, "TBC" left out).
