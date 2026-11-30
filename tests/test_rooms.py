@@ -507,8 +507,9 @@ def test_said_names_a_lesson_in_the_room():
 def test_said_names_a_wet_weather_room():
     for dry, bracket in ((R0, f" (on a dry day it is in {R0})"), ("", "")):   # with no room of its own the bracket is left out
         fresh([dict(lesson(1, THREE[0], dry, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]])])
-        r = draft.rooms([ch(2, R1)])
-        assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} is the wet-weather room of {W(1)} then{bracket}.", then=WET.format(R1))], (dry, r)
+        r = draft.rooms([ch(2, R1)]); free = [v for v in venues() if v not in (R1, R2) and v != dry]   # its home room R0 free when it is not in it
+        assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} is the wet-weather room of {W(1)} then{bracket}.", then=WET.format(R1),
+                                     wet=dict(id=1, group="Entire Class", rain=[R1], at=0, free=free))], (dry, r)
 
 def test_said_names_a_waiting_change():
     fresh(); r = draft.rooms([ch(5, R2), ch(6, R2)])
@@ -544,7 +545,8 @@ def test_said_counts_more_lessons():
     assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} holds {W(2)} then. 2 more lessons use it then.", then=BOTH.format(R1))], r
     fresh([lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), dict(lesson(4, THREE[2], R2, teachers=[TEACHERS[2]]), rain=R1),
            dict(lesson(5, THREE[1], "", subject=SUBJ2, teachers=[TEACHERS[1]]), rain=R1)]); r = draft.rooms([ch(1, R1)])   # wet-weather only: the first is named
-    assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} is the wet-weather room of {W(4)} then (on a dry day it is in {R2}). 1 more lesson uses it then.", then=WET.format(R1))], r
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} is the wet-weather room of {W(4)} then (on a dry day it is in {R2}). 1 more lesson uses it then.", then=WET.format(R1),
+                                 wet=dict(id=4, group="Entire Class", rain=[R1], at=0, free=[v for v in venues() if v not in (R0, R1, R2)]))], r   # the named one's way out
 
 def test_said_for_a_rule_is_the_rule():
     one = [dict(id=1, day=DAYS[0], p=L1, n=1, level=LEVEL, classes=[CLASSES[0]], subject=SUBJ, teachers=[TEACHERS[0]], room=R2)]
@@ -579,20 +581,22 @@ def test_said_names_another_group_of_the_same_lesson():
     assert r["refused"] == [dict(i=0, why=INUSE.format(R3), said=f"{R3} holds group G1 of this same lesson then.", then=f"If it goes here anyway, both groups are in {R3} then.")], r
     assert r["refused"][0]["why"] == alone(3, R3, "G2")["why"]
     fresh(band + [dict(lesson(4, THREE[2], R5, teachers=[TEACHERS[0]]), rain=R3)]); r = draft.rooms([ch(3, R3, "G2")])
-    assert r["refused"] == [dict(i=0, why=INUSE.format(R3), said=f"{R3} is the wet-weather room of {W(4)} then (on a dry day it is in {R5}).", then=WET.format(R3))], r
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R3), said=f"{R3} is the wet-weather room of {W(4)} then (on a dry day it is in {R5}).", then=WET.format(R3),
+                                 wet=dict(id=4, group="Entire Class", rain=[R3], at=0, free=[R2] + [v for v in venues() if v not in (R2, R3, R4, R5)]))], r   # 1C's home room R2 first
 
 def test_said_through_a_combined_venue():
     def f(lesson):
         X = next(v["room"] for v in SPEC["venues"] if v["room"] not in (PAIR, S1, S2) and not v.get("made_of"))
-        def said(rows, room, s, t):   # lesson 2 sent to room; s: the sentence with {w} for what() of lesson 1
-            fresh(rows); r = draft.rooms([ch(2, room)]); s = s.format(w=W(1))
-            assert r["refused"] == [dict(i=0, why=INUSE.format(room), said=s, then=t)], (r, s)
+        def said(rows, room, s, t, out=()):   # lesson 2 sent to room; s: the sentence with {w} for what() of lesson 1; out: the rooms lesson 1's way out (wet) leaves out
+            fresh(rows); r = draft.rooms([ch(2, room)]); s = s.format(w=W(1)); one = rows[0]
+            wet = dict(wet=dict(id=1, group="Entire Class", rain=[one["rain"]], at=0, free=homes_first([v for v in venues() if v not in out], home(one["classes"][0])))) if out else {}
+            assert r["refused"] == [dict(i=0, why=INUSE.format(room), said=s, then=t, **wet)], (r, s)
         said([lesson(1, 0, PAIR), lesson(2, 1)], S1, f"{S1} is part of {PAIR}, which holds {{w}} then.", BOTH.format(S1))
         said([lesson(1, 0, S1), lesson(2, 1)], PAIR, f"{PAIR} takes in {S1}, which holds {{w}} then.", BOTH.format(PAIR))
         dry = f" (on a dry day it is in {X})"
-        said([dict(lesson(1, 0, X), rain=PAIR), lesson(2, 1)], S1, f"{S1} is part of {PAIR}, the wet-weather room of {{w}} then{dry}.", WET.format(S1))
-        said([dict(lesson(1, 0, X), rain=S1), lesson(2, 1)], PAIR, f"{PAIR} takes in {S1}, the wet-weather room of {{w}} then{dry}.", WET.format(PAIR))
-        said([dict(lesson(1, 0, X), rain=PAIR), lesson(2, 1)], PAIR, f"{PAIR} is the wet-weather room of {{w}} then{dry}.", WET.format(PAIR))
+        said([dict(lesson(1, 0, X), rain=PAIR), lesson(2, 1)], S1, f"{S1} is part of {PAIR}, the wet-weather room of {{w}} then{dry}.", WET.format(S1), (S1, PAIR, X))   # S2 is a way out
+        said([dict(lesson(1, 0, X), rain=S1), lesson(2, 1)], PAIR, f"{PAIR} takes in {S1}, the wet-weather room of {{w}} then{dry}.", WET.format(PAIR), (S1, S2, PAIR, X))
+        said([dict(lesson(1, 0, X), rain=PAIR), lesson(2, 1)], PAIR, f"{PAIR} is the wet-weather room of {{w}} then{dry}.", WET.format(PAIR), (S1, S2, PAIR, X))
         # two combined venues sharing a room: step 1 refuses that (a room can be in one only), so the sentence is read on an index built with a second one
         OTHER = "Made Up Pair"; fresh([lesson(1, 0, X), lesson(2, 1)]); m = draft._now()[0]; x = next(y for y in m["lessons"] if y["id"] == 1)
         parts = dict(m["room_parts"], **{OTHER: [S2, X]})
@@ -684,8 +688,9 @@ def test_a_wet_weather_room_with_a_lesson_in_it_is_refused():
 
 def test_a_wet_weather_room_already_someones_is_refused():
     fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), dict(lesson(2, THREE[1], R3, subject=SUBJ2, teachers=[TEACHERS[1]]), rain=R2)])
-    r = draft.rooms([ch_rain(1, [R2])])
-    assert r["refused"] == [dict(i=0, why=INUSE.format(R2), said=f"{R2} is the wet-weather room of {W(2)} then (on a dry day it is in {R3}).", then=WET.format(R2))], r
+    r = draft.rooms([ch_rain(1, [R2])]); assert home(THREE[1]) == R1   # lesson 2's class's home room is lesson 1's wet-weather room: not offered
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R2), said=f"{R2} is the wet-weather room of {W(2)} then (on a dry day it is in {R3}).", then=WET.format(R2),
+                                 wet=dict(id=2, group="Entire Class", rain=[R2], at=0, free=[v for v in venues() if v not in (R0, R1, R2, R3)]))], r   # a rain change's refusal has its way out too
     assert r["refused"][0]["why"] == alone_rain(1, [R2])["why"]
 
 def test_its_own_room_or_twice_is_refused():
@@ -730,6 +735,37 @@ def test_one_row_room_and_wet_weather_both_wait():
         assert why == {R3: alone(1, R3)["why"], "rain": alone_rain(1, [R0])["why"]} and why["rain"] == INUSE.format(R0), why
     assert (room_of(1), rain_of(1)) == (R0, R1)
 
+def test_a_rows_wet_weather_into_its_own_waiting_room_is_refused_in_either_order():
+    """one row with a waiting room change to R3 and a waiting wet-weather change to R3: in either order the room change is made and the wet-weather change
+    refused, as a change into its own room (its waiting room counts as its room), said the sentence itself; while the room change is refused (lesson 2 in
+    R3), the wet-weather change is refused too, naming lesson 2"""
+    rows = [dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1)]
+    both = [ch(1, R3), ch_rain(1, [R3])]
+    for order in (both, both[::-1]):
+        ir, iw = (0, 1) if "room" in order[0] else (1, 0)
+        for save in (False, True):
+            fresh(rows); r = draft.rooms(order, save=save)
+            assert r["made"] == [ir] and r["refused"] == [dict(i=iw, why=INUSE.format(R3), said=INUSE.format(R3), then="")], (order, save, r)
+        assert (room_of(1), rain_of(1)) == (R3, R1) and alone_rain(1, [R3])["why"] == INUSE.format(R3) and two_uses() == []
+        fresh(rows + [lesson(2, THREE[1], R3, subject=SUBJ2, teachers=[TEACHERS[1]])]); r = draft.rooms(order)
+        assert r["made"] == [] and sorted((x["i"], x["why"], x["said"]) for x in r["refused"]) == sorted([(ir, INUSE.format(R3), f"{R3} holds {W(2)} then."), (iw, INUSE.format(R3), f"{R3} holds {W(2)} then.")]), (order, r)
+
+def test_a_wet_weather_room_for_two_with_a_lesson_in_it_is_refused():
+    """a room that takes two lessons at once (the Field) with one lesson in it takes no wet-weather use beside it: refused, naming the lesson, as alone"""
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], "Field", subject=SUBJ2, teachers=[TEACHERS[1]])])
+    assert draft._now()[0]["room_cap"].get("Field", 1) > 1
+    for save in (False, True):
+        r = draft.rooms([ch_rain(1, ["Field"])], save=save)
+        assert r["made"] == [] and r["refused"] == [dict(i=0, why=INUSE.format("Field"), said=f"Field holds {W(2)} then.", then=WET.format("Field"))], r
+    assert alone_rain(1, ["Field"])["why"] == INUSE.format("Field") and rain_of(1) == R1
+
+def test_a_list_with_tbc_comes_back_exactly_after_undo():
+    """a two-class row "R1, TBC" changed to [R2, TBC] keeps TBC where it was, and Undo brings back exactly "R1, TBC\""""
+    fresh([dict(id=1, day=DAYS[0], p=L1, n=1, level=LEVEL, classes=THREE[:2], subject=SUBJ, teachers=[TEACHERS[0]], room=R0, rain=f"{R1}, TBC")]); n = len(stored())
+    r = draft.rooms([ch_rain(1, [R2, "TBC"])], save=True); assert r["made"] == [0] and rain_of(1) == f"{R2}, TBC", r
+    assert stored()[-1]["text"] == f"{W(1)} on {when_of(1)}: wet-weather room {R2}, TBC, not {R1}, TBC.", stored()[-1]["text"]
+    draft.undo(); assert len(stored()) == n and rain_of(1) == f"{R1}, TBC"
+
 def test_a_held_wet_weather_row_stays_and_blocks():
     """lesson 2 sent into R1, lesson 1's wet-weather room, while lesson 1's wet weather goes to R2, which lesson 3 holds: both refused; lesson 2 is told
     lesson 1 stays there because its own change in this list is refused"""
@@ -737,17 +773,20 @@ def test_a_held_wet_weather_row_stays_and_blocks():
     for order in ([ch(2, R1), ch_rain(1, [R2])], [ch_rain(1, [R2]), ch(2, R1)]):
         r = draft.rooms(order); i2, i1 = (0, 1) if "room" in order[0] else (1, 0)
         assert r["made"] == [] and sorted(r["refused"], key=lambda x: x["i"]) == sorted([
-            dict(i=i2, why=INUSE.format(R1), said=f"{R1} is the wet-weather room of {W(1)} then (on a dry day it is in {R0}){STAYS}", then=WET.format(R1)),
+            dict(i=i2, why=INUSE.format(R1), said=f"{R1} is the wet-weather room of {W(1)} then (on a dry day it is in {R0}){STAYS}", then=WET.format(R1),
+                 wet=dict(id=1, group="Entire Class", rain=[R1], at=0, free=[v for v in venues() if v not in (R0, R1, R2, R4)])),
             dict(i=i1, why=INUSE.format(R2), said=f"{R2} holds {W(3)} then.", then=WET.format(R2))], key=lambda x: x["i"]), (order, r)
 
 def test_a_wet_weather_room_moved_there_by_a_waiting_change():
-    """lesson 1's wet weather goes to R2 (made); lesson 2 sent to R2 too is told it was moved there by a change waiting in this list; after a Save, as it is"""
+    """lesson 1's wet weather goes to R2 (made); lesson 2 sent to R2 too is told it was moved there by a change waiting in this list; after a Save, as it is.
+    Its way out is lesson 1's row as the list leaves it (rain [R2]), on the timetable the Save leaves: R1, which lesson 1 leaves, is free"""
     fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R4, subject=SUBJ2, teachers=[TEACHERS[1]])])
+    wet = dict(id=1, group="Entire Class", rain=[R2], at=0, free=[v for v in venues() if v not in (R0, R2, R4)])
     r = draft.rooms([ch_rain(1, [R2]), ch(2, R2)])
     assert r["made"] == [0] and r["refused"] == [dict(i=1, why=INUSE.format(R2), said=f"{R2} is the wet-weather room of {W(1)} then (on a dry day it is in {R0}), moved there by a change waiting in this list.",
-                                                      then="If it goes here anyway, it is saved now and that waiting change cannot go there.")], r
+                                                      then="If it goes here anyway, it is saved now and that waiting change cannot go there.", wet=wet)], r
     r = draft.rooms([ch_rain(1, [R2]), ch(2, R2)], save=True)
-    assert r["made"] == [0] and r["refused"] == [dict(i=1, why=INUSE.format(R2), said=f"{R2} is the wet-weather room of {W(1)} then (on a dry day it is in {R0}).", then=WET.format(R2))], r
+    assert r["made"] == [0] and r["refused"] == [dict(i=1, why=INUSE.format(R2), said=f"{R2} is the wet-weather room of {W(1)} then (on a dry day it is in {R0}).", then=WET.format(R2), wet=wet)], r
     assert rain_of(1) == R2 and two_uses() == []
 
 def test_a_wet_weather_change_is_forced_only_with_its_why():
@@ -771,8 +810,9 @@ def test_a_wet_weather_room_through_a_combined_venue():
         assert r["refused"] == [dict(i=0, why=INUSE.format(S1), said=f"{S1} is part of {PAIR}, which holds {W(1)} then.", then=WET.format(S1))], r
         assert r["refused"][0]["why"] == alone_rain(2, [S1])["why"]
         fresh([dict(lesson(1, 0, X), rain=S2), dict(lesson(2, 1, Y), rain=X)])   # a wet-weather room into the pair while one of its rooms is another's
-        r = draft.rooms([ch_rain(2, [PAIR])])
-        assert r["refused"] == [dict(i=0, why=INUSE.format(PAIR), said=f"{PAIR} takes in {S2}, the wet-weather room of {W(1)} then (on a dry day it is in {X}).", then=WET.format(PAIR))], r
+        r = draft.rooms([ch_rain(2, [PAIR])]); cls = next(x for x in lessons() if x["id"] == 1)["classes"][0]
+        assert r["refused"] == [dict(i=0, why=INUSE.format(PAIR), said=f"{PAIR} takes in {S2}, the wet-weather room of {W(1)} then (on a dry day it is in {X}).", then=WET.format(PAIR),
+                                     wet=dict(id=1, group="Entire Class", rain=[S2], at=0, free=homes_first([v for v in venues() if v not in (S1, S2, PAIR, X, Y)], home(cls))))], r
     with_pair(f)
 
 def test_a_band_row_into_its_own_groups_wet_weather_room():
@@ -808,6 +848,91 @@ def test_two_fixes_with_a_wet_weather_change_leave_the_draft_as_it_was():
     assert rain_of(1) == R1 and room_of(2) == R2
     one = draft.preview([dict(kind="rain", id=1, group="Entire Class", rain=[R3])])   # one fix: the row is marked changed
     assert one["state"] == "ok" and [x["mark"] for g in one["classes"] for x in g["lessons"] if x["id"] == 1] == ["changed"], one
+
+# ------------------------------------------------------------------------------------------------ the Lesson tab's choices agree with the judge; a refusal's way out (wet)
+def venues(): return [str(v["room"]) for v in SPEC["venues"]]
+def home(cls): return str(draft._now()[0]["class_ix"].get(cls, {}).get("home") or "")
+def by_room(rows): return {r["room"]: r for r in rows}
+def homes_first(rooms, h):
+    """rooms (in the setup's order) with the room h first when it is one of them"""
+    return ([h] if h in rooms else []) + [r for r in rooms if r != h]
+
+def agrees(i, group="Entire Class"):
+    """draft.lesson of the row: a room is free exactly when a room change of the row alone is not refused for the room, and said is the Rooms list's; a
+    wet-weather room (rains) is free exactly when a wet-weather change of the row to it alone is not refused, and said is the Rooms list's -> the lesson"""
+    j = draft.lesson(i, group); x = next(y for y in lessons() if y["id"] == i and y["group"] == group)
+    for r in j["rooms"]:
+        a = alone(i, r["room"], group); assert r["free"] == (a["why"] != INUSE.format(r["room"])), (r, a)
+        if not r["free"]: assert r["said"] == draft.rooms([ch(i, r["room"], group)])["refused"][0]["said"], (r, draft.rooms([ch(i, r["room"], group)]))
+    for r in j["rains"]:
+        a = alone_rain(i, [r["room"]], group); assert r["free"] == (a["state"] != "no"), (r, a)
+        if not r["free"]: assert r["said"] == draft.rooms([ch_rain(i, [r["room"]], group)])["refused"][0]["said"], r
+    assert j["rain"] == fixes_mod._split_list(x["rain"]), j["rain"]
+    return j
+
+def test_the_lesson_tab_offers_as_free_only_what_the_judge_takes():
+    """the three rooms the judge refuses for a band row because of its own lesson's other row, which the Lesson tab used to offer as free (then the save was
+    refused with a bare sentence): that row's room, its wet-weather room, and a single room of a combined venue it is in. Each is in use on the tab, holding
+    and said naming that row as this same lesson's, said as the Rooms list says it, and draft.fix refuses it with the judge's why. A band's G1 is in R0 with
+    wet-weather room R3, its G2 in R4, lesson 4 in R5; the wet-weather rooms (rains) agree with the judge too"""
+    band = [dict(id=3, day=DAYS[0], p=L1, n=1, classes=[CLASSES[0]], subject=SUBJ, group="G1", teachers=[TEACHERS[2]], room=R0, rain=R3, **BAND),
+            dict(id=3, day=DAYS[0], p=L1, n=1, classes=[CLASSES[1]], subject=SUBJ2, group="G2", teachers=[TEACHERS[3]], room=R4, **BAND),
+            lesson(4, THREE[2], R5, subject=SUBJ2, teachers=[TEACHERS[0]])]
+    fresh(band)
+    R = by_room(agrees(3, "G1")["rooms"])   # 1. into its other row's room
+    assert R[R4] == dict(R[R4], free=False, holding="group G2 of this same lesson", said=f"{R4} holds group G2 of this same lesson then."), R[R4]
+    raises(ValueError, lambda: draft.fix(dict(kind="room", id=3, group="G1", room=R4)), INUSE.format(R4))
+    R = by_room(agrees(3, "G2")["rooms"])   # 2. into its other row's wet-weather room
+    assert R[R3] == dict(R[R3], free=False, holding="group G1 of this same lesson", said=f"{R3} is the wet-weather room of group G1 of this same lesson then (on a dry day it is in {R0})."), R[R3]
+    raises(ValueError, lambda: draft.fix(dict(kind="room", id=3, group="G2", room=R3)), INUSE.format(R3))
+    assert not R[R5]["free"] and R[R5]["holding"] == W(4) and R[R4]["free"] and R[R1]["free"]   # another lesson's room; its own room; a free one
+    fresh([dict(band[0], room="Field"), band[1]]); assert by_room(agrees(3, "G2")["rooms"])["Field"]["free"]   # G1's room for two takes G2 too
+    H = by_room(agrees(3, "G1")["rains"])
+    assert H[R4] == dict(room=R4, free=False, holding="group G2 of this same lesson", said=f"{R4} holds group G2 of this same lesson then."), H[R4]
+    assert H[R3]["free"] and not H["Field"]["free"] and H["Field"]["holding"] == H["Field"]["said"] == INUSE.format("Field") and H[R0]["free"]   # its own wet-weather room; its own room
+    def f(lesson):   # 3. into a single room of the combined venue its other row is in
+        X = next(v["room"] for v in SPEC["venues"] if v["room"] not in (PAIR, S1, S2) and not v.get("made_of"))
+        g1 = dict(lesson(3, 0, PAIR), group="G1", block=f"{lesson(3, 0)['level']} Band A"); g2 = dict(lesson(3, 1, X), group="G2", block=g1["block"])
+        fresh([g1, g2]); R = by_room(agrees(3, "G2")["rooms"])
+        assert R[S1] == dict(R[S1], free=False, holding="group G1 of this same lesson", said=f"{S1} is part of {PAIR}, which holds group G1 of this same lesson then."), R[S1]
+        assert not R[S2]["free"] and not R[PAIR]["free"]
+        raises(ValueError, lambda: draft.fix(dict(kind="room", id=3, group="G2", room=S1)), INUSE.format(S1))
+    with_pair(f)
+
+def test_a_refusal_by_a_wet_weather_use_offers_a_way_out():
+    """B sent into R1, A's wet-weather room: the refusal carries wet, A's row, its list (TBC kept), which entry is in the way, and the rooms free for that
+    entry then on the timetable the Save leaves: never the room B wants, nor one in use then (A's own room, B's), A's class's home room first when free, then
+    the setup's order. Each is a way out: B into R1 with A's wet weather there is made. A refusal by a lesson in the room has none"""
+    A = dict(lesson(1, THREE[0], R3, teachers=[TEACHERS[0]]), rain=R1); B = lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]])
+    fresh([A, B]); assert home(THREE[0]) == R0
+    want = [R0] + [v for v in venues() if v not in (R0, R1, R2, R3)]
+    for save in (False, True):
+        r = draft.rooms([ch(2, R1)], save=save)
+        assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} is the wet-weather room of {W(1)} then (on a dry day it is in {R3}).", then=WET.format(R1),
+                                     wet=dict(id=1, group="Entire Class", rain=[R1], at=0, free=want))], r
+    for h in want:
+        r = draft.rooms([ch(2, R1), ch_rain(1, [h])]); assert r == dict(made=[0, 1], refused=[], same=[]), (h, r)
+    fresh([A, B, lesson(3, THREE[2], R0, teachers=[TEACHERS[2]])])   # a lesson in A's home room: it is not offered
+    assert draft.rooms([ch(2, R1)])["refused"][0]["wet"]["free"] == want[1:]
+    r = draft.rooms([ch(2, R3)]); assert r["refused"] == [dict(i=0, why=INUSE.format(R3), said=f"{R3} holds {W(1)} then.", then=BOTH.format(R3))], r   # a lesson in the room
+    two = dict(A, classes=[THREE[0], THREE[2]], rain=f"TBC, {R1}"); fresh([two, dict(B, room=R4)]); assert home(THREE[2]) == R2   # the second class's entry: at 1
+    wet = draft.rooms([ch(2, R1)])["refused"][0]["wet"]
+    assert wet == dict(id=1, group="Entire Class", rain=["TBC", R1], at=1, free=[R2] + [v for v in venues() if v not in (R1, R2, R3, R4)]), wet
+    r = draft.rooms([ch(2, R1), ch_rain(1, ["TBC", R2])], save=True); assert r["made"] == [0, 1] and rain_of(1) == f"TBC, {R2}" and room_of(2) == R1, r
+
+def test_the_way_out_through_a_combined_venue():
+    """A's wet-weather rooms are Y and the pair (a two-class row); B sent into S1: the second entry is in the way (at 1), and its way out offers neither S1
+    nor the pair (each would still be in the way), nor Y (A's first entry), A's room or B's; S2 is free"""
+    def f(lesson):
+        X, Y, Z = [v["room"] for v in SPEC["venues"] if v["room"] not in (PAIR, S1, S2) and not v.get("made_of")][:3]
+        a = lesson(1, 0, X); a = dict(a, classes=a["classes"] + lesson(9, 2)["classes"], rain=f"{Y}, {PAIR}")
+        fresh([a, lesson(2, 1, Z)]); cls = a["classes"][1]
+        r = draft.rooms([ch(2, S1)])
+        assert [(x["said"], x["then"]) for x in r["refused"]] == [(f"{S1} is part of {PAIR}, the wet-weather room of {W(1)} then (on a dry day it is in {X}).", WET.format(S1))], r
+        wet = r["refused"][0]["wet"]
+        assert wet == dict(id=1, group="Entire Class", rain=[Y, PAIR], at=1, free=homes_first([v for v in venues() if v not in (S1, PAIR, X, Y, Z)], home(cls))), wet
+        assert S2 in wet["free"] and draft.rooms([ch(2, S1), ch_rain(1, [Y, S2])])["made"] == [0, 1]
+    with_pair(f)
 
 for name, f in list(globals().items()):
     if name.startswith("test_"): ran(f)

@@ -571,11 +571,34 @@ def test_a_room_is_free_when_a_room_fix_would_not_be_refused():
     save_draft(TR); assert all(r["free"] == (r["holding"] == "") == (r["said"] == "") for r in draft.lesson(PLAIN_ID)["rooms"])
 
 def test_board_rows_carry_their_wet_weather_rooms():
-    """each card row's rain: its wet-weather rooms as a list (TBC, no room kept for it, left out), also for a lesson waiting in Not placed"""
+    """each card row's rain: its wet-weather rooms as a list, TBC (no room kept for that class) kept as it is, also for a lesson waiting in Not placed"""
     rows = [dict(TR[0], rain="Science Room 2"), dict(TR[1], rain=""), dict(TR[2], rain="TBC"), dict(TR[4], rain="Science Room 1, TBC")]
     save_draft(rows)
-    assert [card(i)["rows"][0]["rain"] for i in (1, 6, 5, 8)] == [["Science Room 2"], [], [], ["Science Room 1"]]
+    assert [card(i)["rows"][0]["rain"] for i in (1, 6, 5, 8)] == [["Science Room 2"], [], ["TBC"], ["Science Room 1", "TBC"]]
     draft.fix(dict(kind="lift", id=1)); assert board()["unplaced"][0]["rows"][0]["rain"] == ["Science Room 2"]
+
+def test_lesson_lists_its_wet_weather_rooms():
+    """a row with wet-weather rooms: rain, its list (TBC kept), and rains, every venue once judged as the row's wet-weather room alone (the Rooms list's check:
+    a lesson in it then, the row's own room too, or another row's wet-weather use), dict(room, free, holding, said); its classes' home rooms first, then the
+    free ones, then those in use, each in the setup's order; a row with none: both empty"""
+    venues = [str(v["room"]) for v in SPEC["venues"]]; S2 = "Science Room 2"
+    save_draft([dict(TR[0], rain=S2)] + TR[1:]); home = str(draft._now()[0]["class_ix"][C1]["home"]); assert home == ROOMS[0]   # 1A's home room is its room
+    j = draft.lesson(PLAIN_ID); R = by_name(j, "rains", "room")
+    assert j["rain"] == [S2] and sorted(R) == sorted(venues) and len(j["rains"]) == len(venues)
+    assert R[S2] == dict(room=S2, free=True, holding="", said="")   # its own wet-weather room: no obstacle
+    assert R[ROOMS[1]] == dict(room=ROOMS[1], free=False, holding=W5, said=f"{ROOMS[1]} holds {W5} then."), R[ROOMS[1]]
+    assert R[HALL] == dict(room=HALL, free=False, holding=W8, said=f"{HALL} holds {W8} then."), R[HALL]   # a room for two takes no wet-weather use beside a lesson
+    assert R[ROOMS[0]] == dict(room=ROOMS[0], free=False, holding=f"{ROOMS[0]} is in use then.", said=f"{ROOMS[0]} is in use then."), R[ROOMS[0]]   # its own room: the sentence itself
+    order = [r["room"] for r in j["rains"]]; rest = order[1:]
+    assert order[0] == home and rest == [v for v in venues if v != home and R[v]["free"]] + [v for v in venues if v != home and not R[v]["free"]], order
+    for r in j["rains"]:   # as the Rooms list judges a wet-weather change to it alone, and says what is in the way
+        got = draft.rooms([dict(id=PLAIN_ID, group=ENTIRE, rain=[r["room"]])])
+        assert r["free"] == (not got["refused"]) and (r["free"] or got["refused"][0]["said"] == r["said"]), (r, got)
+    for i in (5, 6): assert (draft.lesson(i)["rain"], draft.lesson(i)["rains"]) == ([], []), i   # no wet-weather room
+    save_draft([dict(TR[0], rain="TBC")] + TR[1:]); j = draft.lesson(PLAIN_ID)
+    assert j["rain"] == ["TBC"] and [r["room"] for r in j["rains"]] == order and by_name(j, "rains", "room") == R   # TBC: no room kept for it, the choices the same
+    save_draft([dict(TR[0], rain=S2)] + TR[1:]); draft.fix(dict(kind="lift", id=PLAIN_ID)); j = draft.lesson(PLAIN_ID)   # a lesson not placed: no time to be in use
+    assert j["rain"] == [S2] and all(r["free"] and r["holding"] == r["said"] == "" for r in j["rains"]) and [r["room"] for r in j["rains"]] == [home] + [v for v in venues if v != home]
 
 def test_a_room_change_that_changes_nothing_is_not_stored():
     S = "That changes nothing."; save_draft(TR + [dict(id=13, day=DAYS[1], p=L1, n=1, level=LEVEL, classes=[C3], subject=SUBJ2, teachers=[ZACH])])
