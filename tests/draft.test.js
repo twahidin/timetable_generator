@@ -47,6 +47,13 @@ t("gateText", () => {
   assert.strictEqual(Draft.gateText(0), "");
   assert.strictEqual(Draft.gateText(1), "1 critical mistake to settle on step 8 first.");
   assert.strictEqual(Draft.gateText(3), "3 critical mistakes to settle on step 8 first.");
+  var nm = function (step) { return { crit: "name", where: { step: step } }; }, cl = { crit: "teacher" }, soft = {};
+  assert.strictEqual(Draft.gateText(1, [nm("venues")]), "1 critical mistake to settle on step 1 first.");
+  assert.strictEqual(Draft.gateText(1, [cl]), "1 critical mistake to settle on step 8 first.");
+  assert.strictEqual(Draft.gateText(0, [soft]), "");
+  assert.strictEqual(Draft.gateText(2, [nm("teachers"), cl, soft]), "2 critical mistakes to settle on steps 4 and 8 first.");
+  assert.strictEqual(Draft.gateText(3, [cl, nm("classes"), nm("venues"), nm("venues")]), "3 critical mistakes to settle on steps 1, 2 and 8 first.");
+  assert.strictEqual(Draft.gateText(3, [nm("venues"), cl, nm("teachers"), soft]), "3 critical mistakes to settle on steps 1, 4 and 8 first.");
 });
 t("critWord", () => {
   assert.deepEqual(["teacher", "class", "room", "break", "noteacher"].map(Draft.critWord), ["Teacher in two places", "Class clash", "Room used twice", "In a break or outside the day", "No teacher"]);
@@ -54,7 +61,7 @@ t("critWord", () => {
   assert.strictEqual(Draft.critWord("other"), "");
   assert.strictEqual(Draft.critWord(undefined), "");
 });
-t("kinds", () => { assert.deepEqual(Draft.KINDS, ["clash", "room", "deployment", "rule", "typed", "choice"]); assert.equal(Draft.KIND_TEXT.room, "No room"); assert.equal(Draft.KIND_TEXT.typed, "Rules in words"); });
+t("kinds", () => { assert.deepEqual(Draft.KINDS, ["setup", "clash", "room", "deployment", "rule", "typed", "choice"]); assert.equal(Draft.KIND_TEXT.room, "No room"); assert.equal(Draft.KIND_TEXT.typed, "Rules in words"); });
 t("whereText: only the parts a warning's where has", () => {
   assert.deepStrictEqual(Draft.whereText({ where: { cls: "1A", day: "Mon", period: 0, id: 3, row: "Entire Class" } }), ["1A", "Mon", "period 0"]);
   assert.deepStrictEqual(Draft.whereText({ where: { teacher: "Ms Ong" } }), ["Ms Ong"]);
@@ -211,5 +218,19 @@ t("refitSplit: the long list of what does not fit is cut after twelve", () => {
   assert.deepEqual(Draft.refitSplit(L(12)), { head: L(12), rest: [] });
   const s = Draft.refitSplit(L(17)); assert.strictEqual(s.head.length, 12); assert.deepEqual(s.rest, ["t12", "t13", "t14", "t15", "t16"]);
   assert.deepEqual(Draft.refitSplit(null), { head: [], rest: [] });
+});
+t("a name used twice: its own kind first, its words, its way to its step", () => {
+  const N = (key, step) => Object.assign(W(key, "setup", "Step 1 · Venues", null, "Must", "name"), { where: { step } });
+  const g = Draft.group([W("c1", "clash", "Ms X", null, null, "teacher"), N("setup:venues:a1", "venues")], "open");
+  assert.deepEqual(g.map(x => x.kind), ["setup", "clash"]);
+  assert.equal(g[0].title, "The setup's lists");
+  assert.equal(Draft.critWord("name"), "Name used twice");
+  assert.deepEqual(Draft.stepOf(N("a", "venues")), { step: "venues", label: "Go to step 1" });
+  assert.deepEqual(Draft.stepOf(N("a", "classes")), { step: "classes", label: "Go to step 2" });
+  assert.deepEqual(Draft.stepOf(N("a", "teachers")), { step: "teachers", label: "Go to step 4" });
+  assert.strictEqual(Draft.stepOf(W("r", "room", "g", null, "Must", "room")), null);
+  assert.strictEqual(Draft.stepOf(Object.assign(N("a", "venues"), { crit: "room" })), null);
+  assert.strictEqual(Draft.stepOf(N("a", "lessons")), null);
+  assert.strictEqual(Draft.stepOf(null), null);
 });
 console.log(n + " checks passed");

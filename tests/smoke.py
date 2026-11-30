@@ -976,10 +976,66 @@ def test_publish_is_refused_while_a_critical_mistake_remains():
     assert r.status_code == 409 and j == {"error": draft.critical_text(1), "critical": 1}, j
     assert draft.critical_text(1) == "1 critical mistake must be settled on step 8 before the timetable can be published."
     assert draft.critical_text(3) == "3 critical mistakes must be settled on step 8 before the timetable can be published."
+    assert draft.critical_text(2, (1, 8)) == "2 critical mistakes must be settled on steps 1 and 8 before the timetable can be published."
+    assert draft.critical_text(1, (4,)) == "1 critical mistake must be settled on step 4 before the timetable can be published."
+    assert draft.critical_text(3, (1, 2, 8)) == "3 critical mistakes must be settled on steps 1, 2 and 8 before the timetable can be published."
     assert (store.published() or {}).get("meta") == (before or {}).get("meta")   # the same record as before the refused attempt, or still none
     fixed, s = _settle_clash(); assert fixed["critical"] == 0, fixed["critical"]
     r = c.post("/api/draft/publish"); assert r.status_code == 200 and r.get_json()["published"] is True, r.get_json()
     assert store.published()["meta"]["published_at"] != stamp and store.published()["meta"]["open"] == c.get("/api/status").get_json()["published"]["open"]
+
+def test_a_name_used_twice_is_critical_on_step_9():
+    _clash_draft(); _settle_clash()
+    assert c.get("/api/draft").get_json()["critical"] == 0
+    spec = c.get("/api/setup").get_json()["spec"]; a, b = spec["venues"][0], spec["venues"][1]; old = a["room"]
+    def rename(room):
+        v = c.get("/api/setup").get_json()["v"]
+        r = c.post("/api/setup/changes", json={"client": "t", "since": v, "ops": [["set", "venues", a["_id"], "room", room]]}); assert r.status_code == 200, r.get_json()
+    rename(b["room"]); before = (store.published() or {}).get("meta")
+    j = c.get("/api/draft").get_json(); ws = [w for w in j["warnings"] if w.get("crit") == "name"]
+    assert j["critical"] >= 1 and len(ws) == 1 and ws[0]["kind"] == "setup" and ws[0]["where"] == {"step": "venues"}, (j["critical"], ws)
+    w = ws[0]
+    r = c.post("/api/draft/publish"); assert r.status_code == 409 and r.get_json()["error"] == w["text"], r.get_json()
+    r = c.post("/api/draft/printouts"); assert r.status_code == 409 and r.get_json()["error"] == w["text"], r.status_code
+    r = c.get("/api/draft/download"); assert r.status_code == 409 and r.get_json()["error"] == w["text"], r.status_code
+    r = c.post("/api/draft/decide", json={"key": w["key"], "answer": "step5"}); assert r.status_code == 400, r.get_json()
+    assert (store.published() or {}).get("meta") == before
+    rename(old)
+    assert not [x for x in c.get("/api/draft").get_json()["warnings"] if x.get("crit") == "name"]
+    r = c.post("/api/draft/publish"); assert r.status_code == 200, r.get_json()
+
+def test_an_unexpected_publish_error_is_said():
+    _clash_draft(); _settle_clash(); real = A.draft.publish
+    def boom(): raise RuntimeError("disk full")
+    A.draft.publish = boom
+    try: r = c.post("/api/draft/publish")
+    finally: A.draft.publish = real
+    assert r.status_code == 500 and r.get_json() == {"error": "Could not publish the timetable: disk full"}, (r.status_code, r.get_data()[:200])
+
+def test_an_unexpected_key_error_on_publish_is_not_no_setup():
+    _clash_draft(); _settle_clash(); real = A.draft.publish
+    def boom(): raise KeyError("x")
+    A.draft.publish = boom
+    try: r = c.post("/api/draft/publish")
+    finally: A.draft.publish = real
+    assert r.status_code == 500 and r.get_json() == {"error": "Could not publish the timetable: 'x'"}, (r.status_code, r.get_json())
+
+def test_blank_named_rows_are_left_out_of_the_published_timetable():
+    _clash_draft(); _settle_clash()
+    v = c.get("/api/setup").get_json()["v"]; ops = []
+    for lst, key in (("venues", "room"), ("classes", "class"), ("teachers", "name")):
+        for _ in range(2): ops.append(["add", lst, {"_id": f"blank{lst}{_}", key: ""}, ""])
+    r = c.post("/api/setup/changes", json={"client": "t", "since": v, "ops": ops}); assert r.status_code == 200, r.get_json()
+    ids = {lst: [x["_id"] for x in c.get("/api/setup").get_json()["spec"][lst] if not x.get({"venues": "room", "classes": "class", "teachers": "name"}[lst])] for lst in ("venues", "classes", "teachers")}
+    assert all(len(i) >= 2 for i in ids.values()), ids
+    try:
+        r = c.post("/api/draft/publish"); assert r.status_code == 200, r.get_json()
+        m = (store.published() or {}).get("model") or {}
+        assert m.get("rooms") and m.get("classes") and m.get("teachers"), list(m)
+        assert not [x for k in ("rooms", "classes", "teachers") for x in m[k] if not str(x["name"]).strip()], "a blank name was published"
+    finally:
+        v = c.get("/api/setup").get_json()["v"]
+        c.post("/api/setup/changes", json={"client": "t", "since": v, "ops": [["del", lst, i] for lst, l in ids.items() for i in l]})
 
 def test_leave_it_is_gone():
     import draft

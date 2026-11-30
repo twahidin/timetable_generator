@@ -575,6 +575,20 @@ def test_download_a_version():
     m = model_from_files(None, p, spec=spec); assert m["lessons"] and len(m["lessons"]) == len(draft.model_now()[0]["lessons"])
     wipe_versions()
 
+def test_a_version_is_not_downloaded_while_a_name_is_used_twice():
+    save_draft(ROWS); wipe_versions(); one_fix()
+    v = c.post("/api/draft/versions", json=dict(name="Twice")).get_json()
+    spec = c.get("/api/setup").get_json()["spec"]; a, b = spec["venues"][0], spec["venues"][1]; old = a["room"]
+    def rename(room):
+        s = c.get("/api/setup").get_json()["v"]
+        r = c.post("/api/setup/changes", json={"client": "t", "since": s, "ops": [["set", "venues", a["_id"], "room", room]]}); assert r.status_code == 200, r.get_json()
+    rename(b["room"])
+    try:
+        r = c.get(f"/api/draft/versions/{v['id']}/download"); w = c.get("/api/draft/download")
+        assert r.status_code == 409 and r.get_json() == w.get_json() and " is on 2 rows of step 1" in r.get_json()["error"], (r.status_code, r.get_json())
+    finally: rename(old)
+    wipe_versions()
+
 def test_a_version_with_an_unplaced_lesson_is_not_downloaded():
     save_draft(ROWS); wipe_versions()
     j = c.post("/api/draft/fix", json=dict(kind="lift", id=PLAIN_ID)).get_json(); assert j["unplaced"] == 1, j

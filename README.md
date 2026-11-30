@@ -210,7 +210,7 @@ is not on step 3, and a named subject the class has only in groups.
    `python -m ttgen check` prints the same list, critical first, and ends with an error while something critical stays).
 3. **Download** (step 7): the configuration workbook and the timetable skill. Use the skill zip when the agent can run
    code: its scripts make a timetable file this app publishes as it is. `SKILL.md` alone is for an agent that cannot.
-   `SKILL.md` carries a version line (`Skill version: 2026-11.12`) and the workbook's README sheet names the version it
+   `SKILL.md` carries a version line (`Skill version: 2026-11.13`) and the workbook's README sheet names the version it
    was made for. When the setup has second choices (step 6), step 7 counts them and asks **If the first choices do not
    fit:** **Fall back only when needed** (the default) or **Make one timetable for each**; the workbook carries the pick
    on its Choices sheet. Every downloaded workbook also carries a **Configuration id** row on Settings (`v14`, or `v14+`
@@ -258,7 +258,8 @@ is not on step 3, and a named subject the class has only in groups.
    5** changes the setup to match the timetable, and a rule in words that reads **Check again** has a **Still met**
    button for when you have looked (**Reopen** takes it back). The summary line reads critical, other warnings open (the two add up to the Warnings tab's number) and
    settled on step 5. A **critical mistake** is a lesson with no teacher, a teacher in two places, a class clash, a room
-   used by more lessons than it takes, or a lesson in a break or outside the day; each shows its kind in words before
+   used by more lessons than it takes, a lesson in a break or outside the day, or a room, class or teacher name used on two
+   rows of step 1, 2 or 4; each shows its kind in words before
    its sentence, and every one is listed. Everything else is a warning and never stops publishing. Two bands, or two
    groups, of one class at the same time are not a clash. A click on the board opens no pop-out. A lesson clicked (or right-clicked) puts everything about it on one tab,
    **Lesson**; an empty period does the same on a tab named **Empty period**. The tab stays about the last thing pointed at, so its
@@ -400,7 +401,8 @@ is not on step 3, and a named subject the class has only in groups.
    made as one batch, so one **Undo** takes the whole re-fit back. A list for a draft that has changed since is refused, with **Run Re-fit again**. A teacher renamed on step 4 needs no Re-fit: the draft is read with the new name.
 6. **Publish** (step 9): it shows the timetable as it will be published, read-only: the critical mistakes (each with
    **Show on step 8**, which opens step 8 with the warning marked in the panel's Warnings tab and its lesson selected on
-   the board, or a lesson that is not placed selected in the Not placed tab), every other
+   the board, or a lesson that is not placed selected in the Not placed tab; a name used on two rows has **Go to step 1**,
+   **2** or **4** instead, and has to be mended there), every other
    open warning, and the changes made in the app. While a lesson waits in Not placed, the printouts and the draft's
    download are replaced by how many are waiting. **Publish
    this timetable** is off while a critical mistake remains, with the reason above it, and the server refuses as well

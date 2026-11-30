@@ -4,7 +4,7 @@ Class periods against the lesson periods of the day, lessons against the stretch
 teachers' time, floating recess, and the rule rows the solver cannot use. Students are not checked here."""
 import collections, re
 from .reader import derive
-from .spec import structure_vs_rules, venue_problems
+from .spec import names_twice, structure_vs_rules, venue_problems
 from .solver import under, weight, room_families
 
 WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
@@ -151,6 +151,7 @@ def findings(spec, P=None):
     for p in probs:
         if not p.startswith("Venue row "): add(_input_level(p), "lessons", p)   # a combined venue's problem: from venue_problems, below
     for _, t, hard in venue_problems(spec): add(CRITICAL if hard else WARNING, "venues", t)
+    for x in names_twice(spec): add(CRITICAL, x["list"], x["text"])
     for t in _band_teacher_clashes(spec): add(CRITICAL, "lessons", t)
     A = {lv: sum(row.count("A") for row in rows) for lv, rows in P.grid.items()} if P.spec["school"].get("after_school", True) else {}
     for x in _class_fit(P):
