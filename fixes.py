@@ -420,6 +420,43 @@ class Busy:
                     return f"That is not lesson time for {c or x['level'] or what(x)}."
         return None
 
+STAYS = ", and its own change in this list is refused."   # how room_said ends for a row that stays because its own change is refused
+
+def room_said(b, room, d, p, n, ignore=(), moved=(), stays=()):
+    """what is in the way of a lesson put in room in periods p .. p+n-1 of day d, as b (a Busy) has it, the lessons with ids in ignore set aside
+    -> (said, then), or None when no other lesson is in the way. said names the first lesson in the way, walking the room's single rooms over the
+    periods: a row in the room (in a single room that takes more than one lesson at once only when it is full, and then it says so) before a row
+    whose wet-weather room it is; through a combined venue when that is how the two meet; a second sentence counts the other lessons in the way.
+    then: what happens if the lesson goes there anyway. moved, stays: (lesson id, group) keys of rows put in their room by a change made in this
+    judging (the Rooms list), and of rows that stay because their own change in it is refused; moved wins. Only room-in-use sentences: the
+    judge's own sentence (why) is never changed"""
+    ignore, Q, cap = set(ignore), range(p, p + n), b.m["room_cap"]; singles = b.rooms(room)
+    full = [(s, got) for s in singles for q in Q for got in [[y for y in b.at.get(("r", s, d, q), ()) if y["id"] not in ignore]] if got and len(got) >= cap.get(s, 1)]
+    wet = [(s, y) for s in singles for q in Q for y in b.at.get(("h", s, d, q), ()) if y["id"] not in ignore]
+    ids = list(dict.fromkeys([y["id"] for _, got in full for y in got] + [y["id"] for _, y in wet]))
+    if not ids: return None
+    def meets(s, V, verb, which):   # the chosen room and the holder's venue V meet on the single room s
+        if V == room: return f"{room} {verb}"
+        if room == s: return f"{room} is part of {V}, {which}"   # a single room of the combined venue V
+        if V == s: return f"{room} takes in {s}, {which}"         # the chosen room is a combined venue taking in s
+        return f"{room} and {V} share {s}, and {V} {verb}"        # two combined venues sharing s
+    if full and cap.get(full[0][0], 1) > 1:   # a room for k, full then
+        s, got = full[0]; named = {y["id"] for y in got}; k = len(got)
+        said = (f"{room} already" if s == room else f"{room} takes in {s}, which already") + f" holds {k} lessons then, the most it takes at once."
+        then = f"If it goes here anyway, {s} holds one more than it takes then."
+    elif full:   # a lesson in the room
+        s, got = full[0]; y = got[0]; named = {y["id"]}; w = what(y); rk = (y["id"], y["group"])
+        said = meets(s, y["room"], f"holds {w}", f"which holds {w}") + " then" \
+            + (", moved there by a change waiting in this list." if rk in moved else STAYS if rk in stays else ".")
+        then = "If it goes here anyway, it is saved now and that waiting change cannot go there." if rk in moved else f"If it goes here anyway, both are in {room} then."
+    else:   # a lesson whose wet-weather room it is
+        s, y = wet[0]; named = {y["id"]}; w = what(y)
+        V = next((h for h in _split_list(y.get("rain")) if h != "TBC" and s in b.rooms(h)), s)
+        said = meets(s, V, f"is the wet-weather room of {w}", f"the wet-weather room of {w}") + " then" + ("" if _no_room(y["room"]) else f" (on a dry day it is in {y['room']})") + "."
+        then = f"If it goes here anyway, on a wet day both are in {room}."
+    more = sum(i not in named for i in ids)
+    return said + (" 1 more lesson uses it then." if more == 1 else f" {more} more lessons use it then." if more else ""), then
+
 def _near(b, rows):
     """the ids of the lessons sharing a teacher, a class, the subject, the subject's department or the group code with any of rows"""
     out = {x["id"] for x in rows}
@@ -757,10 +794,11 @@ def choices(m, spec, days, lesson_id, group=None, pool=()):
     free ones first, each by rank (0 step 5's teachers of the key, 1 on a lesson of the subject or its card, 2 of the subject's department,
     3 anyone) then the setup's order; free: on no row but the key's own on the timetable in any period of any of its lessons (a teacher on another group of the same
     lesson is not free); doing: the first
-    lesson they are on then, '{what} on {day} period {p}', else ''. rooms: every venue once, dict(room, kind, right, free, holding): right
+    lesson they are on then, '{what} on {day} period {p}', else ''. rooms: every venue once, dict(room, kind, right, free, holding, said): right
     is the kind step 5 asks for or a home room of the row's classes; free: a room fix putting this row there would not be refused for the room
     (Busy._why, this lesson set aside; always free for a lesson in the pool); holding: what of the first lesson in it (or having it as a rain
-    room) then, else the judgement's own sentence, '' when free. Ordered free and right, free, then the rest, each in the setup's order"""
+    room) then, else the judgement's own sentence, '' when free; said: room_said's sentence of what is in the way (this lesson set aside), else
+    the judgement's own sentence, '' when free. Ordered free and right, free, then the rest, each in the setup's order"""
     mine = [x for x in pool if x["id"] == lesson_id]; rows = mine or [x for x in m["lessons"] if x["id"] == lesson_id]
     if not rows: raise ValueError("There is no lesson with that id on the timetable.")
     row = rows[0] if group is None else next((x for x in rows if x["group"] == group), None)
@@ -783,12 +821,13 @@ def choices(m, spec, days, lesson_id, group=None, pool=()):
     teachers.sort(key=lambda t: (not t["free"], t["rank"]))   # stable: the setup's order within
     kind = _room_kind(m, spec, row); homes = {str(m["class_ix"].get(c, {}).get("home") or "") for c in row["classes"]} - {""}; rooms = []
     for v in {str(v["room"]): v for v in spec.get("venues") or [] if isinstance(v, dict) and v.get("room")}.values():
-        room, vk = str(v["room"]), v.get("kind") or "classroom"; free, holding = True, ""
+        room, vk = str(v["room"]), v.get("kind") or "classroom"; free, holding, said = True, "", ""
         if not mine:   # free: a room fix putting this row in the room would not be refused for the room (this lesson set aside)
             why = b._why([dict(row, teachers=[], classes=[], group=ENTIRE, rain="", room=room)], row["d"], row["p"], row["n"], {lesson_id})[0]
             if why:
                 held = [y for q in _span(row) for k in ("r", "h") for s in b.rooms(room) for y in b.at.get((k, s, row["d"], q), ()) if y["id"] != lesson_id]
                 free, holding = False, what(held[0]) if held else why
-        rooms.append(dict(room=room, kind=vk, right=bool(kind and vk == kind) or room in homes, free=free, holding=holding))
+                said = (room_said(b, room, row["d"], row["p"], row["n"], ignore={lesson_id}) or (why,))[0]
+        rooms.append(dict(room=room, kind=vk, right=bool(kind and vk == kind) or room in homes, free=free, holding=holding, said=said))
     rooms.sort(key=lambda r: 0 if r["free"] and r["right"] else 1 if r["free"] else 2)
     return dict(id=lesson_id, group=row["group"], key=verify._kstr(k), what=what(row), n_lessons=n_lessons, teachers=teachers, rooms=rooms)

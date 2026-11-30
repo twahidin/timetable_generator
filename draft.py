@@ -2,7 +2,7 @@
 setup as it is now (ttgen.verify), each difference is decided on (change step 5, or still open), and the
 draft is published when the committee is ready. Files and decisions live in DATA_DIR/draft."""
 import collections, copy, hashlib, json, os, re, secrets, shutil, sys, threading, uuid
-from ttgen.export import ENTIRE, PALETTE, model_from_files, staff_cells
+from ttgen.export import ENTIRE, PALETTE, _split_list, model_from_files, staff_cells
 from ttgen.database import write_db
 from ttgen.spec import typed_rules
 from ttgen import choices, verify
@@ -476,7 +476,8 @@ def board():
     def card(i, rows):
         a = rows[0]; band = fixes.band(rows, short)
         return dict(id=i, d=a["d"], p=a["p"], n=a["n"], classes=list(dict.fromkeys(c for x in rows for c in x["classes"])), band=band, what=fixes.what(a),
-                    rows=[dict(group=x["group"], subject=x["subject"], teachers=list(x["teachers"]), tshorts=[tshort[t] for t in x["teachers"]], room=x["room"], key=verify._kstr(fixes._row_key(x))) for x in rows])
+                    rows=[dict(group=x["group"], subject=x["subject"], teachers=list(x["teachers"]), tshorts=[tshort[t] for t in x["teachers"]], room=x["room"], key=verify._kstr(fixes._row_key(x)),
+                               rain=[h for h in _split_list(x.get("rain")) if h != "TBC"]) for x in rows])   # rain: the row's wet-weather rooms (TBC, none kept for it, left out)
     cards = []
     for i in sorted(by_id):
         rows = by_id[i]; a = rows[0]
@@ -612,8 +613,10 @@ def _rooms_judge(m, spec, days, pool, fl):
     are made; then the held ones are judged again in the order sent on the timetable it left (held rows in their own rooms), each one made put in, and the pass is
     repeated until it makes nothing. The rest are refused with the final pass's sentence, true of the timetable the Save leaves. A change whose row has its room
     by then (a row changed twice) is left out too. After ROOMS_ROUNDS rounds that refuse (a last resort), every change is held, so the last passes judge them one
-    by one from the draft as it is. "na" refuses the whole request: ValueError(sentence).
-    -> (made: in the order put in, refused: [dict(i, why)], same, lessons, pool, mf: the fixes made, texts)"""
+    by one from the draft as it is. "na" refuses the whole request: ValueError(sentence). Each refused one also says what is in the way on that timetable
+    (fixes.room_said: changes made put in, held rows in their own rooms) when its sentence is that its room is in use: said and then; else said is why
+    and then is "". why is never changed (a forced fix is checked against it).
+    -> (made: in the order put in, refused: [dict(i, why, said, then)], same, lessons, pool, mf: the fixes made, texts)"""
     key = lambda f: (f["id"], f["group"]); depts = lambda memo: {k: v for k, v in memo.items() if k[0] == "depts"}
     def rows_of(lessons, pl):   # (id, group) -> the first such row, on the timetable or waiting (as apply_one finds it)
         got = {}
@@ -678,14 +681,20 @@ def _rooms_judge(m, spec, days, pool, fl):
             j = judged(i)
             if j["state"] == "no": why[i] = j["why"]
             else: put(i); held.discard(i); more = True
-    return st["made"], [dict(i=i, why=why[i]) for i in sorted(held)], sorted(same), st["lessons"], st["pool"], st["mf"], st["texts"]
+    moved, stays = {key(fl[j]) for j in st["made"]}, {key(fl[j]) for j in held}
+    def told(i):   # dict(i, why, said, then): what is in the way on the timetable the Save leaves, for a room in use; else the sentence itself
+        f = fl[i]; x = st["rows"][key(f)]
+        got = fixes.room_said(st["ctx"]["busy"], f["room"], x["d"], x["p"], x["n"], ignore={f["id"]}, moved=moved, stays=stays - {key(f)}) if why[i] == f"{f['room']} is in use then." else None
+        said, then = got or (why[i], ""); return dict(i=i, why=why[i], said=said, then=then)
+    return st["made"], [told(i) for i in sorted(held)], sorted(same), st["lessons"], st["pool"], st["mf"], st["texts"]
 
 def rooms(changes, stamp=None, save=False):
     """many room changes at once (the Rooms list), each for one row (a lesson id and a group of it, on the timetable or waiting in Not placed), judged together
     (_rooms_judge: so two lessons at one time can trade rooms). changes: [dict(id, group, room)]. A change to the room the row has is left out (same); one judged "no" is refused with the judge's
     sentence (refused); one judged "ok" or "prefer" is made. "na" (a room not on step 1, a lesson that cannot take it) refuses the whole request with ValueError(sentence), as does a list
     that is empty, longer than ROOMS_MAX, a lesson or group that is not there, or a stamp that is not the draft's now. Never forced. save: the made ones are written as one batch
-    (one undo takes them back), none when none was made; without save nothing is written. -> dict(made, refused: [dict(i, why)], same: indexes into changes), with info() added when save"""
+    (one undo takes them back), none when none was made; without save nothing is written. -> dict(made, refused: [dict(i, why, said, then)], same: indexes into changes), with info()
+    added when save. said and then (see _rooms_judge) say what is in the way and what happens if it goes there anyway; why stays the judge's sentence"""
     with _lock:
         m, rec, fx = _now(); _moved(stamp, rec); spec, days, pool = m["checked_setup"], m["days"], fx["pool"]
         if not isinstance(changes, list) or not changes: raise ValueError(NOTHING_TO_CHANGE)

@@ -333,7 +333,7 @@ def test_a_new_round_only_when_a_held_row_holds_a_room():
         fresh(); r = draft.rooms([ch(5, R2), ch(6, R2)])   # lesson 6, refused, has no room: a second round would judge lesson 5 as the first did
         assert r["made"] == [0] and [x["i"] for x in r["refused"]] == [1] and len(built) == 1, (r, len(built))
         built.clear(); r = draft.rooms(swap_and_held()); k = len(built)   # lesson 3, refused, is back in R3 for round 2
-        assert r["made"] == [0, 1] and r["refused"] == [dict(i=2, why=alone(3, R2)["why"])] and r["refused"][0]["why"].startswith(R2) and k == 2, (r, k)
+        assert r["made"] == [0, 1] and r["refused"] == [dict(i=2, why=alone(3, R2)["why"], said=f"{R2} holds {W(4)} then.", then=BOTH.format(R2))] and r["refused"][0]["why"].startswith(R2) and k == 2, (r, k)
     finally:
         fixes_mod._ctx = ctx
 
@@ -416,8 +416,9 @@ def test_two_rows_of_one_group_in_one_lesson():
     assert [x["room"] for x in lessons() if x["id"] == 3] == [R3, R4]
     j = alone(3, R4, "G1"); assert j["state"] == "no" and j["why"].startswith(R4), j
     n = len(stored())
-    r = draft.rooms([ch(3, R4, "G1")]); assert r == dict(made=[], refused=[dict(i=0, why=j["why"])], same=[]), r
-    r = draft.rooms([ch(3, R4, "G1")], save=True); assert r["made"] == [] and r["refused"] == [dict(i=0, why=j["why"])] and len(stored()) == n, r
+    no = dict(i=0, why=j["why"], said=j["why"], then="")   # only the lesson's own row is in R4: no other lesson to name
+    r = draft.rooms([ch(3, R4, "G1")]); assert r == dict(made=[], refused=[no], same=[]), r
+    r = draft.rooms([ch(3, R4, "G1")], save=True); assert r["made"] == [] and r["refused"] == [no] and len(stored()) == n, r
     assert [x["room"] for x in lessons() if x["id"] == 3] == [R3, R4] and doubled() == [], doubled()
 
 def test_three_hundred_changes_are_judged_quickly():
@@ -486,6 +487,103 @@ def test_a_swap_with_a_combined_venue():
             assert why == {0: f"{X} is in use then.", 1: f"{PAIR} is in use then."} and why == {0: alone(1, X)["why"], 1: alone(2, PAIR)["why"]}, why
         assert [room_of(i) for i in (1, 2, 3)] == [S1, X, S2]
     with_pair(f)
+
+# ------------------------------------------------------------------------------------------------ what is in the way: said and then
+def W(i, g=None):
+    """fixes.what of lesson i's row (of group g) on the saved draft"""
+    return fixes_mod.what(next(x for x in lessons() if x["id"] == i and (g is None or x["group"] == g)))
+
+INUSE = "{} is in use then."
+BOTH = "If it goes here anyway, both are in {} then."
+WET = "If it goes here anyway, on a wet day both are in {}."
+STAYS = ", and its own change in this list is refused."
+
+def test_said_names_a_lesson_in_the_room():
+    fresh([lesson(1, THREE[0], R1, teachers=[TEACHERS[0]]), lesson(2, THREE[1], R0, subject=SUBJ2, teachers=[TEACHERS[1]])])
+    r = draft.rooms([ch(2, R1)])
+    assert r == dict(made=[], refused=[dict(i=0, why=INUSE.format(R1), said=f"{R1} holds {W(1)} then.", then=BOTH.format(R1))], same=[]), r
+    assert r["refused"][0]["why"] == alone(2, R1)["why"]   # why is still the judge's sentence, which a forced fix is checked against
+
+def test_said_names_a_wet_weather_room():
+    for dry, bracket in ((R0, f" (on a dry day it is in {R0})"), ("", "")):   # with no room of its own the bracket is left out
+        fresh([dict(lesson(1, THREE[0], dry, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]])])
+        r = draft.rooms([ch(2, R1)])
+        assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} is the wet-weather room of {W(1)} then{bracket}.", then=WET.format(R1))], (dry, r)
+
+def test_said_names_a_waiting_change():
+    fresh(); r = draft.rooms([ch(5, R2), ch(6, R2)])
+    assert r["made"] == [0] and r["refused"] == [dict(i=1, why=INUSE.format(R2), said=f"{R2} holds {W(5)} then, moved there by a change waiting in this list.",
+                                                      then="If it goes here anyway, it is saved now and that waiting change cannot go there.")], r
+
+def test_said_names_a_row_whose_own_change_is_refused():
+    """the set-up of test_a_swap_whose_one_side_a_rule_refuses: each side stays in its room because the other's change is refused; then lesson 2 sent to
+    R3, which the rule refuses while it is free: that side says the rule, and lesson 1 still cannot have R1, where lesson 2 stays"""
+    rows = [lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), lesson(2, THREE[1], R1, subject=SUBJ2, teachers=[TEACHERS[1]])]
+    def swap():
+        r = draft.rooms([ch(1, R1), ch(2, R0)])
+        assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} holds {W(2)} then{STAYS}", then=BOTH.format(R1)),
+                                dict(i=1, why=INUSE.format(R0), said=f"{R0} holds {W(1)} then{STAYS}", then=BOTH.format(R0))], r
+    with_rules([at_l1(scope="Room", target=R0, rule="Not available")], rows, swap)
+    def rule_side():
+        rule = alone(2, R3)["why"]; assert rule.startswith(f"Rule Room · {R3} · Not available"), rule
+        r = draft.rooms([ch(1, R1), ch(2, R3)])
+        assert r["made"] == [] and r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} holds {W(2)} then{STAYS}", then=BOTH.format(R1)),
+                                                    dict(i=1, why=rule, said=rule, then="")], r
+    with_rules([at_l1(scope="Room", target=R3, rule="Not available")], rows, rule_side)
+
+def test_said_counts_more_lessons():
+    """lesson 1, a double, sent to R1: lesson 2 is in R1 at L1 and lesson 3 at L1 + 1, and lesson 4 has it as its wet-weather room at L1"""
+    two = [lesson(1, THREE[0], R0, n=2, teachers=[TEACHERS[0]]), lesson(2, THREE[1], R1, subject=SUBJ2, teachers=[TEACHERS[1]]),
+           lesson(3, THREE[1], R1, p=L1 + 1, subject=SUBJ2, teachers=[TEACHERS[1]])]
+    fresh(two); r = draft.rooms([ch(1, R1)])
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} holds {W(2)} then. 1 more lesson uses it then.", then=BOTH.format(R1))], r
+    fresh(two + [dict(lesson(4, THREE[2], R2, teachers=[TEACHERS[2]]), rain=R1)]); r = draft.rooms([ch(1, R1)])
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} holds {W(2)} then. 2 more lessons use it then.", then=BOTH.format(R1))], r
+    fresh([lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), dict(lesson(4, THREE[2], R2, teachers=[TEACHERS[2]]), rain=R1),
+           dict(lesson(5, THREE[1], "", subject=SUBJ2, teachers=[TEACHERS[1]]), rain=R1)]); r = draft.rooms([ch(1, R1)])   # wet-weather only: the first is named
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R1), said=f"{R1} is the wet-weather room of {W(4)} then (on a dry day it is in {R2}). 1 more lesson uses it then.", then=WET.format(R1))], r
+
+def test_said_for_a_rule_is_the_rule():
+    one = [dict(id=1, day=DAYS[0], p=L1, n=1, level=LEVEL, classes=[CLASSES[0]], subject=SUBJ, teachers=[TEACHERS[0]], room=R2)]
+    venues = dict(scope="School", target="Whole school", subject=SUBJ, rule="Only in venues", venues=f"{R2}, {R3}")
+    def f():
+        r = draft.rooms([ch(1, R1)]); x = r["refused"][0]
+        assert len(r["refused"]) == 1 and "Only in venues" in x["why"] and x == dict(i=0, why=x["why"], said=x["why"], then=""), r
+    with_rules([at_l1(**venues)], one, f)
+
+def test_said_for_a_room_of_two():
+    F = "Field"
+    fresh([lesson(1, THREE[0], F, teachers=[TEACHERS[0]]), lesson(2, THREE[1], F, subject=SUBJ2, teachers=[TEACHERS[1]]), lesson(3, THREE[2], R0, teachers=[TEACHERS[2]])])
+    assert draft._now()[0]["room_cap"].get(F) == 2
+    r = draft.rooms([ch(3, F)])
+    assert r["refused"] == [dict(i=0, why=INUSE.format(F), said=f"{F} already holds 2 lessons then, the most it takes at once.",
+                                 then=f"If it goes here anyway, {F} holds one more than it takes then.")], r
+
+def test_said_through_a_combined_venue():
+    def f(lesson):
+        X = next(v["room"] for v in SPEC["venues"] if v["room"] not in (PAIR, S1, S2) and not v.get("made_of"))
+        def said(rows, room, s, t):   # lesson 2 sent to room; s: the sentence with {w} for what() of lesson 1
+            fresh(rows); r = draft.rooms([ch(2, room)]); s = s.format(w=W(1))
+            assert r["refused"] == [dict(i=0, why=INUSE.format(room), said=s, then=t)], (r, s)
+        said([lesson(1, 0, PAIR), lesson(2, 1)], S1, f"{S1} is part of {PAIR}, which holds {{w}} then.", BOTH.format(S1))
+        said([lesson(1, 0, S1), lesson(2, 1)], PAIR, f"{PAIR} takes in {S1}, which holds {{w}} then.", BOTH.format(PAIR))
+        dry = f" (on a dry day it is in {X})"
+        said([dict(lesson(1, 0, X), rain=PAIR), lesson(2, 1)], S1, f"{S1} is part of {PAIR}, the wet-weather room of {{w}} then{dry}.", WET.format(S1))
+        said([dict(lesson(1, 0, X), rain=S1), lesson(2, 1)], PAIR, f"{PAIR} takes in {S1}, the wet-weather room of {{w}} then{dry}.", WET.format(PAIR))
+        said([dict(lesson(1, 0, X), rain=PAIR), lesson(2, 1)], PAIR, f"{PAIR} is the wet-weather room of {{w}} then{dry}.", WET.format(PAIR))
+        # two combined venues sharing a room: step 1 refuses that (a room can be in one only), so the sentence is read on an index built with a second one
+        OTHER = "Made Up Pair"; fresh([lesson(1, 0, X), lesson(2, 1)]); m = draft._now()[0]; x = next(y for y in m["lessons"] if y["id"] == 1)
+        parts = dict(m["room_parts"], **{OTHER: [S2, X]})
+        for row, s, t in ((dict(x, room=OTHER), f"{PAIR} and {OTHER} share {S2}, and {OTHER} holds {W(1)} then.", BOTH.format(PAIR)),
+                          (dict(x, rain=OTHER), f"{PAIR} and {OTHER} share {S2}, and {OTHER} is the wet-weather room of {W(1)} then (on a dry day it is in {X}).", WET.format(PAIR))):
+            b = fixes_mod.Busy(dict(m, room_parts=parts, lessons=[row if y is x else y for y in m["lessons"]]))
+            assert fixes_mod.room_said(b, PAIR, x["d"], x["p"], 1, ignore={2}) == (s, t), (fixes_mod.room_said(b, PAIR, x["d"], x["p"], 1, ignore={2}), s)
+    with_pair(f)
+
+def test_room_said_finds_nothing_but_the_lesson_itself():
+    fresh([lesson(1, THREE[0], R1, teachers=[TEACHERS[0]])]); m = draft._now()[0]; x = m["lessons"][0]; b = fixes_mod.Busy(m)
+    assert fixes_mod.room_said(b, R1, x["d"], x["p"], 1, ignore={1}) is None and fixes_mod.room_said(b, R2, x["d"], x["p"], 1) is None
+    assert fixes_mod.room_said(b, R1, x["d"], x["p"], 1) == (f"{R1} holds {W(1)} then.", BOTH.format(R1))
 
 for name, f in list(globals().items()):
     if name.startswith("test_"): ran(f)
