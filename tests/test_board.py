@@ -426,9 +426,10 @@ def test_lesson_lists_free_rooms_of_the_right_kind_first():
     rows = TR + [dict(id=9, day=DAYS[0], p=L1, n=1, level=LEVEL, classes=["1D"], subject=SUBJ2, teachers=[FREE], room=HALL)]
     save_draft(rows); j = draft.lesson(PLAIN_ID); R = by_name(j, "rooms", "room")
     venues = [str(v["room"]) for v in SPEC["venues"]]; assert sorted(R) == sorted(venues) and len(j["rooms"]) == len(venues)
-    assert R[ROOMS[0]] == dict(room=ROOMS[0], kind="classroom", right=True, free=True, holding="")   # its own room: this lesson does not count
-    assert R[ROOMS[1]] == dict(room=ROOMS[1], kind="classroom", right=True, free=False, holding=W5), R[ROOMS[1]]
+    assert R[ROOMS[0]] == dict(room=ROOMS[0], kind="classroom", right=True, free=True, holding="", said="")   # its own room: this lesson does not count
+    assert R[ROOMS[1]] == dict(room=ROOMS[1], kind="classroom", right=True, free=False, holding=W5, said=f"{ROOMS[1]} holds {W5} then."), R[ROOMS[1]]
     assert R[HALL]["free"] is False and R[HALL]["right"] is False and R[HALL]["kind"] == "pe venue" and R[HALL]["holding"] == W8
+    assert R[HALL]["said"] == f"{HALL} already holds 2 lessons then ({W8} and {SUBJ2} for 1D), the most it takes at once.", R[HALL]   # a room of two, full: what is in it named
     assert R["Field"]["free"] and not R["Field"]["right"] and R["Science Room 1"]["kind"] == "science room"
     rows[-1] = dict(rows[-1], room=""); save_draft(rows); R = by_name(draft.lesson(PLAIN_ID), "rooms", "room"); assert R[HALL]["free"] and R[HALL]["holding"] == ""   # one lesson in a room of two
     order = [(0 if r["free"] and r["right"] else 1 if r["free"] else 2, venues.index(r["room"])) for r in draft.lesson(PLAIN_ID)["rooms"]]; assert order == sorted(order), order
@@ -557,16 +558,47 @@ def test_a_room_is_free_when_a_room_fix_would_not_be_refused():
     band = [dict(id=11, day=DAYS[0], p=L1, n=1, classes=[C3], subject=SUBJ2, group="G1", teachers=[ZACH], room=HALL, **BAND),
             dict(id=11, day=DAYS[0], p=L1, n=1, classes=["1D"], subject=SUBJ, group="G2", teachers=[FREE], room=HALL, **BAND)]
     save_draft([x for x in TR if x["id"] != 8] + band); R = by_name(draft.lesson(PLAIN_ID), "rooms", "room")
-    assert R[HALL] == dict(room=HALL, kind="pe venue", right=False, free=False, holding="group G1"), R[HALL]   # one lesson, two rows: the Hall is full
+    assert R[HALL] == dict(room=HALL, kind="pe venue", right=False, free=False, holding="group G1", said=f"{HALL} already holds 2 lessons then (group G1 and group G2), the most it takes at once."), R[HALL]   # one lesson, two rows: the Hall is full
     raises(ValueError, lambda: draft.fix(dict(kind="room", id=1, group=ENTIRE, room=HALL)), f"{HALL} is in use then.")
     rain = dict(id=12, day=DAYS[0], p=L1, n=1, level=LEVEL, classes=[C3], subject=SUBJ2, teachers=[ZACH], room="1-03", rain="Science Room 2")
     save_draft(TR + [rain]); R = by_name(draft.lesson(PLAIN_ID), "rooms", "room")
-    assert R["Science Room 2"] == dict(room="Science Room 2", kind="science room", right=False, free=False, holding=W8), R["Science Room 2"]   # another lesson's rain room
+    assert R["Science Room 2"] == dict(room="Science Room 2", kind="science room", right=False, free=False, holding=W8,
+                                       said=f"Science Room 2 is the wet-weather room of {W8} then (on a dry day it is in 1-03)."), R["Science Room 2"]   # another lesson's rain room
     raises(ValueError, lambda: draft.fix(dict(kind="room", id=1, group=ENTIRE, room="Science Room 2")), "Science Room 2 is in use then.")
     assert R[ROOMS[0]]["free"] and R["Science Room 1"]["free"] and R["Field"]["free"]
     own = dict(rain, id=1, classes=[C1], subject=SUBJ, teachers=[TEACHERS[0]], room=ROOMS[0], rain="Science Room 2")   # its own rain room is no obstacle
-    save_draft([own] + [x for x in TR if x["id"] != 1]); R = by_name(draft.lesson(1), "rooms", "room"); assert R["Science Room 2"]["free"] and R["Science Room 2"]["holding"] == ""
-    save_draft(TR); assert all(r["free"] == (r["holding"] == "") for r in draft.lesson(PLAIN_ID)["rooms"])
+    save_draft([own] + [x for x in TR if x["id"] != 1]); R = by_name(draft.lesson(1), "rooms", "room"); assert R["Science Room 2"]["free"] and R["Science Room 2"]["holding"] == R["Science Room 2"]["said"] == ""
+    save_draft(TR); assert all(r["free"] == (r["holding"] == "") == (r["said"] == "") for r in draft.lesson(PLAIN_ID)["rooms"])
+
+def test_board_rows_carry_their_wet_weather_rooms():
+    """each card row's rain: its wet-weather rooms as a list, TBC (no room kept for that class) kept as it is, also for a lesson waiting in Not placed"""
+    rows = [dict(TR[0], rain="Science Room 2"), dict(TR[1], rain=""), dict(TR[2], rain="TBC"), dict(TR[4], rain="Science Room 1, TBC")]
+    save_draft(rows)
+    assert [card(i)["rows"][0]["rain"] for i in (1, 6, 5, 8)] == [["Science Room 2"], [], ["TBC"], ["Science Room 1", "TBC"]]
+    draft.fix(dict(kind="lift", id=1)); assert board()["unplaced"][0]["rows"][0]["rain"] == ["Science Room 2"]
+
+def test_lesson_lists_its_wet_weather_rooms():
+    """a row with wet-weather rooms: rain, its list (TBC kept), and rains, every venue once judged as the row's wet-weather room alone (the Rooms list's check:
+    a lesson in it then, the row's own room too, or another row's wet-weather use), dict(room, free, holding, said); its classes' home rooms first, then the
+    free ones, then those in use, each in the setup's order; a row with none: both empty"""
+    venues = [str(v["room"]) for v in SPEC["venues"]]; S2 = "Science Room 2"
+    save_draft([dict(TR[0], rain=S2)] + TR[1:]); home = str(draft._now()[0]["class_ix"][C1]["home"]); assert home == ROOMS[0]   # 1A's home room is its room
+    j = draft.lesson(PLAIN_ID); R = by_name(j, "rains", "room")
+    assert j["rain"] == [S2] and sorted(R) == sorted(venues) and len(j["rains"]) == len(venues)
+    assert R[S2] == dict(room=S2, free=True, holding="", said="")   # its own wet-weather room: no obstacle
+    assert R[ROOMS[1]] == dict(room=ROOMS[1], free=False, holding=W5, said=f"{ROOMS[1]} holds {W5} then."), R[ROOMS[1]]
+    assert R[HALL] == dict(room=HALL, free=False, holding=W8, said=f"{HALL} holds {W8} then."), R[HALL]   # a room for two takes no wet-weather use beside a lesson
+    assert R[ROOMS[0]] == dict(room=ROOMS[0], free=False, holding=f"{ROOMS[0]} is in use then.", said=f"{ROOMS[0]} is in use then."), R[ROOMS[0]]   # its own room: the sentence itself
+    order = [r["room"] for r in j["rains"]]; rest = order[1:]
+    assert order[0] == home and rest == [v for v in venues if v != home and R[v]["free"]] + [v for v in venues if v != home and not R[v]["free"]], order
+    for r in j["rains"]:   # as the Rooms list judges a wet-weather change to it alone, and says what is in the way
+        got = draft.rooms([dict(id=PLAIN_ID, group=ENTIRE, rain=[r["room"]])])
+        assert r["free"] == (not got["refused"]) and (r["free"] or got["refused"][0]["said"] == r["said"]), (r, got)
+    for i in (5, 6): assert (draft.lesson(i)["rain"], draft.lesson(i)["rains"]) == ([], []), i   # no wet-weather room
+    save_draft([dict(TR[0], rain="TBC")] + TR[1:]); j = draft.lesson(PLAIN_ID)
+    assert j["rain"] == ["TBC"] and [r["room"] for r in j["rains"]] == order and by_name(j, "rains", "room") == R   # TBC: no room kept for it, the choices the same
+    save_draft([dict(TR[0], rain=S2)] + TR[1:]); draft.fix(dict(kind="lift", id=PLAIN_ID)); j = draft.lesson(PLAIN_ID)   # a lesson not placed: no time to be in use
+    assert j["rain"] == [S2] and all(r["free"] and r["holding"] == r["said"] == "" for r in j["rains"]) and [r["room"] for r in j["rains"]] == [home] + [v for v in venues if v != home]
 
 def test_a_room_change_that_changes_nothing_is_not_stored():
     S = "That changes nothing."; save_draft(TR + [dict(id=13, day=DAYS[1], p=L1, n=1, level=LEVEL, classes=[C3], subject=SUBJ2, teachers=[ZACH])])

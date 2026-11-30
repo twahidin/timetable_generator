@@ -2,7 +2,7 @@
 setup as it is now (ttgen.verify), each difference is decided on (change step 5, or still open), and the
 draft is published when the committee is ready. Files and decisions live in DATA_DIR/draft."""
 import collections, copy, hashlib, json, os, re, secrets, shutil, sys, threading, uuid
-from ttgen.export import ENTIRE, PALETTE, model_from_files, staff_cells
+from ttgen.export import ENTIRE, PALETTE, _split_list, model_from_files, staff_cells
 from ttgen.database import write_db
 from ttgen.spec import typed_rules
 from ttgen import choices, verify
@@ -96,7 +96,7 @@ def summary():
 
 def model_now(rec=None):
     """(model, setup record, fx) of the draft with its fixes applied, checked against the setup record (default: as it is now).
-    fx = dict(texts, problems, touched, was, pool) from fixes.apply; pool is the rows of the lessons not placed, which the model also carries
+    fx = dict(texts, problems, touched, was, pool, rainable) from fixes.apply; pool is the rows of the lessons not placed, which the model also carries
     as m["pool"] for the helper and the typed request (they judge with it). m["draft_meta"] is the meta.json the model was built from. One model is kept,
     for the same upload, setup version and fixes; it is shared between requests, so nothing may change it."""
     rec = rec or store.setup_record(); spec = rec["spec"]
@@ -121,7 +121,7 @@ def _model_of(args, meta, rec=None):
     if not spec: raise LookupError("no setup")
     fx = {}; m = model_from_files(None, args[1], spec=spec, edit=fixes.editor(meta.get("fixes") or [], fx))   # no re-read of the setup workbook: the spec is given
     if meta.get("config_id"): m["setup"].setdefault("school", {})["config_id"] = meta["config_id"]
-    fx.setdefault("pool", []); m["pool"] = fx["pool"]; m["draft_meta"] = meta
+    fx.setdefault("pool", []); fx.setdefault("rainable", set()); m["pool"] = fx["pool"]; m["draft_meta"] = meta
     return m, rec, fx
 
 def _unique(ws):
@@ -364,8 +364,8 @@ def preview_page():
 # ------------------------------------------------------------------------------------------------ the grid and the fixes
 
 NOT_FOUND = "There is no class or teacher of that name on the timetable."
-FIELDS = dict(move=("id", "d", "p"), swap=("a", "b"), teacher=("key", "teachers"), trade=("a", "b", "x", "y"), room=("id", "group", "room"), add=("key", "d", "p", "n"), delete=("id",), lift=("id",), place=("id", "d", "p"))
-FORCED = ("move", "place", "add", "delete", "teacher", "room")   # the kinds a request from the board may force
+FIELDS = dict(move=("id", "d", "p"), swap=("a", "b"), teacher=("key", "teachers"), trade=("a", "b", "x", "y"), room=("id", "group", "room"), rain=("id", "group", "rain"), add=("key", "d", "p", "n"), delete=("id",), lift=("id",), place=("id", "d", "p"))
+FORCED = ("move", "place", "add", "delete", "teacher", "room", "rain")   # the kinds a request from the board may force
 PUSHED = ("move", "place", "add")             # the kinds a request from the board may push other lessons out for
 
 def _now(rec=None):
@@ -433,11 +433,12 @@ def _room_groups(m, pool):
     return [dict(kind=k, rooms=v) for k, v in groups.items()] + ([dict(kind=NOT_IN_SETUP, rooms=extra)] if extra else [])
 
 def lesson(lesson_id, group=None):
-    """who and which room could take one lesson row (on the timetable or in the pool), judged against the draft as it is now: fixes.choices"""
+    """who and which room could take one lesson row (on the timetable or in the pool), judged against the draft as it is now: fixes.choices (rainable: the rows
+    with wet-weather rooms in the uploaded timetable, from the replay that built the model)"""
     m, rec, fx = _now()
     try: lid = int(lesson_id)
     except (TypeError, ValueError): raise ValueError(NOT_FOUND_LESSON)
-    return fixes.choices(m, m["checked_setup"], m["days"], lid, group, fx["pool"])
+    return fixes.choices(m, m["checked_setup"], m["days"], lid, group, fx["pool"], had=fx.get("rainable") or ())
 
 def about(q, raw_subject, other=None):
     """a read-only look-up about one lesson or empty period of the draft as it is now (lookups.QUESTIONS), q one of them -> the answer of ask.py with the cleaned
@@ -456,7 +457,7 @@ def board():
     and class of it. Every card has marks (fixes.marks) and why (the reason Busy.clash gives for it at its own place, or ""); unplaced is the cards of the lessons
     in the pool (d and p None, was the place they left, marks ["notplaced"]), by first class then id; short is fixes.short for the whole school, each with the
     classes of its step 5 row"""
-    m, rec, fx = _now(); pool = fx["pool"]; NP, nd = m["NP"], len(m["days"]); in_setup = {str(c["class"]) for c in m["checked_setup"]["classes"]}
+    m, rec, fx = _now(); pool, had = fx["pool"], fx.get("rainable") or (); NP, nd = m["NP"], len(m["days"]); in_setup = {str(c["class"]) for c in m["checked_setup"]["classes"]}
     level_of = {c["name"]: c["level"] for c in m["classes"] if c["name"] in in_setup}   # the model also lists a class only a lesson names
     by_id, waiting = {}, {}
     for x in m["lessons"]: by_id.setdefault(x["id"], []).append(x)
@@ -476,7 +477,8 @@ def board():
     def card(i, rows):
         a = rows[0]; band = fixes.band(rows, short)
         return dict(id=i, d=a["d"], p=a["p"], n=a["n"], classes=list(dict.fromkeys(c for x in rows for c in x["classes"])), band=band, what=fixes.what(a),
-                    rows=[dict(group=x["group"], subject=x["subject"], teachers=list(x["teachers"]), tshorts=[tshort[t] for t in x["teachers"]], room=x["room"], key=verify._kstr(fixes._row_key(x))) for x in rows])
+                    rows=[dict(group=x["group"], subject=x["subject"], teachers=list(x["teachers"]), tshorts=[tshort[t] for t in x["teachers"]], room=x["room"], key=verify._kstr(fixes._row_key(x)),
+                               rain=_split_list(x.get("rain")), rainable=fixes.rainable(x, had)) for x in rows])   # rain: the row's wet-weather rooms, in class order (TBC, none kept for that class, kept); rainable: it has some, or had in the uploaded timetable (fixes.rainable)
     cards = []
     for i in sorted(by_id):
         rows = by_id[i]; a = rows[0]
@@ -514,8 +516,9 @@ def _length(n, m):
 
 def _whole(f, forcing=False):
     """a fix as the page posted it, cut to its kind's fields (the server adds at and text), or ValueError(sentence). forcing (the board's
-    request only): force (only when exactly True) is kept on a move, place, add, delete, teacher and room with why (the sentence the page showed for
-    the place, when it is text), push on a move, place and add, all on a room (a change of room for every lesson of the group, which is never forced: see _room_all)"""
+    request only): force (only when exactly True) is kept on a move, place, add, delete, teacher, room and rain with why (the sentence the page showed for
+    the place, when it is text), push on a move, place and add, all on a room (a change of room for every lesson of the group, which is never forced: see _room_all).
+    A rain's rain (the row's wet-weather rooms, in class order; [] for none) is a list of names: each is checked against step 1 when it is applied"""
     if not isinstance(f, dict) or f.get("kind") not in FIELDS: raise ValueError("This kind of fix is not known.")
     k = f["kind"]; out = dict(kind=k, **{x: f[x] for x in FIELDS[k] if x in f})
     if len(out) != len(FIELDS[k]) + 1: raise ValueError("The fix is not complete.")
@@ -523,6 +526,7 @@ def _whole(f, forcing=False):
     if k == "delete" and f.get("group") is not None: out["group"] = f["group"]
     if k == "teacher" and not (isinstance(out["teachers"], list) and all(isinstance(t, str) for t in out["teachers"])): raise ValueError("The fix is not complete.")
     if k == "trade" and not all(isinstance(out[v], str) for v in FIELDS[k]): raise ValueError("The fix is not complete.")
+    if k == "rain" and not (isinstance(out["rain"], list) and all(isinstance(h, str) and h.strip() for h in out["rain"])): raise ValueError("The fix is not complete.")
     if forcing:
         if k in FORCED and f.get("force") is True:
             out["force"] = True
@@ -548,7 +552,7 @@ def _pushed(m, spec, f, pool):
 
 def fix(move, stamp=None):
     """make one fix: judged against the draft as it is now. na is refused with its sentence; no is refused with its sentence too, unless the request
-    has force (a move, place, add, delete, teacher or room from the board; never a room for all the group's lessons) and why, the sentence the page showed for that place, is the judgement's sentence now
+    has force (a move, place, add, delete, teacher, room or rain from the board; never a room for all the group's lessons) and why, the sentence the page showed for that place, is the judgement's sentence now
     (a place that went wrong for another reason since is refused, with the reason as it now is); with push the lessons of the same classes in the
     way are worked out here, under the lock, and kept on the fix as out (none of push, force and why is kept). A lift needs no force. stamp (the draft's, as the page last read it): when it is not the draft's now, ValueError(MOVED) before anything is judged;
     it is compared with the stamp of the setup record the timetable was built on, so a setup saved meanwhile is never judged on under an older stamp. Returns info()."""
@@ -563,7 +567,7 @@ def fix(move, stamp=None):
             if out: f["out"] = out
         if f["kind"] == "room" and all_:
             return _room_all(m, spec, days, pool, f)   # never forced: force and why are not passed on
-        if f["kind"] == "room" and _has_room(next((y for y in m["lessons"] + pool if y["id"] == f["id"] and y["group"] == f["group"]), None), f["room"]): raise ValueError(NOTHING)
+        if f["kind"] in ("room", "rain") and _has(next((y for y in m["lessons"] + pool if y["id"] == f["id"] and y["group"] == f["group"]), None), f): raise ValueError(NOTHING)
         j = fixes.judge(m, spec, days, f, pool=pool)
         if j["state"] == "na" or (j["state"] == "no" and not (force and why == j["why"])): raise ValueError(j["why"])
         text = fixes.apply_one(copy.deepcopy(m["lessons"]), f, spec, days, pool=copy.deepcopy(pool))   # the sentence of the fix as it is made
@@ -576,6 +580,10 @@ NOTHING = "That changes nothing."
 def _has_room(x, room):
     """whether the lesson row x (None: there is none) already has the room (a row with no room has "" or TBC, which is the same as none)"""
     return x is not None and (x["room"] == room or (fixes._no_room(x["room"]) and fixes._no_room(room)))
+
+def _has(x, f):
+    """whether the lesson row x (None: there is none) already has what the room or rain fix f gives it: its room, or its list of wet-weather rooms"""
+    return _has_room(x, f["room"]) if f["kind"] == "room" else x is not None and _split_list(x.get("rain")) == list(f["rain"])
 
 def _room_all(m, spec, days, pool, f):
     """a room fix for every lesson id of the row's key that has a row of the fix's group and is not in that room yet (on the timetable and in the pool; "That changes
@@ -602,72 +610,107 @@ ROOMS_MAX = 500
 ROOMS_ROUNDS = 10   # at most this many rounds of the Rooms list's judging refuse changes (each costs a judgement of every change not held); a chain settles in about two
 NOTHING_TO_CHANGE = "There is nothing to change."
 
-def _rooms_judge(m, spec, days, pool, fl):
-    """the Rooms list's room changes (whole fixes, fl) judged together, so lessons at one time can trade rooms in one Save, on copies of the draft's lessons and pool.
-    same: the changes to the room the row has on the draft. A round starts from the draft with every placed row that has a change not held (nor same) taken out of
-    the index of rooms only: its room stays, so step 6's rules still read the room it has, and their before is the lesson in its saved rooms (a breach the lesson
-    had already is not new). The round judges the changes not held in the order sent, each on the timetable the earlier ones leave, and puts each one made in its
-    new room; when it refuses any, they are held, and so is each change it made into a room (for one) where a held row stays then, and so on (such a change would
-    be refused in the next round: so a chain of changes blocked at its end is held at once, not a link a round), and a new round starts. The last round's made ones
-    are made; then the held ones are judged again in the order sent on the timetable it left (held rows in their own rooms), each one made put in, and the pass is
-    repeated until it makes nothing. The rest are refused with the final pass's sentence, true of the timetable the Save leaves. A change whose row has its room
-    by then (a row changed twice) is left out too. After ROOMS_ROUNDS rounds that refuse (a last resort), every change is held, so the last passes judge them one
-    by one from the draft as it is. "na" refuses the whole request: ValueError(sentence).
-    -> (made: in the order put in, refused: [dict(i, why)], same, lessons, pool, mf: the fixes made, texts)"""
-    key = lambda f: (f["id"], f["group"]); depts = lambda memo: {k: v for k, v in memo.items() if k[0] == "depts"}
+def _rooms_judge(m, spec, days, pool, fl, save=False):
+    """the Rooms list's changes (whole fixes, fl): room changes and wet-weather changes (rain), judged together, so lessons at one time can trade rooms and
+    wet-weather rooms in one Save, on copies of the draft's lessons and pool. A waiting change is keyed (id, group, kind): a row may have a room change and a
+    wet-weather change waiting. same: the changes to what the row has on the draft (its room; its list of wet-weather rooms). A round starts from the draft with
+    every placed row that has a room change not held (nor same) taken out of the index of rooms only (its room stays, so step 6's rules still read the room it
+    has, and their before is the lesson in its saved rooms: a breach the lesson had already is not new), and every one with a wet-weather change not held taken
+    out of the index of wet-weather rooms. The round judges the changes not held in the order sent, each on the timetable the earlier ones leave, and puts each
+    one made in: its row in its new room, or with its new wet-weather rooms; when it refuses any, they are held, and so is each change it made where a held row
+    stays then (a room for one; a wet-weather use shares a single room with nothing), and so on (such a change would be refused in the next round: so a chain of
+    changes blocked at its end is held at once, not a link a round), and a new round starts. The last round's made ones are made; then the held ones are
+    judged again in the order sent on the timetable it left (held rows in their own rooms and wet-weather rooms), each one made put in, and the pass is repeated
+    until it makes nothing. The rest are refused with the final pass's sentence, true of the timetable the Save leaves. A change whose row has it by then (a
+    row changed twice) is left out too. After ROOMS_ROUNDS rounds that refuse (a last resort), every change is held, so the last passes judge them one by one
+    from the draft as it is. "na" refuses the whole request: ValueError(sentence). Each refused one also says what is in the way on that timetable
+    (fixes.room_said: changes made put in, held rows in their own rooms, the lesson's own other rows as the judge counts them) when its sentence is that its
+    room (or an entry of its wet-weather rooms) is in use: said and then (a wet-weather change: "If it goes here anyway, on a wet day both are in {entry}.", unless
+    the lesson in the way was moved there by a change waiting in this list: then room_said's fixes.MOVED_THEN, as for a room change);
+    else said is why and then is "". why is never changed (a forced fix is checked against it). When said names another lesson that is there as a wet-weather
+    use (not in the room), the refused one also has wet, that row's way out (fixes.way_out on that timetable: its id, group, list, the entry in the way, at, and
+    the rooms free for that entry). A row's wet-weather change into a room its own room change in the list sends it to is refused as into its own room,
+    whether that room change is made and whatever the order sent.
+    save: the made ones are being written by this call, so no holder is told as moved there by a change still waiting in the list.
+    -> (made: in the order put in, refused: [dict(i, why, said, then, and wet when there is one)], same, lessons, pool, mf: the fixes made, texts)"""
+    row = lambda f: (f["id"], f["group"]); key = lambda f: (f["id"], f["group"], f["kind"]); wet = lambda f: f["kind"] == "rain"
+    depts = lambda memo: {k: v for k, v in memo.items() if k[0] == "depts"}
     def rows_of(lessons, pl):   # (id, group) -> the first such row, on the timetable or waiting (as apply_one finds it)
         got = {}
-        for y in lessons + pl: got.setdefault(key(y), y)
+        for y in lessons + pl: got.setdefault(row(y), y)
         return got
-    saved = rows_of(m["lessons"], pool); same = [i for i, f in enumerate(fl) if _has_room(saved[key(f)], f["room"])]; skip = set(same)
+    saved = rows_of(m["lessons"], pool); same = [i for i, f in enumerate(fl) if _has(saved[row(f)], f)]; skip = set(same)
     by_id = {}   # each lesson's rows as saved: the rules' before for a lesson some of whose rows have moved
     for y in m["lessons"]: by_id.setdefault(y["id"], []).append(y)
     todo, held, st, rounds, cap = [i for i in range(len(fl)) if i not in skip], set(), {}, 0, m["room_cap"]
-    def put(i):   # the change made on the copies, its row in its new room in the index, and what was worked out for the rules dropped (as for one change)
-        f = fl[i]; x = st["rows"][key(f)]; was = x["room"]; st["texts"].append(fixes.apply_one(st["lessons"], f, spec, days, pool=st["pool"])); st["made"].append(i); st["mf"].append(f)
-        if key(f) in st["placed"]: st["ctx"]["busy"].reroom(x, was); st["out"].discard(key(f))
-        st["ctx"]["memo"] = depts(st["ctx"]["memo"])
+    targets = {}   # (id, group) -> the rooms its waiting room changes send it to: a wet-weather change of the row into one is refused, in either order
+    for f in fl:
+        if f["kind"] == "room" and not fixes._no_room(f["room"]):
+            try: targets.setdefault(row(f), []).append(fixes._room(f["room"], spec))
+            except ValueError: pass   # not on step 1: its own judgement refuses the whole request
+    def put(i):   # the change made on the copies, its row in its new room (or with its new wet-weather rooms) in the index, and what was worked out for the rules dropped (as for one change)
+        f = fl[i]; x = st["rows"][row(f)]; was = x["rain"] if wet(f) else x["room"]; st["texts"].append(fixes.apply_one(st["lessons"], f, spec, days, pool=st["pool"])); st["made"].append(i); st["mf"].append(f)
+        if row(f) in st["placed"]:
+            if wet(f): st["ctx"]["busy"].rerain(x, was)   # no rule reads wet-weather rooms: what was worked out stays
+            else: st["ctx"]["busy"].reroom(x, was); st["out"].discard(row(f)); st["ctx"]["memo"] = depts(st["ctx"]["memo"])
+    def outs(f, x):   # the id()s of the lesson's other rows out of the index of rooms (x is the row the change f changes)
+        return {id(y) for y in st["ctx"]["busy"].ids.get(f["id"], ()) if y is not x and row(y) in st["out"] and st["rows"][row(y)] is y}
     def judged(i):
         """the judgement of change i on the copies. The lesson's other rows that are out of the index are out of their rooms for the room count only (a band's
         two rows can trade rooms); the rules read every row's room as it is now, against the lesson's saved rows. Out is the row itself (st["rows"] of a key
         out), never another row of the same group: a group code used twice in a lesson has only its first row out"""
-        f, ctx = fl[i], st["ctx"]; x = st["rows"][key(f)]
-        out = {id(y) for y in ctx["busy"].ids.get(f["id"], ()) if y is not x and key(y) in st["out"] and st["rows"][key(y)] is y}
-        j = fixes.judge(st["cur"], spec, days, f, ctx, pool=st["pool"], saved=by_id, out=out)
+        f, ctx = fl[i], st["ctx"]; x = st["rows"][row(f)]
+        j = fixes.judge(st["cur"], spec, days, f, ctx, pool=st["pool"], saved=by_id, out=outs(f, x))
         if j["state"] == "na": raise ValueError(j["why"])
+        if wet(f) and row(f) in st["placed"] and (to := targets.get(row(f))):   # the row's waiting rooms count as its own room, made or not, whatever the order sent
+            why = ctx["busy"].rain_why(x, fixes._rain(f["rain"], spec), {s for r in to for s in ctx["busy"].rooms(r)})
+            if why: j = dict(state="no", why=why, must=[], prefer=[])
         return j
-    def again(i): return _has_room(st["rows"][key(fl[i])], fl[i]["room"])   # changed to that room by an earlier change of its row (in the index again then)
-    def cells(x, room):   # where the row x stands in room: (single room, day, period), only rooms for one (a row that stays in one refuses any other then)
-        return () if fixes._no_room(room) else [(s, x["d"], q) for s in st["ctx"]["busy"].rooms(room) if cap.get(s, 1) == 1 for q in range(x["p"], x["p"] + x["n"])]
+    def again(i): return _has(st["rows"][row(fl[i])], fl[i])   # given it by an earlier change of its row (in the index again then)
+    def cells(x, kind, at):   # where the row x stands with its room (kind "room", at a room) or its wet-weather rooms (kind "rain", at a list): (single room, day, period)
+        rooms = [at] if kind == "room" else at
+        return [(s, x["d"], q) for r in rooms if not fixes._no_room(r) for s in st["ctx"]["busy"].rooms(r) for q in range(x["p"], x["p"] + x["n"])]
     def hold_blocked():
-        """after a round that refused: each change it made into a cell where a held row stays (every change of that row held) is held too, and its own row
-        then stays where it was, which may block another made one, and so on"""
+        """after a round that refused: each change it made into a cell where a held row stays (every change of that kind of that row held) is held too, and
+        its own row then stays where it was, which may block another made one, and so on. Two room uses block each other in a room for one only (a row that
+        stays in it refuses any other then); a wet-weather use blocks any other use of its single rooms, but a row's own wet-weather rooms never block its
+        room (the judge sets them aside)"""
         into = collections.defaultdict(list)   # a cell -> the changes made this round into it
         for i in st["made"]:
-            if key(fl[i]) in st["placed"]:
-                for c in cells(saved[key(fl[i])], fl[i]["room"]): into[c].append(i)
-        moving = collections.Counter(key(fl[i]) for i in todo if i not in held)   # a row -> its changes not held: it moves in the next round while any is
-        stays = lambda k: [(c, k) for c in cells(saved[k], saved[k]["room"])] if k in st["placed"] and not moving[k] else []
+            if row(fl[i]) in st["placed"]:
+                for c in cells(saved[row(fl[i])], fl[i]["kind"], fl[i]["rain"] if wet(fl[i]) else fl[i]["room"]): into[c].append(i)
+        moving = collections.Counter(key(fl[i]) for i in todo if i not in held)   # a change key -> its changes not held: the row's room (or wet-weather rooms) moves in the next round while any is
+        def stays(k):
+            x = saved[k[:2]]
+            return [(c, k) for c in cells(x, k[2], _split_list(x.get("rain")) if k[2] == "rain" else x["room"])] if k[:2] in st["placed"] and not moving[k] else []
+        def blocks(i, c, k0):   # whether change i, made into cell c, is blocked by the row of key k0 staying there
+            k = key(fl[i])
+            if k == k0: return False
+            if wet(fl[i]) or k0[2] == "rain": return not (k0[2] == "rain" and not wet(fl[i]) and k[:2] == k0[:2])
+            return cap.get(c[0], 1) == 1
         stack = [x for k in {key(fl[i]) for i in held} for x in stays(k)]
         while stack:
             c, k0 = stack.pop()
             for i in into.get(c, ()):
-                k = key(fl[i])
-                if i in held or k == k0: continue
-                held.add(i); moving[k] -= 1; stack += stays(k)
+                if i in held or not blocks(i, c, k0): continue
+                held.add(i); moving[key(fl[i])] -= 1; stack += stays(key(fl[i]))
+    def uses(x, kind):   # whether the row x stands anywhere with its room or its wet-weather rooms
+        return not fixes._no_room(x["room"]) if kind == "room" else any(h != "TBC" for h in _split_list(x.get("rain")))
     while True:   # a round
         lessons, pl = copy.deepcopy(m["lessons"]), copy.deepcopy(pool); cur = dict(m, lessons=lessons); ctx = fixes._ctx(cur); rows = rows_of(lessons, pl)
-        st.update(lessons=lessons, pool=pl, cur=cur, ctx=ctx, rows=rows, placed={key(y) for y in lessons}, made=[], mf=[], texts=[], out=set())
-        live = [i for i in todo if i not in held]; taken = {key(fl[i]) for i in live} & st["placed"]
-        for k in taken: ctx["busy"].unroom(rows[k]); st["out"].add(k)   # out of the index of rooms only: its room stays
+        st.update(lessons=lessons, pool=pl, cur=cur, ctx=ctx, rows=rows, placed={row(y) for y in lessons}, made=[], mf=[], texts=[], out=set())
+        live = [i for i in todo if i not in held]; taken = {key(fl[i]) for i in live if row(fl[i]) in st["placed"]}
+        for k in taken:   # out of the index only: its room (or wet-weather rooms) stays on the row
+            if k[2] == "rain": ctx["busy"].unrain(rows[k[:2]])
+            else: ctx["busy"].unroom(rows[k[:2]]); st["out"].add(k[:2])
         no, left = [], []
         for i in live:
             if again(i): left.append(i)
             elif judged(i)["state"] == "no": no.append(i)
             else: put(i)
         if not no: same += left; break
-        held |= set(no); hold_blocked(); back = taken - {key(fl[i]) for i in todo if i not in held}   # rows in their rooms again in a new round
-        if all(fixes._no_room(rows[k]["room"]) for k in back): same += left; break   # they hold no room (nor do they now): a new round would judge the rest as this one did
+        held |= set(no); hold_blocked(); back = taken - {key(fl[i]) for i in todo if i not in held}   # rows in their rooms (or wet-weather rooms) again in a new round
+        if not any(uses(saved[k[:2]], k[2]) or uses(rows[k[:2]], k[2]) for k in back): same += left; break   # they stand nowhere (nor do they now): a new round would judge the rest as this one did
         rounds += 1
         if rounds >= ROOMS_ROUNDS: held = set(todo)   # a last resort: every change waits for the last passes, judged one by one from the draft as it is
     why, more = {}, True
@@ -678,24 +721,49 @@ def _rooms_judge(m, spec, days, pool, fl):
             j = judged(i)
             if j["state"] == "no": why[i] = j["why"]
             else: put(i); held.discard(i); more = True
-    return st["made"], [dict(i=i, why=why[i]) for i in sorted(held)], sorted(same), st["lessons"], st["pool"], st["mf"], st["texts"]
+    moved, stays = set() if save else {key(fl[j]) for j in st["made"]}, {key(fl[j]) for j in held}   # saved: the made ones are written, not waiting
+    def told(i):   # dict(i, why, said, then, and wet when said names a lesson there as a wet-weather use): what is in the way on the timetable the Save leaves, for a room in use; else the sentence itself
+        f = fl[i]; x = st["rows"][row(f)]; b = st["ctx"]["busy"]; rest = stays - {key(f)}
+        gone = outs(f, x); others = [y for y in b.ids.get(f["id"], ()) if y is not x]; seen = {}
+        own = [y for y in others if id(y) not in gone and not fixes._no_room(y["room"])]   # the lesson's other rows in their rooms, each on its single rooms (as judge counts them)
+        if wet(f):   # the entry in use, as a wet-weather use: its lesson's other rows are named when nothing else is in the way; its own room and an entry twice name nothing
+            h = want = next((h for h in fixes._rain(f["rain"], spec) if why[i] == f"{h} is in use then."), None)
+            got = fixes.room_said(b, h, x["d"], x["p"], x["n"], ignore={f["id"]}, moved=moved, stays=rest, own=own, own_wet=others, wet=True, seen=seen) if h else None
+            said, then = (got[0], got[1] if got[1] == fixes.MOVED_THEN else f"If it goes here anyway, on a wet day both are in {h}.") if got else (why[i], "")   # a holder moved there by a change waiting in the list: alone it is free, so that is what happens
+        else:
+            want = f["room"]
+            got = fixes.room_said(b, want, x["d"], x["p"], x["n"], ignore={f["id"]}, moved=moved, stays=rest, own=own, own_wet=others, seen=seen) if why[i] == f"{want} is in use then." else None
+            said, then = got or (why[i], "")
+        way = fixes.way_out(b, spec, *seen["wet"], want) if "wet" in seen else None   # the lesson in the way is there as a wet-weather use: the rooms it could have instead
+        return dict(i=i, why=why[i], said=said, then=then, **({"wet": way} if way else {}))
+    return st["made"], [told(i) for i in sorted(held)], sorted(same), st["lessons"], st["pool"], st["mf"], st["texts"]
+
+def _change(x):
+    """one change of the Rooms list as the page posted it, a whole fix: dict(id, group, room) a room change, dict(id, group, rain) a wet-weather change (not both)"""
+    if not isinstance(x, dict): return _whole(x)
+    if "rain" in x and "room" in x: raise ValueError("The fix is not complete.")
+    if "rain" in x: return _whole(dict(kind="rain", id=x.get("id"), group=x.get("group"), rain=x.get("rain")))
+    return _whole(dict(kind="room", id=x.get("id"), group=x.get("group"), room=x.get("room")))
 
 def rooms(changes, stamp=None, save=False):
-    """many room changes at once (the Rooms list), each for one row (a lesson id and a group of it, on the timetable or waiting in Not placed), judged together
-    (_rooms_judge: so two lessons at one time can trade rooms). changes: [dict(id, group, room)]. A change to the room the row has is left out (same); one judged "no" is refused with the judge's
+    """many room and wet-weather changes at once (the Rooms list), each for one row (a lesson id and a group of it, on the timetable or waiting in Not placed), judged
+    together (_rooms_judge: so two lessons at one time can trade rooms, or a room and a wet-weather room). changes: [dict(id, group, room) or dict(id, group, rain)],
+    rain the row's whole new list of wet-weather rooms ([] none). A change to what the row has is left out (same); one judged "no" is refused with the judge's
     sentence (refused); one judged "ok" or "prefer" is made. "na" (a room not on step 1, a lesson that cannot take it) refuses the whole request with ValueError(sentence), as does a list
     that is empty, longer than ROOMS_MAX, a lesson or group that is not there, or a stamp that is not the draft's now. Never forced. save: the made ones are written as one batch
-    (one undo takes them back), none when none was made; without save nothing is written. -> dict(made, refused: [dict(i, why)], same: indexes into changes), with info() added when save"""
+    (one undo takes them back), none when none was made; without save nothing is written. -> dict(made, refused: [dict(i, why, said, then, wet when the lesson
+    in the way is there as a wet-weather use)], same: indexes into changes), with info() added when save. said and then (see _rooms_judge) say what is in the
+    way and what happens if it goes there anyway; wet = dict(id, group, rain, at, free) is that row's way out; why stays the judge's sentence"""
     with _lock:
         m, rec, fx = _now(); _moved(stamp, rec); spec, days, pool = m["checked_setup"], m["days"], fx["pool"]
         if not isinstance(changes, list) or not changes: raise ValueError(NOTHING_TO_CHANGE)
         if len(changes) > ROOMS_MAX: raise ValueError(f"At most {ROOMS_MAX} room changes can wait at once. Save the ones waiting first.")
-        fl = [_whole(dict(kind="room", id=x.get("id"), group=x.get("group"), room=x.get("room")) if isinstance(x, dict) else x) for x in changes]
+        fl = [_change(x) for x in changes]
         for f in fl:
             rows = [y for y in m["lessons"] + pool if y["id"] == f["id"]]
             if not rows: raise ValueError(NOT_FOUND_LESSON)
             if not any(y["group"] == f["group"] for y in rows): raise ValueError(f"There is no row of {f['group']} in that lesson.")
-        made, refused, same, _, _, mf, texts = _rooms_judge(m, spec, days, pool, fl)
+        made, refused, same, _, _, mf, texts = _rooms_judge(m, spec, days, pool, fl, save)
         out = dict(made=made, refused=refused, same=same)
         if not (save and made): return dict(out, **info()) if save else out
         batch, at = secrets.token_hex(4), store.now(); meta = store.read_json(_p("meta.json"), {})
@@ -790,7 +858,7 @@ def preview(moves, many=False):
         if x["id"] not in touched: return dict(mark="")
         if w is None: return dict(mark="" if any(k[0] == x["id"] for k in first) else "new")
         if (x["d"], x["p"]) != (w["d"], w["p"]): return dict(mark="moved", was=dict(d=w["d"], p=w["p"]))
-        return dict(mark="changed" if x["teachers"] != w["teachers"] or x["room"] != w["room"] else "")
+        return dict(mark="changed" if x["teachers"] != w["teachers"] or x["room"] != w["room"] or x.get("rain") != w.get("rain") else "")
     marks, mi, out = {(x["id"], x["group"]): mark(x) for x in L}, dict(m, lessons=L), []
     for n in (c_["name"] for c_ in m["classes"] if c_["name"] in names):
         g = _payload(mi, "class", n, short=False); g["lessons"] = [dict(r, **marks[(r["id"], r["group"])]) for r in g["lessons"]]; out.append(g)
@@ -817,15 +885,26 @@ def last_fix_text():
     fl = (store.read_json(_p("meta.json"), {}) or {}).get("fixes") or [] if exists() else []
     return fl[-1].get("text") if fl else None
 
-def last_batch_texts():
-    """the texts of the newest fix and the fixes made together with it, oldest first"""
+def last_batch():
+    """the newest fix and the fixes made together with it (the same batch), oldest first, as stored"""
     fl = (store.read_json(_p("meta.json"), {}) or {}).get("fixes") or [] if exists() else []
     if not fl: return []
-    b = fl[-1].get("batch"); out = [fl[-1].get("text")]
+    b = fl[-1].get("batch"); out = [fl[-1]]
     for f in reversed(fl[:-1]):
         if not b or f.get("batch") != b: break
-        out.append(f.get("text"))
+        out.append(f)
     return out[::-1]
+
+def last_batch_texts():
+    """the texts of the newest fix and the fixes made together with it, oldest first"""
+    return [f.get("text") for f in last_batch()]
+
+def rooms_said(kinds):
+    """how many room changes and wet-weather room changes (kinds: the fixes' kinds) a Save of the Rooms list made, as the history line says them:
+    "3 room changes", "1 wet-weather room change", "3 room changes and 1 wet-weather room change" (room changes only: as it always said)"""
+    nw = sum(k == "rain" for k in kinds); nr = len(kinds) - nw
+    part = lambda n, what: f"{n} {what}{'' if n == 1 else 's'}"
+    return " and ".join(([part(nr, "room change")] if nr else []) + ([part(nw, "wet-weather room change")] if nw else []))
 
 def undo():
     """drop the last fix, and the fixes made together with it (the same batch). Returns info()."""

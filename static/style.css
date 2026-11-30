@@ -753,9 +753,14 @@ table.sv-grid td.clash small{display:none}
 .rlcell.wait{background:#dcebfa;border-color:#93b4f7}.rlcell.bad{background:#fbdcdc;border-color:#e46a6a}   /* a waiting change; one the server refuses */
 .rlcell{max-width:220px}.rlwas{font-size:11.5px;color:var(--muted)}.rlwhy{font-size:11.5px;color:var(--warn)}   /* the old room struck through; the server's reason */
 .rlbtns{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.rlbtns button{font-size:11.5px;padding:1px 6px}
+.rlrain{display:flex;flex-direction:column;gap:2px;margin:3px -3px 0;padding:3px 3px 0;border-top:1px dashed var(--line);border-radius:6px}   /* a lesson's Wet weather lists, under its room */
+.rlrain.wait{background:#dcebfa;box-shadow:inset 0 0 0 1px #93b4f7;padding-bottom:3px}.rlrain.bad{background:#fbdcdc;box-shadow:inset 0 0 0 1px #e46a6a;padding-bottom:3px}   /* a waiting wet-weather change; one the server refuses */
+.rlrl{font-size:11.5px;color:var(--muted)}.rlnorain{font-size:11.5px;color:var(--muted)}   /* an entry's label; the muted line of a change to none, or of a way out with no room free */
+.rlout{display:flex;flex-direction:column;gap:2px;margin-top:2px;font-size:11.5px}.rlout>span:first-child{font-weight:600}   /* a refusal's way out: another wet-weather room for the lesson in the way */
 .rlbar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;min-height:34px;padding:5px 10px;border-bottom:1px solid var(--line);font-size:13px;background:#fafbfd}
 .rlbar.on{background:#dcebfa}.rlbarb{margin-left:auto;display:inline-flex;gap:6px}.rldropped{flex-basis:100%;color:var(--warn);font-size:12.5px}
 .rltickbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:7px 10px;border-top:1px solid var(--line);background:#f4f8ff;font-size:13px}.rltickbar[hidden]{display:none}
+.rlwet{flex:0 0 auto;max-height:35%;overflow:auto;padding:6px 10px;border-top:1px solid var(--line);background:#f6f7f9;color:var(--muted);font-size:12.5px;line-height:1.5}.rlweth{font-weight:600}   /* a venue's wet-weather uses: greyed, read only, under the rows */
 .rlset{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted)}.rlset select{width:100%}
 #bdBox.bdfull .rlist{height:auto}   /* full screen: the list takes the rest of the height */
 @media (max-width:899px){.rlist{height:72vh;flex:none}}

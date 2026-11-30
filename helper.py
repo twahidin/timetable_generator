@@ -50,7 +50,7 @@ def _own(L, f):
     if kind == "teacher": ids = {x["id"] for x in _of_key(L, fixes._key(f["key"]))}
     elif kind == "trade": ids = {x["id"] for k in (f["a"], f["b"]) for x in _of_key(L, fixes._key(k))}
     elif kind == "swap": ids = {f["a"], f["b"]}
-    elif kind in ("move", "room"): ids = {f["id"]}
+    elif kind in ("move", "room", "rain"): ids = {f["id"]}
     else: return   # an add appends a new row; a delete builds a new list
     L[:] = [dict(x, teachers=list(x["teachers"]), classes=list(x["classes"])) if x["id"] in ids else x for x in L]
 

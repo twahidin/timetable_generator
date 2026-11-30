@@ -520,10 +520,12 @@ def test_the_slots_say_who_and_the_place_route_judges_the_one_dropped_on():
 
 def test_the_lesson_route_and_the_board_lists_for_teachers_and_rooms():
     _grid_draft(); lid = _lid(); j = c.get(f"/api/draft/lesson?id={lid}").get_json()
-    assert set(j) == {"id", "group", "key", "what", "n_lessons", "teachers", "rooms"} and j["key"] == "C:1A:Art" and j["n_lessons"] >= 1 and j["teachers"] and j["rooms"]
-    assert set(j["teachers"][0]) == {"name", "short", "free", "doing", "rank"} and set(j["rooms"][0]) == {"room", "kind", "right", "free", "holding"}
+    assert set(j) == {"id", "group", "key", "what", "n_lessons", "teachers", "rooms", "rain", "rainable", "rains"} and j["key"] == "C:1A:Art" and j["n_lessons"] >= 1 and j["teachers"] and j["rooms"]
+    assert isinstance(j["rain"], list) and isinstance(j["rains"], list) and all(set(r) == {"room", "free", "holding", "said"} for r in j["rains"])
+    assert set(j["teachers"][0]) == {"name", "short", "free", "doing", "rank"} and set(j["rooms"][0]) == {"room", "kind", "right", "free", "holding", "said"}
     assert c.get("/api/draft/lesson").status_code == 400 and c.get("/api/draft/lesson?id=99999").status_code == 400
     b = c.get("/api/draft/board").get_json(); assert b["teachers"] and b["rooms"] and len(b["day"]) == len(b["days"]) and all(r["key"] for x in b["cards"] for r in x["rows"])
+    assert all(isinstance(r["rain"], list) and r["rainable"] is bool(r["rain"]) for x in b["cards"] for r in x["rows"])   # no fix has taken one away
     r = c.post("/api/draft/fix", json=dict(kind="teacher", key=j["key"], teachers=[], force=True)); assert r.status_code == 200   # no teacher is never a clash, so force is not needed and does no harm
     assert c.post("/api/draft/undo").status_code == 200
 

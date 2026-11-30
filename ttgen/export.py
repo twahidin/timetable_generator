@@ -333,8 +333,9 @@ def check_model(m):
         text = f"Room over capacity: {r} on {w} (holds {m['room_cap'].get(r, 1)} at once" + (f"; in use as part of {via})." if via else ")."); probs.append(text)
         x = next((x for x in stands if x["classes"]), None)
         if x: place.setdefault(text, []).append(dict(cls=x["classes"][0], day=days[d], period=x["p"], id=x["id"], row=x["group"]))
-    rain = {(s, x["d"], q) for x in L for h in _split_list(x.get("rain")) if h != "TBC" for s in single_rooms(h, parts) for q in range(x["p"], x["p"] + x["n"])}   # home rooms kept for PE in rain (a combined venue: each of its rooms)
-    probs += [f"Rain room in use: {r} on {w} is the home room of a class at PE, but a lesson is in it." for r, d, w, _ in spans({k for k in rain if rb[k]})][:30]
+    rain = collections.Counter((s, x["d"], q) for x in L for h in _split_list(x.get("rain")) if h != "TBC" for s in single_rooms(h, parts) for q in range(x["p"], x["p"] + x["n"]))   # home rooms kept for PE in rain (a combined venue: each of its rooms), each use counted (one a class)
+    probs += [f"Rain room in use: {r} on {w} is the home room of a class at PE, but a lesson is in it." for r, d, w, _ in spans({k for k in rain if rb[k]})][:30]   # the words are the warning's key on step 8 (clash:{text}): kept, so answered warnings stay answered
+    probs += [f"Wet-weather room used twice: {r} on {w} is the wet-weather room of two classes at PE." for r, d, w, _ in spans({k for k, n in rain.items() if n > 1})][:30]   # a wet-weather use shares a room with nothing
     probs += [f"No rain room: {', '.join(x['classes'])} {x['subject']} on {m['days'][x['d']]} period {x['p']} (the home room is in use)." for x in L if x.get("rain") == "TBC"][:30]
     occ = collections.defaultdict(lambda: collections.defaultdict(set)); whole = collections.defaultdict(set)
     for x in L:

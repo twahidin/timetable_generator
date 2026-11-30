@@ -405,6 +405,22 @@ def rain_rooms_follow_the_one_rule():
         pe = [m["lessons"][0]]; assert b.clash(pe, 0, p0, 1, ignore={pe[0]["id"]}) == f"{rain} is in use then."   # PE into the lesson's time
 t(rain_rooms_follow_the_one_rule)
 
+def two_wet_weather_uses_of_one_room_are_said():
+    """two PE lessons at one time whose wet-weather rooms meet in one room (itself, or a combined venue and one of its rooms): the check says so, once, in the
+    style of its neighbours; two rooms apart, or one of them none, say nothing"""
+    sp, p0, t1, t2, t3 = lessons_for(); TWICE = "Wet-weather room used twice: "
+    def lines(a, b):
+        _, m = a_model([(0, p0, 1, ["1C"], "Physical Education", ENTIRE, t2, "Field"), (0, p0, 1, ["3A"], "Physical Education", ENTIRE, t1, "Hall")], sp)
+        m["lessons"][0]["rain"], m["lessons"][1]["rain"] = a, b; probs = export.check_model(m)["problems"]
+        assert not any(p.startswith("Rain room in use: ") for p in probs), probs   # no lesson is in them
+        return [p for p in probs if p.startswith(TWICE)], m
+    for a, b in ((S1, S1), (PAIR, S1), (S1, PAIR)):
+        got, m = lines(a, b); w = f"{m['days'][0]} period {p0} ({m['times'][p0][0]})"
+        assert got == [f"{TWICE}{S1} on {w} is the wet-weather room of two classes at PE."], (a, b, got)
+    got, _ = lines(PAIR, PAIR); assert len(got) == 2 and {g.split(" on ")[0] for g in got} == {TWICE + S1, TWICE + S2}, got   # a line for each of its rooms
+    for a, b in ((S1, S2), (S1, ""), (S1, "TBC")): assert lines(a, b)[0] == [], (a, b)
+t(two_wet_weather_uses_of_one_room_are_said)
+
 def small(sp):
     """the sample cut down to its D&T lessons, each with its own teacher, and only the Room rules that cap a room (a solve in about 0.4 s)"""
     sp["lessons"] = [x for x in sp["lessons"] if str(x.get("subject", "")).startswith("Design & Technology")]
