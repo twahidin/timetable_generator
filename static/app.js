@@ -3116,7 +3116,18 @@ function readStudents(text) {
   const d = lines.some(l => l.includes("\t")) ? "\t" : lines.some(l => l.includes(";")) && !lines.some(l => l.includes(",")) ? ";" : ",";
   const rows = lines.map(l => splitRow(l, d));
   const cls = Object.fromEntries(classNames().map(c => [c.toLowerCase(), c])), canon = v => cls[String(v || "").trim().toLowerCase()] || String(v || "").trim();
-  const codes = Object.fromEntries(lessonInfo().map(x => x.code).filter(c => c && c !== "Entire Class").map(c => [c.toLowerCase(), c]));
+  const key = c => String(c).trim().replace(/\s+/g, " ").toLowerCase();
+  const codes = Object.fromEntries(lessonInfo().map(x => x.code).filter(c => c && c !== "Entire Class").map(c => [key(c), c]));
+  // a cell's group codes: split at commas and semicolons, then at spaces, keeping together the words that make one of
+  // step 5's codes (1MLP/HMP 1), the longest first. A word that makes no code is kept as typed
+  const cellCodes = cell => cell.split(/[,;]+/).flatMap(part => {
+    const w = part.split(/\s+/).filter(Boolean), out = [];
+    for (let i = 0; i < w.length;) {
+      let j = w.length; while (j > i + 1 && !codes[key(w.slice(i, j).join(" "))]) j--;
+      const g = w.slice(i, j).join(" "); out.push(codes[key(g)] || g); i = j;
+    }
+    return out;
+  });
   // a header row (within the first 20) names the columns; otherwise the class column is the one whose cells are class names
   let h = rows.slice(0, 20).findIndex(r => r.some(c => /^(form\s*)?class$/i.test(c)) && r.some(c => /\bid\b|name|group/i.test(c)));
   const col = { id: -1, name: -1, cls: -1, level: -1, combo: -1, note: -1, groups: [] };
@@ -3138,7 +3149,7 @@ function readStudents(text) {
   const students = rows.slice(h + 1).map(r => {
     const c = canon(get(r, col.cls)), id = get(r, col.id), name = get(r, col.name);
     if (!c && !id && !name) return null;
-    const groups = [...new Set(col.groups.flatMap(j => get(r, j).split(/[,;\s]+/)).filter(Boolean).map(g => codes[g.toLowerCase()] || g))];
+    const groups = [...new Set(col.groups.flatMap(j => cellCodes(get(r, j))))];
     const s = { id: id || null, name: name || null, level: clsLevel(c) || get(r, col.level) || null, class: c || null, groups };
     if (get(r, col.combo)) s.combination = get(r, col.combo); if (get(r, col.note)) s.note = get(r, col.note);
     return s;
