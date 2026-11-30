@@ -27,7 +27,7 @@ PALETTE = [("DCEBFB", "2F6FB5"), ("FDE6D2", "C2610F"), ("DCF1E1", "2E8B4E"), ("F
            ("E7DFF7", "6A4FB3"), ("D3EFEE", "1F8380"), ("EEE2D7", "87573A"), ("E2E7EE", "4A5A70"), ("F7DDEF", "A0408A"),
            ("E5F2D0", "58841C"), ("D6ECF7", "1B76A0"), ("F3E3D3", "9C5B1E"), ("E0E4F8", "4453A8")]
 EXT = ("FFF1CC", "B86E00")
-LOOK = 2   # the number of the printouts' look; raise it when draw_page changes what a stored book shows, and the stored files are made again after the next start
+LOOK = 3   # the number of the printouts' look; raise it when draw_page changes what a stored book shows, and the stored files are made again after the next start (3: class and student pages name teachers in full)
 KINDS = ("classes", "teachers", "rooms", "students")
 
 
@@ -470,7 +470,7 @@ def class_view(m, c):
     for lid, xs in _by_id(rows).items():
         x0 = xs[0]; used |= {(x0["d"], q) for q in range(x0["p"], x0["p"] + x0["n"])}
         if len(xs) == 1 and x0["group"] == ENTIRE:
-            title, lines = abbrev(x0["subject"]), [_tshort(m, x0["teachers"]), _room_line(x0)]
+            title, lines = abbrev(x0["subject"]), [_room_line(x0), ", ".join(x0["teachers"])]   # students and parents read a class's timetable: teachers in full, after the room so a long name is what gets cut
         elif x0["block"]:
             groups = {x["group"] for x in xs}
             if groups < bgroups[x0["block"]]:
@@ -482,7 +482,7 @@ def class_view(m, c):
                 summary = " · ".join(subs) if len(subs) > 1 else " · ".join(dict.fromkeys(abbrev(x["subject"]).replace(subs[0], "").strip() or subs[0] for x in xs))
                 title, lines = block_label(x0["block"], info["level"]) or summary, [summary, f"{len(xs)} groups"]
         else:
-            title, lines = abbrev(x0["subject"]), [x0["group"], _tshort(m, x0["teachers"]), _room_line(x0)]
+            title, lines = abbrev(x0["subject"]), [x0["group"], _room_line(x0), ", ".join(x0["teachers"])]
         cells.append(dict(d=x0["d"], p=x0["p"], n=x0["n"], title=title, lines=[l for l in lines if l], color=_color(m, x0["subject"]),
                           ext=any(x["ext"] for x in xs), id=lid))
     legend = []; per = collections.Counter(); ent = collections.OrderedDict()
@@ -500,7 +500,7 @@ def class_view(m, c):
         else: blocks.setdefault(x["block"] or x["group"], []).append(e)
     for b, es in blocks.items():
         x = es[0]["x"]
-        parts = [f"{abbrev(e['x']['subject'])} {e['x']['group']} ({_tshort(m, e['teachers'])}, {_common(e['rooms']) or '-'})" for e in es]
+        parts = [f"{abbrev(e['x']['subject'])} {e['x']['group']} ({', '.join(e['teachers'])}, {_common(e['rooms']) or '-'})" for e in es]
         legend.append(dict(color=_color(m, x["subject"]), label=block_label(b, info["level"]) or abbrev(x["subject"]),
                            text=f"{max(e['periods'] for e in es)} periods · " + "; ".join(parts)))
     nper = len(used)
@@ -594,7 +594,7 @@ def student_view(m, s):
     for lid, xs in _by_id(rows).items():
         x0 = xs[0]; used |= {(x0["d"], q) for q in range(x0["p"], x0["p"] + x0["n"])}
         cells.append(dict(d=x0["d"], p=x0["p"], n=x0["n"], title=" + ".join(dict.fromkeys(abbrev(x["subject"]) for x in xs)),
-                          lines=[_tshort(m, x0["teachers"]), _room_line(x0)], color=_color(m, x0["subject"]), ext=any(x["ext"] for x in xs), id=lid))
+                          lines=[_room_line(x0), ", ".join(x0["teachers"])], color=_color(m, x0["subject"]), ext=any(x["ext"] for x in xs), id=lid))   # teachers in full, after the room, as on a class's timetable
         for x in xs:
             e = ent.setdefault(x["subject"], dict(x=x, periods=0, rooms=[])); e["periods"] += x["n"]; e["rooms"].append(x["room"])
     legend = [dict(color=_color(m, s_), label=abbrev(s_), text=f"{s_} · {e['x']['group'] if e['x']['group'] != ENTIRE else 'with the class'} · "

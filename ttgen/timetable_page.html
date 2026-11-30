@@ -189,6 +189,7 @@ let STAFF = D.staff || [], STAFF_LINES = D.staff_lines || {};   /* teacher-only 
 const pal = i => D.palette[i % D.palette.length];
 const untag = s => short(s).replace(/\s+(G[123]|Std|Fdn)$/, "");
 const tshort = ts => ts.map(t => (tIx.get(t) || {}).short || t).join(", ");
+const tfull = ts => ts.join(", ");   /* a class's and a student's timetable name teachers in full (students and parents read them), after the room so a long name is what gets cut */
 const busyTeachers = new Set(L.flatMap(x => x.teachers)), busyRooms = new Set(L.flatMap(x => x.room ? [x.room, ...singles(x.room)] : [])), busyClasses = new Set(L.flatMap(x => x.classes));
 const time = p => D.times[Math.max(0, Math.min(NP - 1, p))];
 const when = x => `${DAYS[x.d]} ${time(x.p)[0]}–${time(x.p + x.n - 1)[1]}`;
@@ -259,19 +260,19 @@ function classView(c) {
   const cells = [], used = new Set(), ent = new Map();
   for (const [, xs] of byId(rows)) {
     const x0 = xs[0]; for (let q = x0.p; q < x0.p + x0.n; q++) used.add(x0.d * NP + q);
-    if (xs.length === 1 && x0.group === ENTIRE) cells.push(cellOf(xs, short(x0.subject), [tshort(x0.teachers), roomLine(x0)]));
+    if (xs.length === 1 && x0.group === ENTIRE) cells.push(cellOf(xs, short(x0.subject), [roomLine(x0), tfull(x0.teachers)]));
     else if (x0.block) {
       const gs = new Set(xs.map(x => x.group));
       if (gs.size < bg[x0.block].size) { const subs = uniq(xs.map(x => short(x.subject))); cells.push(cellOf(xs, subs.length <= 2 ? subs.join(" · ") + " only" : `${blockLabel(x0.block, info.level)}: ${gs.size} of ${bg[x0.block].size} groups`, [[...gs].sort().join(", ")])); }
       else { const subs = uniq(xs.map(x => untag(x.subject))); const sum = subs.length > 1 ? subs.join(" · ") : uniq(xs.map(x => short(x.subject).replace(subs[0], "").trim() || subs[0])).join(" · ");
         cells.push(cellOf(xs, blockLabel(x0.block, info.level) || sum, [sum, xs.length + " groups"])); }
-    } else cells.push(cellOf(xs, short(x0.subject), [x0.group, tshort(x0.teachers), roomLine(x0)]));
+    } else cells.push(cellOf(xs, short(x0.subject), [x0.group, roomLine(x0), tfull(x0.teachers)]));
     for (const x of xs) { const k = x.group === ENTIRE ? "|" + x.subject : x.block + "|" + x.group; let e = ent.get(k); if (!e) ent.set(k, e = { x, periods: 0, rooms: [] }); e.periods += x.n; e.rooms.push(x.room); }
   }
   const legend = [], blocks = new Map();
   for (const [k, e] of ent) { if (k.startsWith("|")) legend.push({ color: colorOf(e.x.subject), label: short(e.x.subject), text: `${e.x.subject} · ${e.x.teachers.join(", ") || "-"} · ${common(e.rooms) || "-"}`, count: `${e.periods} periods` });
     else { const b = e.x.block || e.x.group; if (!blocks.has(b)) blocks.set(b, []); blocks.get(b).push(e); } }
-  for (const [b, es] of blocks) legend.push({ color: colorOf(es[0].x.subject), label: blockLabel(b, info.level), count: `${Math.max(...es.map(e => e.periods))} periods`, text: es.map(e => `${short(e.x.subject)} ${e.x.group} (${tshort(e.x.teachers)}, ${common(e.rooms) || "-"})`).join("; ") });
+  for (const [b, es] of blocks) legend.push({ color: colorOf(es[0].x.subject), label: blockLabel(b, info.level), count: `${Math.max(...es.map(e => e.periods))} periods`, text: es.map(e => `${short(e.x.subject)} ${e.x.group} (${tfull(e.x.teachers)}, ${common(e.rooms) || "-"})`).join("; ") });
   return { kind: "class", key: c, kicker: "Class", title: `Class ${c}`, sub: `${info.level} · home room ${info.home || "-"}${parentsLine(c)}`,
     stats: [], codes: (D.cgrid || {})[c] || codesFor([info.level]), cells, legend, lt: "Subjects, teachers and rooms", rows };
 }
@@ -307,7 +308,7 @@ function personalView(cls, groups, head) {
   const gs = new Set(groups), rows = L.filter(x => (x.group === ENTIRE && x.classes.includes(cls)) || (x.group !== ENTIRE && gs.has(x.group))), cells = [], used = new Set(), ent = new Map();
   for (const [, xs] of byId(rows)) {
     const x0 = xs[0]; for (let q = x0.p; q < x0.p + x0.n; q++) used.add(x0.d * NP + q);
-    cells.push(cellOf(xs, uniq(xs.map(x => short(x.subject))).join(" + "), [tshort(x0.teachers), roomLine(x0)]));
+    cells.push(cellOf(xs, uniq(xs.map(x => short(x.subject))).join(" + "), [roomLine(x0), tfull(x0.teachers)]));
     for (const x of xs) { let e = ent.get(x.subject); if (!e) ent.set(x.subject, e = { x, periods: 0, rooms: [] }); e.periods += x.n; e.rooms.push(x.room); }
   }
   const lv = (cIx.get(cls) || {}).level;
@@ -507,7 +508,7 @@ function renderBuilder(pre) {
   L.filter(x => x.group !== ENTIRE && x.classes.includes(cls)).forEach(x => { const k = x.block || x.group; if (!opts.has(k)) opts.set(k, new Map()); opts.get(k).set(x.group, x); });
   const chosen = (pre && pre.groups) || S.bgroups || [];
   const sel = [...opts].map(([k, gs]) => { const cur = [...gs.keys()].find(g => chosen.includes(g)) || [...gs.keys()][0];
-    return `<label>${esc(blockLabel(k, (cIx.get(cls) || {}).level))}<select data-b="${esc(k)}">${[...gs].map(([g, x]) => `<option value="${esc(g)}" ${g === cur ? "selected" : ""}>${esc(g)} · ${esc(x.subject)} · ${esc(tshort(x.teachers))}</option>`).join("")}</select></label>`; }).join("");
+    return `<label>${esc(blockLabel(k, (cIx.get(cls) || {}).level))}<select data-b="${esc(k)}">${[...gs].map(([g, x]) => `<option value="${esc(g)}" ${g === cur ? "selected" : ""}>${esc(g)} · ${esc(x.subject)} · ${esc(tfull(x.teachers))}</option>`).join("")}</select></label>`; }).join("");
   $("#view").innerHTML = `<div class="card${S.whole && !S.on ? " whole" : ""}"><h1 style="margin:0 0 4px;font-size:20px">${MODE === "student" ? "Build my timetable" : "Build a student timetable"}</h1><div class="sub" style="color:var(--sub)">${MODE === "student" ? "Pick your class, then the group you are in for each block (your subject teacher or form teacher can tell you)." : STU.length ? "Or pick a student from the list." : "This timetable has no student list, so pick the class and the group the student is in for each block."}</div>
     <div class="builder"><label>Class<select id="bcls">${CLS.filter(c => busyClasses.has(c.name)).map(c => `<option ${c.name === cls ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>${sel}</div><div id="bview"></div></div>`;
   const update = () => { const groups = [...document.querySelectorAll("#view select[data-b]")].map(s => s.value); S.bgroups = groups;
