@@ -422,26 +422,33 @@ class Busy:
 
 STAYS = ", and its own change in this list is refused."   # how room_said ends for a row that stays because its own change is refused
 
-def room_said(b, room, d, p, n, ignore=(), moved=(), stays=()):
+def room_said(b, room, d, p, n, ignore=(), moved=(), stays=(), own=()):
     """what is in the way of a lesson put in room in periods p .. p+n-1 of day d, as b (a Busy) has it, the lessons with ids in ignore set aside
-    -> (said, then), or None when no other lesson is in the way. said names the first lesson in the way, walking the room's single rooms over the
+    -> (said, then), or None when nothing is in the way. said names the first lesson in the way, walking the room's single rooms over the
     periods: a row in the room (in a single room that takes more than one lesson at once only when it is full, and then it says so) before a row
     whose wet-weather room it is; through a combined venue when that is how the two meet; a second sentence counts the other lessons in the way.
     then: what happens if the lesson goes there anyway. moved, stays: (lesson id, group) keys of rows put in their room by a change made in this
-    judging (the Rooms list), and of rows that stay because their own change in it is refused; moved wins. Only room-in-use sentences: the
-    judge's own sentence (why) is never changed"""
+    judging (the Rooms list) and not saved yet, and of rows that stay because their own change in it is refused; moved wins. own: the changed
+    lesson's other rows that stand in the room with it, as the judge counts them (its own[s]): they count toward a room being full, and one is
+    named ("of this same lesson") only when no other lesson is in the way. Only room-in-use sentences: the judge's own sentence (why) is never
+    changed"""
     ignore, Q, cap = set(ignore), range(p, p + n), b.m["room_cap"]; singles = b.rooms(room)
-    full = [(s, got) for s in singles for q in Q for got in [[y for y in b.at.get(("r", s, d, q), ()) if y["id"] not in ignore]] if got and len(got) >= cap.get(s, 1)]
+    mine = lambda s, q: [y for y in own if y["d"] == d and q in _span(y) and s in b.rooms(y["room"])]   # the lesson's own other rows on s then
+    cells = [(s, got, at) for s in singles for q in Q for got, at in [([y for y in b.at.get(("r", s, d, q), ()) if y["id"] not in ignore], mine(s, q))]
+             if (got or at) and len(got) + len(at) >= cap.get(s, 1)]   # full then: the changed row would be one too many
+    full = [(s, got) for s, got, _ in cells if got]
     wet = [(s, y) for s in singles for q in Q for y in b.at.get(("h", s, d, q), ()) if y["id"] not in ignore]
     ids = list(dict.fromkeys([y["id"] for _, got in full for y in got] + [y["id"] for _, y in wet]))
-    if not ids: return None
+    alone = None if ids else next(((s, at) for s, _, at in cells), None)   # full with the lesson's own rows only
+    if not ids and alone is None: return None
     def meets(s, V, verb, which):   # the chosen room and the holder's venue V meet on the single room s
         if V == room: return f"{room} {verb}"
         if room == s: return f"{room} is part of {V}, {which}"   # a single room of the combined venue V
         if V == s: return f"{room} takes in {s}, {which}"         # the chosen room is a combined venue taking in s
         return f"{room} and {V} share {s}, and {V} {verb}"        # two combined venues sharing s
-    if full and cap.get(full[0][0], 1) > 1:   # a room for k, full then
-        s, got = full[0]; named = {y["id"] for y in got}; k = len(got)
+    first = full[0] if full else (alone[0], []) if alone else None
+    if first and cap.get(first[0], 1) > 1:   # a room for k, full then (k its limit, however many are in it)
+        s, got = first; named = {y["id"] for y in got}; k = cap.get(s, 1)
         said = (f"{room} already" if s == room else f"{room} takes in {s}, which already") + f" holds {k} lessons then, the most it takes at once."
         then = f"If it goes here anyway, {s} holds one more than it takes then."
     elif full:   # a lesson in the room
@@ -449,11 +456,15 @@ def room_said(b, room, d, p, n, ignore=(), moved=(), stays=()):
         said = meets(s, y["room"], f"holds {w}", f"which holds {w}") + " then" \
             + (", moved there by a change waiting in this list." if rk in moved else STAYS if rk in stays else ".")
         then = "If it goes here anyway, it is saved now and that waiting change cannot go there." if rk in moved else f"If it goes here anyway, both are in {room} then."
-    else:   # a lesson whose wet-weather room it is
+    elif wet:   # a lesson whose wet-weather room it is
         s, y = wet[0]; named = {y["id"]}; w = what(y)
         V = next((h for h in _split_list(y.get("rain")) if h != "TBC" and s in b.rooms(h)), s)
         said = meets(s, V, f"is the wet-weather room of {w}", f"the wet-weather room of {w}") + " then" + ("" if _no_room(y["room"]) else f" (on a dry day it is in {y['room']})") + "."
         then = f"If it goes here anyway, on a wet day both are in {room}."
+    else:   # only another row of this same lesson (a band's other group)
+        s, at = alone; y = at[0]; named = set(); w = f"{what(y)} of this same lesson"
+        said = meets(s, y["room"], f"holds {w}", f"which holds {w}") + " then."
+        then = f"If it goes here anyway, both groups are in {room} then."
     more = sum(i not in named for i in ids)
     return said + (" 1 more lesson uses it then." if more == 1 else f" {more} more lessons use it then." if more else ""), then
 

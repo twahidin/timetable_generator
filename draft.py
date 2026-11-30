@@ -603,7 +603,7 @@ ROOMS_MAX = 500
 ROOMS_ROUNDS = 10   # at most this many rounds of the Rooms list's judging refuse changes (each costs a judgement of every change not held); a chain settles in about two
 NOTHING_TO_CHANGE = "There is nothing to change."
 
-def _rooms_judge(m, spec, days, pool, fl):
+def _rooms_judge(m, spec, days, pool, fl, save=False):
     """the Rooms list's room changes (whole fixes, fl) judged together, so lessons at one time can trade rooms in one Save, on copies of the draft's lessons and pool.
     same: the changes to the room the row has on the draft. A round starts from the draft with every placed row that has a change not held (nor same) taken out of
     the index of rooms only: its room stays, so step 6's rules still read the room it has, and their before is the lesson in its saved rooms (a breach the lesson
@@ -614,8 +614,9 @@ def _rooms_judge(m, spec, days, pool, fl):
     repeated until it makes nothing. The rest are refused with the final pass's sentence, true of the timetable the Save leaves. A change whose row has its room
     by then (a row changed twice) is left out too. After ROOMS_ROUNDS rounds that refuse (a last resort), every change is held, so the last passes judge them one
     by one from the draft as it is. "na" refuses the whole request: ValueError(sentence). Each refused one also says what is in the way on that timetable
-    (fixes.room_said: changes made put in, held rows in their own rooms) when its sentence is that its room is in use: said and then; else said is why
-    and then is "". why is never changed (a forced fix is checked against it).
+    (fixes.room_said: changes made put in, held rows in their own rooms, the lesson's own other rows in the room as the judge counts them) when its
+    sentence is that its room is in use: said and then; else said is why and then is "". why is never changed (a forced fix is checked against it).
+    save: the made ones are being written by this call, so no holder is told as moved there by a change still waiting in the list.
     -> (made: in the order put in, refused: [dict(i, why, said, then)], same, lessons, pool, mf: the fixes made, texts)"""
     key = lambda f: (f["id"], f["group"]); depts = lambda memo: {k: v for k, v in memo.items() if k[0] == "depts"}
     def rows_of(lessons, pl):   # (id, group) -> the first such row, on the timetable or waiting (as apply_one finds it)
@@ -630,13 +631,14 @@ def _rooms_judge(m, spec, days, pool, fl):
         f = fl[i]; x = st["rows"][key(f)]; was = x["room"]; st["texts"].append(fixes.apply_one(st["lessons"], f, spec, days, pool=st["pool"])); st["made"].append(i); st["mf"].append(f)
         if key(f) in st["placed"]: st["ctx"]["busy"].reroom(x, was); st["out"].discard(key(f))
         st["ctx"]["memo"] = depts(st["ctx"]["memo"])
+    def outs(f, x):   # the id()s of the lesson's other rows out of the index of rooms (x is the row the change f moves)
+        return {id(y) for y in st["ctx"]["busy"].ids.get(f["id"], ()) if y is not x and key(y) in st["out"] and st["rows"][key(y)] is y}
     def judged(i):
         """the judgement of change i on the copies. The lesson's other rows that are out of the index are out of their rooms for the room count only (a band's
         two rows can trade rooms); the rules read every row's room as it is now, against the lesson's saved rows. Out is the row itself (st["rows"] of a key
         out), never another row of the same group: a group code used twice in a lesson has only its first row out"""
         f, ctx = fl[i], st["ctx"]; x = st["rows"][key(f)]
-        out = {id(y) for y in ctx["busy"].ids.get(f["id"], ()) if y is not x and key(y) in st["out"] and st["rows"][key(y)] is y}
-        j = fixes.judge(st["cur"], spec, days, f, ctx, pool=st["pool"], saved=by_id, out=out)
+        j = fixes.judge(st["cur"], spec, days, f, ctx, pool=st["pool"], saved=by_id, out=outs(f, x))
         if j["state"] == "na": raise ValueError(j["why"])
         return j
     def again(i): return _has_room(st["rows"][key(fl[i])], fl[i]["room"])   # changed to that room by an earlier change of its row (in the index again then)
@@ -681,10 +683,11 @@ def _rooms_judge(m, spec, days, pool, fl):
             j = judged(i)
             if j["state"] == "no": why[i] = j["why"]
             else: put(i); held.discard(i); more = True
-    moved, stays = {key(fl[j]) for j in st["made"]}, {key(fl[j]) for j in held}
+    moved, stays = set() if save else {key(fl[j]) for j in st["made"]}, {key(fl[j]) for j in held}   # saved: the made ones are written, not waiting
     def told(i):   # dict(i, why, said, then): what is in the way on the timetable the Save leaves, for a room in use; else the sentence itself
-        f = fl[i]; x = st["rows"][key(f)]
-        got = fixes.room_said(st["ctx"]["busy"], f["room"], x["d"], x["p"], x["n"], ignore={f["id"]}, moved=moved, stays=stays - {key(f)}) if why[i] == f"{f['room']} is in use then." else None
+        f = fl[i]; x = st["rows"][key(f)]; b = st["ctx"]["busy"]; gone = outs(f, x)
+        own = [y for y in b.ids.get(f["id"], ()) if y is not x and y["room"] == f["room"] and id(y) not in gone]   # the lesson's other rows in that room, as judge counts them
+        got = fixes.room_said(b, f["room"], x["d"], x["p"], x["n"], ignore={f["id"]}, moved=moved, stays=stays - {key(f)}, own=own) if why[i] == f"{f['room']} is in use then." else None
         said, then = got or (why[i], ""); return dict(i=i, why=why[i], said=said, then=then)
     return st["made"], [told(i) for i in sorted(held)], sorted(same), st["lessons"], st["pool"], st["mf"], st["texts"]
 
@@ -704,7 +707,7 @@ def rooms(changes, stamp=None, save=False):
             rows = [y for y in m["lessons"] + pool if y["id"] == f["id"]]
             if not rows: raise ValueError(NOT_FOUND_LESSON)
             if not any(y["group"] == f["group"] for y in rows): raise ValueError(f"There is no row of {f['group']} in that lesson.")
-        made, refused, same, _, _, mf, texts = _rooms_judge(m, spec, days, pool, fl)
+        made, refused, same, _, _, mf, texts = _rooms_judge(m, spec, days, pool, fl, save)
         out = dict(made=made, refused=refused, same=same)
         if not (save and made): return dict(out, **info()) if save else out
         batch, at = secrets.token_hex(4), store.now(); meta = store.read_json(_p("meta.json"), {})

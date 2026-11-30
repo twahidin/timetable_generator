@@ -416,7 +416,7 @@ def test_two_rows_of_one_group_in_one_lesson():
     assert [x["room"] for x in lessons() if x["id"] == 3] == [R3, R4]
     j = alone(3, R4, "G1"); assert j["state"] == "no" and j["why"].startswith(R4), j
     n = len(stored())
-    no = dict(i=0, why=j["why"], said=j["why"], then="")   # only the lesson's own row is in R4: no other lesson to name
+    no = dict(i=0, why=j["why"], said=f"{R4} holds group G1 of this same lesson then.", then=f"If it goes here anyway, both groups are in {R4} then.")   # only the lesson's own other row is in R4
     r = draft.rooms([ch(3, R4, "G1")]); assert r == dict(made=[], refused=[no], same=[]), r
     r = draft.rooms([ch(3, R4, "G1")], save=True); assert r["made"] == [] and r["refused"] == [no] and len(stored()) == n, r
     assert [x["room"] for x in lessons() if x["id"] == 3] == [R3, R4] and doubled() == [], doubled()
@@ -514,6 +514,9 @@ def test_said_names_a_waiting_change():
     fresh(); r = draft.rooms([ch(5, R2), ch(6, R2)])
     assert r["made"] == [0] and r["refused"] == [dict(i=1, why=INUSE.format(R2), said=f"{R2} holds {W(5)} then, moved there by a change waiting in this list.",
                                                       then="If it goes here anyway, it is saved now and that waiting change cannot go there.")], r
+    r = draft.rooms([ch(5, R2), ch(6, R2)], save=True)   # a Save writes the change made: it is no longer waiting in the list
+    assert r["made"] == [0] and r["refused"] == [dict(i=1, why=INUSE.format(R2), said=f"{R2} holds {W(5)} then.", then=BOTH.format(R2))], r["refused"]
+    assert room_of(5) == R2 and draft.rooms([ch(6, R2)])["refused"] == [dict(r["refused"][0], i=0)]   # as judged again straight after the Save
 
 def test_said_names_a_row_whose_own_change_is_refused():
     """the set-up of test_a_swap_whose_one_side_a_rule_refuses: each side stays in its room because the other's change is refused; then lesson 2 sent to
@@ -556,8 +559,26 @@ def test_said_for_a_room_of_two():
     fresh([lesson(1, THREE[0], F, teachers=[TEACHERS[0]]), lesson(2, THREE[1], F, subject=SUBJ2, teachers=[TEACHERS[1]]), lesson(3, THREE[2], R0, teachers=[TEACHERS[2]])])
     assert draft._now()[0]["room_cap"].get(F) == 2
     r = draft.rooms([ch(3, F)])
-    assert r["refused"] == [dict(i=0, why=INUSE.format(F), said=f"{F} already holds 2 lessons then, the most it takes at once.",
-                                 then=f"If it goes here anyway, {F} holds one more than it takes then.")], r
+    full = dict(i=0, why=INUSE.format(F), said=f"{F} already holds 2 lessons then, the most it takes at once.", then=f"If it goes here anyway, {F} holds one more than it takes then.")
+    assert r["refused"] == [full], r
+    fresh([lesson(i, MADE_UP[i], F) for i in (1, 2, 3)] + [lesson(4, MADE_UP[4], R0)])   # over its limit already: still the most it takes, 2
+    r = draft.rooms([ch(4, F)]); assert r["refused"] == [full], r
+    # a band whose G1 is in the Field with lesson 4: its G2 sent there makes three, as the judge counts the lesson's own rows
+    fresh([dict(id=3, day=DAYS[0], p=L1, n=1, classes=[CLASSES[0]], subject=SUBJ, group="G1", teachers=[TEACHERS[2]], room=F, **BAND),
+           dict(id=3, day=DAYS[0], p=L1, n=1, classes=[CLASSES[1]], subject=SUBJ2, group="G2", teachers=[TEACHERS[3]], room=R4, **BAND),
+           lesson(4, THREE[2], F, teachers=[TEACHERS[0]])])
+    r = draft.rooms([ch(3, F, "G2")]); assert r["refused"] == [full] and full["why"] == alone(3, F, "G2")["why"], r
+
+def test_said_names_another_group_of_the_same_lesson():
+    """a band's G2 sent to the room its G1 is in: no other lesson is in the way, so the sentence names the lesson's own other group; another lesson
+    in the way is named first"""
+    band = [dict(id=3, day=DAYS[0], p=L1, n=1, classes=[CLASSES[0]], subject=SUBJ, group="G1", teachers=[TEACHERS[2]], room=R3, **BAND),
+            dict(id=3, day=DAYS[0], p=L1, n=1, classes=[CLASSES[1]], subject=SUBJ2, group="G2", teachers=[TEACHERS[3]], room=R4, **BAND)]
+    fresh(band); r = draft.rooms([ch(3, R3, "G2")])
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R3), said=f"{R3} holds group G1 of this same lesson then.", then=f"If it goes here anyway, both groups are in {R3} then.")], r
+    assert r["refused"][0]["why"] == alone(3, R3, "G2")["why"]
+    fresh(band + [dict(lesson(4, THREE[2], R5, teachers=[TEACHERS[0]]), rain=R3)]); r = draft.rooms([ch(3, R3, "G2")])
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R3), said=f"{R3} is the wet-weather room of {W(4)} then (on a dry day it is in {R5}).", then=WET.format(R3))], r
 
 def test_said_through_a_combined_venue():
     def f(lesson):
