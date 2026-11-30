@@ -320,28 +320,43 @@ is not on step 3, and a named subject the class has only in groups.
    the choice.
 
    **Rooms list.** The switch **Board | Rooms list** beside the timetable's title puts a list of teaching groups in the board's
-   place (the counters and the side panel stay; full screen works in both). **Department** (the first one to start with,
-   **All departments**, or **No department**), **Teacher**, **Day**, **List by** (**TG**, or **Class**: a heading for each class
-   with its teaching groups under it, a band's group under each of its classes), **Find** and **No room only** choose what is
-   shown; the count at the right says how many TGs and lessons. A row has a tick box, the group's name, subject, classes and
-   teachers, then a cell for each lesson in cycle order ("Not placed" last) with its room in a list: **No room**, then step 1's
-   rooms by kind (a room only the timetable names is not offered). A room is chosen for one lesson in its cell, for the whole
-   row with **Set all**, or for every ticked row with the bar at the foot (**{n} TGs ticked, {m} lessons**, **Untick all**);
-   Set all and that bar change only the lessons the filters show (a Day chosen: that day's lessons; No room only: the lessons with
-   no room). A choice is not saved at once: the cell turns blue with the old room struck through, and the bar at the top says
-   **{n} changes waiting** with **Save changes** and **Clear**. The waiting changes are judged as they are chosen; one whose room
-   is taken then turns red with the reason and **Drop this change**. **Save changes** makes all the free ones as one change (one
-   entry under **Changes**, one **Undo** takes them all back) and keeps the red ones waiting, each now with **Put it here anyway**,
-   which puts that one lesson there and marks a clash or a broken rule, as **Yes, use it** on the Lesson tab does. At most 500
-   changes can wait at once. **Undo** (and Ctrl or Cmd+Z) says in a note what it took back ("Undone: 21 room changes."). Waiting
-   changes stay while the filters change and while the Board is shown (the bar says how many are not shown); they are judged again
-   whenever the timetable changes, and a change whose lesson is gone or was given another room meanwhile (by a colleague, or on
-   the Board) is dropped and said. Leaving step 8 by its buttons with changes waiting asks first ("7 room changes are not saved.
-   Leave step 8 and drop them?"); reloading or closing the page asks the browser's own question. A new upload or a publish drops
-   them and says how many ("The timetable was replaced: 7 waiting room changes were dropped."). A row's
-   **Change** opens the **Lesson** tab beside the list for the group's first lesson, to change its teacher for all its lessons
-   at once; that is saved at once, as on the board. Anything that shows one lesson (a counter other than No room, **Show me** on
-   a warning, a card in Not placed) goes to the Board; in the list the **No room** counter turns **No room only** on and off.
+   place (the counters and the side panel stay; full screen works in both). **Department** (the first one to start with, **All
+   departments**, or **No department**), **Teacher**, **Level**, **Class**, **Venue**, **Day**, **List by** (**TG**, or **Class**:
+   a heading for each class with its teaching groups under it, a band's group under each of its classes), **Find** and **No room
+   only** choose what is shown; the count at the right says how many TGs and lessons. With a **Venue** chosen, a grey block after
+   the rows lists the lessons it is the wet-weather room of ("On a wet day 2-02 is also the wet-weather room of:", then "Mon 1–2 ·
+   2B PE · 2B (in Field)"), on the Day chosen; the other filters do not hide them, and they are not changed there. A row has a tick
+   box, the group's name, subject, classes and teachers, then a cell for each lesson in cycle order ("Not placed" last) with its
+   room in a list: **No room**, then step 1's rooms by kind (a room only the timetable names is not offered). A lesson whose row
+   has wet-weather rooms (PE on the field, say) also has a **Wet weather** list under its room, one for each class of the row: **No
+   wet-weather room**, the class's home room, then step 1's rooms by kind (a "TBC" shows as it is). A room is chosen for one lesson
+   in its cell, for the whole row with **Set all**, or for every ticked row with the bar at the foot (**{n} TGs ticked, {m}
+   lessons**, **Untick all**); Set all and that bar change only the lessons the filters show (a Day chosen: that day's lessons; No
+   room only: the lessons with no room). A choice is not saved at once: the cell (or the Wet weather list) turns blue with the old
+   room struck through, and the bar at the top says **{n} changes waiting** with **Save changes** and **Clear**; a wet-weather room
+   set to none says so ("On a wet day 2A would have no room to go to."). The waiting changes are judged together as they are
+   chosen; one whose room is taken turns red and says what is in the way and what happens if it goes there anyway ("2-03 holds
+   English Language for 2C then. If it goes here anyway, on a wet day both are in 2-03."), with **Put it here anyway** (that one
+   change is made at once and marks a clash or a broken rule, as **Yes, use it** on the Lesson tab does) and **Drop this change**.
+   When what is in the way is another lesson's wet-weather room, the red box also offers **Give {classes} another wet-weather
+   room**, with the rooms free then and **No wet-weather room**: a choice there waits beside the first change, and both are saved
+   together. **Save changes** makes all the free ones as one change (one entry under **Changes**, one **Undo** takes them all back)
+   and keeps the red ones waiting. At most 500 changes can wait at once. **Undo** (and Ctrl or Cmd+Z) says in a note what it took
+   back ("Undone: 21 room changes."). Waiting changes stay while the filters change and while the Board is shown (the bar says how
+   many are not shown); they are judged again whenever the timetable changes, and a change whose lesson is gone or was given
+   another room (or other wet-weather rooms) meanwhile (by a colleague, or on the Board) is dropped and said. Leaving step 8 by its
+   buttons with changes waiting asks first ("7 room changes are not saved. Leave step 8 and drop them?"); reloading or closing the
+   page asks the browser's own question. A new upload or a publish drops them and says how many ("The timetable was replaced: 7
+   waiting room changes were dropped."). A row's **Venue swap** lists the rows with lessons at the same time whose rooms it can
+   trade with ("2B PE · 1 at the same time"), and after them the rows whose wet-weather room its lessons can take ("2B PE · its
+   wet-weather room 2-02"); choosing one makes the trade as waiting changes (2A Math into 2-02, and 2A Math's room becomes 2B PE's
+   wet-weather room; from a lesson with no room, 2B PE is left with none, and its list says so). A row's **Change** opens the
+   **Lesson** tab beside the list for the group's first lesson, to change its teacher for all its lessons at once; that is saved at
+   once, as on the board. On the Lesson tab (here or on the board) a lesson with wet-weather rooms has a **Wet-weather room** list
+   under Room, one for each class of the row: **No wet-weather room**, **Free then** (the home room first) and **In use then** with
+   what holds each. A free room is saved at once; one in use asks first ("1-02 holds English Language for 1B then. Use it anyway?",
+   **Yes, use it**). Anything that shows one lesson (a counter other than No room, **Show me** on a warning, a card in Not placed)
+   goes to the Board; in the list the **No room** counter turns **No room only** on and off.
 
    **What a lesson is tied to.** In the four panels, with a lesson chosen, the same teacher's lessons get a purple outline, lessons in
    the same room (a combined venue counts with its rooms) a dotted teal one in the other classes' panels, and the rest of those

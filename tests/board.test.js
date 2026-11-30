@@ -623,6 +623,44 @@ t("teacherFix and roomFix", () => {
   assert.deepStrictEqual(Board.roomFix(lesson, row, "", true), { kind: "room", id: 7, group: "Entire Class", room: "", all: true });
 });
 
+t("rainFix: the row's whole new list of wet-weather rooms, a copy", () => {
+  const lesson = { id: 7 }, row = crow({}), rain = ["R2", "R3"], fix = Board.rainFix(lesson, row, rain);
+  assert.deepStrictEqual(fix, { kind: "rain", id: 7, group: "Entire Class", rain: ["R2", "R3"] });
+  rain.push("X");
+  assert.deepStrictEqual(fix.rain, ["R2", "R3"]);
+  assert.deepStrictEqual(Board.rainFix(lesson, row, []), { kind: "rain", id: 7, group: "Entire Class", rain: [] });
+});
+t("rainSet: an entry given a room, or taken away (a row of one entry then has none); TBC kept", () => {
+  assert.deepStrictEqual(Board.rainSet(["R5"], 0, "R6"), ["R6"]);
+  assert.deepStrictEqual(Board.rainSet(["R5"], 0, ""), []);
+  assert.deepStrictEqual(Board.rainSet(["R5", "TBC"], 0, ""), ["TBC"]);
+  assert.deepStrictEqual(Board.rainSet(["R5", "TBC"], 1, "R7"), ["R5", "R7"]);
+  assert.deepStrictEqual(Board.rainSet(["R5", "R6"], 2, "R7"), ["R5", "R6"]);   // no such entry: as it is
+  const was = ["R5", "R6"]; Board.rainSet(was, 0, ""); Board.rainSet(was, 1, "R9");
+  assert.deepStrictEqual(was, ["R5", "R6"]);   // the input is not changed
+});
+t("rainChoices: an entry's list, the row's other entries and the venues sharing a single room with them left out, free then in use", () => {
+  const V = (room, free, holding, said) => ({ room, free, holding: holding || "", said: said || "" });
+  const j = { rain: ["R5", "R6"], rains: [V("R5", true), V("R6", true), V("R1", true), V("HALL", true), V("R2", false, "2A Maths", "R2 holds Mathematics for 2A then."), V("STAGE", false, "STAGE is in use then.", "STAGE is in use then.")] };
+  const parts = { HALL: ["R6", "R7"] };
+  const a = Board.rainChoices(j, 0, parts);
+  assert.deepStrictEqual([a.cur, a.has, a.free.map(x => x.room), a.busy.map(x => x.room)], ["R5", true, ["R5", "R1"], ["R2", "STAGE"]]);   // not R6 (the other entry), not the Hall (it takes R6 in)
+  const b = Board.rainChoices(j, 1, parts);
+  assert.deepStrictEqual([b.cur, b.has, b.free.map(x => x.room)], ["R6", true, ["R6", "R1", "HALL"]]);
+  const c = Board.rainChoices({ rain: ["TBC"], rains: j.rains }, 0, parts);
+  assert.deepStrictEqual([c.cur, c.has, c.free.length, c.busy.length], ["TBC", false, 4, 2]);   // TBC: shown as it is, never offered
+  const d = Board.rainChoices({ rain: ["R5", "TBC"], rains: j.rains }, 0, {});
+  assert.deepStrictEqual(d.free.map(x => x.room), ["R5", "R6", "R1", "HALL"]);   // a TBC entry takes no room
+  assert.deepStrictEqual(Board.rainChoices({}, 0, {}), { cur: "", has: false, free: [], busy: [] });
+});
+t("rainLine: an in-use venue says what holds it, the room alone when that is the sentence said or a whole sentence", () => {
+  assert.strictEqual(Board.rainLine({ room: "R2", free: false, holding: "Mathematics for 2A", said: "R2 holds Mathematics for 2A then." }), "R2 · Mathematics for 2A");
+  assert.strictEqual(Board.rainLine({ room: "R0", free: false, holding: "R0 is in use then.", said: "R0 is in use then." }), "R0");
+  assert.strictEqual(Board.rainLine({ room: "R0", free: false, holding: "R0 is in use then.", said: "R0 holds X then." }), "R0");
+  assert.strictEqual(Board.rainLine({ room: "R0", free: false, holding: "Same", said: "Same" }), "R0");
+  assert.strictEqual(Board.rainLine({ room: "R1", free: true, holding: "", said: "" }), "R1");
+});
+
 t("rowless cards: a card with rows [] or no rows is in the No teacher and No room rows, of is empty, lines does not throw, hand is null", () => {
   const e = tcard(1, 0, 1, ["1A"], [], { what: "Free period" }), m = tcard(2, 0, 2, ["1B"], [], { band: "MT" }); delete m.rows;
   const b = board4([e, m]);

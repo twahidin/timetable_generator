@@ -4636,26 +4636,31 @@ function rlRowHTML(s, L, wm, copy) {   // a TG: its tick box, name, subject and 
     + `<div class="rlcells">${cells}</div>`
     + `<label class="rlset">Set all<select data-rlall="${k}" data-rlfill aria-label="${esc(`Set all for ${t.name}`)}">${rlRoomOpts(null, false)}</select></label>${open ? rlSwapHTML(s, L) : ""}</div>`;
 }
-function rlSwapHTML(s, L) {   // a row's Venue swap chooser, a line under the row's name and cells: the rows that could trade rooms with it (rooms on step 1 only), by department
+const RLRAIN = "rain|";   // a Venue swap line's value for a row's wet-weather room: rain|{key} (a TG's key starts G: or C:)
+function rlSwapHTML(s, L) {   // a row's Venue swap chooser, a line under the row's name and cells: the rows that could trade rooms with it (rooms on step 1 only), by department; after them, by department too, the rows whose wet-weather room its lessons could take ("{TG} · its wet-weather room {room}")
   const t = s.tg, dis = FX.busy ? " disabled" : "", cs = Rooms.swapCands(RL.all, t, s.lessons, L.wait, RL.offered);
   if (!cs.length) return `<div class="rlswap"><span>No other TG or class has a lesson at the same time.</span> <button data-rlswapx="1">Cancel</button></div>`;
-  const gs = []; cs.forEach(c => { let g = gs.find(x => x.dept === c.dept); if (!g) { g = { dept: c.dept, list: [] }; gs.push(g); } g.list.push(c); });
+  const gs = []; cs.forEach(c => { const w = !!c.rain; let g = gs.find(x => x.dept === c.dept && x.rain === w); if (!g) { g = { dept: c.dept, rain: w, list: [] }; gs.push(g); } g.list.push(c); });
+  const line = c => c.rain ? `<option value="${esc(RLRAIN + c.key)}">${esc(`${c.name} · its wet-weather room ${(c.rooms || []).join(", ")}`)}</option>` : `<option value="${esc(c.key)}">${esc(c.name)} · ${c.k} at the same time</option>`;
   return `<div class="rlswap"><span>Swap rooms with</span> <select data-rlswapto="${esc(t.key)}"${dis} aria-label="${esc(`Swap the rooms of ${t.name} with`)}"><option value="__">Choose a TG or class</option>`
-    + gs.map(g => `<optgroup label="${esc(g.dept || "No department")}">${g.list.map(c => `<option value="${esc(c.key)}">${esc(c.name)} · ${c.k} at the same time</option>`).join("")}</optgroup>`).join("")
+    + gs.map(g => `<optgroup label="${esc(`${g.dept || "No department"}${g.rain ? " · wet-weather rooms" : ""}`)}">${g.list.map(line).join("")}</optgroup>`).join("")
     + `</select> <button data-rlswapx="1">Cancel</button></div>`;
 }
-function rlSwapDo(key, to) {   // the chosen row's rooms and the clicked row's shown lessons trade, as waiting changes; the chooser closes and its row's Venue swap button has the focus again. While a Save runs the chooser stays open, and that is said
+function rlSwapDo(key, to) {   // the chosen row's rooms (to: its key; rain|{key}: its wet-weather room) and the clicked row's shown lessons trade, as waiting changes; the chooser closes and its row's Venue swap button has the focus again. While a Save runs the chooser stays open, and that is said
   const b = S.board, L = b.list;
   if (FX.busy) { const el = $("#rlList [data-rlswapto]"); if (el) el.value = "__"; toast(BDWHY.busy); return; }
-  const A = RL.all.find(x => x.key === key), B = RL.all.find(x => x.key === to), sa = RL.shown.find(x => x.tg.key === key), at = L.swapAt;
+  const rain = to.startsWith(RLRAIN), bk = rain ? to.slice(RLRAIN.length) : to;
+  const A = RL.all.find(x => x.key === key), B = RL.all.find(x => x.key === bk), sa = RL.shown.find(x => x.tg.key === key), at = L.swapAt;
   const done = () => { rlDraw(true); rlSwapFocus(key, at, false); };
   L.swap = null; if (!A || !B || !sa) { done(); return; }
-  const r = Rooms.swap(L.wait, sa.lessons, B, RL.offered);
+  const r = rain ? Rooms.swapRain(L.wait, sa.lessons, B, RL.offered) : Rooms.swap(L.wait, sa.lessons, B, RL.offered);
   const lessons = k => k === 1 ? "1 lesson left as it is" : `${k} lessons left as they are`;
-  const left = (r.left ? ` ${lessons(r.left)}: ${r.who === "A" ? A.name : B.name} has two rooms then.` : "") + (r.off ? ` ${lessons(r.off)}: ${r.offRoom} is not on step 1.` : "");
+  const two = r.who === "A" ? `${A.name} has two rooms then` : rain ? `${B.name} has no single wet-weather room then` : `${B.name} has two rooms then`;
+  const left = (r.left ? ` ${lessons(r.left)}: ${two}.` : "") + (r.off ? ` ${lessons(r.off)}: ${r.offRoom} is not on step 1.` : "");
   if (r.n <= 0) { done(); toast(left.trim() || "Those lessons already have those rooms."); return; }
   rlWaitSet(r.wait); done();
-  toast(`${A.name} ↔ ${B.name}: ${r.n === 1 ? "1 room change" : `${r.n} room changes`} waiting. Save changes to keep them.` + left);
+  const n = r.n === 1 ? "1 change" : `${r.n} changes`;
+  toast((rain ? `${A.name} ↔ ${B.name}'s wet-weather room: ${n} waiting.` : `${A.name} ↔ ${B.name}: ${r.n === 1 ? "1 room change" : `${r.n} room changes`} waiting.`) + " Save changes to keep them." + left);
 }
 function rlSwapFocus(key, at, open) {   // after the chooser opened (open) its list, else the Venue swap button of that copy of the row (the first copy when that one is not drawn), gets the focus; the list stays where it is, and once its rows are laid out (two frames) the one with the focus is scrolled into sight if it is out of it
   const bs = [...document.querySelectorAll(`#rlList [data-rlswap="${CSS.escape(key)}"]`)], btn = bs[at] || bs[0]; if (!btn) return;
@@ -5058,7 +5063,19 @@ function bdLessonLists(L, r, j) {   // a list a teacher, one more to add a teach
   const n = j.n_lessons;
   return `<p class="bdlh">Teacher</p>${ts.map((t, i) => `<label class="bdll">${tList(i, t)}</label>`).join("")}<label class="bdll"><span>Add a teacher</span>${tList(ts.length, "")}</label>`
     + `<p class="muted bdlnote">A change of teacher changes ${n === 1 ? "this one lesson" : `all ${n} lessons`} of ${esc(Board.keyName(null, j.key))}.</p>`
-    + `<p class="bdlh">Room</p><label class="bdll">${rList}</label><label class="bdlall"><input type="checkbox" data-bdlall="${g}"${L.all[r.group] ? " checked" : ""}${dis}> all this group's lessons</label>`;
+    + `<p class="bdlh">Room</p><label class="bdll">${rList}</label><label class="bdlall"><input type="checkbox" data-bdlall="${g}"${L.all[r.group] ? " checked" : ""}${dis}> all this group's lessons</label>`
+    + bdLessonRainHTML(L, r, j, opt, group, dis);
+}
+function bdLessonRainHTML(L, r, j, opt, group, dis) {   // a row with wet-weather rooms: a "Wet-weather room" list an entry (its class named when there are several): "No wet-weather room", then "Free then" (the classes' home rooms first) and "In use then" with what holds each, the row's other entries and the venues sharing a single room with one of them left out; a TBC entry shows TBC, never offered
+  const rain = Array.isArray(j.rain) ? j.rain : [], n = rain.length; if (!n || !Array.isArray(j.rains)) return "";
+  const parts = (S.board && S.board.data && S.board.data.room_parts) || {};
+  const list = (h, i) => {
+    const x = Board.rainChoices(j, i, parts), cls = n > 1 ? rlCls({ id: L.id, rain }, i) : "", name = n > 1 ? cls || `${i + 1} of ${n}` : "";
+    const o = y => opt("w:" + y.room, Board.rainLine(y), y.room === x.cur);
+    return `<label class="bdll">${name ? `<span>${esc(name)}</span>` : ""}<select data-bdlrain="${esc(r.group)}" data-i="${i}" aria-label="${esc(`Wet-weather room${name ? ` for ${name}` : ""}`)}"${dis}>`
+      + `${x.has ? "" : opt("keep", x.cur, true)}${opt("none", "No wet-weather room", false)}${group("Free then", x.free.map(o).join(""))}${group("In use then", x.busy.map(o).join(""))}</select></label>`;
+  };
+  return `<p class="bdlh">Wet-weather room</p>${rain.map(list).join("")}`;
 }
 function bdLessonTeacher(c, r, j, i, v) {   // a teacher list's choice: a free one at once, a busy one or none at all after the line's question
   const name = v === "none" ? "" : v.slice(2), fix = Board.teacherFix(j, r, i, name);
@@ -5071,14 +5088,20 @@ function bdLessonTeacher(c, r, j, i, v) {   // a teacher list's choice: a free o
   if (t && !t.free) { bdYesNo({ id: c.id, lesson: true, text: `${name} is teaching ${t.doing}.${j.n_lessons > 1 ? ` ${BDWHY.otherTimes}` : ""}`, ask: BDWHY.anyway, yes: "Yes, give it", run: () => bdLessonPost(c, fix, name) }); return; }
   bdLessonPost(c, fix, "");
 }
+const bdSaidOf = (x, room) => { const h = String(x.holding || ""); return typeof x.said === "string" && x.said ? x.said : !h || /\.$/.test(h) ? h || `${room} is in use then.` : `${room} holds ${h} then.`; };   // a room in use: said, what is in the way (a lesson in it, one whose wet-weather room it is, through a combined venue), else holding, the judgement's own sentence when no lesson is in it
 function bdLessonRoom(c, r, j, v, all) {   // the room list's choice ("None" asks nothing); a room in use then after the line's question
   const room = v === "none" ? "" : v.slice(2), fix = Board.roomFix(j, r, room, all), x = room ? j.rooms.find(y => y.room === room) : null;
   if (x && !x.free) {
-    const h = String(x.holding || ""), text = typeof x.said === "string" && x.said ? x.said : !h || /\.$/.test(h) ? h || `${room} is in use then.` : `${room} holds ${h} then.`;   // said: what is in the way (a lesson in it, one whose wet-weather room it is, through a combined venue), else holding, the judgement's own sentence when no lesson is in it
+    const text = bdSaidOf(x, room);
     if (all) { const b = S.board; b.ask = null; b.del = null; b.note = `${text} ${BDWHY.untick}`; if (rlOn()) toast(b.note); bdLineDraw(); bdSideDraw(); return; }   // a room for all the group's lessons is never forced: the list goes back
     bdYesNo({ id: c.id, lesson: true, text, ask: BDWHY.useAnyway, yes: "Yes, use it", run: () => bdLessonPost(c, fix, room) });
     return;
   }
+  bdLessonPost(c, fix, "");
+}
+function bdLessonRain(c, r, j, i, v) {   // a Wet-weather room list's choice: the row's whole list with entry i given that room ("No wet-weather room" takes the entry away; a row of one entry then has none), a free one at once, one in use after the line's question, then forced with the server's own sentence
+  const room = v === "none" ? "" : v.slice(2), fix = Board.rainFix(j, r, Board.rainSet(j.rain, i, room)), x = room ? (j.rains || []).find(y => y.room === room) : null;
+  if (x && !x.free) { bdYesNo({ id: c.id, lesson: true, text: bdSaidOf(x, room), ask: BDWHY.useAnyway, yes: "Yes, use it", run: () => bdLessonPost(c, fix, room) }); return; }
   bdLessonPost(c, fix, "");
 }
 /* a choice of the page's lists is posted; who: the busy teacher or room the person said yes to. The server then refuses with its own sentence
@@ -5099,7 +5122,7 @@ async function bdLessonPost(c, fix, who) {
   if (other !== null) { toast(other); if (S.board === b) bdLoad(); return; }   // the list goes back
   if (why !== null && S.board === b) ok = await bdSend("/api/draft/fix", Object.assign({}, fix, { force: true, why }), c, false, { stay: true, refused: ruled });
   if (rule !== null && S.board === b) {   // not made: the rule's own sentence, then the question; Cancel puts the list back
-    const room = fix.kind === "room", s = rule;
+    const room = fix.kind !== "teacher", s = rule;   // a room or a wet-weather room
     bdYesNo({ id: c.id, lesson: true, text: s, ask: room ? BDWHY.useAnyway : BDWHY.anyway, yes: room ? "Yes, use it" : "Yes, give it",
       run: async () => done(await bdSend("/api/draft/fix", Object.assign({}, fix, { force: true, why: s }), c, false, { stay: true })) });
     return;
@@ -5220,7 +5243,7 @@ document.addEventListener("dblclick", e => {
 });
 function bdBusy() {   // a post starts or ends: the board's buttons that post follow it, without a redraw
   const box = $("#bdBox"); if (!box) return;
-  box.querySelectorAll("[data-bdundo], [data-bdswap], [data-bdbeside], [data-bdanyway], [data-bdyes], [data-bdlift], [data-bddel], [data-bddelgo], [data-bdlt], [data-bdlr], [data-bdlall], [data-rlsave], [data-rlclear], [data-rldrop], [data-rlanyway]").forEach(x => { x.disabled = FX.busy; });
+  box.querySelectorAll("[data-bdundo], [data-bdswap], [data-bdbeside], [data-bdanyway], [data-bdyes], [data-bdlift], [data-bddel], [data-bddelgo], [data-bdlt], [data-bdlr], [data-bdlrain], [data-bdlall], [data-rlsave], [data-rlclear], [data-rldrop], [data-rlanyway]").forEach(x => { x.disabled = FX.busy; });
 }
 const BDST = ["own", "ok", "prefer", "no", "na", "ask"];
 function bdFit() {   // each class panel's rows share its height: a lane is Board.lane(H, F, L) pixels (H: the scroll box, F: all of .bdin that is not a lane, L: the lanes), the cards on one line below 28 (styles and classes only)
@@ -5879,15 +5902,15 @@ function bdPointed() {   // the place of the board under the pointer now -> {cls
 const bdInField = e => !!(e.target.isContentEditable || (e.target.closest && e.target.closest("input, select, textarea, [contenteditable]")));
 document.addEventListener("change", e => {   // the page's lists: a list's choice is acted on at once; the tick box is kept for the next room choice
   const el = e.target, ds = el.dataset || {}, b = S.board;
-  if (ds.bdlt === undefined && ds.bdlr === undefined && ds.bdlall === undefined) return;
+  if (ds.bdlt === undefined && ds.bdlr === undefined && ds.bdlrain === undefined && ds.bdlall === undefined) return;
   const A = b && b.about, L = A && A.les, c = L && A.card === L.id ? bdCard(L.id) : null;
   if (!c) { if (b) bdSideDraw(); return; }   // a list of a lesson the page is no longer about (or gone): the panel is drawn as it is
   if (ds.bdlall !== undefined) { L.all[ds.bdlall] = el.checked; return; }
   el.blur();   // the keys (Escape, Ctrl or Cmd+Z) are the board's again at once
-  const g = ds.bdlt !== undefined ? ds.bdlt : ds.bdlr, r = (c.rows || []).find(x => String(x.group) === g), j = String(L.group) === g ? L.got : null;   // only the chosen group's answer
+  const g = ds.bdlt !== undefined ? ds.bdlt : ds.bdlr !== undefined ? ds.bdlr : ds.bdlrain, r = (c.rows || []).find(x => String(x.group) === g), j = String(L.group) === g ? L.got : null;   // only the chosen group's answer
   if (FX.busy || b.wait || b.drag !== null || !r || !j || typeof j !== "object") { if (FX.busy) toast(BDWHY.busy); bdSideDraw(); return; }   // the list goes back
-  if (el.value === "pick") return;
-  if (ds.bdlt !== undefined) bdLessonTeacher(c, r, j, Number(ds.i), el.value); else bdLessonRoom(c, r, j, el.value, !!L.all[g]);
+  if (el.value === "pick" || el.value === "keep") return;
+  if (ds.bdlt !== undefined) bdLessonTeacher(c, r, j, Number(ds.i), el.value); else if (ds.bdlrain !== undefined) bdLessonRain(c, r, j, Number(ds.i), el.value); else bdLessonRoom(c, r, j, el.value, !!L.all[g]);
 });
 document.addEventListener("keydown", e => {   // Escape clears the board's selection and withdraws its question; in a field, Escape is the field's
   const b0 = S.board; if (e.key === "Escape" && b0 && b0.drag !== null) bdLostDrag();

@@ -643,6 +643,35 @@ var Board = (function () {
     return out;
   }
 
+  /* the fix that gives the row these wet-weather rooms: its whole new list, in class order ([]: none) */
+  function rainFix(lesson, r, rain) {
+    return { kind: "rain", id: lesson.id, group: r.group, rain: (rain || []).slice() };
+  }
+
+  /* the row's wet-weather rooms with entry at given room; "" takes that entry away (a row of one entry then has none); an entry that is not there: as it is */
+  function rainSet(rain, at, room) {
+    var out = (rain || []).slice();
+    if (!(at >= 0 && at < out.length)) return out;
+    if (room) out[at] = room; else out.splice(at, 1);
+    return out;
+  }
+
+  /* the Lesson tab's Wet-weather room list of the row's entry at (lesson: draft.lesson's answer, its rain and rains; parts: a combined venue's single rooms):
+     the venues of rains in the server's order, the row's other entries and every venue sharing a single room with one of them left out (rains judges each
+     venue as the row's only wet-weather room), split into free and in use; cur: the entry (TBC kept), has: whether it is among them -> {cur, has, free, busy} */
+  function rainChoices(lesson, at, parts) {
+    var rain = (lesson && lesson.rain) || [], cur = rain[at] || "";
+    var others = rain.filter(function (h, i) { return i !== at && h && h !== "TBC"; });
+    var all = ((lesson && lesson.rains) || []).filter(function (x) { return !others.some(function (h) { return roomsMeet(parts, h, x.room); }); });
+    return { cur: cur, has: all.some(function (x) { return x.room === cur; }), free: all.filter(function (x) { return x.free; }), busy: all.filter(function (x) { return !x.free; }) };
+  }
+
+  /* a venue's line in that list: in use, "room · holding" as the room list says it; the room alone when free, or when holding is the sentence said or a whole sentence */
+  function rainLine(x) {
+    var h = String((x && x.holding) || "");
+    return x.free || !h || h === x.said || /\.$/.test(h) ? x.room : x.room + " · " + h;
+  }
+
   /* the three panels made from a list: each a known class or "", a class shown once; null when it is no list or shows no class */
   function panels(list, classes) {
     if (!Array.isArray(list)) return null;
@@ -813,7 +842,7 @@ var Board = (function () {
            MARK: MARK, COUNTERS: COUNTERS, critical: critical, badge: badge, tray: tray, counts: counts, hits: hits, step: step,
            lands: lands, forced: forced, asks: asks, CLASH: CLASH, offers: offers, addFix: addFix, liftFix: liftFix, deleteFix: deleteFix, question: question,
            warned: warned, flag: flag, at: at, clashPlace: clashPlace, of: of, hand: hand, handText: handText, people: people, venues: venues,
-           teacherFix: teacherFix, roomFix: roomFix, keyName: keyName, busyRefusal: busyRefusal, ruleRefusal: ruleRefusal, popAt: popAt, sideWidth: sideWidth, roomsMeet: roomsMeet,
+           teacherFix: teacherFix, roomFix: roomFix, rainFix: rainFix, rainSet: rainSet, rainChoices: rainChoices, rainLine: rainLine, keyName: keyName, busyRefusal: busyRefusal, ruleRefusal: ruleRefusal, popAt: popAt, sideWidth: sideWidth, roomsMeet: roomsMeet,
            panels: panels, panelsFor: panelsFor, panelsWith: panelsWith, panelSet: panelSet, panelPut: panelPut, panelShow: panelShow, panes: panes, lane: lane, ownRows: ownRows,
            tied: tied, blockers: blockers, tally: tally, ties: ties, andList: andList, tgName: tgName, depts: depts, tgOrder: tgOrder };
 })();

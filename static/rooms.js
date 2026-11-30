@@ -203,11 +203,14 @@ var Rooms = (function () {
     return out;
   }
 
-  /* the rooms A's shown lessons and row B's lessons trade, group by group of lessons that meet; groups with two or more rooms on a side are left (left,
-     who: the side with two rooms), and so are groups that would trade a room not offered (offered: a Set or an array of the rooms on step 1; absent:
-     every room may be traded; No room always may) -> {wait, n, left, who, off: how many lessons were left for a room not offered, offRoom: one such room} */
-  function swap(wait, shownA, B, offered) {
-    var has = !offered ? function () { return true; } : typeof offered.has === "function" ? function (r) { return offered.has(r); } : function (r) { return offered.indexOf(r) >= 0; };
+  /* a test of the rooms offered (a Set or an array of the rooms on step 1; absent: every room may be traded) */
+  function offeredTest(offered) {
+    return !offered ? function () { return true; } : typeof offered.has === "function" ? function (r) { return offered.has(r); } : function (r) { return offered.indexOf(r) >= 0; };
+  }
+
+  /* the groups of lessons that meet: A's shown placed lessons and row B's placed lessons, joined while they share a period; only the groups with lessons of both,
+     in A's order -> [{ga, gb}] (each in its side's order) */
+  function meet(shownA, B) {
     var as = shownA.filter(function (l) { return l.placed; }), bs = B.lessons.filter(function (l) { return l.placed; });
     var items = [], parent = [];
     as.forEach(function (l) { items.push({ l: l, side: "A" }); });
@@ -229,21 +232,27 @@ var Rooms = (function () {
       if (!groups[r]) { groups[r] = []; order.push(r); }
       groups[r].push(x);
     });
-    var out = wait.slice(), n = 0, left = 0, aMany = false, bMany = false, off = 0, offRoom = "";
-    order.forEach(function (r) {
-      var g = groups[r];
-      var ga = g.filter(function (x) { return x.side === "A"; }).map(function (x) { return x.l; });
-      var gb = g.filter(function (x) { return x.side === "B"; }).map(function (x) { return x.l; });
+    var of = function (g, side) { return g.filter(function (x) { return x.side === side; }).map(function (x) { return x.l; }); };
+    return order.map(function (r) { return { ga: of(groups[r], "A"), gb: of(groups[r], "B") }; });
+  }
+
+  /* the rooms A's shown lessons and row B's lessons trade, group by group of lessons that meet; groups with two or more rooms on a side are left (left,
+     who: the side with two rooms), and so are groups that would trade a room not offered (offered: a Set or an array of the rooms on step 1; absent:
+     every room may be traded; No room always may) -> {wait, n, left, who, off: how many lessons were left for a room not offered, offRoom: one such room} */
+  function swap(wait, shownA, B, offered) {
+    var has = offeredTest(offered), out = wait.slice(), n = 0, left = 0, aMany = false, bMany = false, off = 0, offRoom = "";
+    meet(shownA, B).forEach(function (g) {
+      var ga = g.ga, gb = g.gb, size = ga.length + gb.length;
       var ra = roomSet(wait, ga), rb = roomSet(wait, gb);
       var not = ra.length === 1 && rb.length === 1 && ra[0] !== rb[0] ? [rb[0], ra[0]].filter(function (x) { return x && !has(x); }) : [];
       if (not.length) {   // a room the server would refuse the whole list for: the group is left as it is
-        off += g.length;
+        off += size;
         if (!offRoom) offRoom = not[0];
       } else if (ra.length === 1 && rb.length === 1) {
         ga.forEach(function (l) { if (shownRoom(wait, l) !== rb[0]) n++; out = want(out, l, rb[0]); });
         gb.forEach(function (l) { if (shownRoom(wait, l) !== ra[0]) n++; out = want(out, l, ra[0]); });
       } else {
-        left += g.length;
+        left += size;
         if (ra.length >= 2) aMany = true;
         if (rb.length >= 2) bMany = true;
       }
@@ -251,21 +260,52 @@ var Rooms = (function () {
     return { wait: out, n: n, left: left, who: !left ? "" : aMany && !bMany ? "A" : "B", off: off, offRoom: offRoom };
   }
 
+  /* A's shown lessons take row B's wet-weather room and B's lessons get A's room as their wet-weather room, group by group of lessons that meet: a group trades
+     when A's lessons there show one room and B's lessons there each show exactly one wet-weather room (not TBC), all the same one; B's entry becomes A's room
+     ("" when A's lessons have none: on a wet day B's class then has no room to go to, and [] is sent). Other groups are left (left; who: "A" when A shows two
+     rooms there and B is fine, else "B"), and so are groups that would trade a room not offered (offered, off, offRoom: as swap)
+     -> {wait, n, left, who, off, offRoom, rooms: the wet-weather rooms A's lessons take, in order} */
+  function swapRain(wait, shownA, B, offered) {
+    var has = offeredTest(offered), out = wait.slice(), n = 0, left = 0, aMany = false, bBad = false, off = 0, offRoom = "", rooms = [];
+    meet(shownA, B).forEach(function (g) {
+      var ga = g.ga, gb = g.gb, size = ga.length + gb.length, ra = roomSet(wait, ga);
+      var lists = gb.map(function (l) { return filled(rainOf(wait, l)); });
+      var one = lists.every(function (x) { return x.length === 1 && x[0] !== "TBC" && x[0] === lists[0][0]; }) ? lists[0][0] : "";
+      if (ra.length !== 1 || !one) {
+        left += size;
+        if (ra.length >= 2) aMany = true;
+        if (!one) bBad = true;
+        return;
+      }
+      if (ra[0] === one) return;   // A is in that room already: nothing to trade
+      var not = [one, ra[0]].filter(function (x) { return x && !has(x); });
+      if (not.length) { off += size; if (!offRoom) offRoom = not[0]; return; }
+      ga.forEach(function (l) { if (shownRoom(wait, l) !== one) n++; out = want(out, l, one); });
+      gb.forEach(function (l) { n++; out = wantRain(out, l, rainOf(wait, l).map(function (h) { return h ? ra[0] : h; })); });
+      if (rooms.indexOf(one) < 0) rooms.push(one);
+    });
+    return { wait: out, n: n, left: left, who: !left ? "" : aMany && !bBad ? "A" : "B", off: off, offRoom: offRoom, rooms: rooms };
+  }
+
   /* the rows A could swap with (a swap that changes a room, with only the rooms offered: see swap): [{key, name, dept, k}], A's department first, then the
-     others in the order they first appear, larger k first */
+     others in the order they first appear, larger k first; after them, in the same order, the rows whose wet-weather room A's lessons could take (swapRain):
+     {key, name, dept, k, rain: true, rooms} */
   function swapCands(all, A, shownA, wait, offered) {
-    var as = shownA.filter(function (l) { return l.placed; }), list = [];
+    var as = shownA.filter(function (l) { return l.placed; }), list = [], wet = [];
     all.forEach(function (row, i) {
       if (row === A || row.key === A.key) return;
-      if (swap(wait, shownA, row, offered).n <= 0) return;
-      var k = as.filter(function (al) { return row.lessons.some(function (bl) { return overlaps(al, bl); }); }).length;
-      list.push({ key: row.key, name: row.name, dept: row.dept, k: k, i: i });
+      var k = function () { return as.filter(function (al) { return row.lessons.some(function (bl) { return overlaps(al, bl); }); }).length; };
+      if (swap(wait, shownA, row, offered).n > 0) list.push({ key: row.key, name: row.name, dept: row.dept, k: k(), i: i });
+      var r = swapRain(wait, shownA, row, offered);
+      if (r.n > 0) wet.push({ key: row.key, name: row.name, dept: row.dept, k: k(), i: i, rooms: r.rooms });
     });
     var depts = [];
     all.forEach(function (row) { if (depts.indexOf(row.dept) < 0) depts.push(row.dept); });
     function rank(d) { return d === A.dept ? -1 : d === "" ? depts.length + 1 : depts.indexOf(d); }
-    list.sort(function (x, y) { return rank(x.dept) - rank(y.dept) || y.k - x.k || x.i - y.i; });
-    return list.map(function (c) { return { key: c.key, name: c.name, dept: c.dept, k: c.k }; });
+    var by = function (x, y) { return rank(x.dept) - rank(y.dept) || y.k - x.k || x.i - y.i; };
+    list.sort(by); wet.sort(by);
+    return list.map(function (c) { return { key: c.key, name: c.name, dept: c.dept, k: c.k }; })
+      .concat(wet.map(function (c) { return { key: c.key, name: c.name, dept: c.dept, k: c.k, rain: true, rooms: c.rooms }; }));
   }
 
   /* the changes as /api/draft/rooms takes them: {id, group, room}, or {id, group, rain} with the entries set to none left out ([]: none) */
@@ -274,6 +314,6 @@ var Rooms = (function () {
   }
 
   return { tgs: tgs, depts: depts, roomGroups: roomGroups, classesOf: classesOf, filter: filter, wet: wet, byClass: byClass, count: count, want: want, setAll: setAll,
-           wantRain: wantRain, rainOf: rainOf, wantOut: wantOut, outAt: outAt, rainRooms: rainRooms, prune: prune, overlaps: overlaps, swap: swap, swapCands: swapCands, payload: payload };
+           wantRain: wantRain, rainOf: rainOf, wantOut: wantOut, outAt: outAt, rainRooms: rainRooms, prune: prune, overlaps: overlaps, swap: swap, swapRain: swapRain, swapCands: swapCands, payload: payload };
 })();
 if (typeof module !== "undefined") module.exports = Rooms;

@@ -421,4 +421,91 @@ t("rainRooms: a venue sharing a single room with another entry is left out too (
   assert.deepStrictEqual(Rooms.rainRooms(gs, ["R1", "R5"], 1, "", {}), { home: "", groups: [{ kind: "classroom", rooms: ["R2", "R3"] }, { kind: "Hall", rooms: ["HALL", "STAGE"] }] });   // no combined venues: only the entry itself
 });
 
+// Venue swap with a wet-weather room: the shown lessons take a row's wet-weather room, and that row's wet-weather room becomes the shown lessons' room
+const sr = () => ({
+  days: ["Mon", "Tue"], NP: 8, levels: [{ level: "Sec 2", classes: ["2A", "2B", "2C", "2D"] }], teachers: [], rooms: [],
+  subjects: { PE: ["PE", 1, "PE"], Art: ["ART", 2, "Art"], Maths: ["MA", 3, "Maths"] },
+  cards: [
+    card(60, 0, 3, 2, ["2C"], [row("Entire Class", "Art", [], "R3", "C:2C:Art")]),                                    // A: Mon 3-4 in R3 ...
+    card(61, 0, 3, 2, ["2B"], [rainRow("Entire Class", "PE", [], "FIELD", "C:2B:PE", ["R5"])]),                       // ... with 2B PE on the field, on a wet day in R5
+    card(62, 0, 6, 1, ["2C"], [row("Entire Class", "Art", [], "", "C:2C:Art")]),                                      // A: Mon 6 with no room ...
+    card(63, 0, 6, 1, ["2B"], [rainRow("Entire Class", "PE", [], "FIELD", "C:2B:PE", ["R5"])]),                       // ... with 2B PE again, R5
+    card(64, 1, 2, 1, ["2C"], [row("Entire Class", "Art", [], "R3", "C:2C:Art")]),                                    // A: Tue 2 in R3 ...
+    card(65, 1, 2, 1, ["2A", "2D"], [rainRow("PE-1", "PE", [], "FIELD", "G:PE-1", ["R1", "R2"])]),                    // ... with a band PE of two wet-weather rooms
+    card(66, 1, 2, 1, ["2B"], [row("Entire Class", "Maths", [], "R7", "C:2B:Maths")])                                // ... and 2B Maths in R7 (no wet-weather room)
+  ]
+});
+const ROOM = (id, room, was, group) => ({ id, group: group || "Entire Class", room, was });
+const only = (ls, ids) => ls.filter(l => ids.indexOf(l.id) >= 0);
+
+t("swapRain trades a room with a wet-weather room", () => {
+  const all = Rooms.tgs(sr()), r = Rooms.swapRain([], only(SH(all, "C:2C:Art"), [60]), TG(all, "C:2B:PE"));
+  assert.deepStrictEqual(r.wait, [ROOM(60, "R5", "R3"), RW(61, ["R3"], ["R5"])]);
+  assert.deepStrictEqual([r.n, r.left, r.rooms], [2, 0, ["R5"]]);
+  assert.deepStrictEqual(TG(all, "C:2B:PE").lessons[0].rain, ["R5"]);   // inputs unchanged
+});
+t("swap with a wet-weather room from no room", () => {
+  const all = Rooms.tgs(sr()), r = Rooms.swapRain([], only(SH(all, "C:2C:Art"), [62]), TG(all, "C:2B:PE"));
+  assert.deepStrictEqual(r.wait, [ROOM(62, "R5", ""), RW(63, [""], ["R5"])]);   // the entry set to none stays in its place: the list shows the muted line
+  assert.deepStrictEqual(Rooms.payload(r.wait), [{ id: 62, group: "Entire Class", room: "R5" }, { id: 63, group: "Entire Class", rain: [] }]);
+  assert.deepStrictEqual([r.n, r.left], [2, 0]);
+});
+t("swapRain: every group of meeting lessons on its own", () => {
+  const all = Rooms.tgs(sr()), r = Rooms.swapRain([], SH(all, "C:2C:Art", { day: 0 }), TG(all, "C:2B:PE"));
+  assert.deepStrictEqual(r.wait, [ROOM(60, "R5", "R3"), RW(61, ["R3"], ["R5"]), ROOM(62, "R5", ""), RW(63, [""], ["R5"])]);
+  assert.deepStrictEqual([r.n, r.left, r.rooms], [4, 0, ["R5"]]);
+});
+t("swapRain leaves a group whose rows have two wet-weather rooms, TBC, none, or not one the same", () => {
+  const all = Rooms.tgs(sr());
+  const two = Rooms.swapRain([], SH(all, "C:2C:Art", { day: 1 }), TG(all, "G:PE-1"));   // PE-1 has R1 and R2
+  assert.deepStrictEqual([two.wait, two.n, two.left], [[], 0, 2]);
+  const no = Rooms.swapRain([], SH(all, "C:2C:Art", { day: 1 }), TG(all, "C:2B:Maths"));   // no wet-weather room
+  assert.deepStrictEqual([no.wait, no.n, no.left], [[], 0, 2]);
+  const b = sr(); b.cards[1].rows[0].rain = ["TBC"];
+  const t2 = Rooms.tgs(b), tbc = Rooms.swapRain([], only(SH(t2, "C:2C:Art"), [60]), TG(t2, "C:2B:PE"));
+  assert.deepStrictEqual([tbc.wait, tbc.n, tbc.left], [[], 0, 2]);
+  const mk = rains => {   // A's double against 2B PE as two singles
+    const x = sr(); x.cards[1] = card(61, 0, 3, 1, ["2B"], [rainRow("Entire Class", "PE", [], "FIELD", "C:2B:PE", [rains[0]])]);
+    x.cards.push(card(67, 0, 4, 1, ["2B"], [rainRow("Entire Class", "PE", [], "FIELD", "C:2B:PE", [rains[1]])]));
+    const ts = Rooms.tgs(x); return Rooms.swapRain([], only(SH(ts, "C:2C:Art"), [60]), TG(ts, "C:2B:PE"));
+  };
+  const diff = mk(["R5", "R6"]);
+  assert.deepStrictEqual([diff.wait, diff.n, diff.left], [[], 0, 3]);
+  const same = mk(["R5", "R5"]);
+  assert.deepStrictEqual([same.wait, same.n, same.left], [[ROOM(60, "R5", "R3"), RW(61, ["R3"], ["R5"]), RW(67, ["R3"], ["R5"])], 3, 0]);
+  const c = sr(); c.cards.push(card(68, 0, 4, 1, ["2C"], [row("Entire Class", "Maths", [], "R4", "C:2C:Maths")]));   // A's two lessons in two rooms against one double
+  const t3 = Rooms.tgs(c), a2 = Rooms.swapRain([], [TG(t3, "C:2C:Art").lessons[0], TG(t3, "C:2C:Maths").lessons[0]], TG(t3, "C:2B:PE"));
+  assert.deepStrictEqual([a2.wait, a2.n, a2.left, a2.who], [[], 0, 3, "A"]);
+  assert.strictEqual(two.who, "B");
+});
+t("swapRain trades what the cells show (a waiting room change of A, a waiting wet-weather change of B), and back again leaves the list", () => {
+  const all = Rooms.tgs(sr()), A = only(SH(all, "C:2C:Art"), [60]), B = TG(all, "C:2B:PE");
+  const r = Rooms.swapRain([ROOM(60, "R4", "R3"), RW(61, ["R6"], ["R5"])], A, B);
+  assert.deepStrictEqual(r.wait, [ROOM(60, "R6", "R3"), RW(61, ["R4"], ["R5"])]);
+  const back = Rooms.swapRain(Rooms.swapRain([], A, B).wait, A, B);
+  assert.deepStrictEqual([back.wait, back.n], [[], 2]);
+  const kept = { id: 99, group: "Entire Class", room: "R9", was: "R8" };   // other waiting changes stay
+  assert.deepStrictEqual(Rooms.swapRain([kept], A, B).wait[0], kept);
+});
+t("swapRain: a group that would trade a room not on step 1 is left, and said; no room always may", () => {
+  const all = Rooms.tgs(sr()), B = TG(all, "C:2B:PE"), offered = ["R1", "R2", "R5", "R7"];   // not R3
+  [offered, new Set(offered)].forEach(o => {
+    const r = Rooms.swapRain([], SH(all, "C:2C:Art", { day: 0 }), B, o);
+    assert.deepStrictEqual(r.wait, [ROOM(62, "R5", ""), RW(63, [""], ["R5"])]);
+    assert.deepStrictEqual([r.n, r.left, r.off, r.offRoom], [2, 0, 2, "R3"]);
+  });
+  const none = Rooms.swapRain([], only(SH(all, "C:2C:Art"), [60]), B, ["R3"]);   // R5 not on step 1
+  assert.deepStrictEqual([none.wait, none.n, none.off, none.offRoom], [[], 0, 2, "R5"]);
+});
+t("swapCands lists a row whose wet-weather room the shown lessons could take, after the room candidates (rain: true, the rooms they would take)", () => {
+  const all = Rooms.tgs(sr()), A = TG(all, "C:2C:Art"), cs = Rooms.swapCands(all, A, SH(all, "C:2C:Art"), []);
+  assert.deepStrictEqual(cs.map(c => [c.key, c.k, !!c.rain]), [["C:2B:PE", 2, false], ["G:PE-1", 1, false], ["C:2B:Maths", 1, false], ["C:2B:PE", 2, true]]);
+  assert.deepStrictEqual(cs[3], { key: "C:2B:PE", name: "2B PE", dept: "PE", k: 2, rain: true, rooms: ["R5"] });
+  assert.deepStrictEqual(cs[0], { key: "C:2B:PE", name: "2B PE", dept: "PE", k: 2 });   // a room candidate as before
+  assert.deepStrictEqual(Rooms.swapCands(all, A, SH(all, "C:2C:Art"), [], new Set(["R1", "R2", "R7", "FIELD"])).filter(c => c.rain), []);   // R3 and R5 not on step 1: none
+  assert.deepStrictEqual(Rooms.swapCands(all, A, SH(all, "C:2C:Art", { day: 1 }), []).filter(c => c.rain), []);   // Tue: PE-1 has two
+  const done = Rooms.swapRain([], SH(all, "C:2C:Art"), TG(all, "C:2B:PE")).wait;   // traded already: the trade back (Mon 3-4), Mon 6 now has none to take
+  assert.deepStrictEqual(Rooms.swapCands(all, A, SH(all, "C:2C:Art"), done).filter(c => c.rain).map(c => [c.key, c.rooms]), [["C:2B:PE", ["R3"]]]);
+});
+
 console.log(`${n} cases passed`);
