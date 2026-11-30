@@ -3,8 +3,8 @@
 var Draft = (function () {
   "use strict";
 
-  var KINDS = ["clash", "room", "deployment", "rule", "typed", "choice"];
-  var KIND_TEXT = { clash: "Clashes", room: "No room", deployment: "Differences from the deployment", rule: "Rules", typed: "Rules in words", choice: "Choices used" };
+  var KINDS = ["setup", "clash", "room", "deployment", "rule", "typed", "choice"];
+  var KIND_TEXT = { setup: "The setup's lists", clash: "Clashes", room: "No room", deployment: "Differences from the deployment", rule: "Rules", typed: "Rules in words", choice: "Choices used" };
 
   function answer(w) { return w && w.decision ? w.decision.answer : ""; }
   /* a warning is open until it has a decision; an old "left" decision is no decision */
@@ -36,7 +36,7 @@ var Draft = (function () {
 
   /* a critical mistake's kind in words */
   function critWord(crit) {
-    return { teacher: "Teacher in two places", "class": "Class clash", room: "Room used twice", "break": "In a break or outside the day", noteacher: "No teacher", notplaced: "Not placed" }[crit] || "";
+    return { teacher: "Teacher in two places", "class": "Class clash", room: "Room used twice", "break": "In a break or outside the day", noteacher: "No teacher", notplaced: "Not placed", name: "Name used twice" }[crit] || "";
   }
 
   /* open (no decision) with how many Must and Prefer among them, how many are critical, settled on step 5, and checked as still met */
@@ -73,6 +73,12 @@ var Draft = (function () {
     if (h.teacher) return { view: "teacher", name: h.teacher, day: "", sel: null };
     if (!h.cls) return null;
     return { view: "class", name: h.cls, day: h.day || "", sel: h.id !== undefined && h.id !== null ? { id: Number(h.id), group: h.row } : null };
+  }
+
+  /* a name used twice (crit "name") is mended on its own setup step: {step, label} for that step's button, else null */
+  function stepOf(w) {
+    var s = w && w.crit === "name" && w.where && w.where.step, label = { venues: "Go to step 1", classes: "Go to step 2", teachers: "Go to step 4" }[s];
+    return label ? { step: s, label: label } : null;
   }
 
   /* [{batch, items}]: neighbours with the same non-null batch are one entry; any other fix is its own; order kept, newest last */
@@ -159,6 +165,6 @@ var Draft = (function () {
   /* the list of what does not fit: the first twelve, and the rest */
   function refitSplit(list) { var l = list || []; return { head: l.slice(0, 12), rest: l.slice(12) }; }
 
-  return { refitTotals: refitTotals, refitRise: refitRise, refitApplyWord: refitApplyWord, refitKeeps: refitKeeps, refitDone: refitDone, refitRunning: refitRunning, refitTags: refitTags, refitSplit: refitSplit, askSummary: askSummary, choiceWord: choiceWord, follow: follow, batches: batches, undoText: undoText, stateWord: stateWord, whereText: whereText, fixTarget: fixTarget, KINDS: KINDS, KIND_TEXT: KIND_TEXT, isOpen: isOpen, critical: critical, gateText: gateText, critWord: critWord, group: group, counts: counts, others: others, answerText: answerText, sideText: sideText };
+  return { refitTotals: refitTotals, refitRise: refitRise, refitApplyWord: refitApplyWord, refitKeeps: refitKeeps, refitDone: refitDone, refitRunning: refitRunning, refitTags: refitTags, refitSplit: refitSplit, askSummary: askSummary, choiceWord: choiceWord, follow: follow, batches: batches, undoText: undoText, stateWord: stateWord, whereText: whereText, fixTarget: fixTarget, stepOf: stepOf, KINDS: KINDS, KIND_TEXT: KIND_TEXT, isOpen: isOpen, critical: critical, gateText: gateText, critWord: critWord, group: group, counts: counts, others: others, answerText: answerText, sideText: sideText };
 })();
 if (typeof module !== "undefined") module.exports = Draft;
