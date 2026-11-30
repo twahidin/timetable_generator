@@ -429,7 +429,7 @@ def test_lesson_lists_free_rooms_of_the_right_kind_first():
     assert R[ROOMS[0]] == dict(room=ROOMS[0], kind="classroom", right=True, free=True, holding="", said="")   # its own room: this lesson does not count
     assert R[ROOMS[1]] == dict(room=ROOMS[1], kind="classroom", right=True, free=False, holding=W5, said=f"{ROOMS[1]} holds {W5} then."), R[ROOMS[1]]
     assert R[HALL]["free"] is False and R[HALL]["right"] is False and R[HALL]["kind"] == "pe venue" and R[HALL]["holding"] == W8
-    assert R[HALL]["said"] == f"{HALL} already holds 2 lessons then, the most it takes at once.", R[HALL]   # a room of two, full
+    assert R[HALL]["said"] == f"{HALL} already holds 2 lessons then ({W8} and {SUBJ2} for 1D), the most it takes at once.", R[HALL]   # a room of two, full: what is in it named
     assert R["Field"]["free"] and not R["Field"]["right"] and R["Science Room 1"]["kind"] == "science room"
     rows[-1] = dict(rows[-1], room=""); save_draft(rows); R = by_name(draft.lesson(PLAIN_ID), "rooms", "room"); assert R[HALL]["free"] and R[HALL]["holding"] == ""   # one lesson in a room of two
     order = [(0 if r["free"] and r["right"] else 1 if r["free"] else 2, venues.index(r["room"])) for r in draft.lesson(PLAIN_ID)["rooms"]]; assert order == sorted(order), order
@@ -558,7 +558,7 @@ def test_a_room_is_free_when_a_room_fix_would_not_be_refused():
     band = [dict(id=11, day=DAYS[0], p=L1, n=1, classes=[C3], subject=SUBJ2, group="G1", teachers=[ZACH], room=HALL, **BAND),
             dict(id=11, day=DAYS[0], p=L1, n=1, classes=["1D"], subject=SUBJ, group="G2", teachers=[FREE], room=HALL, **BAND)]
     save_draft([x for x in TR if x["id"] != 8] + band); R = by_name(draft.lesson(PLAIN_ID), "rooms", "room")
-    assert R[HALL] == dict(room=HALL, kind="pe venue", right=False, free=False, holding="group G1", said=f"{HALL} already holds 2 lessons then, the most it takes at once."), R[HALL]   # one lesson, two rows: the Hall is full
+    assert R[HALL] == dict(room=HALL, kind="pe venue", right=False, free=False, holding="group G1", said=f"{HALL} already holds 2 lessons then (group G1 and group G2), the most it takes at once."), R[HALL]   # one lesson, two rows: the Hall is full
     raises(ValueError, lambda: draft.fix(dict(kind="room", id=1, group=ENTIRE, room=HALL)), f"{HALL} is in use then.")
     rain = dict(id=12, day=DAYS[0], p=L1, n=1, level=LEVEL, classes=[C3], subject=SUBJ2, teachers=[ZACH], room="1-03", rain="Science Room 2")
     save_draft(TR + [rain]); R = by_name(draft.lesson(PLAIN_ID), "rooms", "room")

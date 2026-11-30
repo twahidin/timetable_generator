@@ -555,18 +555,19 @@ def test_said_for_a_rule_is_the_rule():
     with_rules([at_l1(**venues)], one, f)
 
 def test_said_for_a_room_of_two():
-    F = "Field"
+    """a room for two, full: the sentence names what is in it, in the order met (the lesson's own other row last, "of this same lesson"; ruling 1)"""
+    F = "Field"; FULL = "{} already holds 2 lessons then ({}), the most it takes at once."; OVER = f"If it goes here anyway, {F} holds one more than it takes then."
     fresh([lesson(1, THREE[0], F, teachers=[TEACHERS[0]]), lesson(2, THREE[1], F, subject=SUBJ2, teachers=[TEACHERS[1]]), lesson(3, THREE[2], R0, teachers=[TEACHERS[2]])])
     assert draft._now()[0]["room_cap"].get(F) == 2
     r = draft.rooms([ch(3, F)])
-    full = dict(i=0, why=INUSE.format(F), said=f"{F} already holds 2 lessons then, the most it takes at once.", then=f"If it goes here anyway, {F} holds one more than it takes then.")
-    assert r["refused"] == [full], r
-    fresh([lesson(i, MADE_UP[i], F) for i in (1, 2, 3)] + [lesson(4, MADE_UP[4], R0)])   # over its limit already: still the most it takes, 2
-    r = draft.rooms([ch(4, F)]); assert r["refused"] == [full], r
+    assert r["refused"] == [dict(i=0, why=INUSE.format(F), said=FULL.format(F, f"{W(1)} and {W(2)}"), then=OVER)], r
+    fresh([lesson(i, MADE_UP[i], F) for i in (1, 2, 3)] + [lesson(4, MADE_UP[4], R0)])   # over its limit already: still the most it takes, 2, and all three named
+    r = draft.rooms([ch(4, F)]); assert r["refused"] == [dict(i=0, why=INUSE.format(F), said=FULL.format(F, f"{W(1)}, {W(2)} and {W(3)}"), then=OVER)], r
     # a band whose G1 is in the Field with lesson 4: its G2 sent there makes three, as the judge counts the lesson's own rows
     fresh([dict(id=3, day=DAYS[0], p=L1, n=1, classes=[CLASSES[0]], subject=SUBJ, group="G1", teachers=[TEACHERS[2]], room=F, **BAND),
            dict(id=3, day=DAYS[0], p=L1, n=1, classes=[CLASSES[1]], subject=SUBJ2, group="G2", teachers=[TEACHERS[3]], room=R4, **BAND),
            lesson(4, THREE[2], F, teachers=[TEACHERS[0]])])
+    full = dict(i=0, why=INUSE.format(F), said=FULL.format(F, f"{W(4)} and group G1 of this same lesson"), then=OVER)
     r = draft.rooms([ch(3, F, "G2")]); assert r["refused"] == [full] and full["why"] == alone(3, F, "G2")["why"], r
 
 def test_said_names_another_group_of_the_same_lesson():
@@ -605,6 +606,208 @@ def test_room_said_finds_nothing_but_the_lesson_itself():
     fresh([lesson(1, THREE[0], R1, teachers=[TEACHERS[0]])]); m = draft._now()[0]; x = m["lessons"][0]; b = fixes_mod.Busy(m)
     assert fixes_mod.room_said(b, R1, x["d"], x["p"], 1, ignore={1}) is None and fixes_mod.room_said(b, R2, x["d"], x["p"], 1) is None
     assert fixes_mod.room_said(b, R1, x["d"], x["p"], 1) == (f"{R1} holds {W(1)} then.", BOTH.format(R1))
+
+def test_said_names_another_group_in_a_combined_venue():
+    """ruling 2: a band's G1 in the pair and its G2 sent to one of the pair's rooms: the judge counts G1 on each of the pair's rooms, and so does the sentence"""
+    def f(lesson):
+        X = next(v["room"] for v in SPEC["venues"] if v["room"] not in (PAIR, S1, S2) and not v.get("made_of"))
+        lv = lesson(3, 0)["level"]
+        fresh([dict(lesson(3, 0, PAIR), group="G1", block=f"{lv} Band A"), dict(lesson(3, 1, X), group="G2", block=f"{lv} Band A")])
+        r = draft.rooms([ch(3, S1, "G2")])
+        assert r["refused"] == [dict(i=0, why=INUSE.format(S1), said=f"{S1} is part of {PAIR}, which holds group G1 of this same lesson then.",
+                                     then=f"If it goes here anyway, both groups are in {S1} then.")], r
+        assert r["refused"][0]["why"] == alone(3, S1, "G2")["why"]
+    with_pair(f)
+
+def test_moved_wins_over_stays():
+    """ruling 3: lesson 1's row has a change made (to R1) and a change refused (to R5, where lesson 3 is) in one list; lesson 2 sent to R1 is told lesson 1
+    was moved there by a change waiting in this list (moved wins); after a Save it is not waiting, so it is told that row's own change is refused"""
+    fresh([lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]]), lesson(3, THREE[2], R5, teachers=[TEACHERS[2]])])
+    changes = [ch(1, R1), ch(1, R5), ch(2, R1)]
+    r = draft.rooms(changes)
+    assert r["made"] == [0] and [x["i"] for x in r["refused"]] == [1, 2], r
+    assert r["refused"][1] == dict(i=2, why=INUSE.format(R1), said=f"{R1} holds {W(1)} then, moved there by a change waiting in this list.",
+                                   then="If it goes here anyway, it is saved now and that waiting change cannot go there."), r
+    r = draft.rooms(changes, save=True)
+    assert r["made"] == [0] and r["refused"][1] == dict(i=2, why=INUSE.format(R1), said=f"{R1} holds {W(1)} then{STAYS}", then=BOTH.format(R1)), r
+
+# ------------------------------------------------------------------------------------------------ wet-weather rooms: the fix kind rain
+def ch_rain(i, rooms, group="Entire Class"): return dict(id=i, group=group, rain=list(rooms))
+def rain_of(i, g=None): return next(x["rain"] for x in lessons() if x["id"] == i and (g is None or x["group"] == g))
+def when_of(i):
+    m = draft._now()[0]; x = next(y for y in m["lessons"] if y["id"] == i); return fixes_mod.when(m["days"], x["d"], x["p"])
+def alone_rain(i, rooms, group="Entire Class"):
+    """the judgement of one wet-weather change on the saved draft, which a forced fix is checked against"""
+    m, _, fx = draft._now(); return fixes_mod.judge(m, m["checked_setup"], m["days"], dict(kind="rain", id=i, group=group, rain=list(rooms)), pool=fx["pool"])
+
+def two_uses():
+    """[(single room, day, period)] where a room has two uses at once on the saved draft: a lesson and a wet-weather use, two wet-weather uses, or lessons
+    beyond its limit"""
+    m = draft._now()[0]; b = fixes_mod.Busy(m); out = []
+    for (k, s, d, q), rows in list(b.at.items()):
+        if k == "r" and (len(rows) > m["room_cap"].get(s, 1) or b.at.get(("h", s, d, q))): out.append((s, d, q))
+        if k == "h" and len(rows) > 1: out.append((s, d, q))
+    return sorted(set(out))
+
+def test_the_kind_is_known():
+    assert draft.FIELDS["rain"] == ("id", "group", "rain") and "rain" in draft.FORCED and "rain" in fixes_mod.KINDS
+    assert draft._whole(dict(kind="rain", id=1, group="Entire Class", rain=[R1], force=True, why="x"), forcing=True) == dict(kind="rain", id=1, group="Entire Class", rain=[R1], force=True, why="x")
+    for bad in (R1, [R1, 2], None, [""]):   # a list of room names only
+        raises(ValueError, lambda: draft._whole(dict(kind="rain", id=1, group="Entire Class", rain=bad)), "The fix is not complete.")
+
+def test_a_wet_weather_change_is_made_and_undone():
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1)]); n = len(stored())
+    r = draft.rooms([ch_rain(1, [R2])], save=True)
+    assert (r["made"], r["refused"], r["same"]) == ([0], [], []) and rain_of(1) == R2 and room_of(1) == R0, r
+    f = stored()[n:]; assert len(f) == 1 and f[0]["kind"] == "rain" and f[0]["rain"] == [R2] and f[0]["batch"], f
+    assert f[0]["text"] == f"{W(1)} on {when_of(1)}: wet-weather room {R2}, not {R1}.", f[0]["text"]
+    draft.undo(); assert len(stored()) == n and rain_of(1) == R1
+    r = draft.rooms([ch_rain(1, [])], save=True); assert r["made"] == [0] and rain_of(1) == ""   # to none: always allowed
+    assert stored()[-1]["text"] == f"{W(1)} on {when_of(1)}: wet-weather room none, not {R1}.", stored()[-1]["text"]
+    draft.undo(); assert rain_of(1) == R1
+    r = draft.rooms([ch_rain(1, [R1])], save=True); assert (r["made"], r["same"]) == ([], [0]) and len(stored()) == n   # its own list: left out
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]])])
+    r = draft.rooms([ch_rain(1, [])], save=True); assert r["made"] == [0] and rain_of(1) == ""   # a lesson's wet-weather room taken away frees it
+    r = draft.rooms([ch(2, R1)], save=True); assert r["made"] == [0] and room_of(2) == R1 and two_uses() == []
+
+def test_the_route_saves_a_wet_weather_change():
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1)])
+    r = c.post("/api/draft/rooms", json=dict(changes=[ch_rain(1, [R2])], save=True)); assert r.status_code == 200 and r.get_json()["made"] == [0], r.get_json()
+    assert rain_of(1) == R2 and H.read(kinds=["draft"])[0]["text"] == f"1 room change: {W(1)} on {when_of(1)}: wet-weather room {R2}, not {R1}."
+
+def test_a_wet_weather_room_with_a_lesson_in_it_is_refused():
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]])]); n = len(stored())
+    for save in (False, True):
+        r = draft.rooms([ch_rain(1, [R2])], save=save)
+        assert r["made"] == [] and r["refused"] == [dict(i=0, why=INUSE.format(R2), said=f"{R2} holds {W(2)} then.", then=WET.format(R2))], r
+    assert r["refused"][0]["why"] == alone_rain(1, [R2])["why"] and alone_rain(1, [R2])["state"] == "no" and len(stored()) == n and rain_of(1) == R1
+
+def test_a_wet_weather_room_already_someones_is_refused():
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), dict(lesson(2, THREE[1], R3, subject=SUBJ2, teachers=[TEACHERS[1]]), rain=R2)])
+    r = draft.rooms([ch_rain(1, [R2])])
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R2), said=f"{R2} is the wet-weather room of {W(2)} then (on a dry day it is in {R3}).", then=WET.format(R2))], r
+    assert r["refused"][0]["why"] == alone_rain(1, [R2])["why"]
+
+def test_its_own_room_or_twice_is_refused():
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1),
+           dict(id=2, day=DAYS[0], p=L1, n=1, level=LEVEL, classes=THREE[1:], subject=SUBJ2, teachers=[TEACHERS[1]], room=R5, rain=f"{R3}, {R4}")])
+    r = draft.rooms([ch_rain(1, [R0])])
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R0), said=INUSE.format(R0), then="")] and alone_rain(1, [R0])["why"] == INUSE.format(R0), r   # its own room
+    r = draft.rooms([ch_rain(2, [R2, R2])]); assert r["made"] == [] and [x["why"] for x in r["refused"]] == [INUSE.format(R2)], r   # twice
+    assert alone_rain(2, [R2, R2])["why"] == INUSE.format(R2)
+    r = draft.rooms([ch_rain(2, [R4, R2])], save=True); assert r["made"] == [0] and rain_of(2) == f"{R4}, {R2}", r   # a two-class row's two rooms, traded within the row
+
+def test_a_room_not_on_step_1_refuses_the_whole():
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]])]); n = len(stored())
+    raises(ValueError, lambda: draft.rooms([ch(2, R3), ch_rain(1, ["Nowhere Hall"])], save=True), "Nowhere Hall is not on the setup's list of rooms.")
+    assert len(stored()) == n and room_of(2) == R2
+
+def test_a_room_and_a_wet_weather_room_trade_in_one_save():
+    """A in R0 with wet-weather room R1; B at the same time in R2: B into R1 and A's wet weather to R2, in either order: both made in one batch, one Undo"""
+    rows = [dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]])]
+    trade = [ch(2, R1), ch_rain(1, [R2])]
+    for order in (trade, trade[::-1]):
+        fresh(rows); n = len(stored())
+        assert alone(2, R1)["state"] == "no" and alone_rain(1, [R2])["state"] == "no"   # neither alone
+        r = draft.rooms(order); assert r == dict(made=[0, 1], refused=[], same=[]), (order, r)
+        r = draft.rooms(order, save=True); assert r["made"] == [0, 1] and r["refused"] == [], r
+        new = stored()[n:]; assert len(new) == 2 and len({f["batch"] for f in new}) == 1, new
+        assert (room_of(2), rain_of(1), room_of(1)) == (R1, R2, R0) and two_uses() == [], two_uses()
+        draft.undo(); assert len(stored()) == n and (room_of(2), rain_of(1)) == (R2, R1)
+
+def test_one_row_room_and_wet_weather_both_wait():
+    """one row with a room change (R0 to R3) and a wet-weather change (R1 to R0, the room it leaves) in one list, in either order: both made. When its room
+    change is refused (lesson 2 is in R3), the row stays in R0 and its wet-weather change is refused too, with the room's own sentence"""
+    rows = [dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1)]
+    both = [ch_rain(1, [R0]), ch(1, R3)]
+    for order in (both, both[::-1]):
+        fresh(rows); r = draft.rooms(order, save=True); assert r["made"] == [0, 1] and r["refused"] == [], (order, r)
+        assert (room_of(1), rain_of(1)) == (R3, R0) and two_uses() == []
+    fresh(rows + [lesson(2, THREE[1], R3, subject=SUBJ2, teachers=[TEACHERS[1]])])
+    for order in (both, both[::-1]):
+        r = draft.rooms(order, save=True); assert r["made"] == [] and sorted(x["i"] for x in r["refused"]) == [0, 1], (order, r)
+        why = {order[x["i"]].get("room", "rain"): x["why"] for x in r["refused"]}
+        assert why == {R3: alone(1, R3)["why"], "rain": alone_rain(1, [R0])["why"]} and why["rain"] == INUSE.format(R0), why
+    assert (room_of(1), rain_of(1)) == (R0, R1)
+
+def test_a_held_wet_weather_row_stays_and_blocks():
+    """lesson 2 sent into R1, lesson 1's wet-weather room, while lesson 1's wet weather goes to R2, which lesson 3 holds: both refused; lesson 2 is told
+    lesson 1 stays there because its own change in this list is refused"""
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R4, subject=SUBJ2, teachers=[TEACHERS[1]]), lesson(3, THREE[2], R2, teachers=[TEACHERS[2]])])
+    for order in ([ch(2, R1), ch_rain(1, [R2])], [ch_rain(1, [R2]), ch(2, R1)]):
+        r = draft.rooms(order); i2, i1 = (0, 1) if "room" in order[0] else (1, 0)
+        assert r["made"] == [] and sorted(r["refused"], key=lambda x: x["i"]) == sorted([
+            dict(i=i2, why=INUSE.format(R1), said=f"{R1} is the wet-weather room of {W(1)} then (on a dry day it is in {R0}){STAYS}", then=WET.format(R1)),
+            dict(i=i1, why=INUSE.format(R2), said=f"{R2} holds {W(3)} then.", then=WET.format(R2))], key=lambda x: x["i"]), (order, r)
+
+def test_a_wet_weather_room_moved_there_by_a_waiting_change():
+    """lesson 1's wet weather goes to R2 (made); lesson 2 sent to R2 too is told it was moved there by a change waiting in this list; after a Save, as it is"""
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R4, subject=SUBJ2, teachers=[TEACHERS[1]])])
+    r = draft.rooms([ch_rain(1, [R2]), ch(2, R2)])
+    assert r["made"] == [0] and r["refused"] == [dict(i=1, why=INUSE.format(R2), said=f"{R2} is the wet-weather room of {W(1)} then (on a dry day it is in {R0}), moved there by a change waiting in this list.",
+                                                      then="If it goes here anyway, it is saved now and that waiting change cannot go there.")], r
+    r = draft.rooms([ch_rain(1, [R2]), ch(2, R2)], save=True)
+    assert r["made"] == [0] and r["refused"] == [dict(i=1, why=INUSE.format(R2), said=f"{R2} is the wet-weather room of {W(1)} then (on a dry day it is in {R0}).", then=WET.format(R2))], r
+    assert rain_of(1) == R2 and two_uses() == []
+
+def test_a_wet_weather_change_is_forced_only_with_its_why():
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]])]); n = len(stored())
+    why = draft.rooms([ch_rain(1, [R2])])["refused"][0]["why"]; assert why == INUSE.format(R2)
+    body = dict(kind="rain", id=1, group="Entire Class", rain=[R2], force=True)
+    r = c.post("/api/draft/fix", json=dict(body, why="Something else.")); assert r.status_code == 400 and r.get_json() == {"error": why}, r.get_json()
+    r = c.post("/api/draft/fix", json=dict(body, force=False, why=why)); assert r.status_code == 400 and r.get_json() == {"error": why}
+    assert len(stored()) == n and rain_of(1) == R1
+    r = c.post("/api/draft/fix", json=dict(body, why=why)); assert r.status_code == 200, r.get_json()
+    assert rain_of(1) == R2 and len(stored()) == n + 1 and stored()[-1]["kind"] == "rain" and "force" not in stored()[-1] and "why" not in stored()[-1]
+    r = c.post("/api/draft/fix", json=dict(body, why=why)); assert r.status_code == 400 and r.get_json() == {"error": draft.NOTHING}   # its own list now
+    r = c.post("/api/draft/fix", json=dict(kind="rain", id=1, group="Entire Class", rain=[R3])); assert r.status_code == 200 and rain_of(1) == R3   # free: made without force
+
+def test_a_wet_weather_room_through_a_combined_venue():
+    def f(lesson):
+        X = next(v["room"] for v in SPEC["venues"] if v["room"] not in (PAIR, S1, S2) and not v.get("made_of"))
+        Y = next(v["room"] for v in SPEC["venues"] if v["room"] not in (PAIR, S1, S2, X) and not v.get("made_of"))
+        fresh([lesson(1, 0, PAIR), dict(lesson(2, 1, X), rain=Y)])
+        r = draft.rooms([ch_rain(2, [S1])])
+        assert r["refused"] == [dict(i=0, why=INUSE.format(S1), said=f"{S1} is part of {PAIR}, which holds {W(1)} then.", then=WET.format(S1))], r
+        assert r["refused"][0]["why"] == alone_rain(2, [S1])["why"]
+        fresh([dict(lesson(1, 0, X), rain=S2), dict(lesson(2, 1, Y), rain=X)])   # a wet-weather room into the pair while one of its rooms is another's
+        r = draft.rooms([ch_rain(2, [PAIR])])
+        assert r["refused"] == [dict(i=0, why=INUSE.format(PAIR), said=f"{PAIR} takes in {S2}, the wet-weather room of {W(1)} then (on a dry day it is in {X}).", then=WET.format(PAIR))], r
+    with_pair(f)
+
+def test_a_band_row_into_its_own_groups_wet_weather_room():
+    """a band's G1 has R3 as its wet-weather room: its G2 sent into R3 would share it on a wet day, so it is refused, alone and in a list; G1's wet weather moved
+    to G2's room in the same list (a trade inside the lesson) is made"""
+    band = [dict(id=3, day=DAYS[0], p=L1, n=1, classes=[CLASSES[0]], subject=SUBJ, group="G1", teachers=[TEACHERS[2]], room="Field", rain=R3, **BAND),
+            dict(id=3, day=DAYS[0], p=L1, n=1, classes=[CLASSES[1]], subject=SUBJ2, group="G2", teachers=[TEACHERS[3]], room=R4, **BAND)]
+    fresh(band)
+    j = alone(3, R3, "G2"); assert j["state"] == "no" and j["why"] == INUSE.format(R3), j
+    r = draft.rooms([ch(3, R3, "G2")])
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R3), said=f"{R3} is the wet-weather room of group G1 of this same lesson then (on a dry day it is in Field).", then=WET.format(R3))], r
+    assert alone_rain(3, [R4], "G1")["why"] == INUSE.format(R4)   # and the other way: G2's room as G1's wet-weather room, named as this same lesson's
+    r = draft.rooms([ch_rain(3, [R4], "G1")])
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R4), said=f"{R4} holds group G2 of this same lesson then.", then=WET.format(R4))], r
+    fresh([band[0], dict(band[1], rain=R5)])   # G1's wet weather into G2's wet-weather room
+    r = draft.rooms([ch_rain(3, [R5], "G1")])
+    assert r["refused"] == [dict(i=0, why=INUSE.format(R5), said=f"{R5} is the wet-weather room of group G2 of this same lesson then (on a dry day it is in {R4}).", then=WET.format(R5))], r
+    fresh(band)
+    r = draft.rooms([ch(3, R3, "G2"), ch_rain(3, [R4], "G1")], save=True); assert r["made"] == [0, 1] and r["refused"] == [], r
+    assert (room_of(3, "G2"), rain_of(3, "G1")) == (R3, R4) and two_uses() == []
+
+def test_a_wet_weather_change_of_a_lesson_not_placed():
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]])])
+    draft.fix(dict(kind="lift", id=1)); n = len(stored())
+    r = draft.rooms([ch_rain(1, [R2])], save=True); assert r["made"] == [0] and len(stored()) == n + 1, r   # no time to be in use
+    assert stored()[-1]["text"] == f"{fixes_mod.what(draft._now()[2]['pool'][0])} (not placed): wet-weather room {R2}, not {R1}.", stored()[-1]["text"]
+
+def test_two_fixes_with_a_wet_weather_change_leave_the_draft_as_it_was():
+    """a preview of two fixes (helper.chain on shallow copies) copies the row a wet-weather change changes, so the draft itself is not touched"""
+    fresh([dict(lesson(1, THREE[0], R0, teachers=[TEACHERS[0]]), rain=R1), lesson(2, THREE[1], R2, subject=SUBJ2, teachers=[TEACHERS[1]])])
+    r = draft.preview([dict(kind="rain", id=1, group="Entire Class", rain=[R3]), dict(kind="room", id=2, group="Entire Class", room=R1)])
+    assert r["state"] == "ok" and len(r["texts"]) == 2, r
+    assert rain_of(1) == R1 and room_of(2) == R2
+    one = draft.preview([dict(kind="rain", id=1, group="Entire Class", rain=[R3])])   # one fix: the row is marked changed
+    assert one["state"] == "ok" and [x["mark"] for g in one["classes"] for x in g["lessons"] if x["id"] == 1] == ["changed"], one
 
 for name, f in list(globals().items()):
     if name.startswith("test_"): ran(f)

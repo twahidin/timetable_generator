@@ -13,7 +13,7 @@ USED = 4                # rooms in use added after the free ones
 NOT_FOUND = "There is no lesson with that id on the timetable."
 POINT = "Point at a lesson for this."
 EMPTY = "Point at an empty period for this."
-ANYWAY = ("move", "place", "add", "teacher", "room")   # the kinds draft.FORCED lets a request force that a look-up offers (a delete is never an option)
+ANYWAY = ("move", "place", "add", "teacher", "room")   # the kinds draft.FORCED lets a request force that a look-up offers (a delete is never an option, nor a wet-weather change)
 
 def _int(v): return isinstance(v, int) and not isinstance(v, bool)
 def _rows_of(m, pool, i): return [x for x in m["lessons"] if x["id"] == i] or [x for x in pool if x["id"] == i]
