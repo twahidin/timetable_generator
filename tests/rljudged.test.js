@@ -131,5 +131,87 @@ const WET = { id: 2, group: "Entire Class", rain: ["R2"], at: 0, free: ["R7"] };
     assert.deepStrictEqual(rest.match(/judged(\s*=|:)\s*\{/g), null);
     assert.deepStrictEqual(rest.match(/judged\.(refused|said|wet)\s*=\s*new /g), null);   // (rlAfterBoard empties judged.alone alone, on purpose)
   });
+  // a row saved with no wet-weather room (rain [], rainable: it had one in the uploaded timetable) still has one Wet weather list, in the Rooms list and on the
+  // Lesson tab, and choosing a room there sends [room]; a row that never had one has none
+  const Board = require("../static/board.js");
+  const draw = () => {   // the Rooms list's cell drawing and its change handler's wet-weather line, run as written; posted: the fixes the Lesson tab sent
+    const st = { wait: null, posted: [], asked: [] }, RL = { les: new Map(), groups: [{ kind: "classroom", rooms: ["R1", "R2", "R3"] }], src: { room_parts: {} } };
+    const S = { spec: { classes: [{ class: "2A", home_room: "R1" }] }, board: { data: { room_parts: {} } } };
+    const line = src.split("\n").find(x => x.startsWith("  if (ds.rlrain !== undefined) { const x = RL.les.get(ds.rlrain);")); assert.ok(line, "the Rooms list's wet-weather change line not found");
+    const fns = [one("esc"), one("rlK"), one("rlWaitMap"), one("rlWhen"), one("rlBtnsHTML"), one("rlRainable"), one("bdSaidOf"), block("function rlRoomOpts"), block("function rlRainOpts"), block("function rlCls"), block("function rlHome"),
+      block("function rlRainWho"), block("function rlOutHTML"), block("function rlRainHTML"), block("function rlCellHTML"), block("function bdLessonRainHTML"), block("function bdLessonRain"),
+      `function rlChange(ds, el, L) {\n${line}\n}`].join("\n");
+    const f = new Function("S", "RL", "Rooms", "Board", "FX", "bdCard", "rlDay", "rlWaitSet", "bdYesNo", "bdLessonPost", "BDWHY",
+      fns + "; return { rlCellHTML, rlRainOpts, rlChange, bdLessonRainHTML, bdLessonRain };")(
+      S, RL, Rooms, Board, { busy: false }, id => ({ id, classes: ["2A"] }), () => "Mon", w => { st.wait = w; }, q => st.asked.push(q), (c, fix) => st.posted.push(fix), { useAnyway: "Use it anyway?" });
+    return Object.assign(f, { st, RL });
+  };
+  const PE = (rainable, rain) => ({ id: 1, group: "Entire Class", d: 0, p: 1, n: 1, room: "R5", placed: true, rain: rain || [], rainable }), TG = { name: "2A PE", classes: ["2A"] };
+  await t("Rooms list: a row saved with no wet-weather room has one Wet weather list, No wet-weather room chosen; a row that never had one has none", () => {
+    const d = draw(), h = d.rlCellHTML(PE(true), TG, list([]));
+    assert.strictEqual(h.split("data-rlrain=").length - 1, 1, h);
+    assert.ok(h.includes(`<select data-rlrain="1|Entire Class" data-rlat="0" data-rlfill aria-label="Wet-weather room for 2A PE, Mon 1"><option value="">No wet-weather room</option></select>`), h);
+    assert.ok(!d.rlCellHTML(PE(false), TG, list([])).includes("data-rlrain"));
+    assert.ok(d.rlRainOpts(PE(true), 0, [], true).includes(`<optgroup label="Home room"><option value="R1">R1</option></optgroup>`));   // pressed: the whole list, the class's home room first
+  });
+  await t("Rooms list: choosing a room for that row waits as [room] and is sent so", () => {
+    const d = draw(), l = PE(true), L = list([]); d.RL.les.set("1|Entire Class", { l, t: TG });
+    d.rlChange({ rlrain: "1|Entire Class", rlat: "0" }, { value: "R3" }, L);
+    assert.deepStrictEqual(d.st.wait, [{ id: 1, group: "Entire Class", kind: "rain", rain: ["R3"], was: [] }]);
+    assert.deepStrictEqual(Rooms.payload(d.st.wait), [{ id: 1, group: "Entire Class", rain: ["R3"] }]);
+    const h = d.rlCellHTML(l, TG, list(d.st.wait));   // blue, the old none struck through
+    assert.ok(h.includes(`<div class="rlrain wait" data-rlk="1|Entire Class|rain">`) && h.includes(`<s class="rlwas">No wet-weather room</s>`), h);
+    d.rlChange({ rlrain: "1|Entire Class", rlat: "0" }, { value: "" }, list(d.st.wait));   // back to none: nothing waits
+    assert.deepStrictEqual(d.st.wait, []);
+  });
+  const J = (rainable, rain) => ({ id: 1, group: "Entire Class", what: "2A PE", rain: rain || [], rainable, rains: [{ room: "R1", free: true, holding: "", said: "" }, { room: "R2", free: false, holding: "2B Art", said: "R2 holds 2B Art then." }, { room: "R3", free: true, holding: "", said: "" }] });
+  const opt = (val, text, on) => `<option value="${val}"${on ? " selected" : ""}>${text}</option>`, group = (label, l) => l ? `<optgroup label="${label}">${l}</optgroup>` : "";
+  await t("Lesson tab: a row saved with no wet-weather room has one Wet-weather room list, No wet-weather room chosen; choosing a room posts [room]", () => {
+    const d = draw(), r = { group: "Entire Class" }, c = { id: 1 }, h = d.bdLessonRainHTML({ id: 1 }, r, J(true), opt, group, "");
+    assert.strictEqual(h, `<p class="bdlh">Wet-weather room</p><label class="bdll"><select data-bdlrain="Entire Class" data-i="0" aria-label="Wet-weather room"><option value="none" selected>No wet-weather room</option>`
+      + `<optgroup label="Free then"><option value="w:R1">R1</option><option value="w:R3">R3</option></optgroup><optgroup label="In use then"><option value="w:R2">R2 · 2B Art</option></optgroup></select></label>`);
+    assert.strictEqual(d.bdLessonRainHTML({ id: 1 }, r, J(false), opt, group, ""), "");   // never had one: no list
+    assert.ok(d.bdLessonRainHTML({ id: 1 }, r, J(true, ["R1"]), opt, group, "").includes(`<option value="none">No wet-weather room</option><optgroup label="Free then"><option value="w:R1" selected>R1</option>`));   // one now: as before
+    d.bdLessonRain(c, r, J(true), 0, "w:R3");
+    assert.deepStrictEqual(d.st.posted, [{ kind: "rain", id: 1, group: "Entire Class", rain: ["R3"] }]);
+    d.bdLessonRain(c, r, J(true), 0, "w:R2");   // in use: asked first, then posted
+    assert.deepStrictEqual([d.st.asked.length, d.st.asked[0].text, d.st.posted.length], [1, "R2 holds 2B Art then.", 1]);
+    d.st.asked[0].run(); assert.deepStrictEqual(d.st.posted[1], { kind: "rain", id: 1, group: "Entire Class", rain: ["R2"] });
+  });
+  // what the page says of the changes counts the two kinds apart; with room changes only the words are as they always were
+  const words = () => {   // rlDroppedSay, rlLeaveOk and rlSave run as written: said, what toast and confirm were given
+    const said = [], S = { board: null, draft: { stamp: "s1" } }, RL = { les: new Map(), jt: 0, round: 0 };
+    const f = new Function("S", "RL", "Rooms", "FX", "toast", "confirm", "BDWHY", "bdSig", "fxBusy", "rlBarsPaint", "postTry", "fxAfter", "rlMoved", "RLMOVED", "rlGuard", "rlForget", "rlJudged", "rlPaint",
+      [one("rlK"), one("rlBase"), one("rlVal"), block("function rlDroppedSay"), block("function rlLeaveOk"), block("async function rlSave")].join("\n") + "; return { rlDroppedSay, rlLeaveOk, rlSave };")(
+      S, RL, Rooms, { busy: false }, x => said.push(x), x => { said.push(x); return true; }, { busy: "Busy." }, () => "sig", () => {}, () => {},
+      async (url, body) => ({ j: { made: body.changes.map((x, i) => i), refused: [], same: [] } }), async () => {}, () => {}, "The timetable changed. Ask again.", () => {}, () => {}, () => {}, () => {});
+    return Object.assign(f, { said, S });
+  };
+  const R = i => ({ id: i, group: "Entire Class", room: "R2", was: "R1" }), H = i => ({ id: i, group: "Entire Class", kind: "rain", rain: ["R6"], was: ["R5"] });
+  const kinds = [["room changes only", [R(1)], [R(1), R(2), R(3)]], ["a wet-weather change only", [H(1)], [H(1), H(2)]], ["both", [R(1), H(2)], [R(1), R(2), R(3), H(4)]]];
+  await t("the dropped toast and the leave-step-8 question count room changes and wet-weather room changes apart", () => {
+    const want = {
+      "room changes only": ["The timetable was replaced: 1 waiting room change was dropped.", "The timetable was replaced: 3 waiting room changes were dropped.",
+        "1 room change is not saved. Leave step 8 and drop it?", "3 room changes are not saved. Leave step 8 and drop them?"],
+      "a wet-weather change only": ["The timetable was replaced: 1 waiting wet-weather room change was dropped.", "The timetable was replaced: 2 waiting wet-weather room changes were dropped.",
+        "1 wet-weather room change is not saved. Leave step 8 and drop it?", "2 wet-weather room changes are not saved. Leave step 8 and drop them?"],
+      "both": ["The timetable was replaced: 1 waiting room change and 1 wet-weather room change were dropped.", "The timetable was replaced: 3 waiting room changes and 1 wet-weather room change were dropped.",
+        "1 room change and 1 wet-weather room change are not saved. Leave step 8 and drop them?", "3 room changes and 1 wet-weather room change are not saved. Leave step 8 and drop them?"] };
+    for (const [what, a, b] of kinds) {
+      const w = words(); w.rlDroppedSay({ wait: a }, "replaced"); w.rlDroppedSay({ wait: b }, "replaced");
+      w.S.board = { list: { wait: a } }; w.rlLeaveOk(); w.S.board = { list: { wait: b } }; w.rlLeaveOk();
+      assert.deepStrictEqual(w.said, want[what], what);
+    }
+  });
+  await t("the Save toast counts them apart too", async () => {
+    const want = { "room changes only": ["1 room change saved. Undo takes it back.", "3 room changes saved as one. Undo takes them back."],
+      "a wet-weather change only": ["1 wet-weather room change saved. Undo takes it back.", "2 wet-weather room changes saved as one. Undo takes them back."],
+      "both": ["1 room change and 1 wet-weather room change saved as one. Undo takes them back.", "3 room changes and 1 wet-weather room change saved as one. Undo takes them back."] };
+    for (const [what, a, b] of kinds) {
+      const w = words();
+      for (const wait of [a, b]) { w.S.board = { data: {}, list: Object.assign(list(wait.slice()), { ticked: new Set() }), sig: "sig", note: "" }; await w.rlSave(); }
+      assert.deepStrictEqual(w.said, want[what], what);
+    }
+  });
   console.log(`${n} cases passed`);
 })().catch(e => { console.error(e); process.exit(1); });

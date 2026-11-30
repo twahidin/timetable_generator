@@ -13,7 +13,8 @@ var Rooms = (function () {
     return (a.d - b.d) || (a.p - b.p) || (a.id - b.id);
   }
 
-  /* every teaching group of the draft, with its lessons: [{key, name, subject, short, dept, classes, teachers, tshorts, lessons}]; a lesson's rain: its row's wet-weather rooms (a copy, TBC kept) */
+  /* every teaching group of the draft, with its lessons: [{key, name, subject, short, dept, classes, teachers, tshorts, lessons}]; a lesson's rain: its row's wet-weather rooms (a copy, TBC kept);
+     rainable: it may be given wet-weather rooms (it has some, or the board says its row had some in the uploaded timetable) */
   function tgs(board) {
     var by = {}, keys = [], subj = (board && board.subjects) || {};
     function add(card, placed) {
@@ -28,7 +29,8 @@ var Rooms = (function () {
         (r.teachers || []).forEach(function (x, i) {
           if (tg.teachers.indexOf(x) < 0) { tg.teachers.push(x); tg.tshorts.push((r.tshorts || [])[i] || x); }
         });
-        tg.lessons.push({ id: card.id, group: r.group, d: placed ? card.d : null, p: placed ? card.p : null, n: card.n, room: own(r.room), placed: placed, rain: (r.rain || []).filter(function (h) { return !!h; }) });
+        var rain = (r.rain || []).filter(function (h) { return !!h; });
+        tg.lessons.push({ id: card.id, group: r.group, d: placed ? card.d : null, p: placed ? card.p : null, n: card.n, room: own(r.room), placed: placed, rain: rain, rainable: !!r.rainable || rain.length > 0 });
       });
     }
     ((board && board.cards) || []).forEach(function (c) { add(c, true); });
@@ -313,7 +315,17 @@ var Rooms = (function () {
     return wait.map(function (w) { return isRain(w) ? { id: w.id, group: w.group, rain: filled(w.rain) } : { id: w.id, group: w.group, room: w.room }; });
   }
 
+  /* how many changes of each kind the list holds, as the page says them: "3 room changes", "1 wet-weather room change", "3 room changes and 1 wet-weather room
+     change" ("" for none); adj (e.g. "waiting ") goes before the first count's words: "2 waiting room changes and 1 wet-weather room change" */
+  function said(wait, adj) {
+    var nw = wait.filter(isRain).length, nr = wait.length - nw, a = adj || "", out = [];
+    var part = function (n, what) { var s = n + " " + a + what + (n === 1 ? "" : "s"); a = ""; return s; };
+    if (nr) out.push(part(nr, "room change"));
+    if (nw) out.push(part(nw, "wet-weather room change"));
+    return out.join(" and ");
+  }
+
   return { tgs: tgs, depts: depts, roomGroups: roomGroups, classesOf: classesOf, filter: filter, wet: wet, byClass: byClass, count: count, want: want, setAll: setAll,
-           wantRain: wantRain, rainOf: rainOf, wantOut: wantOut, outAt: outAt, rainRooms: rainRooms, prune: prune, overlaps: overlaps, swap: swap, swapRain: swapRain, swapCands: swapCands, payload: payload };
+           wantRain: wantRain, rainOf: rainOf, wantOut: wantOut, outAt: outAt, rainRooms: rainRooms, prune: prune, overlaps: overlaps, swap: swap, swapRain: swapRain, swapCands: swapCands, payload: payload, said: said };
 })();
 if (typeof module !== "undefined") module.exports = Rooms;

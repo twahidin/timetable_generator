@@ -4511,9 +4511,9 @@ function bdHTML() {   // the timetable card: the board with its side panel, the 
 function rlJudgedNew() { return { refused: new Map(), said: new Map(), wet: new Map(), alone: new Set() }; }   // the server's word on the waiting changes, none yet: rlNew and every reset build it here, so none misses a map
 function rlNew() { return { on: false, dept: null, teacher: "", level: "", cls: "", venue: "", day: "", by: "tg", find: "", noroom: false, ticked: new Set(), wait: [], judged: rlJudgedNew(), ver: 0, prev: null, dropped: 0, teach: null, swap: null, swapAt: 0 }; }   // swap: the key of the row whose Venue swap chooser is open (null: none), under its copy swapAt (0: the first; a band's TG is a row under each of its classes); teach: the TG whose Change opened the Lesson tab in the list (null: none); dept null: the first department, once the board is in; ver: counts the changes to wait (an answer for an older wait is not used); prev: wait before its last change (taken back when the server refuses the whole); dropped: how many the last board fetch dropped
 const rlOn = () => !!(S.board && S.board.list && S.board.list.on);
-function rlDroppedSay(L, how) {   // a new upload or a publish took the draft the waiting changes were for: how many were dropped is said
+function rlDroppedSay(L, how) {   // a new upload or a publish took the draft the waiting changes were for: how many were dropped is said, room changes and wet-weather room changes apart (Rooms.said)
   const n = L && L.wait ? L.wait.length : 0; if (!n) return;
-  toast(`The timetable was ${how}: ${n === 1 ? "1 waiting room change was dropped." : `${n} waiting room changes were dropped.`}`);
+  toast(`The timetable was ${how}: ${Rooms.said(L.wait, "waiting ")} ${n === 1 ? "was" : "were"} dropped.`);
 }
 /* worked out once a board (src: the board payload they are for): all, its TGs (Rooms.tgs); opts, the room lists' optgroups (Rooms.roomGroups) as HTML,
    groups, those groups, and offered, the rooms in them; weeks, Grid.weeks of its days. A room list is drawn with only its current choice and gets the whole list when it is
@@ -4593,10 +4593,11 @@ const rlK = x => `${x.id}|${x.group}${x.kind === "rain" ? "|rain" : ""}`;   // a
 const rlBase = k => k.endsWith("|rain") ? k.slice(0, -5) : k;   // the lesson row's key of a change's key
 const rlVal = w => w.kind === "rain" ? JSON.stringify(w.rain) : w.room;   // what a waiting change asks for
 const rlWaitMap = L => new Map(L.wait.map(w => [rlK(w), w]));
-function rlCls(l, at) {   // the class of a row's wet-weather entry at (one entry a class of the row, in class order), when the lesson's classes line up with its entries (one row, or rows of the same classes); else ""
+function rlCls(l, at) {   // the class of a row's wet-weather entry at (one entry a class of the row, in class order), when the lesson's classes line up with its entries (one row, or rows of the same classes; a rainable row with none shows one list); else ""
   const c = bdCard(l.id), cs = c && Array.isArray(c.classes) ? c.classes : [];
-  return cs.length === (l.rain || []).length ? cs[at] || "" : "";
+  return cs.length === ((l.rain || []).length || (l.rainable ? 1 : 0)) ? cs[at] || "" : "";
 }
+const rlRainable = l => !!(l && ((l.rain || []).length || l.rainable));   // a lesson whose Wet weather lists are drawn: its row has wet-weather rooms, or had in the uploaded timetable (a row saved with none can have one again)
 function rlHome(l, at) {   // the home room of that class on the setup ("" when not known)
   const cls = rlCls(l, at), x = cls && S.spec ? (S.spec.classes || []).find(y => y.class === cls) : null;
   return (x && x.home_room) || "";
@@ -4607,16 +4608,16 @@ function rlRainWho(l, t, ats) {   // the classes of the entries ats, joined; the
   return ats.length >= (l.rain || []).length ? Board.andList(t.classes) : `${ats.length === 1 ? "one class" : `${ats.length} classes`} of ${t.name}`;
 }
 const rlBtnsHTML = (k, dis) => `<span class="rlbtns"><button data-rlanyway="${esc(k)}"${dis}>Put it here anyway</button><button data-rldrop="${esc(k)}"${dis}>Drop this change</button></span>`;
-function rlCellHTML(l, t, L, wm) {   // a lesson of a TG with its room's list: blue while a change waits (the new room chosen, the old struck through), red when the server refuses it (what is in the way and what happens if it goes there anyway, else its reason; the way out when that is a lesson there as a wet-weather use; Put it here anyway and Drop this change at once); a lesson whose row has wet-weather rooms: its Wet weather lists under (rlRainHTML)
+function rlCellHTML(l, t, L, wm) {   // a lesson of a TG with its room's list: blue while a change waits (the new room chosen, the old struck through), red when the server refuses it (what is in the way and what happens if it goes there anyway, else its reason; the way out when that is a lesson there as a wet-weather use; Put it here anyway and Drop this change at once); a lesson whose row has wet-weather rooms, or had in the uploaded timetable (rlRainable): its Wet weather lists under (rlRainHTML)
   const m = wm || rlWaitMap(L), k = rlK(l), w = m.get(k), why = w ? L.judged.refused.get(k) : undefined, bad = why !== undefined, said = bad ? L.judged.said.get(k) || why : "", when = rlWhen(l), dis = FX.busy ? " disabled" : "";
   const cls = "rlcell" + (w ? (bad ? " bad" : " wait") : l.room ? "" : " noroom");
   return `<div class="${cls}" data-rlk="${esc(k)}"><span class="rlwhen">${esc(when)}</span><select data-rlid="${l.id}" data-rlgroup="${esc(l.group)}" data-rlfill aria-label="${esc(`Room for ${t.name}, ${when}`)}">${rlRoomOpts(w ? w.room : l.room, false)}</select>`
     + (w ? `<s class="rlwas">${esc(w.was || "No room")}</s>` : "") + (bad ? `<span class="rlwhy">${esc(said)}</span>${rlOutHTML(k, L, t, when)}${rlBtnsHTML(k, dis)}` : "")
-    + ((l.rain || []).length || m.has(`${k}|rain`) ? rlRainHTML(l, t, L, m, when) : "") + `</div>`;
+    + (rlRainable(l) || m.has(`${k}|rain`) ? rlRainHTML(l, t, L, m, when) : "") + `</div>`;
 }
 function rlRainHTML(l, t, L, wm, when) {   // a lesson's Wet weather lists, one an entry of its row's wet-weather rooms, keyed id|group|rain: blue while a change waits (the old list struck through; an entry set to none says which class would have no room), red when the server refuses it (what is in the way and what happens if it goes there anyway, the way out, Put it here anyway and Drop this change)
   const base = rlK(l), k = `${base}|rain`, w = wm.get(k), why = w ? L.judged.refused.get(k) : undefined, bad = why !== undefined, said = bad ? L.judged.said.get(k) || why : "", dis = FX.busy ? " disabled" : "";
-  const slots = w ? w.rain : (l.rain || []), n = slots.length, gone = w ? slots.map((h, i) => h ? -1 : i).filter(i => i >= 0) : [];
+  const slots = w ? w.rain : (l.rain || []).length ? l.rain : [""], n = slots.length, gone = w ? slots.map((h, i) => h ? -1 : i).filter(i => i >= 0) : [];   // a row with none (saved so): one list, "No wet-weather room" chosen
   const lists = slots.map((h, i) => { const c = n > 1 ? rlCls(l, i) : ""; return `<span class="rlrl">Wet weather${c ? ` ${esc(c)}` : ""}</span><select data-rlrain="${esc(base)}" data-rlat="${i}" data-rlfill aria-label="${esc(`Wet-weather room for ${t.name}, ${when}${n > 1 ? `, ${c || `${i + 1} of ${n}`}` : ""}`)}">${rlRainOpts(l, i, slots, false)}</select>`; }).join("");
   return `<div class="rlrain${w ? (bad ? " bad" : " wait") : ""}" data-rlk="${esc(k)}">${lists}`
     + (w ? `<s class="rlwas">${esc(w.was.join(", ") || "No wet-weather room")}</s>` : "") + (gone.length ? `<span class="rlnorain">On a wet day ${esc(rlRainWho(l, t, gone))} would have no room to go to.</span>` : "")
@@ -4744,7 +4745,7 @@ function rlPaint(keys) {
   keys.forEach(k => {
     const rain = k !== rlBase(k), x = RL.les.get(rlBase(k)); if (!x) return;
     if (rain) {
-      const h = (x.l.rain || []).length || wm.has(k) ? rlRainHTML(x.l, x.t, L, wm, rlWhen(x.l)) : "";   // a row saved with none has no list
+      const h = rlRainable(x.l) || wm.has(k) ? rlRainHTML(x.l, x.t, L, wm, rlWhen(x.l)) : "";   // a row that never had a wet-weather room has no list
       document.querySelectorAll(`#rlList .rlrain[data-rlk="${CSS.escape(k)}"]`).forEach(el => {
         if (!h) { el.remove(); return; }
         const t = document.createElement("template"); t.innerHTML = h;
@@ -4883,7 +4884,7 @@ async function rlSave() {
     keys.forEach(x => rlForget(L, x));
     rlJudged(L, sent, j); rlPaint(keys);
     const not = k ? ` ${k} not saved: the room is taken then.` : "";
-    toast(n ? `${n === 1 ? "1 room change saved. Undo takes it back." : `${n} room changes saved as one. Undo takes them back.`}${not}` : not.trim() || "Those lessons already have those rooms.");
+    toast(n ? `${Rooms.said(made)} saved${n === 1 ? ". Undo takes it back." : " as one. Undo takes them back."}${not}` : not.trim() || "Those lessons already have those rooms.");   // room changes and wet-weather room changes counted apart
     b.note = "";
     await fxAfter(j);
   } catch (e) { toast("Could not reach the server: " + e.message); } finally { fxBusy(false); rlBarsPaint(); }
@@ -4937,9 +4938,9 @@ document.addEventListener("focusout", e => { if (RLSET.t && e.target === RLSET.e
 document.addEventListener("pointerdown", e => {   // the Venue swap chooser left for its Cancel or a Venue swap button: a choice of it waiting for the keys to stop is dropped, not made
   if (RLSET.t && RLSET.el && RLSET.el.dataset.rlswapto !== undefined && e.target && e.target.closest && e.target.closest("[data-rlswapx], [data-rlswap]")) rlSetDrop();
 }, true);
-function rlLeaveOk() {   // leaving step 8 with changes waiting asks first; Cancel stays
+function rlLeaveOk() {   // leaving step 8 with changes waiting asks first (room changes and wet-weather room changes counted apart); Cancel stays
   const L = S.board && S.board.list, n = L ? L.wait.length : 0;
-  return !n || confirm(n === 1 ? "1 room change is not saved. Leave step 8 and drop it?" : `${n} room changes are not saved. Leave step 8 and drop them?`);
+  return !n || confirm(`${Rooms.said(L.wait)} ${n === 1 ? "is" : "are"} not saved. Leave step 8 and drop ${n === 1 ? "it" : "them"}?`);
 }
 function rlAt() {   // how far the list is scrolled, the row to keep in its place (row: its index among the rows drawn, off: its top below the list's; the row with the focus when it is in sight, else the first in sight), and the Find box's caret when it has the focus
   const r = $("#rlRows"), f = $("#rlFind"), a = document.activeElement; if (!r && !f) return null;
@@ -5068,16 +5069,16 @@ function bdLessonLists(L, r, j) {   // a list a teacher, one more to add a teach
     + `<p class="bdlh">Room</p><label class="bdll">${rList}</label><label class="bdlall"><input type="checkbox" data-bdlall="${g}"${L.all[r.group] ? " checked" : ""}${dis}> all this group's lessons</label>`
     + bdLessonRainHTML(L, r, j, opt, group, dis);
 }
-function bdLessonRainHTML(L, r, j, opt, group, dis) {   // a row with wet-weather rooms: a "Wet-weather room" list an entry (its class named when there are several): "No wet-weather room", then "Free then" (the classes' home rooms first) and "In use then" with what holds each, the row's other entries and the venues sharing a single room with one of them left out; a TBC entry shows TBC, never offered
-  const rain = Array.isArray(j.rain) ? j.rain : [], n = rain.length; if (!n || !Array.isArray(j.rains)) return "";
+function bdLessonRainHTML(L, r, j, opt, group, dis) {   // a row with wet-weather rooms, or that had some in the uploaded timetable (j.rainable; saved with none: one list, "No wet-weather room" chosen): a "Wet-weather room" list an entry (its class named when there are several): "No wet-weather room", then "Free then" (the classes' home rooms first) and "In use then" with what holds each, the row's other entries and the venues sharing a single room with one of them left out; a TBC entry shows TBC, never offered
+  const rain = Array.isArray(j.rain) ? j.rain : [], n = rain.length; if ((!n && !j.rainable) || !Array.isArray(j.rains)) return "";
   const parts = (S.board && S.board.data && S.board.data.room_parts) || {};
   const list = (h, i) => {
     const x = Board.rainChoices(j, i, parts), cls = n > 1 ? rlCls({ id: L.id, rain }, i) : "", name = n > 1 ? cls || `${i + 1} of ${n}` : "";
     const o = y => opt("w:" + y.room, Board.rainLine(y), y.room === x.cur);
     return `<label class="bdll">${name ? `<span>${esc(name)}</span>` : ""}<select data-bdlrain="${esc(r.group)}" data-i="${i}" aria-label="${esc(`Wet-weather room${name ? ` for ${name}` : ""}`)}"${dis}>`
-      + `${x.has ? "" : opt("keep", x.cur, true)}${opt("none", "No wet-weather room", false)}${group("Free then", x.free.map(o).join(""))}${group("In use then", x.busy.map(o).join(""))}</select></label>`;
+      + `${x.has || !x.cur ? "" : opt("keep", x.cur, true)}${opt("none", "No wet-weather room", !x.cur)}${group("Free then", x.free.map(o).join(""))}${group("In use then", x.busy.map(o).join(""))}</select></label>`;
   };
-  return `<p class="bdlh">Wet-weather room</p>${rain.map(list).join("")}`;
+  return `<p class="bdlh">Wet-weather room</p>${(n ? rain : [""]).map(list).join("")}`;
 }
 function bdLessonTeacher(c, r, j, i, v) {   // a teacher list's choice: a free one at once, a busy one or none at all after the line's question
   const name = v === "none" ? "" : v.slice(2), fix = Board.teacherFix(j, r, i, name);
@@ -5102,7 +5103,7 @@ function bdLessonRoom(c, r, j, v, all) {   // the room list's choice ("None" ask
   bdLessonPost(c, fix, "");
 }
 function bdLessonRain(c, r, j, i, v) {   // a Wet-weather room list's choice: the row's whole list with entry i given that room ("No wet-weather room" takes the entry away; a row of one entry then has none), a free one at once, one in use after the line's question, then forced with the server's own sentence
-  const room = v === "none" ? "" : v.slice(2), fix = Board.rainFix(j, r, Board.rainSet(j.rain, i, room)), x = room ? (j.rains || []).find(y => y.room === room) : null;
+  const rain = (j.rain || []).length ? j.rain : [""], room = v === "none" ? "" : v.slice(2), fix = Board.rainFix(j, r, Board.rainSet(rain, i, room)), x = room ? (j.rains || []).find(y => y.room === room) : null;   // a row with none (saved so): its one list gives [room]
   if (x && !x.free) { bdYesNo({ id: c.id, lesson: true, text: bdSaidOf(x, room), ask: BDWHY.useAnyway, yes: "Yes, use it", run: () => bdLessonPost(c, fix, room) }); return; }
   bdLessonPost(c, fix, "");
 }

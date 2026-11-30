@@ -1163,12 +1163,13 @@ def draft_fixes():
 @app.post("/api/draft/rooms")
 @need("committee")
 def draft_rooms():
-    """the Rooms list: many room changes judged together (so lessons at one time can trade rooms), and made as one batch when save is true (see draft.rooms)"""
+    """the Rooms list: many room and wet-weather room changes judged together (so lessons at one time can trade rooms), and made as one batch when save is true
+    (see draft.rooms); the history line counts the two kinds apart (draft.rooms_said)"""
     body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
     save = bool(body.get("save"))
     r = _checked(lambda: draft.rooms(body.get("changes"), stamp=_stamp_of(body), save=save), sentences=True)
     if save and _worked(r) and r.get_json().get("made"):
-        ts = draft.last_batch_texts(); _draft_entry("fix", (f"{len(ts)} room changes: " if len(ts) != 1 else "1 room change: ") + "; ".join(t or "" for t in ts))
+        fl = draft.last_batch(); _draft_entry("fix", f"{draft.rooms_said([f.get('kind') for f in fl])}: " + "; ".join(f.get("text") or "" for f in fl))   # the two kinds counted apart
     return r
 
 @app.post("/api/draft/preview")

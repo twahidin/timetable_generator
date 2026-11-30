@@ -353,6 +353,14 @@ t("wantRain: an entry set to none waits in its place (\"\"), a list of none is a
   assert.deepStrictEqual(Rooms.wantRain([RW(36, ["", "R6"], ["R5", "R6"])], l, ["R5", "R6"]), []);
   assert.deepStrictEqual(Rooms.wantRain([], PE(35, ["TBC"]), ["TBC"]), []);   // TBC is its own
 });
+t("tgs: rainable from the board's row (a row saved with none that had wet-weather rooms in the uploaded timetable), or rooms of its own; else not", () => {
+  const b = { subjects: { PE: ["PE", 1, "PE"] }, levels: [], cards: [card(40, 0, 1, 1, ["2A"], [Object.assign(row("Entire Class", "PE", ["Mr Ong"], "FIELD", "C:2A:PE"), { rain: [], rainable: true })]),
+    card(41, 0, 2, 1, ["2A"], [Object.assign(row("Entire Class", "PE", ["Mr Ong"], "FIELD", "C:2A:PE"), { rain: ["R5"] })]), card(42, 0, 3, 1, ["2A"], [Object.assign(row("Entire Class", "PE", ["Mr Ong"], "FIELD", "C:2A:PE"), { rain: [], rainable: false })])] };
+  const ls = Rooms.tgs(b)[0].lessons;
+  assert.deepStrictEqual(ls.map(l => [l.id, l.rain, l.rainable]), [[40, [], true], [41, ["R5"], true], [42, [], false]]);
+  const l = ls[0], r = Rooms.rainOf([], l); r[0] = "R6";   // its one list given a room, as the page's change does
+  assert.deepStrictEqual(Rooms.payload(Rooms.wantRain([], l, r)), [{ id: 40, group: "Entire Class", rain: ["R6"] }]);
+});
 t("wantRain keeps the room change", () => {
   const l = PE(30, ["R5"]), room = { id: 30, group: "Entire Class", room: "R1", was: "FIELD" };
   const w = Rooms.wantRain(Rooms.want([], l, "R1"), l, ["R6"]);
@@ -372,6 +380,13 @@ t("swap: a wet-weather change waiting is not a room the cell shows, and is left 
   assert.deepStrictEqual(r.wait.filter(w => w.kind === "rain"), [rain]);
   assert.deepStrictEqual(r.wait.filter(w => w.kind !== "rain").map(w => [w.id, w.group, w.room, w.was]).sort(), [[10, "A1", "R2", "R1"], [10, "A2", "R1", "R2"]]);
   assert.deepStrictEqual(Rooms.swapCands(all, TG(all, "G:A1"), SH(all, "G:A1"), [rain]).map(c => c.key), ["G:A2", "C:4C:Art"]);
+});
+t("said: room changes and wet-weather room changes counted apart; room changes only as the page always said them", () => {
+  const r = { id: 1, group: "g", room: "B", was: "A" }, w = RW(2, ["R6"], ["R5"]);
+  assert.deepStrictEqual([Rooms.said([r]), Rooms.said([r, r, r]), Rooms.said([w]), Rooms.said([w, w]), Rooms.said([r, r, r, w]), Rooms.said([r, w, w]), Rooms.said([])],
+    ["1 room change", "3 room changes", "1 wet-weather room change", "2 wet-weather room changes", "3 room changes and 1 wet-weather room change", "1 room change and 2 wet-weather room changes", ""]);
+  assert.deepStrictEqual([Rooms.said([r, r], "waiting "), Rooms.said([w], "waiting "), Rooms.said([w, r, r], "waiting ")],
+    ["2 waiting room changes", "1 waiting wet-weather room change", "2 waiting room changes and 1 wet-weather room change"]);   // the word before the first count only
 });
 t("payload: a room change, a wet-weather change, an entry set to none left out, none at all", () => {
   assert.deepStrictEqual(Rooms.payload([{ id: 1, group: "g", room: "B", was: "A" }, RW(1, ["R7", "R6"], ["R5", "R6"]), RW(2, ["", "R6"], ["R5", "R6"]), RW(3, [""], ["R5"]), RW(4, ["TBC", "R2"], ["TBC", "R1"])]),

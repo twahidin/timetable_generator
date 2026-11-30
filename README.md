@@ -329,15 +329,22 @@ is not on step 3, and a named subject the class has only in groups.
    box, the group's name, subject, classes and teachers, then a cell for each lesson in cycle order ("Not placed" last) with its
    room in a list: **No room**, then step 1's rooms by kind (a room only the timetable names is not offered). A lesson whose row
    has wet-weather rooms (PE on the field, say) also has a **Wet weather** list under its room, one for each class of the row: **No
-   wet-weather room**, the class's home room, then step 1's rooms by kind (a "TBC" shows as it is). A room is chosen for one lesson
+   wet-weather room**, the class's home room, then step 1's rooms by kind (a "TBC" shows as it is); a row given none on step 8 keeps
+   one list, so it can have one again (a lesson that never had a wet-weather room has none). A room is chosen for one lesson
    in its cell, for the whole row with **Set all**, or for every ticked row with the bar at the foot (**{n} TGs ticked, {m}
    lessons**, **Untick all**); Set all and that bar change only the lessons the filters show (a Day chosen: that day's lessons; No
    room only: the lessons with no room). A choice is not saved at once: the cell (or the Wet weather list) turns blue with the old
    room struck through, and the bar at the top says **{n} changes waiting** with **Save changes** and **Clear**; a wet-weather room
    set to none says so ("On a wet day 2A would have no room to go to."). The waiting changes are judged together as they are
-   chosen; one whose room is taken turns red and says what is in the way and what happens if it goes there anyway ("2-03 holds
-   English Language for 2C then. If it goes here anyway, on a wet day both are in 2-03."), with **Put it here anyway** (that one
-   change is made at once and marks a clash or a broken rule, as **Yes, use it** on the Lesson tab does) and **Drop this change**.
+   chosen; one whose room is taken turns red and says what is in the way and what happens if it goes there anyway, whatever is in
+   the way: a lesson in the room ("2-03 holds English Language for 2C then. If it goes here anyway, both are in 2-03 then."),
+   another class's wet-weather room ("2-03 is the wet-weather room of PE for 2B then (on a dry day it is in Field). If it goes
+   here anyway, on a wet day both are in 2-03."), a combined venue ("Studio 1 is part of Studio 1&2, which holds Art for 3A
+   then.") or another change waiting in the list ("2-03 holds English Language for 2C then, moved there by a change waiting in
+   this list. If it goes here anyway, it is saved now and that waiting change cannot go there."); a red Wet weather list says the
+   same of the room it was given (a lesson in it: "If it goes here anyway, on a wet day both are in 2-03."). Each has **Put it
+   here anyway** (that one change is made at once and marks a clash or a broken rule, as **Yes, use it** on the Lesson tab does)
+   and **Drop this change**.
    When what is in the way is another lesson's wet-weather room, the red box also offers **Give {classes} another wet-weather
    room**, with the rooms free then and **No wet-weather room**: a choice there waits beside the first change, and both are saved
    together. **Save changes** makes all the free ones as one change (one entry under **Changes**, one **Undo** takes them all back)
@@ -345,16 +352,17 @@ is not on step 3, and a named subject the class has only in groups.
    back ("Undone: 21 room changes."). Waiting changes stay while the filters change and while the Board is shown (the bar says how
    many are not shown); they are judged again whenever the timetable changes, and a change whose lesson is gone or was given
    another room (or other wet-weather rooms) meanwhile (by a colleague, or on the Board) is dropped and said. Leaving step 8 by its
-   buttons with changes waiting asks first ("7 room changes are not saved. Leave step 8 and drop them?"); reloading or closing the
-   page asks the browser's own question. A new upload or a publish drops them and says how many ("The timetable was replaced: 7
-   waiting room changes were dropped."). A row's **Venue swap** lists the rows with lessons at the same time whose rooms it can
-   trade with ("2B PE · 1 at the same time"), and after them the rows whose wet-weather room its lessons can take ("2B PE · its
-   wet-weather room 2-02"); choosing one makes the trade as waiting changes (2A Math into 2-02, and 2A Math's room becomes 2B PE's
+   buttons with changes waiting asks first ("7 room changes are not saved. Leave step 8 and drop them?"; wet-weather room changes
+   are counted apart, here, when they are saved and in the history: "3 room changes and 1 wet-weather room change"); reloading or
+   closing the page asks the browser's own question. A new upload or a publish drops them and says how many ("The timetable was
+   replaced: 7 waiting room changes were dropped."). A row's **Venue swap** lists the rows with lessons at the same time whose
+   rooms it can trade with ("2B PE · 1 at the same time"), and after them the rows whose wet-weather room its lessons can take
+   ("2B PE · its wet-weather room 2-02"); choosing one makes the trade as waiting changes (2A Math into 2-02, and 2A Math's room becomes 2B PE's
    wet-weather room; from a lesson with no room, 2B PE is left with none, and its list says so). A row's **Change** opens the
    **Lesson** tab beside the list for the group's first lesson, to change its teacher for all its lessons at once; that is saved at
-   once, as on the board. On the Lesson tab (here or on the board) a lesson with wet-weather rooms has a **Wet-weather room** list
-   under Room, one for each class of the row: **No wet-weather room**, **Free then** (the home room first) and **In use then** with
-   what holds each. A free room is saved at once; one in use asks first ("1-02 holds English Language for 1B then. Use it anyway?",
+   once, as on the board. On the Lesson tab (here or on the board) a lesson with wet-weather rooms (or given none on step 8) has a
+   **Wet-weather room** list under Room, one for each class of the row (one when it has none): **No wet-weather room**, **Free
+   then** (the home room first) and **In use then** with what holds each. A free room is saved at once; one in use asks first ("1-02 holds English Language for 1B then. Use it anyway?",
    **Yes, use it**). Anything that shows one lesson (a counter other than No room, **Show me** on a warning, a card in Not placed)
    goes to the Board; in the list the **No room** counter turns **No room only** on and off.
 
@@ -373,8 +381,8 @@ is not on step 3, and a named subject the class has only in groups.
    day of a teacher. Critical and warnings are "checked now": each timetable is checked against the setup as it is today, so a version saved
    before step 5 changed can show warnings it did not have then. **Show** picks a class, a teacher or a room: its week on each side is drawn in
    two grids (stacked on a phone), with **mark what differs** outlining in orange the places that are not the same, bands in light blue, and a
-   sentence for each difference below. **Download the differences (Excel)** lists every difference, class by class. Comparing only reads: nothing
-   is changed. The **Versions** button on the upload card (**Versions (3)** when there are three) opens the list over the page: **Save the draft
+   sentence for each difference below. **Download the differences (Excel)** lists every difference, class by class. Wet-weather rooms are not
+   compared: two timetables that differ only in a lesson's wet-weather room show no difference. Comparing only reads: nothing is changed. The **Versions** button on the upload card (**Versions (3)** when there are three) opens the list over the page: **Save the draft
    as** names a copy of the draft (**Save version**; at most 30 are saved by hand); each version has **Open**, **Compare…**, **Download**
    (the timetable as a database) and **Delete** (it asks first). **Open** never loses the draft you had: the draft is kept first as a version of
    its own, and step 8 is drawn from the one opened. The app also keeps the draft as a version before an upload replaces it and before a version
