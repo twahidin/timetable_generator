@@ -4,7 +4,7 @@
 var Names = (function () {
   /* a name as typed, with runs of spaces made one and the ends trimmed (clean_name) */
   function cleanName(s) { return String(s == null ? "" : s).split(/\s+/).filter(function (x) { return x !== ""; }).join(" "); }
-  /* a cell as text for a name or a where (as _as_text in ttgen/spec.py): blank and true/false are blank; a whole-number float is its integer */
+  /* a cell as text for a name or a where (as _as_text in ttgen/spec.py): blank and true/false are blank. A whole-number float needs no branch here: String(40.0) is already "40" */
   function asText(v) { return v == null || typeof v === "boolean" ? "" : v; }
   function isObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
 

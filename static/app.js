@@ -1806,7 +1806,7 @@ const VIEWS = {
   },
   publish() {
     if (S.practice) return `<div class="card"><h1>Step 9 · Publish</h1><p class="lead">Publishing is off in a practice copy.</p></div>`;
-    return `<div class="card"><h1>Step 9 · Publish</h1><p class="lead">Publish the timetable for teachers and students. Every warning is shown here. A critical mistake has to be settled on step 8 first.</p></div>
+    return `<div class="card"><h1>Step 9 · Publish</h1><p class="lead">Publish the timetable for teachers and students. Every warning is shown here. A critical mistake has to be settled first, on the step its line names.</p></div>
       <div class="card" id="pbTimetable" style="margin-top:16px">${publishHTML(S.draft)}</div>${S.draft ? printoutsCard() : ""}<div class="card" id="pubNow" style="margin-top:16px"></div>`;
   },
 };
@@ -3972,7 +3972,7 @@ function draftHTML(j) {   // {head: the school, the counts, the configuration li
   const foot = (j.after && j.after.length ? `<details><summary>${j.after.length} lesson${j.after.length === 1 ? " is" : "s are"} after school</summary>${list(j.after)}</details>` : "")
     + (j.notes && j.notes.length ? `<details><summary>Notes</summary>${list(j.notes)}</details>` : "")
     + ruleReportHTML(j.rule_report || [], j.typed || 0) + choicesUsedHTML(j.choices_used || [], j.choice_problems || [], j.choices || 0)
-    + `<p class="muted small" style="margin-top:8px">${esc(Draft.gateText(nc0))} Publish is on step 9.</p>
+    + `<p class="muted small" style="margin-top:8px">${esc(Draft.gateText(nc0, ws))} Publish is on step 9.</p>
     <div class="row"><a href="/draft/preview" target="_blank" rel="noopener" title="Opens in a new tab: the timetable as teachers and students would see it, from the draft as it is now. Nothing is published."><button>Preview as it will be published</button></a><button class="primary" data-step="${stepAt("publish")}">Go to step 9</button></div>`;
   return { head: head + otherSchool(j) + configLine(j, true), warns, changes: fixesHTML(j), foot };
 }
@@ -3982,7 +3982,7 @@ function publishHTML(j) {
   if (!j && loadingDraft()) return `<h2>The timetable to publish</h2>${LOADING}`;
   if (!j) return `<h2>The timetable to publish</h2><p class="muted">Nothing to publish yet. Upload a timetable on step 8.</p><div class="row"><button data-step="${stepAt("edit")}">Go to step 8</button></div>`;
   if (j.published) return publishedMsg(j);
-  const ws = j.warnings || [], crit = Draft.critical(ws), nc = j.critical ?? crit.length, fl = j.fixes || [], pub = G.st && G.st.published, gate = Draft.gateText(nc);
+  const ws = j.warnings || [], crit = Draft.critical(ws), nc = j.critical ?? crit.length, fl = j.fixes || [], pub = G.st && G.st.published, gate = Draft.gateText(nc, ws);
   const rg = Renames.gate(RNP.list, RN), why = nc ? gate : rg;   // the renamed teachers' gate, after the critical one
   const row = (w, show) => `<li class="warn ${w.strength === "Prefer" ? "prefer" : ""}">${warnHead(w)}
       ${show ? `<div class="row warnbtns">${Draft.stepOf(w) ? `<button data-step="${stepAt(Draft.stepOf(w).step)}">${esc(Draft.stepOf(w).label)}</button>` : Draft.fixTarget(w) ? `<button data-pbshow="${esc(w.key)}">Show on step 8</button>` : `<button data-pbfind="${esc(w.key)}">Find it on step 8</button>`}</div>` : ""}</li>`;

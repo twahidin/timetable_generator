@@ -25,9 +25,17 @@ def names_refusal(spec):
 def _setup_warnings(spec):
     """one critical warning for each name used twice on step 1, 2 or 4 of the setup (it goes when the setup is fixed)"""
     return [verify.warning(f"setup:{n['list']}:{n['name'].lower()}", "setup", n["text"], group=SETUP_GROUP[n["list"]], where=dict(step=n["list"]), crit="name") for n in names_twice(spec or {})]
-def critical_text(n):
-    """the sentence that says why Publish is refused"""
-    return ("1 critical mistake" if n == 1 else f"{n} critical mistakes") + " must be settled on step 8 before the timetable can be published."
+def _on_steps(steps):
+    """"step 8", "steps 1 and 8", "steps 1, 2 and 8": the steps, as given"""
+    s = [str(x) for x in steps]
+    return "step " + s[0] if len(s) == 1 else "steps " + ", ".join(s[:-1]) + " and " + s[-1]
+def critical_text(n, steps=(8,)):
+    """the sentence that says why Publish is refused; steps: the steps the critical mistakes are settled on, ascending"""
+    return ("1 critical mistake" if n == 1 else f"{n} critical mistakes") + f" must be settled on {_on_steps(steps)} before the timetable can be published."
+def critical_steps(warnings):
+    """the steps (ascending, no repeats) the critical warnings are settled on: 1, 2 or 4 for a name used twice on venues, classes or teachers, else 8"""
+    at = {"venues": 1, "classes": 2, "teachers": 4}
+    return tuple(sorted({(at.get((w.get("where") or {}).get("step")) if w.get("crit") == "name" else None) or 8 for w in warnings or [] if w.get("crit")})) or (8,)
 def not_placed_text(n):
     """the sentence that says why the printouts and the download are refused"""
     return "1 lesson is not placed. Place it or delete it on step 8 first." if n == 1 else f"{n} lessons are not placed. Place them or delete them on step 8 first."
@@ -368,7 +376,7 @@ def preview_page():
     m, rec, fx = model_now(); j = _finish(_build(m, rec, fx)); waiting, crit = _count(fx["pool"]), j["critical"]   # checked with its edits, as info() does: without fx the answers to its own warnings would be dropped
     banner = "Preview: this is the draft as it stands, not the published timetable."
     if waiting: banner += " 1 lesson waiting in Not placed is not on it." if waiting == 1 else f" {waiting} lessons waiting in Not placed are not on it."
-    if crit: banner += " " + critical_text(crit)
+    if crit: banner += " " + critical_text(crit, critical_steps(j["warnings"]))
     app = dict(mode="committee", tabs=None, pdf=False, files=[], home="/", homeLabel="Back to the committee page", banner=banner, topbar=dict(area="committee", page=""))
     return render_html(m, "full", app=app, title=f"Preview · {m['school']['name']} · {m['school']['timetable']}")
 

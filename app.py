@@ -1266,6 +1266,7 @@ def draft_version_download(vid):
     work = tempfile.mkdtemp(prefix="tt-")
     try:
         try: path = os.path.join(work, "version.sqlite"); draft.database(path, folder=f)
+        except draft.NamesTwice as e: return {"error": str(e)}, 409
         except draft.NotPlaced as e: return {"error": str(e), "unplaced": e.count}, 409
         except LookupError: return {"error": NO_SETUP}, 409
         except Exception as e:
@@ -1510,9 +1511,9 @@ def draft_publish():
         except draft.Critical as e: return {"error": str(e), "critical": e.count}, 409
         except draft.NamesTwice as e: return {"error": str(e)}, 409
         except draft.NotPlaced as e: return {"error": str(e), "unplaced": e.count}, 409
-        except LookupError: return {"error": NO_SETUP}, 409
         except ValueError as e: return {"error": f"Could not read the files: {e}"}, 400
         except Exception as e:
+            if type(e) is LookupError: return {"error": NO_SETUP}, 409   # no setup saved (a KeyError or IndexError is a fault, said below)
             app.logger.exception("publishing the draft"); return {"error": f"Could not publish the timetable: {e}"}, 500
         pub = store.published()
         lines = _apply_renames(pairs, choices, pub) if pairs and pub else []

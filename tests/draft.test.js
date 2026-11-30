@@ -47,6 +47,13 @@ t("gateText", () => {
   assert.strictEqual(Draft.gateText(0), "");
   assert.strictEqual(Draft.gateText(1), "1 critical mistake to settle on step 8 first.");
   assert.strictEqual(Draft.gateText(3), "3 critical mistakes to settle on step 8 first.");
+  var nm = function (step) { return { crit: "name", where: { step: step } }; }, cl = { crit: "teacher" }, soft = {};
+  assert.strictEqual(Draft.gateText(1, [nm("venues")]), "1 critical mistake to settle on step 1 first.");
+  assert.strictEqual(Draft.gateText(1, [cl]), "1 critical mistake to settle on step 8 first.");
+  assert.strictEqual(Draft.gateText(0, [soft]), "");
+  assert.strictEqual(Draft.gateText(2, [nm("teachers"), cl, soft]), "2 critical mistakes to settle on steps 4 and 8 first.");
+  assert.strictEqual(Draft.gateText(3, [cl, nm("classes"), nm("venues"), nm("venues")]), "3 critical mistakes to settle on steps 1, 2 and 8 first.");
+  assert.strictEqual(Draft.gateText(3, [nm("venues"), cl, nm("teachers"), soft]), "3 critical mistakes to settle on steps 1, 4 and 8 first.");
 });
 t("critWord", () => {
   assert.deepEqual(["teacher", "class", "room", "break", "noteacher"].map(Draft.critWord), ["Teacher in two places", "Class clash", "Room used twice", "In a break or outside the day", "No teacher"]);

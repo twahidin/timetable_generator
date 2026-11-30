@@ -32,7 +32,18 @@ var Draft = (function () {
   function critical(warnings) { return (warnings || []).filter(function (w) { return !!w.crit; }); }
 
   /* the line above the Publish button while critical mistakes remain */
-  function gateText(n) { return !n ? "" : n === 1 ? "1 critical mistake to settle on step 8 first." : n + " critical mistakes to settle on step 8 first."; }
+  function gateText(n, warnings) {
+    if (!n) return "";
+    var steps = [8];
+    if (warnings) {
+      var STEP = { venues: 1, classes: 2, teachers: 4 }, seen = {};
+      warnings.forEach(function (w) { if (w && w.crit) seen[(w.crit === "name" && w.where && STEP[w.where.step]) || 8] = 1; });
+      steps = Object.keys(seen).map(Number).sort(function (a, b) { return a - b; });
+      if (!steps.length) steps = [8];
+    }
+    var on = steps.length === 1 ? "step " + steps[0] : "steps " + steps.slice(0, -1).join(", ") + " and " + steps[steps.length - 1];
+    return (n === 1 ? "1 critical mistake" : n + " critical mistakes") + " to settle on " + on + " first.";
+  }
 
   /* a critical mistake's kind in words */
   function critWord(crit) {

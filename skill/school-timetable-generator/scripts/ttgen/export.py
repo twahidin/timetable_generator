@@ -17,7 +17,7 @@ from .database import is_db, read_db, write_db
 from .reader import read_template, derive
 from . import choices, parents as _parents
 from .report import LESSON_HEADERS, short_subject, clock
-from .spec import filled_lessons, renamed_teachers, renamed, double_days, order_days, periods_by_day, resolve_row, trim_day, venue_parts, single_rooms, clean_name, clean_rooms, whole as _whole
+from .spec import filled_lessons, renamed_teachers, renamed, double_days, order_days, periods_by_day, resolve_row, trim_day, venue_parts, single_rooms, clean_name, clean_rooms, whole as _whole, _as_text
 from .spec import _clock_min, staff_items, staff_rows, staff_people, staff_faults, staff_legend_line, staff_day_indexes, clock12
 
 ENTIRE = "Entire Class"
@@ -64,9 +64,14 @@ def _week_day(name):
 
 
 # ----------------------------------------------------------------------------------------------- the model
+def _named(rows, key):
+    """the rows of a setup list that have a name (as names_twice reads it): a nameless row has nothing to publish, as the workbook reader leaves it out"""
+    return [r for r in rows if clean_name(_as_text(r.get(key) if isinstance(r, dict) else None))]
+
 def _model(spec, days, lessons, notes=(), status=None, recess=None):
     """recess: {class: [[day, period, length]]}, each class's floating recess (in the recess windows, W on Day structure)"""
     clean_rooms(spec)   # room names clean, so the combined venues and the lessons' rooms agree
+    spec = dict(spec, classes=_named(spec["classes"], "class"), teachers=_named(spec["teachers"], "name"), venues=_named(spec["venues"], "room"))   # nameless rows left out
     sc = spec["school"]; NP = int(sc["periods_per_day"]); ND = len(days); ds = spec["day_structure"]
     levels = [str(x) for x in sc["levels"]]
     keep = periods_by_day(sc, days)   # Settings 'Lessons end by (...)': later periods are no school on those days
