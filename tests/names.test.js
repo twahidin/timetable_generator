@@ -55,4 +55,10 @@ t("order_venues_classes_teachers_and_not_arrays", () => {
   assert.deepStrictEqual(Names.twice({ venues: "x", classes: null }), []);
 });
 
+t("floats_and_booleans_read_as_the_server_reads_them", () => {
+  const got = Names.twice({ venues: [{ room: "X", capacity: 40.0, floor: 2.0 }, { room: "x", capacity: 44, building: true }] });
+  assert.deepStrictEqual(got, [{ list: "venues", rows: [0, 1], name: "X", text: "X is on 2 rows of step 1 (Venues): level 2, 40 seats; 44 seats. Each room needs its own name: rename or delete all but one." }]);
+  assert.deepStrictEqual(Names.twice({ venues: [{ room: true }, { room: true }, { room: false }] }), []);
+});
+
 console.log(n + " cases passed");

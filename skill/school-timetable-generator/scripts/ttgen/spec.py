@@ -282,30 +282,36 @@ def venue_problems(spec):
             if mine > total * 1.1: out.append((i, f"{name}: {mine} seats, but its rooms seat {total} together.", False))
     return out
 
+def _as_text(v):
+    """a cell as text for a name or a where: blank and True/False are blank; a whole-number float is its integer (40.0 is "40")"""
+    if v is None or isinstance(v, bool): return ""
+    if isinstance(v, float) and v.is_integer(): return str(int(v))
+    return v
+
 def names_twice(spec):
     """a room, class or teacher name on two or more rows of step 1, 2 or 4 (compared cleaned and lower-cased; blank names
     never count): [dict(list, rows (0-based, in row order), name (as the first row wrote it), text)], venues first, then
     classes, then teachers, each by the first row of its name"""
     out = []
     for lst, key, step, word, where in (("venues", "room", "1 (Venues)", "room", _venue_where),
-                                        ("classes", "class", "2 (Classes)", "class", lambda r: clean_name(r.get("level"))),
-                                        ("teachers", "name", "4 (Teachers)", "teacher", lambda r: clean_name(r.get("dept")))):
+                                        ("classes", "class", "2 (Classes)", "class", lambda r: clean_name(_as_text(r.get("level")))),
+                                        ("teachers", "name", "4 (Teachers)", "teacher", lambda r: clean_name(_as_text(r.get("dept"))))):
         rows = [r if isinstance(r, dict) else {} for r in spec.get(lst) or []]
         seen = {}
         for i, r in enumerate(rows):
-            nm = clean_name(r.get(key))
+            nm = clean_name(_as_text(r.get(key)))
             if nm: seen.setdefault(nm.lower(), []).append(i)
         for idx in sorted((v for v in seen.values() if len(v) > 1), key=lambda v: v[0]):
             wheres = [where(rows[i]) or f"row {i + 1}" for i in idx]
-            nm = clean_name(rows[idx[0]].get(key))
+            nm = clean_name(_as_text(rows[idx[0]].get(key)))
             out.append(dict(list=lst, rows=idx, name=nm, text=f"{nm} is on {len(idx)} rows of step {step}: {'; '.join(wheres)}. "
                                                                f"Each {word} needs its own name: rename or delete all but one."))
     return out
 
 def _venue_where(r):
     """where a venue row is, for a name used twice: building and level, then the seats"""
-    place = " ".join(x for x in (clean_name(r.get("building")), f"level {clean_name(r.get('floor'))}" if clean_name(r.get("floor")) else "") if x)
-    cap = clean_name(r.get("capacity"))
+    place = " ".join(x for x in (clean_name(_as_text(r.get("building"))), f"level {clean_name(_as_text(r.get('floor')))}" if clean_name(_as_text(r.get("floor"))) else "") if x)
+    cap = clean_name(_as_text(r.get("capacity")))
     if cap.isascii() and cap.isdigit() and int(cap): place += f"{', ' if place else ''}{cap} seats"
     return place
 

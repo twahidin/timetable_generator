@@ -52,6 +52,12 @@ def sample_is_clean():
     assert SPEC.names_twice(secondary()) == []
 t(sample_is_clean)
 
+def floats_and_booleans_read_as_the_page_reads_them():
+    got = SPEC.names_twice(dict(venues=[dict(room="X", capacity=40.0, floor=2.0), dict(room="x", capacity=44, building=True)]))
+    assert got == [dict(list="venues", rows=[0, 1], name="X", text="X is on 2 rows of step 1 (Venues): level 2, 40 seats; 44 seats. Each room needs its own name: rename or delete all but one.")], got
+    assert SPEC.names_twice(dict(venues=[dict(room=True), dict(room=True), dict(room=False)])) == []
+t(floats_and_booleans_read_as_the_page_reads_them)
+
 def findings_say_it_critical():
     got = [f for f in checks.findings(two_rooms_school()) if "is on 2 rows" in f["text"]]
     assert got == [dict(level=checks.CRITICAL, area="venues", text=TWO_ROOMS["text"])], got
