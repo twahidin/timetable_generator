@@ -5,7 +5,7 @@ description: Generate a clash-free Singapore school timetable from a filled setu
 
 # School timetable generator
 
-Skill version: 2026-11.12 (the setup workbook's README names the version it was made for; if it names a newer one, ask for that skill; the last number counts up, so 2026-11.12 is newer than 2026-11.9). The Lessons sheet may have more than three Teacher columns; the "Changed by hand" column there and the form-teacher columns on the Classes sheet are the app's own and need nothing from you.
+Skill version: 2026-11.13 (the setup workbook's README names the version it was made for; if it names a newer one, ask for that skill; the last number counts up, so 2026-11.12 is newer than 2026-11.9). The Lessons sheet may have more than three Teacher columns; the "Changed by hand" column there and the form-teacher columns on the Classes sheet are the app's own and need nothing from you.
 
 Turns a filled **timetable setup workbook** into a timetable with no teacher, room or student in two places at once,
 then delivers it in three forms that always agree with each other:
@@ -349,6 +349,7 @@ Use OR-Tools CP-SAT. Read the workbook's input cells yourself; do not rely on ca
       grids, the lesson filter table, the free finder and the student builder.
       In 2026-11.11 the page the app publishes also has a `staff` mode: a teacher's own timetable and the classes.
       In 2026-11.12 the setup workbook has a `Teacher-only periods` sheet: weekly periods for teachers with no students, kept out of every lesson and count.
+      In 2026-11.13 the check names a room, class or teacher name used on two rows of Venues, Classes or Teachers as Critical: rename or delete all but one before generating.
 
 ## Lessons learned
 

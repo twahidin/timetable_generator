@@ -229,7 +229,7 @@ def will_it_fit_and_the_database_know_the_list():
 @t
 def the_skill_names_the_sheet_and_the_version():
     s = open(os.path.join(ROOT, "skill/school-timetable-generator/SKILL.md"), encoding="utf-8").read()
-    assert S.SKILL_VERSION == "2026-11.12" and "Skill version: 2026-11.12" in s and "`Teacher-only periods`" in s
+    assert S.SKILL_VERSION == "2026-11.13" and "Skill version: 2026-11.13" in s and "`Teacher-only periods`" in s
     assert "Teacher-only periods" in open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
 
 # ---- Task 5: the teacher's timetable (page data, printout, Excel)
