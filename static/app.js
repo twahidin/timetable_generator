@@ -751,6 +751,7 @@ function issues() {
   const forOk = new Set(forNames());
   S.spec.venues.forEach((v, i) => { const bad = (v.only_for || []).filter(n => !forOk.has(n)); if (bad.length) add("venues", i, `${v.room}: For ${bad.join(", ")}: not a subject, department or level.`); });
   VenueView.problems(S.spec).forEach(p => add("venues", p.vi, p.text, p.hard));   // combined venues: the same words as the server's check
+  Names.twice(S.spec).forEach(x => x.rows.forEach(i => add(x.list, i, x.text, true)));   // a name on two rows of step 1, 2 or 4: the same words as the server
   S.spec.lessons.forEach((x, i) => {
     if (!x.subject) return;
     const s = subj(x.subject) || {}, kind = s.room_kind || "classroom";
