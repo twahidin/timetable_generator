@@ -184,6 +184,7 @@ def answer_for_each_kind():
     assert a["tabs"] == [dict(key="timetable", label="Your timetable", href="/me", grey=None)] and a["badge"] == "Student" and a["me"] is None and a["home"] is None, a
     a = answer("admin by password")
     assert keys(a["tabs"]) == ["home", "committee", "timetable", "relief", "exams", "admin", "history"] and keys(a["more"]) == ["codes"], a
+    assert [i["label"] for i in a["tabs"]] == ["Home", "Timetable Committee", "Timetable", "Relief", "Create Exams and Events Timetable", "Admin", "History"], a["tabs"]
     assert keys(a["subs"]["relief"]) == ["relief", "rsettings"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a["subs"]
     me = a["me"]
     assert me["name"] == ADA and me["initials"] == "AK" and me["password"] is True and me["via"] == "Signed in with your password", me
@@ -193,7 +194,7 @@ def answer_for_each_kind():
     a = answer("teacher whose exams ended yesterday")
     assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam duties"] and a["subs"]["exams"] == [], a
     a = answer("teacher on exams until tomorrow")
-    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exams"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a
+    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Create Exams and Events Timetable"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a
     for kind in KINDS:
         if kind == "nobody": continue
         want = 0 if kind in ("shared committee", "committee by password", "admin by password") else None
