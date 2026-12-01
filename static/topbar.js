@@ -19,6 +19,17 @@ var TopBar = (function () {
     return item && item.key === "exams" && waiting > 0 ? label + " · " + waiting + " waiting" : label;
   }
 
+  // when the tabs do not fit on one line the bar steps down, fewest steps first (topbar.css): the school's name goes,
+  // then the person's name gives way to the initials, last the tabs fold into one Menu button as on a phone
+  var FIT = [[], ["tb-s1"], ["tb-s1", "tb-s2"], ["tb-s1", "tb-fold"]];
+  var FIT_ALL = ["tb-s1", "tb-s2", "tb-fold"];
+  // apply(classes) puts a step's classes on the bar, fits() measures; stops at the first step that fits and returns it
+  function fit(apply, fits) {
+    for (var i = 0; i < FIT.length - 1; i++) { apply(FIT[i]); if (fits()) return FIT[i]; }
+    apply(FIT[FIT.length - 1]);
+    return FIT[FIT.length - 1];
+  }
+
   function isMore(ans, area) {
     return ((ans && ans.more) || []).some(function (m) { return m.key === area; });
   }
@@ -136,6 +147,20 @@ var TopBar = (function () {
     var st = { ans: null, open: null, timer: null, sig: null };
     var SW_NAMES = { relief: "Relief pages", exams: "Exams pages" };
 
+    // measured on the page, so any tab names and any screen fit; a stand-in page without classList is left alone
+    function refit() {
+      if (!el.classList || !el.querySelector) return;
+      fit(function (on) { FIT_ALL.forEach(function (c) { if (on.indexOf(c) >= 0) el.classList.add(c); else el.classList.remove(c); }); },
+          function () {
+            var nav = el.querySelector(".tb-tabs"), last = nav && nav.lastElementChild;
+            return !last || last.getBoundingClientRect().right <= nav.getBoundingClientRect().right + 1;
+          });
+    }
+    function layout() {
+      var phone = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width:900px)").matches;
+      return el.className + (phone ? " phone" : "");
+    }
+
     function drawSwitch() {
       if (!sw) return;
       var h = st.ans ? switchHtml(st.ans, here) : "";
@@ -152,6 +177,7 @@ var TopBar = (function () {
         if (!key) href = a.getAttribute("href");
       }
       el.innerHTML = bar(st.ans, here, st.open);
+      refit();   /* before the focus goes back: a step tried on the way may hide the button that had it */
       var target = key ? el.querySelector('[data-tb="' + key + '"]') : null;
       if (!target && href) {
         var links = el.querySelectorAll("a");
@@ -162,6 +188,7 @@ var TopBar = (function () {
     function failed(status) {
       st.ans = null; st.open = null; st.sig = null;
       el.innerHTML = fallback(status);
+      refit();
       drawSwitch();
     }
     function ask(first) {
@@ -186,6 +213,15 @@ var TopBar = (function () {
     }
 
     el.innerHTML = fallback(0);
+    refit();
+    if (typeof window !== "undefined" && window.addEventListener) {
+      window.addEventListener("resize", function () {   /* resize comes at most once a frame: measured at once */
+        var was = layout();
+        refit();
+        if (st.open && layout() !== was) { st.open = null; draw(); }   /* a menu of the other layout would stay open out of sight */
+      });
+    }
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) document.fonts.ready.then(refit);   /* a late font changes the widths */
     el.addEventListener("click", function (e) {
       e.tbHandled = true;   /* the redraw below detaches the clicked element: the document's handler must not take it for a click outside */
       var tog = e.target.closest ? e.target.closest("[data-tb]") : null;
@@ -214,6 +250,6 @@ var TopBar = (function () {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
   }
 
-  return { esc: esc, bar: bar, switchHtml: switchHtml, fallback: fallback, tabLabel: tabLabel, afterRefresh: afterRefresh, mount: mount };
+  return { esc: esc, bar: bar, switchHtml: switchHtml, fallback: fallback, tabLabel: tabLabel, afterRefresh: afterRefresh, fit: fit, mount: mount };
 })();
 if (typeof module !== "undefined") module.exports = TopBar;

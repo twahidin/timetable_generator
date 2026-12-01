@@ -67,6 +67,22 @@ html[data-theme="dark"] .tb[data-dark]{--tb-ink:#e5e9f1;--tb-muted:#9aa3b5;--tb-
 /* between 901 and about 1150 pixels the most tabs plus Sign out must stay on one line: the name gives way to the initials */
 @media (min-width:901px) and (max-width:1150px){.tb-name{display:none}.tb-chip{padding:3px}.tb-tab{padding:7px 8px}}
 
+/* wider than a phone, topbar.js steps the bar down only as far as its tabs need to fit on one line:
+   tb-s1 the school's name goes; tb-s2 the person's name gives way to the initials; tb-fold one Menu button, as on a phone */
+.tb.tb-s1 .tb-school{display:none}
+.tb.tb-s2 .tb-name{display:none}
+.tb.tb-s2 .tb-chip{padding:3px}
+.tb.tb-s2 .tb-tabs .tb-tab{padding:7px 8px}
+.tb.tb-fold{gap:10px;padding:0 12px}
+.tb.tb-fold .tb-tabs,.tb.tb-fold .tb-name,.tb.tb-fold .tb-right .tb-out,.tb.tb-fold .tb-right .tb-pop,.tb.tb-fold .tb-right .tb-badge{display:none}
+.tb.tb-fold .tb-area{display:block;flex:1;font-weight:700;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb.tb-fold .tb-burger{display:block}
+.tb.tb-fold .tb-right{margin-left:0}
+.tb.tb-fold .tb-sheet{display:block;position:absolute;right:8px;left:auto;width:min(340px,calc(100% - 16px));top:calc(100% + 4px);max-height:calc(100vh - var(--tb-h) - 16px);overflow-y:auto;
+  background:var(--tb-pop);color:var(--tb-ink);border:1px solid var(--tb-line);border-radius:16px;box-shadow:0 18px 40px rgba(20,40,80,.25);padding:8px;z-index:40;box-sizing:border-box}
+.tb.tb-fold .tb-sheet .tb-tab{display:block;padding:10px 12px;border-radius:10px;font-size:14px;white-space:normal}
+.tb.tb-fold .tb-lbl{font-size:11.5px;color:var(--tb-muted);padding:8px 12px 2px}
+
 /* the page title row under the bar: title left, the switch and the page's buttons right; wraps on a narrow screen.
    It sits beside the placeholder, not inside it, so its dark values are keyed on the page holding a .tb[data-dark] (:has: Chrome 105+, Safari 15.4+). */
 .tb-row{--tr-sub:var(--muted,#5d6678);--tr-pin:rgba(255,255,255,.72);--tr-line:rgba(30,50,90,.10);--tr-sw:rgba(255,255,255,.55);--tr-swline:rgba(30,50,90,.13);

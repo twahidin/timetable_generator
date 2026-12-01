@@ -576,8 +576,8 @@ def home():
 # ------------------------------------------------------------------------------------------------ the top bar
 # One answer for the bar every page shows: what this session may open, worked out from TILES and _tiles(p) (the Home
 # tiles), so the bar and Home never disagree. Plan with AI is not a tab: it is in the Exams switch.
-_BAR_LABEL = {"/": "Committee", "/timetable": "Timetable", "/relief": "Relief", "/student-codes": "Student codes", "/staff-reset": "Reset a password",
-              "/exams": "Exams", "/admin": "Admin", "/history": "History"}
+_BAR_LABEL = {"/": "Timetable Committee", "/timetable": "Timetable", "/relief": "Relief", "/student-codes": "Student codes", "/staff-reset": "Reset a password",
+              "/exams": "Create Exams and Events Timetable", "/admin": "Admin", "/history": "History"}
 _BAR_GREYED = {title: link for title, _, link, _ in TILES if title in GREYED}    # a greyed tile's link is the sign-in page: found by title
 _BAR_KEY = {"/": "committee", "/timetable": "timetable", "/relief": "relief", "/student-codes": "codes", "/staff-reset": "reset",
             "/exams": "exams", "/admin": "admin", "/history": "history"}

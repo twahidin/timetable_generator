@@ -128,6 +128,13 @@ t("afterRefresh: a menu that is open is left alone, a 401 turns to Sign in", () 
   assert.strictEqual(TopBar.afterRefresh(null, 500), "wait");
   assert.strictEqual(TopBar.afterRefresh(null, 0), "wait");
 });
+t("fit: the bar steps down only as far as it must, the Menu button last", () => {
+  const run = fitsAt => { const seen = []; const got = TopBar.fit(c => seen.push(c.join(" ")), () => seen.length > fitsAt); return [got.join(" "), seen]; };
+  assert.deepStrictEqual(run(0), ["", [""]]);
+  assert.deepStrictEqual(run(1), ["tb-s1", ["", "tb-s1"]]);
+  assert.deepStrictEqual(run(2), ["tb-s1 tb-s2", ["", "tb-s1", "tb-s1 tb-s2"]]);
+  assert.deepStrictEqual(run(9), ["tb-s1 tb-fold", ["", "tb-s1", "tb-s1 tb-s2", "tb-s1 tb-fold"]], "nothing fits: the Menu button");
+});
 t("the school's name sits next to the logo, escaped", () => {
   const ans = JSON.parse(JSON.stringify(LEAD)); ans.school = "CTSS & Co <x>";
   const h = TopBar.bar(ans, here("home"), null);
