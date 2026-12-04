@@ -80,6 +80,25 @@ details.pickc .classes{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
 .mk .line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
 .mk .stu{display:flex;flex-wrap:wrap;gap:6px;max-height:200px;overflow:auto;margin:6px 0}
 .add{margin-top:8px}
+/* the Programme tab: day chips, the rows table, the For box */
+.pgdays{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.pgday{display:inline-flex;flex-direction:column;align-items:center;gap:1px;border-radius:10px;padding:6px 12px;font-size:13px}
+.pgday small{font-size:11px;color:var(--muted)}
+.pgday.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.pgday.on small{color:#e6efff}
+.pgday.off{border:1px dashed var(--line);color:var(--muted);cursor:default;background:transparent}
+.pgtable{width:100%}
+.pgtable td{vertical-align:top}
+.pgtable input[type=time]{width:auto}
+.pgtable td.what input{min-width:170px;width:100%}
+.pgtable td.pgwhere input[type=text],.pgtable td.pglead input[type=text]{min-width:150px;width:100%;margin:4px 0}
+.pgtable td.pgwhere,.pgtable td.pglead{min-width:170px}
+.pgtable td.pgact{white-space:nowrap}
+.pgfor{min-width:110px}
+.pgforbox{margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);max-width:300px}
+.pgforbox .chiprow{margin:6px 0}
+a.btnlink{display:inline-block;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:var(--panel);color:var(--ink);text-decoration:none;font-size:14px}
+a.btnlink:hover{background:var(--chip)}
 .kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 14px}
 .kpi>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
 .kpi .k{font-size:12px;color:var(--muted)}

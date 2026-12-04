@@ -793,4 +793,33 @@ t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's
     assert(bad.includes("Not free: Mr P") && !bad.includes("flag soft"));
   });
 }
+/* the programme helpers: the four pure functions of the Programme tab, cut out of the page and run alone */
+{
+  const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const prog = new Function("WEEK", "MONTHS", "newId", `${cut("fmtDate")}\n${cut("toMin")}\n${cut("fromMin")}\n${cut("progSort")}\n${cut("forText")}\n${cut("copyTargets")}\n${cut("newRow")}; return { progSort, forText, copyTargets, newRow };`)(WEEK, MONTHS, () => "abcd1234");
+  const row = (id, from, to, what, f) => ({ id, from, to, what, for: f || { all: true }, rooms: [], place: "", own_rooms: false, leaders: [], form_teachers: false });
+  t("progSort puts rows by start time, then by activity, and leaves its input alone", () => {
+    const rows = [row("a", "10:00", "10:30", "Tour"), row("b", "08:00", "09:00", "Form time"), row("c", "10:00", "11:00", "Library"), row("d", "9:30", "9:45", "Early")];
+    assert.deepStrictEqual(prog.progSort(rows).map(r => r.id), ["b", "d", "c", "a"], "Library before Tour at 10:00; 9:30 is not after 10:00 as text");
+    assert.deepStrictEqual(rows.map(r => r.id), ["a", "b", "c", "d"]);
+    assert.deepStrictEqual(prog.progSort(null), []);
+  });
+  t("forText says Everyone, the levels or the classes", () => {
+    assert.strictEqual(prog.forText(row("a", "08:00", "09:00", "x")), "Everyone");
+    assert.strictEqual(prog.forText(row("a", "08:00", "09:00", "x", { levels: ["Sec 3", "Sec 4"] })), "Sec 3, Sec 4");
+    assert.strictEqual(prog.forText(row("a", "08:00", "09:00", "x", { classes: ["3A", "3B"] })), "3A, 3B");
+    assert.strictEqual(prog.forText(row("a", "08:00", "09:00", "x", { classes: [] })), "No one picked");
+  });
+  t("copyTargets lists the other school days with how many rows each has", () => {
+    const days = [{ date: "2026-10-05", rows: [row("a", "08:00", "09:00", "x")] }, { date: "2026-10-06", rows: [row("b", "08:00", "09:00", "y"), row("c", "09:00", "10:00", "z")] }, { date: "2026-10-07", rows: [] }];
+    assert.deepStrictEqual(prog.copyTargets(days, "2026-10-05"), [{ date: "2026-10-06", label: "Tue 6 Oct", has: 2 }, { date: "2026-10-07", label: "Wed 7 Oct", has: 0 }]);
+    assert.deepStrictEqual(prog.copyTargets([], "2026-10-05"), []);
+  });
+  t("newRow starts where the last row ended, for 30 minutes, for everyone; 08:00 on an empty day", () => {
+    assert.deepStrictEqual(prog.newRow([row("a", "08:00", "09:45", "x")]), { id: "abcd1234", from: "09:45", to: "10:15", what: "", for: { all: true }, rooms: [], place: "", own_rooms: false, leaders: [], form_teachers: false });
+    const first = prog.newRow([]);
+    assert.strictEqual(first.from, "08:00"); assert.strictEqual(first.to, "08:30"); assert.deepStrictEqual(first.for, { all: true });
+    assert.strictEqual(prog.newRow([row("a", "08:00", "11:45", "x")]).to, "12:15", "past the hour");
+  });
+}
 console.log(`${n} exams page tests passed`);
