@@ -444,9 +444,11 @@ def a_programme_holds_its_rooms():
     assert EV.freed(_PUB, _CAL, e, []) == [dict(date="2026-10-05", start="07:30", end="11:00", rooms=["Lab 3-08"])]
     e["programme"]["2026-10-05"].append(_row("r9", "08:00", "09:00", "Lab day", {"classes": ["3A"]}, rooms=["Lab 3-08"]))
     assert EV.freed(_PUB, _CAL, e, []) == []
-    # a lesson that runs in a room a row holds, while the row is on
+    # a lesson that runs in a room a row holds, while the row is on: only over that row
     f = EV.flags(_PUB, _CAL, _prog(programme={"2026-10-05": [_row("h", "08:00", "11:00", "Hall day", {"classes": ["3A"]}, rooms=["Hall"])]}))
-    assert all("uses Hall" in x for x in f)
+    assert f == ["Mon 5 Oct 09:00–09:40: PE with 4A uses Hall in wet weather then."], f
+    f = EV.flags(_PUB, _CAL, _prog(programme={"2026-10-05": [_row("h", "10:00", "11:00", "Hall day", {"classes": ["3A"]}, rooms=["Hall"])]}))
+    assert f == [], f
 
 @t
 def an_exam_in_a_gap_is_not_a_clash():
