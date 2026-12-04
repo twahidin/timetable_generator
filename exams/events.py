@@ -4,6 +4,7 @@ from accounts import people as _accounts
 from exams import approval as _approval
 from exams import days as _days
 from exams import invigilate as _inv
+from exams import programme as _prog
 from exams.relief_links import key_of as _key_of
 from exams import schedules as _sched
 from exams import seating as _seat
@@ -40,19 +41,27 @@ def _event_classes(pub, s):
     return [c for c in model.get("classes") or [] if c["level"] in levels and (not chosen or c["name"] in chosen)]
 
 
-def fill(pub, cal, s, way, dept="", names=()) -> list:
-    """the names a way of filling the going list gives that are not going yet and are on the timetable or staff list"""
+def fill(pub, cal, s, way, dept="", names=(), classes=()) -> list:
+    """the names a way of filling the going list gives that are not going yet and are on the timetable or staff list.
+    A programme event fills "form teachers" and "teachers then" for the classes picked (classes), never for all"""
     if way not in _sched.GOING_BY:
         raise ValueError(_sched.EVENT_WRONG)
     people = _people(pub)
     known = [p["name"] for p in people]
+    mine = _event_classes(pub, s)
+    pick = None
+    if _prog.is_programme(s) and way in ("form teachers", "teachers then"):
+        pick = {c["name"] for c in mine} & set(classes or ())
+        if not pick:
+            raise ValueError("Pick which classes.")
+        mine = [c for c in mine if c["name"] in pick]
     if way == "form teachers":
-        got = [n for c in _event_classes(pub, s) for n in c.get("parents") or []]
+        got = [n for c in mine for n in c.get("parents") or []]
     elif way == "teachers then":
         seen = {}
         for e, view in _views(pub, cal, s):
             for l in view["lessons"]:
-                if l["stopped"]:
+                if l["stopped"] and (pick is None or pick & set(l["classes"])):
                     for n in l["teachers"]:
                         seen.setdefault(n, (e["date"], l["stopped"][0][0], l["row"]))
         got = sorted(seen, key=seen.get)
@@ -115,7 +124,9 @@ def going(pub, cal, s, elsewhere) -> list:
 def lesson_lists(pub, cal, s) -> dict:
     out = dict(none=[], backup=[], runs=[])
     goes = set(s.get("going") or [])
+    prog = _prog.is_programme(s)
     for e, view in _views(pub, cal, s):
+        busy = _prog.busy_spans(s, e["date"], pub["model"]) if prog else {}
         for l in view["lessons"]:
             def item(span, note):
                 return dict(date=e["date"], start=_days.hhmm(span[0]), end=_days.hhmm(span[1]), classes=list(l["classes"]),
@@ -123,9 +134,18 @@ def lesson_lists(pub, cal, s) -> dict:
             for sp in l["stopped"]:
                 out["none"].append(item(sp, "shortened" if l["running"] else ""))
             for sp in l["running"]:
-                whos = [t for t in l["teachers"] if t in goes] if sp[0] < e["end"] and sp[1] > e["start"] else []   # one per person going
+                notes = {}
+                if prog:   # at the programme over the hours (the team) or over their own rows (a leader)
+                    for t in l["teachers"]:
+                        hit = next(((a, b, w) for a, b, w in busy.get(t, ()) if sp[0] < b and sp[1] > a), None)
+                        if hit:
+                            notes[t] = "%s is at %s%s" % (t, s["name"], ": " + hit[2] if hit[2] else "")
+                else:
+                    whos = [t for t in l["teachers"] if t in goes] if sp[0] < e["end"] and sp[1] > e["start"] else []   # one per person going
+                    notes = {t: "%s is at %s" % (t, s["name"]) for t in whos}
+                whos = list(notes)
                 for who in whos:
-                    out["backup"].append(dict(item(sp, "%s is at %s" % (who, s["name"])), teacher=who,
+                    out["backup"].append(dict(item(sp, notes[who]), teacher=who,
                                               key=_key_of(pub["model"], l["row"], e["date"], e["day"])))
                 if not whos:
                     out["runs"].append(item(sp, ""))
@@ -135,6 +155,8 @@ def lesson_lists(pub, cal, s) -> dict:
 def _taken(pub, s):
     parts = pub["model"].get("room_parts") or {}
     out = set()
+    if _prog.is_programme(s):   # a programme's venues are unused: its rows hold the rooms
+        return out
     for v in s.get("venues") or []:
         out.update(_seat._related(v, parts))
     return out
@@ -151,6 +173,9 @@ def freed(pub, cal, s, elsewhere=()) -> list:
     out = []
     for e, view in _views(pub, cal, s):
         used = set(taken)
+        for r in _prog.rows_on(s, e["date"]) if _prog.is_programme(s) else ():
+            for x in _prog.row_rooms(r, s, pub["model"]):
+                used.update(_seat._related(x, parts))
         for b in elsewhere:   # a room another schedule's duty or venue uses then
             if b.get("room") and b["date"] == e["date"] and b["start"] < e["end"] and b["end"] > e["start"]:
                 used.update(_seat._related(b["room"], parts))
@@ -182,10 +207,33 @@ def flags(pub, cal, s) -> list:
                     continue
                 rows.append((e["date"], sp[0], room, "%s %s–%s: %s with %s uses %s%s then." % (
                     _days.nice(e["date"]), _days.hhmm(sp[0]), _days.hhmm(sp[1]), l["subject"], ", ".join(l["classes"]), room, wet)))
+    if _prog.is_programme(s):   # each row's rooms, over that row
+        for e, view in _views(pub, cal, s):
+            for r in _prog.rows_on(s, e["date"]):
+                a, b = _days.minutes(r["from"]), _days.minutes(r["to"])
+                held = set()
+                for x in _prog.row_rooms(r, s, pub["model"]):
+                    held.update(_seat._related(x, parts))
+                for l in view["lessons"]:
+                    for sp in l["running"]:
+                        if not (sp[0] < b and sp[1] > a):
+                            continue
+                        if l["room"] and l["room"] in held:
+                            room, wet = l["room"], ""
+                        elif any(x in held for x in _rains(l)):
+                            room, wet = next(x for x in _rains(l) if x in held), " in wet weather"
+                        else:
+                            continue
+                        line = (e["date"], sp[0], room, "%s %s–%s: %s with %s uses %s%s then." % (
+                            _days.nice(e["date"]), _days.hhmm(sp[0]), _days.hhmm(sp[1]), l["subject"], ", ".join(l["classes"]), room, wet))
+                        if line not in rows:
+                            rows.append(line)
     return [r[3] for r in sorted(rows)]
 
 
 def cuts(pub, cal, s) -> list:
+    if _prog.is_programme(s):
+        return _prog.cut_lines(s, pub["model"], _days.bounds(pub["model"]))
     out = []
     for e, view in _views(pub, cal, s):
         n = _days.edge_cuts(view)
@@ -197,12 +245,34 @@ def cuts(pub, cal, s) -> list:
 def people_lines(pub, cal, s, elsewhere) -> list:
     """each person going who is not free for the event on a date, with why"""
     views = _views(pub, cal, s)
+    prog = _prog.is_programme(s)
+    names = list(dict.fromkeys(n for e, _v in views for n in _prog.team_on(s, e["date"]))) if prog else s.get("going") or []
     out = []
-    for name in s.get("going") or []:
+    for name in names:
         for e, view in views:
+            if prog and name not in _prog.team_on(s, e["date"]):
+                continue
             why, _ = _inv._free(name, view, e["start"], e["end"], [], FREE, elsewhere=elsewhere)
             if why:
                 out.append("%s, %s %s–%s: %s." % (name, _days.nice(e["date"]), _days.hhmm(e["start"]), _days.hhmm(e["end"]), why))
+    return out
+
+
+def leader_lines(pub, cal, s, elsewhere) -> list:
+    """each row leader (not on the team, who is checked over the hours) who is not free for their row, with why"""
+    if not _prog.is_programme(s):
+        return []
+    out = []
+    for e, view in _views(pub, cal, s):
+        team = _prog.team_on(s, e["date"])
+        for r in _prog.rows_in_order(s, e["date"]):
+            a, b = _days.minutes(r["from"]), _days.minutes(r["to"])
+            for name in _prog.leaders_on(r, s, e["date"], pub["model"]):
+                if name in team:
+                    continue
+                why, _ = _inv._free(name, view, a, b, [], FREE, elsewhere=elsewhere)
+                if why:
+                    out.append("%s, %s %s–%s (%s): %s." % (name, _days.nice(e["date"]), r["from"], r["to"], r["what"], why))
     return out
 
 
@@ -221,19 +291,29 @@ def other_lines(pub, cal, s, elsewhere, others) -> list:
         for e in dates:
             for o in (o for o in others if (o["name"], o["status"]) == tag):
                 win = _days.spans(o, e["date"], model, bnds)
-                line = _sched.shared_line(model, s, label, e["date"], e["start"], e["end"],
-                                          [c for c, w in win.items() if any(a < e["end"] and z > e["start"] for a, z in w)])
+                line = _sched.shared_line(model, s, label, e["date"], e["start"], e["end"], win)   # exact spans, class by class
                 if line and line not in shares:
                     shares.append(line)
             rooms = []
+            holds = [(taken, e["start"], e["end"])]
+            if _prog.is_programme(s):   # each row holds its rooms over its own time
+                holds = []
+                for r in _prog.rows_on(s, e["date"]):
+                    held = set()
+                    for x in _prog.row_rooms(r, s, model):
+                        held.update(_seat._related(x, parts))
+                    holds.append((held, _days.minutes(r["from"]), _days.minutes(r["to"])))
             for b in (b for b in elsewhere if (b["name"], b["status"]) == tag and b["date"] == e["date"] and b["room"]):
-                if b["start"] < e["end"] and b["end"] > e["start"] and b["room"] in taken and b["room"] not in rooms:
+                if any(b["start"] < z and b["end"] > a and b["room"] in held for held, a, z in holds) and b["room"] not in rooms:
                     rooms.append(b["room"])
             uses += ["%s uses %s on %s too." % (label, r, _days.nice(e["date"])) for r in rooms]
     return shares + uses
 
 
 def clashes(pub, cal, s, elsewhere, others) -> list:
+    if _prog.is_programme(s):
+        return (people_lines(pub, cal, s, elsewhere) + leader_lines(pub, cal, s, elsewhere) + _prog.inside_clashes(s, pub["model"])
+                + other_lines(pub, cal, s, elsewhere, others))
     return people_lines(pub, cal, s, elsewhere) + other_lines(pub, cal, s, elsewhere, others)
 
 
@@ -245,7 +325,12 @@ def send_errors(pub, cal, s, elsewhere, others) -> list:
     going = s.get("going") or []
     if not going:
         out.append("Add at least one person going with the classes.")
-    if any(d.get("who") not in going for d in s.get("duties") or []):
+    doing = set(going)
+    if _prog.is_programme(s):   # the team or any row leader
+        for date in _prog.dates_with_rows(s):
+            doing.update(_prog.busy_spans(s, date, pub["model"]))
+            doing.update(n for r in _prog.rows_on(s, date) for n in r.get("leaders") or [])
+    if any(d.get("who") not in doing for d in s.get("duties") or []):
         out.append("Pick a person going for every duty.")
     found = clashes(pub, cal, s, elsewhere, others)
     if found:
@@ -253,26 +338,39 @@ def send_errors(pub, cal, s, elsewhere, others) -> list:
     return out
 
 
-def who_free(pub, cal, s, elsewhere) -> dict:
-    """everyone relief knows who is not going and is free for the whole event: freed (a lesson of theirs stops then) or free, or period (free, with a teacher-only period then: a mark)"""
-    views = _views(pub, cal, s)
-    goes = set(s.get("going") or [])
+def who_free(pub, cal, s, elsewhere, away=None, dates=()) -> dict:
+    """everyone relief knows who is not going and is free for the whole event: freed (a lesson of theirs stops then) or free, or period (free, with a teacher-only period then: a mark).
+    A programme event with away and dates: free over each busy span the person away has in the programme on those dates (a stand-in
+    already chosen ignored), and not in the programme (team or any leader) on those dates"""
+    model = pub["model"]
+    if _prog.is_programme(s) and away and dates:
+        skip, checks = {away}, []
+        bare = dict(s, stand_ins={})
+        for date in dates:
+            skip.update(_prog.busy_spans(s, date, model))
+            spans = _prog.busy_spans(bare, date, model).get(away, [])
+            if spans:
+                view = _days.day_view(pub, cal, s, date)
+                checks += [(view, a, b) for a, b, _w in spans]
+    else:
+        skip = set(s.get("going") or [])
+        checks = [(view, e["start"], e["end"]) for e, view in _views(pub, cal, s)]
     freed, free, period = [], [], []
     for p in sorted(_people(pub), key=lambda p: p["name"]):
         name = p["name"]
-        if name in goes:
+        if name in skip:
             continue
         stops, ok, marks = [], True, []
-        for e, view in views:
-            why, _ = _inv._free(name, view, e["start"], e["end"], [], FREE, elsewhere=elsewhere)
-            if why or _spans(view, name, e["start"], e["end"]):
+        for view, a, b in checks:
+            why, _ = _inv._free(name, view, a, b, [], FREE, elsewhere=elsewhere)
+            if why or _spans(view, name, a, b):
                 ok = False
                 break
-            mark = _inv.marked(name, view, e["start"], e["end"])
+            mark = _inv.marked(name, view, a, b)
             if mark and mark not in marks:
                 marks.append(mark)
             for l in view["lessons"]:
-                if name in l["teachers"] and any(sp[0] < e["end"] and sp[1] > e["start"] for sp in l["stopped"]):
+                if name in l["teachers"] and any(sp[0] < b and sp[1] > a for sp in l["stopped"]):
                     stops += [c for c in l["classes"] if c not in stops]
         if not ok:
             continue
@@ -291,7 +389,7 @@ def _what(pub, cal, s) -> dict:
     inside = {c for e in dts for c in e["classes"]}
     entry = lambda date: (s.get("days") or {}).get(date) or {}
     venues = [dict(room=v, dates=len(dts), start=_days.hhmm(min(e["start"] for e in dts)), end=_days.hhmm(max(e["end"] for e in dts)))
-              for v in sorted(s.get("venues") or []) if dts]
+              for v in sorted(s.get("venues") or []) if dts and not _prog.is_programme(s)]
     ll = lesson_lists(pub, cal, s)
     return dict(kind="event", classes=[c["name"] for c in model.get("classes") or [] if c["name"] in inside],
                 levels=_days.levels_of(s, model), start=s.get("start"), end=s.get("end"),

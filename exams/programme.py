@@ -243,3 +243,102 @@ def row_text(row, s, model, with_what=True) -> str:
     if led:
         text += ", led by " + ", ".join(led)
     return text
+
+
+def rows_in_order(s, date) -> list:
+    """the day's rows in the order every sentence uses: by start, then by activity"""
+    return sorted(rows_on(s, date), key=lambda r: (_days.minutes(r["from"]), r["what"]))
+
+
+def dates_with_rows(s) -> list:
+    """the dates of the event that have rows, in date order"""
+    return sorted(d for d in (s.get("programme") or {}) if s["start"] <= d <= s["end"] and rows_on(s, d))
+
+
+def busy_spans(s, date, model) -> dict:
+    """{name: [(from, to, what)]}: who the programme keeps busy on a date. The team for the programme hours (what ""), each
+    leader who is not on the team that date for their own rows only"""
+    out = {}
+    h = hours(s, date) if s["start"] <= date <= s["end"] else None
+    if h is None:
+        return out
+    team = team_on(s, date)
+    for n in team:
+        out[n] = [(h[0], h[1], "")]
+    for r in rows_in_order(s, date):
+        for n in leaders_on(r, s, date, model):
+            if n not in team:
+                out.setdefault(n, []).append((_days.minutes(r["from"]), _days.minutes(r["to"]), r["what"]))
+    return out
+
+
+def busies(s, model) -> list:
+    """what a programme event holds, per date in order: the team over the programme hours, then per row its leaders who are not
+    on the team and one busy per room the row holds (the shape schedules.event_busy gives)"""
+    from exams import schedules
+    out = []
+    for date in dates_with_rows(s):
+        spans = class_spans(s, date, model)
+        if not spans:
+            continue
+        base = dict(id=s["id"], name=s.get("name"), status=s["status"], date=date, kind=schedules.EVENT)
+        a, b = hours(s, date)
+        team = team_on(s, date)
+        if team:
+            out.append(dict(base, start=a, end=b, room="", names=team, classes=list(spans)))
+        for r in rows_on(s, date):   # as stored: check keeps them sorted by (from, what)
+            ra, rb = _days.minutes(r["from"]), _days.minutes(r["to"])
+            lead = [n for n in leaders_on(r, s, date, model) if n not in team]
+            if lead:
+                out.append(dict(base, start=ra, end=rb, room="", names=lead, classes=row_classes(r, s, model)))
+            for room in row_rooms(r, s, model):
+                out.append(dict(base, start=ra, end=rb, room=room, names=[], classes=[]))
+    return out
+
+
+def inside_clashes(s, model) -> list:
+    """a class in two rows at once, a leader in two rows at once (rows that only touch do not clash)"""
+    out = []
+    for date in dates_with_rows(s):
+        info = [(r, _days.minutes(r["from"]), _days.minutes(r["to"]), row_classes(r, s, model), leaders_on(r, s, date, model))
+                for r in rows_in_order(s, date)]
+        said, led = [], []
+        for i, (ra, a1, a2, ac, al) in enumerate(info):
+            for rb, b1, b2, bc, bl in info[i + 1:]:
+                if not (a1 < b2 and b1 < a2):
+                    continue
+                at = _days.hhmm(max(a1, b1))
+                said += ["%s is in %s and %s at %s on %s." % (c, ra["what"], rb["what"], at, _days.nice(date)) for c in ac if c in bc]
+                led += ["%s leads %s and %s at %s on %s." % (n, ra["what"], rb["what"], at, _days.nice(date)) for n in al if n in bl]
+        for line in said + led:
+            if line not in out:
+                out.append(line)
+    return out
+
+
+def cut_lines(s, model, bnds) -> list:
+    """a row starting or ending in the middle of a period: that period stops for its classes. A start or end that another row
+    of the same class carries on across is no cut"""
+    out = []
+    for date in dates_with_rows(s):
+        exact = class_spans(s, date, model)
+        for r in rows_in_order(s, date):
+            a, b = _days.minutes(r["from"]), _days.minutes(r["to"])
+            for word, t, at in (("starts", a, 0), ("ends", b, 1)):
+                mid = next(((p, q) for p, q in bnds if p < t < q), None)
+                if not mid:
+                    continue
+                who = [c for c in row_classes(r, s, model) if any(sp[at] == t for sp in exact.get(c, ()))]
+                if who:
+                    out.append("%s: %s %s at %s, in the middle of %s–%s; that period stops for %s." % (
+                        _days.nice(date), r["what"], word, _days.hhmm(t), _days.hhmm(mid[0]), _days.hhmm(mid[1]), ", ".join(who)))
+    return out
+
+
+def summary(s, date, model) -> list:
+    """one line per group of classes with the same spans: when they are in the programme"""
+    groups = {}
+    for c, sp in class_spans(s, date, model).items():
+        groups.setdefault(tuple(sp), []).append(c)
+    return ["%s: in the programme %s; usual lessons the rest of the day." % (
+        ", ".join(cs), " and ".join("%s–%s" % (_days.hhmm(a), _days.hhmm(b)) for a, b in sp)) for sp, cs in groups.items()]

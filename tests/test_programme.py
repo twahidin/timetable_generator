@@ -285,4 +285,166 @@ def an_old_event_reads_as_one_block():
     assert (e["runs"], e["programme"], e["stand_ins"]) == ("block", {}, {})
     assert AP.fp(e) == before
 
+_PUB = F.sample_pub()
+_M = _PUB["model"]
+_CAL = F.CAL
+
+def _approved(e, id="p1"):
+    return dict(e, id=id, status="approved")
+
+@t
+def programme_busies():
+    got = SC.busies([_approved(_prog())], _M)
+    base = dict(id="p1", name="Sec 3 Orientation", status="approved", date="2026-10-05", kind="event")
+    want = [dict(base, start=450, end=660, room="", names=["Ms Aisha Rahman", "Ms Chloe Tan"], classes=["3A", "3B", "4A"]),
+            dict(base, start=450, end=480, room="", names=["Mr Hafiz Rahman"], classes=["3A", "3B", "4A"]),
+            dict(base, start=450, end=480, room="Hall", names=[], classes=[]),
+            dict(base, start=480, end=590, room="3-01", names=[], classes=[]),
+            dict(base, start=480, end=590, room="3-02", names=[], classes=[]),
+            dict(base, start=600, end=640, room="", names=["Mr Daniel Koh"], classes=["3A"]),
+            dict(base, start=600, end=660, room="", names=["Ms Grace Yeo"], classes=["3B"]),
+            dict(base, start=600, end=660, room="LT1", names=[], classes=[])]
+    assert got == want, got
+    assert P.busy_spans(_prog(), "2026-10-05", _M) == {
+        "Ms Aisha Rahman": [(450, 660, "")], "Ms Chloe Tan": [(450, 660, "")], "Mr Hafiz Rahman": [(450, 480, "Opening assembly")],
+        "Mr Daniel Koh": [(600, 640, "School tour")], "Ms Grace Yeo": [(600, 660, "Library visit")]}
+    assert P.busy_spans(_prog(), "2026-10-06", _M) == {} and SC.busies([_approved(_prog(programme={}))], _M) == []
+
+@t
+def programme_lesson_lists():
+    ll = EV.lesson_lists(_PUB, _CAL, _prog())
+    assert len(ll["backup"]) == 1
+    b = ll["backup"][0]
+    assert (b["classes"], b["subject"], b["start"], b["end"], b["teacher"], b["teachers"]) == (["4A"], "English", "10:40", "11:20", GRACE, [GRACE])
+    assert b["note"] == "Ms Grace Yeo is at Sec 3 Orientation: Library visit"
+    none = {(tuple(l["classes"]), l["subject"]) for l in ll["none"]}
+    assert {(("3A",), "English"), (("3B",), "Mathematics"), (("3A", "3B"), "Pure Chemistry"), (("3A", "3B"), "Combined Science")} <= none
+    runs = {(tuple(l["classes"]), l["subject"], l["start"]) for l in ll["runs"]}
+    assert {(("4A",), "Mathematics", "08:00"), (("4A",), "Literature", "08:40"), (("4A",), "PE", "09:00")} <= runs
+    assert any(l["subject"] == "Assembly" for l in ll["runs"])
+    # a team member's lesson that runs while the team is out is a backup with the team note
+    team = EV.lesson_lists(_PUB, _CAL, _prog(going=["Ms Aisha Rahman", GRACE]))["backup"]
+    assert team and {x["teacher"] for x in team} <= {"Ms Aisha Rahman", GRACE}
+    assert all(x["note"] == "%s is at Sec 3 Orientation" % x["teacher"] for x in team)
+
+@t
+def everyone_row_then_one_level():
+    e = _prog()   # Everyone 07:30-08:00, then Sec 3 only
+    ll = EV.lesson_lists(_PUB, _CAL, e)
+    assert [(x["classes"], x["subject"], x["teacher"]) for x in ll["backup"]] == [(["4A"], "English", GRACE)]
+    view = D.day_view(_PUB, _CAL, e, "2026-10-05")
+    maths = [l for l in view["lessons"] if l["subject"] == "Mathematics" and l["classes"] == ["4A"]][0]
+    assert (maths["start"], maths["end"]) == (480, 520) and maths["stopped"] == [] and maths["running"] == [(480, 520)]
+
+@t
+def programme_clashes():
+    pub, cal = _PUB, _CAL
+    rows = lambda e: e["programme"]["2026-10-05"]
+    e = _prog()
+    assert EV.clashes(pub, cal, e, [], []) == [] and EV.send_errors(pub, cal, e, [], []) == []
+    e = _prog(); rows(e).append(_row("r5", "10:00", "10:40", "Quiz", {"classes": ["3A"]}))
+    assert P.inside_clashes(e, _M) == ["3A is in Quiz and School tour at 10:00 on Mon 5 Oct."]
+    assert EV.send_errors(pub, cal, e, [], []) == ["Fix the clashes first: 3A is in Quiz and School tour at 10:00 on Mon 5 Oct."]
+    e = _prog(); rows(e).append(_row("r5", "10:30", "10:50", "Quiz", {"classes": ["4A"]}, leaders=[GRACE]))
+    assert P.inside_clashes(e, _M) == ["Ms Grace Yeo leads Library visit and Quiz at 10:30 on Mon 5 Oct."]
+    assert EV.send_errors(pub, cal, e, [], []) == ["Fix the clashes first: Ms Grace Yeo leads Library visit and Quiz at 10:30 on Mon 5 Oct."]
+    e = _prog(); rows(e)[0]["leaders"] = ["Mr Ivan Lee"]
+    want = "Mr Ivan Lee, Mon 5 Oct 07:30–08:00 (Opening assembly): is not available then (a Must rule)."
+    assert EV.leader_lines(pub, cal, e, []) == [want]
+    assert EV.send_errors(pub, cal, e, [], []) == ["Fix the clashes first: " + want]
+    # touching rows are no clash; a one-block event has no leader lines
+    assert P.inside_clashes(_prog(), _M) == [] and EV.leader_lines(pub, cal, _ev(), []) == []
+    # duties may be given to the team or to a row leader
+    d = _prog(duties=[dict(duty="Hall", who="Mr Hafiz Rahman", time="07:30")])
+    assert EV.send_errors(pub, cal, d, [], []) == []
+    d = _prog(duties=[dict(duty="Hall", who="Mr Ben Ong", time="07:30")])
+    assert EV.send_errors(pub, cal, d, [], []) == ["Pick a person going for every duty."]
+
+@t
+def programme_cuts_and_summary():
+    e = _prog()
+    assert EV.cuts(_PUB, _CAL, e) == ["Mon 5 Oct: Form time ends at 09:50, in the middle of 09:40–10:00; that period stops for 3A, 3B."]
+    assert P.cut_lines(e, _M, D.bounds(_M)) == EV.cuts(_PUB, _CAL, e)
+    assert P.summary(e, "2026-10-05", _M) == [
+        "3A: in the programme 07:30–09:50 and 10:00–10:40; usual lessons the rest of the day.",
+        "3B: in the programme 07:30–09:50 and 10:00–11:00; usual lessons the rest of the day.",
+        "4A: in the programme 07:30–08:00; usual lessons the rest of the day."]
+    assert P.summary(_prog(programme={"2026-10-05": [_row("a", "08:00", "09:00", "A", {"all": True})]}), "2026-10-05", _M) == [
+        "3A, 3B, 4A: in the programme 08:00–09:00; usual lessons the rest of the day."]
+
+@t
+def a_row_starting_mid_period_stops_from_the_period_start():
+    b = D.bounds(_M)
+    e = _prog(programme={"2026-10-05": [_row("m", "09:50", "10:30", "Briefing", {"classes": ["3A"]})]})
+    assert P.class_spans(e, "2026-10-05", _M) == {"3A": [(590, 630)]}
+    assert P.stop_spans(e, "2026-10-05", _M, b) == {"3A": [(580, 640)]}
+    assert EV.cuts(_PUB, _CAL, e) == ["Mon 5 Oct: Briefing starts at 09:50, in the middle of 09:40–10:00; that period stops for 3A.",
+                                      "Mon 5 Oct: Briefing ends at 10:30, in the middle of 10:20–10:40; that period stops for 3A."]
+
+@t
+def adjacent_rows_of_two_events_are_not_a_clash():
+    pub, cal = _PUB, _CAL
+    one = lambda id, a, b: dict(_prog(id=id, status="approved", end="2026-10-05", levels=["Sec 3"], classes=[], going=[],
+                                      programme={"2026-10-05": [_row(id + "1", a, b, "Talk " + id, {"all": True})]}))
+    A, B = one("A", "08:00", "09:50"), one("B", "09:50", "10:40")
+    assert EV.other_lines(pub, cal, B, SC.busies([A], _M), [A]) == []
+    v = D.merged_view(pub, cal, [A, B], "2026-10-05")
+    cs = [l for l in v["lessons"] if l["subject"] == "Combined Science" and l["classes"] == ["3A", "3B"]][0]
+    assert (cs["start"], cs["end"]) == (580, 640) and cs["running"] == []
+    # a real overlap (and a gap in one event's own spans that the other sits in) is told class by class
+    C = one("C", "09:00", "09:30")
+    assert EV.other_lines(pub, cal, B, SC.busies([C], _M), [C]) == []
+    g = _prog(status="approved", id="G", levels=["Sec 3"], going=[], programme={"2026-10-05": [
+        _row("g1", "08:00", "09:00", "X", {"all": True}), _row("g2", "10:00", "11:00", "Y", {"all": True})]})
+    mid = one("H", "09:10", "09:50")
+    assert EV.other_lines(pub, cal, g, SC.busies([mid], _M), [mid]) == []
+    assert EV.other_lines(pub, cal, g, SC.busies([A], _M), [A]) == ["Sec 3 Orientation (approved) has 3A, 3B on Mon 5 Oct too."]
+
+@t
+def team_fill_by_classes():
+    e = _prog(going=[])
+    assert EV.fill(_PUB, _CAL, e, "form teachers", classes=["3A", "3B"]) == ["Ms Aisha Rahman", "Ms Chloe Tan"]
+    assert EV.fill(_PUB, _CAL, e, "form teachers", classes=["3B"]) == ["Ms Chloe Tan"]
+    for way in ("form teachers", "teachers then"):
+        for classes in ((), ["Nope"]):
+            try: EV.fill(_PUB, _CAL, e, way, classes=classes)
+            except ValueError as x: assert str(x) == "Pick which classes."
+            else: raise AssertionError("not refused")
+    then = EV.fill(_PUB, _CAL, e, "teachers then", classes=["3B"])
+    want = []
+    for l in D.day_view(_PUB, _CAL, e, "2026-10-05")["lessons"]:
+        if l["stopped"] and "3B" in l["classes"]:
+            want += [n for n in l["teachers"] if n not in want]
+    assert then and set(then) == set(want)
+    assert "Mr Daniel Koh" not in then or "Mr Daniel Koh" in want
+    # other ways, and a one-block event, do not need classes
+    assert EV.fill(_PUB, _CAL, e, "people", names=["Mr Daniel Koh"]) == ["Mr Daniel Koh"]
+    assert EV.fill(_PUB, _CAL, _ev(going=[]), "form teachers") == ["Ms Aisha Rahman", "Ms Chloe Tan"]
+
+@t
+def who_may_stand_in():
+    e = _prog()
+    w = EV.who_free(_PUB, _CAL, e, [], away=GRACE, dates=["2026-10-05"])
+    names = [p["name"] for k in ("freed", "free", "period") for p in w[k]]
+    assert names and GRACE not in names
+    for n in ("Ms Aisha Rahman", "Ms Chloe Tan", "Mr Hafiz Rahman", "Mr Daniel Koh"):
+        assert n not in names, n   # the team and the other leaders are in the programme that day
+    view = D.day_view(_PUB, _CAL, e, "2026-10-05")
+    for n in names:
+        assert not [l for l in view["lessons"] if n in l["teachers"] and any(sp[0] < 660 and sp[1] > 600 for sp in l["running"])], n
+    # a stand-in already chosen is in the programme: not offered; the person away keeps their own spans
+    e["stand_ins"] = {"2026-10-05": {GRACE: names[0]}}
+    again = EV.who_free(_PUB, _CAL, e, [], away=GRACE, dates=["2026-10-05"])
+    assert names[0] not in [p["name"] for k in ("freed", "free", "period") for p in again[k]]
+
+@t
+def a_programme_holds_its_rooms():
+    e = _prog()
+    assert EV.freed(_PUB, _CAL, e, []) == [dict(date="2026-10-05", start="07:30", end="11:00", rooms=["Lab 3-08"])]
+    e["programme"]["2026-10-05"].append(_row("r9", "08:00", "09:00", "Lab day", {"classes": ["3A"]}, rooms=["Lab 3-08"]))
+    assert EV.freed(_PUB, _CAL, e, []) == []
+    # a lesson that runs in a room a row holds, while the row is on
+    f = EV.flags(_PUB, _CAL, _prog(programme={"2026-10-05": [_row("h", "08:00", "11:00", "Hall day", {"classes": ["3A"]}, rooms=["Hall"])]}))
+    assert all("uses Hall" in x for x in f)
+
 print(f"{COUNT} programme tests passed")

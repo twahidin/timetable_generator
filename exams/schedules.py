@@ -346,6 +346,9 @@ def event_busy(copy, model) -> list:
     bnds = _days.bounds(model) if model else []
     if not bnds:
         return []
+    from exams import programme
+    if programme.is_programme(copy):
+        return programme.busies(copy, model)
     out = []
     d, last = _days._date(copy["start"]), _days._date(copy["end"])
     while d <= last:
@@ -408,5 +411,8 @@ def shared_line(model, s, tag, date, start, end, classes) -> str:
     date overlaps start..end; "" when none. The one sentence behind the exam review and the event clashes."""
     bnds = _days.bounds(model)
     win = _days.spans(s, date, model, bnds)
-    both = [c for c in win if c in classes and any(a < end and z > start for a, z in win[c])]
+    if isinstance(classes, dict):   # the other's spans per class: compared exactly with ours, start and end unused
+        both = [c for c in win if c in classes and any(a < z2 and z > a2 for a, z in win[c] for a2, z2 in classes[c])]
+    else:
+        both = [c for c in win if c in classes and any(a < end and z > start for a, z in win[c])]
     return "%s has %s on %s too." % (tag, ", ".join(both), _days.nice(date)) if both else ""
