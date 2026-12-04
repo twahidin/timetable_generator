@@ -1222,11 +1222,11 @@
     const pdf = what => `${S.base}/${encodeURIComponent(S.id)}/print/${what}.pdf`;
     const sum = (pv.summary || []).map(l => `<p class="small">${esc(l)}</p>`).join("");
     const clashes = (V.clashes || []).map(bad).join("") || `<div><span class="okc">✓</span> No clashes.</div>`;
-    const table = rows.length ? `<div class="tablewrap"><table class="pgtable"><thead><tr><th>From</th><th>To</th><th>Activity</th><th>For</th><th>Where</th><th>Led by</th><th></th></tr></thead><tbody>${rows.map(r => progRow(date, r)).join("")}</tbody></table></div>`
+    const table = rows.length ? `<div class="tablewrap"><table class="pgtable"><colgroup><col class="c-time"><col class="c-time"><col><col class="c-for"><col class="c-where"><col class="c-lead"><col class="c-act"></colgroup><thead><tr><th>From</th><th>To</th><th>Activity</th><th>For</th><th>Where</th><th>Led by</th><th></th></tr></thead><tbody>${rows.map(r => progRow(date, r)).join("")}</tbody></table></div>`
       : `<p class="muted">No rows on this day: the event does nothing on ${esc(fmtDate(date))}, and lessons run as usual. Add a row to plan it.</p>`;
     return `<datalist id="pgRooms">${(V.rooms || []).map(r => `<option value="${esc(r)}"></option>`).join("")}</datalist><datalist id="pgPeople">${(V.people || []).map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist>
       ${V.republished ? `<div class="card"><p class="flag">${esc(V.republished)}</p></div>` : ""}
-      <div class="card"><h2>Programme</h2><p class="muted small">Pick a day, then add a row for each activity. Times are 24-hour (13:30 is 1.30 pm). Lessons run as usual outside the rows.</p>
+      <div class="card"><h2>Programme</h2><p class="muted small">Pick a day, then add a row for each activity. Lessons run as usual outside the rows.</p>
       <div class="pgdays">${chips}</div>
       <h3>${esc(fmtDate(date, true))} · ${esc(cur.day)}</h3>
       ${table}
@@ -1662,6 +1662,8 @@
   }
 
   function onClick(e) {
+    /* the For box of a row closes on a click anywhere outside it (ticking inside it keeps it open) */
+    if (S.id && S.pfo && !e.target.closest(".pgforbox, [data-act=pgForOpen]")) { S.pfo = ""; if (S.tab === "eprog" && S.sched) paint(); }
     const b = e.target.closest("button[data-act]"); if (!b || b.matches(":disabled")) return;
     const act = b.dataset.act, a = b.dataset.a, s = S.sched;
     if (act === "reload") { location.reload(); return; }
