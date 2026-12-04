@@ -1250,8 +1250,8 @@
     if (k === "pgPlace") return edit(() => { r.place = v; });
     if (k === "pgOwn") return edit(() => { r.own_rooms = el.checked; });
     if (k === "pgForm") return edit(() => { r.form_teachers = el.checked; });
-    if (k === "pgRoomAdd") { if (((S.view && S.view.rooms) || []).includes(v)) edit(() => { r.rooms = uniq((r.rooms || []).concat([v])); }, true); return; }
-    if (k === "pgLeadAdd") { if (((S.view && S.view.people) || []).includes(v)) edit(() => { r.leaders = uniq((r.leaders || []).concat([v])); }, true); return; }
+    if (k === "pgRoomAdd") { const x = v.trim(); if (((S.view && S.view.rooms) || []).includes(x)) edit(() => { r.rooms = uniq((r.rooms || []).concat([x])); }, true); return; }
+    if (k === "pgLeadAdd") { const x = v.trim(); if (((S.view && S.view.people) || []).includes(x)) edit(() => { r.leaders = uniq((r.leaders || []).concat([x])); }, true); return; }
     if (k === "pgForLevel" || k === "pgForClass") {
       const key = k === "pgForLevel" ? "levels" : "classes", x = el.dataset.v, f = r.for || {};
       const cur = f[key] || [], next = el.checked ? uniq(cur.concat([x])) : cur.filter(y => y !== x);
@@ -1264,7 +1264,15 @@
     const s = S.sched, date = S.pd;
     if (act === "runs") {
       if ((a === "programme") === isProg()) return true;
-      edit(() => { s.runs = a; if (a === "programme" && !s.programme) s.programme = {}; });
+      /* the rows kept while it was one block may no longer fit the event's Who and dates: asked about first, as when those change */
+      const n = a === "programme" ? narrowRows(s.programme, evLevels(s), evClasses(s).map(c => c[0])) : null;
+      const gone = a === "programme" ? Object.keys(s.programme || {}).filter(d => progRows(d).length && (d < s.start || d > s.end)) : [];
+      if (n && (n.touched || gone.length) && !confirm(`Some activities kept from before no longer fit the event${n.lost.length ? `: ${n.lost.join(", ")} ${n.lost.length === 1 ? "is" : "are"} not in it now` : ""}${gone.length ? `; ${gone.map(d => fmtDate(d)).join(", ")} ${gone.length === 1 ? "is" : "are"} outside its dates` : ""}. Take ${n.lost.length ? "those off, and remove the activities left with no one" : "them out"}?`)) return true;
+      edit(() => {
+        s.runs = a; if (a === "programme" && !s.programme) s.programme = {};
+        if (n && n.touched) s.programme = n.programme;
+        gone.forEach(d => { delete s.programme[d]; });
+      });
       render(); return true;
     }
     if (act === "pgDay") { S.pd = a; S.pfo = ""; S.pc = { open: false, picks: [] }; paint(); return true; }
@@ -1595,6 +1603,7 @@
   function onInput(e) {
     const el = e.target, ty = el.type;
     if (el.tagName === "SELECT" || ty === "checkbox" || ty === "date" || ty === "file") return;
+    if (/^pg(Room|Lead)Add$/.test(el.dataset.k || "")) return;   /* a room or name is added when the box is left or a choice is picked, not while it is typed ("LT1" is on the way to "LT10") */
     onField(e);
   }
   /* "Handled ourselves": the answer is the schedule's view again (the Lessons tab reads it); the Approval counts are read again */
@@ -1619,7 +1628,7 @@
     const el = e.target, ty = el.type;
     if (ty === "checkbox" && el.dataset.h && S.id) { onHandled(el); return; }
     if (ty === "file") { onFile(el); return; }
-    if (el.tagName === "SELECT" || ty === "checkbox" || ty === "date") onField(e);
+    if (el.tagName === "SELECT" || ty === "checkbox" || ty === "date" || /^pg(Room|Lead)Add$/.test(el.dataset.k || "")) onField(e);
   }
 
   function onNewField(el) {
