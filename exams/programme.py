@@ -273,24 +273,23 @@ def busy_spans(s, date, model) -> dict:
 
 
 def busies(s, model) -> list:
-    """what a programme event holds, per date in order: the team over the programme hours, then per row its leaders who are not
-    on the team and one busy per room the row holds (the shape schedules.event_busy gives)"""
+    """what a programme event holds, per date in order: the team over the programme hours (people only, no classes), then per row
+    one busy for its classes holding its leaders who are not on the team (names may be []) and one busy per room the row holds
+    (the shape schedules.event_busy gives). Rows are read in stored order: check keeps them sorted by (from, what)"""
     from exams import schedules
     out = []
     for date in dates_with_rows(s):
-        spans = class_spans(s, date, model)
-        if not spans:
+        if not class_spans(s, date, model):
             continue
         base = dict(id=s["id"], name=s.get("name"), status=s["status"], date=date, kind=schedules.EVENT)
         a, b = hours(s, date)
         team = team_on(s, date)
         if team:
-            out.append(dict(base, start=a, end=b, room="", names=team, classes=list(spans)))
-        for r in rows_on(s, date):   # as stored: check keeps them sorted by (from, what)
+            out.append(dict(base, start=a, end=b, room="", names=team, classes=[]))
+        for r in rows_on(s, date):
             ra, rb = _days.minutes(r["from"]), _days.minutes(r["to"])
             lead = [n for n in leaders_on(r, s, date, model) if n not in team]
-            if lead:
-                out.append(dict(base, start=ra, end=rb, room="", names=lead, classes=row_classes(r, s, model)))
+            out.append(dict(base, start=ra, end=rb, room="", names=lead, classes=row_classes(r, s, model)))
             for room in row_rooms(r, s, model):
                 out.append(dict(base, start=ra, end=rb, room=room, names=[], classes=[]))
     return out

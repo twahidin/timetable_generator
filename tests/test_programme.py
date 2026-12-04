@@ -11,7 +11,7 @@ import app as A, store  # noqa: E402
 from exams import fake as F, days as D, schedules as SC, approval as AP  # noqa: E402
 from exams import events as EV, relief_links as RL  # noqa: E402
 import exams.published as PB  # noqa: E402
-from exams import programme as P  # noqa: E402
+from exams import programme as P, review as RV  # noqa: E402
 from datetime import date  # noqa: E402
 
 COUNT = 0
@@ -296,9 +296,10 @@ def _approved(e, id="p1"):
 def programme_busies():
     got = SC.busies([_approved(_prog())], _M)
     base = dict(id="p1", name="Sec 3 Orientation", status="approved", date="2026-10-05", kind="event")
-    want = [dict(base, start=450, end=660, room="", names=["Ms Aisha Rahman", "Ms Chloe Tan"], classes=["3A", "3B", "4A"]),
+    want = [dict(base, start=450, end=660, room="", names=["Ms Aisha Rahman", "Ms Chloe Tan"], classes=[]),
             dict(base, start=450, end=480, room="", names=["Mr Hafiz Rahman"], classes=["3A", "3B", "4A"]),
             dict(base, start=450, end=480, room="Hall", names=[], classes=[]),
+            dict(base, start=480, end=590, room="", names=[], classes=["3A", "3B"]),
             dict(base, start=480, end=590, room="3-01", names=[], classes=[]),
             dict(base, start=480, end=590, room="3-02", names=[], classes=[]),
             dict(base, start=600, end=640, room="", names=["Mr Daniel Koh"], classes=["3A"]),
@@ -446,5 +447,17 @@ def a_programme_holds_its_rooms():
     # a lesson that runs in a room a row holds, while the row is on
     f = EV.flags(_PUB, _CAL, _prog(programme={"2026-10-05": [_row("h", "08:00", "11:00", "Hall day", {"classes": ["3A"]}, rooms=["Hall"])]}))
     assert all("uses Hall" in x for x in f)
+
+@t
+def an_exam_in_a_gap_is_not_a_clash():
+    ex = F.approved_exam(_PUB)
+    ex["papers"] = [dict(ex["papers"][0], paper="Paper 1", subject="English", date="2026-10-05", start="10:40", minutes=20)]
+    ex = AP.as_schedule(ex)
+    ex["days"] = {"2026-10-05": dict(levels=["Sec 3"], whole=False, **{"from": "10:40", "to": "11:00"})}
+    ex["made"] = dict(ex["made"], duties=[])
+    lines = RV._others_check(ex, SC.busies([_approved(_prog())], _M), _M)["lines"]
+    text = " ".join(lines)
+    assert "3B" in text and "3A" not in text, lines
+    assert lines == ["Sec 3 Orientation (approved) has 3B on Mon 5 Oct too."], lines
 
 print(f"{COUNT} programme tests passed")
