@@ -165,8 +165,9 @@ def _rows(model, bnds, day, windows):
     return lessons
 
 
-def _windows(sched, date, model, bnds):
-    """{class: (start, end)} of the classes sitting on a date of one schedule"""
+def spans(sched, date, model, bnds):
+    """{class: [(start, end), ...]} of the classes sitting on a date of one schedule: each class's exact spans, sorted,
+    touching spans merged; a one-block schedule gives a list of one"""
     out = {}
     if sched["start"] <= date <= sched["end"]:
         levels = _levels(sched, date, model)
@@ -174,8 +175,13 @@ def _windows(sched, date, model, bnds):
         win = _window(sched, date, bnds)
         for c in model["classes"]:
             if c["level"] in levels and (not chosen or c["name"] in chosen):
-                out[c["name"]] = win
+                out[c["name"]] = _merge(sorted([win]))
     return out
+
+
+def stop_spans(sched, date, model, bnds):
+    """the same shape as spans: where lessons are stopped (for a one-block schedule, equal to spans)"""
+    return spans(sched, date, model, bnds)
 
 
 def merged_view(pub, cal, scheds, date):
@@ -185,8 +191,8 @@ def merged_view(pub, cal, scheds, date):
     day = school_day(cal, model["days"], _date(date))
     windows = {}
     for s in scheds:
-        for c, w in _windows(s, date, model, bnds).items():
-            windows.setdefault(c, []).append(w)
+        for c, w in stop_spans(s, date, model, bnds).items():
+            windows.setdefault(c, []).extend(w)
     return dict(date=date, day=day, lessons=_rows(model, bnds, day, windows))
 
 
@@ -195,8 +201,8 @@ def day_view(pub, cal, sched, date):
     bnds = bounds(model)
     NP = len(bnds)
     day = school_day(cal, model["days"], _date(date))
-    window = _windows(sched, date, model, bnds)
-    lessons = _rows(model, bnds, day, {c: [w] for c, w in window.items()})
+    window = spans(sched, date, model, bnds)
+    lessons = _rows(model, bnds, day, stop_spans(sched, date, model, bnds))
     blocked, periods = {}, {}
     setup = model.get("setup") or {}
     if day is not None:
@@ -208,9 +214,9 @@ def day_view(pub, cal, sched, date):
             a, b = r.get("from"), r.get("to")
             a = int(a) if a not in (None, "") else 0
             b = int(b) if b not in (None, "") else NP - 1
-            spans = [bnds[p] for p in range(max(a, 0), min(b, NP - 1) + 1)]
-            if spans:
-                blocked.setdefault(r["target"], []).extend(spans)
+            held = [bnds[p] for p in range(max(a, 0), min(b, NP - 1) + 1)]
+            if held:
+                blocked.setdefault(r["target"], []).extend(held)
         blocked = {t: _merge(sorted(s)) for t, s in blocked.items()}
         for it in _staff_items(setup):   # teacher-only periods never block: carried beside blocked, as a mark
             if rule_on_day(day, it):

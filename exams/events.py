@@ -24,7 +24,7 @@ def on_dates(pub, cal, s) -> list:
     for e in _days.dates(s, cal, model):
         if e["day"] is None:
             continue
-        classes = list(_days._windows(s, e["date"], model, bnds))
+        classes = list(_days.spans(s, e["date"], model, bnds))
         if classes:
             out.append(dict(date=e["date"], day=e["day"], classes=classes, start=e["start"], end=e["end"]))
     return out
@@ -220,9 +220,9 @@ def other_lines(pub, cal, s, elsewhere, others) -> list:
         label = "%s (%s)" % tag
         for e in dates:
             for o in (o for o in others if (o["name"], o["status"]) == tag):
-                win = _days._windows(o, e["date"], model, bnds)
+                win = _days.spans(o, e["date"], model, bnds)
                 line = _sched.shared_line(model, s, label, e["date"], e["start"], e["end"],
-                                          [c for c, w in win.items() if w[0] < e["end"] and w[1] > e["start"]])
+                                          [c for c, w in win.items() if any(a < e["end"] and z > e["start"] for a, z in w)])
                 if line and line not in shares:
                     shares.append(line)
             rooms = []

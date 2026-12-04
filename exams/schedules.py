@@ -345,11 +345,12 @@ def event_busy(copy, model) -> list:
     d, last = _days._date(copy["start"]), _days._date(copy["end"])
     while d <= last:
         iso = d.isoformat()
-        win = _days._windows(copy, iso, model, bnds)
+        win = _days.spans(copy, iso, model, bnds)
         d += datetime.timedelta(days=1)
         if not win:
             continue
-        a, b = next(iter(win.values()))
+        sp = next(iter(win.values()))
+        a, b = sp[0][0], sp[-1][1]
         base = dict(id=copy["id"], name=copy.get("name"), status=copy["status"], date=iso, start=a, end=b, kind=EVENT)
         if copy.get("going"):
             out.append(dict(base, room="", names=list(copy["going"]), classes=list(win)))
@@ -401,6 +402,6 @@ def shared_line(model, s, tag, date, start, end, classes) -> str:
     """"{other} ({status}) has {classes} on {date} too.": the classes of s, among the other's classes, whose window on that
     date overlaps start..end; "" when none. The one sentence behind the exam review and the event clashes."""
     bnds = _days.bounds(model)
-    win = _days._windows(s, date, model, bnds)
-    both = [c for c in win if c in classes and win[c][0] < end and win[c][1] > start]
+    win = _days.spans(s, date, model, bnds)
+    both = [c for c in win if c in classes and any(a < end and z > start for a, z in win[c])]
     return "%s has %s on %s too." % (tag, ", ".join(both), _days.nice(date)) if both else ""

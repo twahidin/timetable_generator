@@ -161,4 +161,22 @@ def one_block_answers_unchanged():
     assert got == want
     assert _one_block_fp() == ONE_BLOCK_FP, _one_block_fp()
 
+def _sched(**kw):
+    s = dict(levels=["Sec 3"], classes=[], start="2026-10-05", end="2026-10-06", days={})
+    s.update(kw)
+    return s
+
+SEC3 = {"2026-10-05": dict(levels=["Sec 3"], whole=True)}
+
+@t
+def spans_are_lists():
+    m = F.sample_pub()["model"]
+    b = D.bounds(m)
+    want = {"3A": [(460, 980)], "3B": [(460, 980)]}
+    assert D.spans(_sched(days=SEC3), "2026-10-05", m, b) == want
+    assert D.stop_spans(_sched(days=SEC3), "2026-10-05", m, b) == want
+    assert D.spans(_sched(days=SEC3), "2026-10-07", m, b) == {}
+    assert D.day_view(F.sample_pub(), F.CAL, _sched(days=SEC3), "2026-10-05")["window"] == want
+    assert not hasattr(D, "_windows")
+
 print(f"{COUNT} programme tests passed")
