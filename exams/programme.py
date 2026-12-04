@@ -341,3 +341,42 @@ def summary(s, date, model) -> list:
         groups.setdefault(tuple(sp), []).append(c)
     return ["%s: in the programme %s; usual lessons the rest of the day." % (
         ", ".join(cs), " and ".join("%s–%s" % (_days.hhmm(a), _days.hhmm(b)) for a, b in sp)) for sp, cs in groups.items()]
+
+
+def vanished(s, model, known) -> list:
+    """rows (of a copy saved before a new publish) naming a class, a room or a leader that the timetable or the staff no longer
+    has, by date then row order; each name once per row"""
+    classes = {c["name"] for c in model.get("classes") or []}
+    rooms = {r["name"] for r in model.get("rooms") or []}
+    known = set(known)
+    out = []
+    for date in dates_with_rows(s):
+        for r in rows_in_order(s, date):
+            f = r.get("for") or {}
+            gone = [c for c in f.get("classes") or [] if c not in classes] + [x for x in r.get("rooms") or [] if x not in rooms] \
+                + [n for n in r.get("leaders") or [] if n not in known]
+            out += ["%s, %s: %s is not on the timetable now." % (_days.nice(date), r["what"], n) for n in dict.fromkeys(gone)]
+    return [x for i, x in enumerate(out) if x not in out[:i]]
+
+
+def change_lines(old, new, model) -> list:
+    """what changed between two copies' rows (the approved one and the working one), by date then row order: a row added, removed,
+    or changed (the new row without its activity)"""
+    po, pn = old.get("programme") or {}, new.get("programme") or {}
+    found = []
+    for date in sorted(set(po) | set(pn)):
+        was = {r["id"]: r for r in po.get(date) or []}
+        now = {r["id"]: r for r in pn.get(date) or []}
+        for i, r in list(now.items()) + [(i, r) for i, r in was.items() if i not in now]:
+            key = (_days.minutes(r["from"]), r["what"])
+            nice = _days.nice(date)
+            if i not in was:
+                line = "%s: %s: added." % (nice, row_text(r, new, model))
+            elif i not in now:
+                line = "%s: %s: removed." % (nice, row_text(r, old, model))
+            elif row_text(was[i], old, model) != row_text(r, new, model):
+                line = "%s: %s: now %s." % (nice, r["what"], row_text(r, new, model, with_what=False))
+            else:
+                continue
+            found.append((date, key, line))
+    return [line for _d, _k, line in sorted(found, key=lambda x: x[:2])]

@@ -462,4 +462,147 @@ def an_exam_in_a_gap_is_not_a_clash():
     assert "3B" in text and "3A" not in text, lines
     assert lines == ["Sec 3 Orientation (approved) has 3B on Mon 5 Oct too."], lines
 
+def _prog_ok(**kw):
+    e = _prog(**kw)
+    AP.send(e, _M, "Ms Aisha Rahman", NOW, False, [])
+    AP.approve(e, "Timetable committee", NOW)
+    return e
+
+def _refused(sentence, f, *a):
+    try: f(*a)
+    except ValueError as x: assert str(x) == sentence, str(x)
+    else: raise AssertionError("not refused: " + sentence)
+
+@t
+def programme_keys_only_on_a_programme():
+    assert set(AP.public(_ev())) == set(AP.SNAP + AP.EVENT_KEYS)
+    assert set(AP.public(_prog())) == set(AP.SNAP + AP.EVENT_KEYS + AP.PROGRAMME_KEYS)
+    assert AP.PROGRAMME_KEYS == ("runs", "programme", "stand_ins", "published_at")
+    assert set(AP.public(_prog(runs="block"))) == set(AP.SNAP + AP.EVENT_KEYS)
+
+@t
+def programme_changes_list():
+    e = _prog_ok()
+    assert AP.changes(e, _M) == []
+    rows = {r["id"]: r for r in e["programme"]["2026-10-05"]}
+    rows["r3"]["from"] = "10:15"
+    e["programme"]["2026-10-05"] = [r for r in e["programme"]["2026-10-05"] if r["id"] != "r4"] + [_row("r5", "12:00", "12:30", "Quiz", {"all": True})]
+    want = ["Mon 5 Oct: Library visit 10:00–11:00 for 3B in LT1, led by Ms Grace Yeo: removed.",
+            "Mon 5 Oct: School tour: now 10:15–10:40 for 3A in Around the school, led by Mr Daniel Koh.",
+            "Mon 5 Oct: Quiz 12:00–12:30 for everyone: added."]
+    assert [c["text"] for c in AP.changes(e, _M)] == want, [c["text"] for c in AP.changes(e, _M)]
+    AP.stand_in(e, "Ms Chloe Tan", "Mr Ben Ong", ["2026-10-05"], "x", NOW, _M)
+    assert [c["text"] for c in AP.changes(e, _M)] == want
+    # one block -> a programme: the how-it-runs line and the rows; where, venues and days give no line
+    b = _ev_ok(_M)
+    b.update(runs="programme", programme=_prog()["programme"], where="Elsewhere", venues=["Hall"], days={})
+    got = [c["text"] for c in AP.changes(b, _M)]
+    assert got[0] == "How it runs: one block each day → a programme of activities.", got
+    assert not [x for x in got if x.startswith(("Where", "Venues"))] and sum(x.endswith(": added.") for x in got) == 4, got
+    assert "Mon 5 Oct: Opening assembly 07:30–08:00 for everyone in Hall, led by Mr Hafiz Rahman: added." in got
+    p = _prog_ok(published_at="2026-09-01T08:00:00")
+    p["published_at"] = "2026-09-15T08:00:00"
+    assert [c["text"] for c in AP.changes(p, _M)] == ["Checked again for the timetable published on Tue 15 Sep."]
+
+def _two_days():
+    rows = _prog()["programme"]["2026-10-05"]
+    return _prog_ok(programme={"2026-10-05": rows, "2026-10-06": [dict(r, id="t" + r["id"]) for r in rows]})
+
+@t
+def stand_in_only_on_the_days_away():
+    e = _two_days()
+    assert AP.stand_in(e, "Ms Chloe Tan", "Mr Ben Ong", ["2026-10-06"], "x", NOW, _M) == "Tue 6 Oct: Ms Chloe Tan (away) → Mr Ben Ong"
+    for c in (e, e["approved"]):
+        assert P.team_on(c, "2026-10-05") == ["Ms Aisha Rahman", "Ms Chloe Tan"]
+        assert P.team_on(c, "2026-10-06") == ["Ms Aisha Rahman", "Mr Ben Ong"]
+    assert AP.done_without(e)[-1]["detail"] == "Tue 6 Oct: Ms Chloe Tan (away) → Mr Ben Ong"
+    assert AP.changes(e, _M) == [] and e["status"] == "approved"
+    assert AP.stand_in_off(e, "Ms Chloe Tan", "2026-10-06", "x", NOW) == "Tue 6 Oct: Ms Chloe Tan is back"
+    assert P.team_on(e, "2026-10-06") == P.team_on(e["approved"], "2026-10-06") == ["Ms Aisha Rahman", "Ms Chloe Tan"]
+    assert e["stand_ins"] == {} == e["approved"]["stand_ins"] and AP.done_without(e)[-1]["detail"] == "Tue 6 Oct: Ms Chloe Tan is back"
+    # a change that was sent stays sent when a stand-in is chosen
+    e["programme"]["2026-10-06"][0]["what"] = "Welcome"
+    AP.send(e, _M, "x", NOW, False, [])
+    assert e["sent_fp"] == AP.fp(e)
+    AP.stand_in(e, "Ms Chloe Tan", "Mr Ben Ong", ["2026-10-05", "2026-10-06"], "x", NOW, _M)
+    assert e["sent_fp"] == AP.fp(e) and e["stand_ins"] == e["approved"]["stand_ins"]
+    # every refusal changes nothing
+    before = json.dumps(e, sort_keys=True)
+    _refused("Mr Ivan Lee is not in the programme on Tue 6 Oct.", AP.stand_in, e, "Mr Ivan Lee", "Mr Ben Ong", ["2026-10-06"], "x", NOW, _M)
+    _refused("Ms Aisha Rahman is in the programme already on Tue 6 Oct.", AP.stand_in, e, "Ms Chloe Tan", "Ms Aisha Rahman", ["2026-10-06"], "x", NOW, _M)
+    _refused("Mr Hafiz Rahman is in the programme already on Mon 5 Oct.", AP.stand_in, e, "Ms Chloe Tan", "Mr Hafiz Rahman", ["2026-10-05"], "x", NOW, _M)
+    _refused("Pick at least one day.", AP.stand_in, e, "Ms Chloe Tan", "Mr Ivan Lee", [], "x", NOW, _M)
+    _refused("Ms Chloe Tan is not in the programme on Wed 7 Oct.", AP.stand_in, e, "Ms Chloe Tan", "Mr Ivan Lee", ["2026-10-06", "2026-10-07"], "x", NOW, _M)
+    _refused("There is no stand-in for Ms Aisha Rahman on Mon 5 Oct.", AP.stand_in_off, e, "Ms Aisha Rahman", "2026-10-05", "x", NOW)
+    _refused(AP.NOT_ON_SITE, AP.stand_in, _prog(), "Ms Chloe Tan", "Mr Ivan Lee", ["2026-10-05"], "x", NOW, _M)
+    assert json.dumps(e, sort_keys=True) == before
+    # a leader away: only their own row, only on that day
+    d = _two_days()
+    AP.stand_in(d, "Mr Daniel Koh", "Mr Ivan Lee", ["2026-10-05"], "x", NOW, _M)
+    assert P.leaders_on(d["programme"]["2026-10-05"][2], d, "2026-10-05", _M) == ["Mr Ivan Lee"]
+    assert P.leaders_on(d["programme"]["2026-10-06"][2], d, "2026-10-06", _M) == ["Mr Daniel Koh"]
+
+@t
+def a_stand_in_on_a_day_without_the_person_does_nothing():
+    kept = {"2026-10-06": {"Ms Chloe Tan": "Mr Ben Ong"}}
+    e = _prog(stand_ins=dict(kept))
+    assert not [b for b in SC.busies([_approved(e)], _M) if b["date"] == "2026-10-06"]
+    assert P.busy_spans(e, "2026-10-06", _M) == {} and EV.clashes(_PUB, _CAL, e, [], []) == []
+    assert e["stand_ins"] == kept
+    ok = _prog_ok(stand_ins=dict(kept))   # still there to be taken off
+    assert AP.stand_in_off(ok, "Ms Chloe Tan", "2026-10-06", "x", NOW) == "Tue 6 Oct: Ms Chloe Tan is back" and ok["stand_ins"] == {}
+
+@t
+def a_new_publish_is_flagged_on_a_programme():
+    e = _prog_ok(published_at="2026-09-01T08:00:00")
+    assert AP.retimed(e["approved"], "2026-09-01T08:00:00") is False and AP.retimed(e["approved"], "2026-09-15T08:00:00") is True
+    one = _ev_ok(_M)
+    ids = []
+    try:
+        for x in (e, one):
+            SC.save(x, _PUB, _CAL, "x", check=False); ids.append(x["id"])
+        for stamp, want in (("2026-09-01T08:00:00", False), ("2026-09-15T08:00:00", True)):
+            rows = {r["id"]: r for r in SC.listing(date(2026, 10, 1), stamp)}
+            assert rows[e["id"]]["retimed"] is want and rows[one["id"]]["retimed"] is False, stamp
+        assert rows[e["id"]]["where"] == "Programme: 4 activities over 1 day"
+    finally:
+        for i in ids: SC.delete(i)
+    a, b = _row("a", "08:00", "09:00", "A", {"all": True}), _row("b", "08:00", "09:00", "B", {"all": True})
+    assert SC.place(_prog(programme={"2026-10-05": [a], "2026-10-06": [b]})) == "Programme: 2 activities over 2 days"
+    assert SC.place(_prog(programme={"2026-10-05": [a]})) == "Programme: 1 activity over 1 day"
+    # a leader no longer on the staff list stops the send; a class or room gone is named too
+    sc, line = _prog(), "Mon 5 Oct, Library visit: Ms Grace Yeo is not on the timetable now."
+    real, EV._people = EV._people, lambda pub: [x for x in real(pub) if x["name"] != GRACE]   # the staff list without her
+    try: sans = EV.send_errors(_PUB, _CAL, sc, [], []), EV.review(_PUB, _CAL, sc, [], [])["checks"][0]["lines"]
+    finally: EV._people = real
+    assert line in sans[0] and line in sans[1] and line not in EV.send_errors(_PUB, _CAL, sc, [], [])
+    names = [x["name"] for x in real(_PUB)]
+    assert P.vanished(sc, _M, names) == []
+    m2 = json.loads(json.dumps(_M)); m2["classes"] = [c for c in m2["classes"] if c["name"] != "3B"]; m2["rooms"] = [r for r in m2["rooms"] if r["name"] != "LT1"]
+    assert P.vanished(sc, m2, names) == ["Mon 5 Oct, Library visit: 3B is not on the timetable now.", "Mon 5 Oct, Library visit: LT1 is not on the timetable now."]
+
+@t
+def review_of_a_programme():
+    r = EV.review(_PUB, _CAL, _prog_ok(), [], [])
+    assert r["what"]["where"] == "Programme: 4 activities over 1 day"
+    assert r["what"]["days"] == [dict(date="2026-10-05", whole=False, window=["07:30", "11:00"])], r["what"]["days"]
+    w = _prog_ok(programme={"2026-10-05": [_row("a", "08:00", "09:00", "A", {"classes": ["3A"]}, leaders=["Mr Daniel Koh"]),
+                                           _row("b", "08:30", "09:30", "B", {"classes": ["3B"]}, leaders=["Mr Daniel Koh"])]})
+    lines = EV.review(_PUB, _CAL, w, [], [])["checks"][0]["lines"]
+    assert "Mr Daniel Koh leads A and B at 08:30 on Mon 5 Oct." in lines, lines
+
+@t
+def relief_names_an_away_leader():
+    e = _approved(_prog())
+    rec = lambda who, periods: dict(id="rec-" + secrets.token_hex(4), teacher=who, dates=["2026-10-05"], periods=periods, cancelled=None, lessons=[])
+    today = date(2026, 10, 1)
+    got = RL.away_on(e, _M, [rec("Mr Daniel Koh", [7, 8])], today)
+    assert got == [dict(name="Mr Daniel Koh", date="2026-10-05",
+                        text="Away (from relief): Mr Daniel Koh on Mon 5 Oct, in the programme. Choose a stand-in under Someone is away.")], got
+    assert RL.away_on(e, _M, [rec("Mr Daniel Koh", [0, 1])], today) == []   # away before the row
+    assert [x["name"] for x in RL.away_on(e, _M, [rec("Ms Chloe Tan", None)], today)] == ["Ms Chloe Tan"]
+    e["stand_ins"] = {"2026-10-05": {"Mr Daniel Koh": "Mr Ivan Lee"}}
+    assert RL.away_on(e, _M, [rec("Mr Daniel Koh", [7, 8])], today) == []   # a stand-in is chosen already
+    assert RL.away_on(_approved(_ev()), _M, [rec("Mr Hafiz Rahman", None)], today)[0]["text"].endswith("going with the event. Replace them under Someone is away.")
+
 print(f"{COUNT} programme tests passed")

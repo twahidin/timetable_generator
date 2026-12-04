@@ -6,6 +6,7 @@ import datetime, logging
 
 from exams import days as _days
 from exams import approval as _approval
+from exams import programme as _programme
 from exams import schedules as _schedules
 from relief import absences as _absences
 from relief import lessons as _lessons
@@ -354,8 +355,9 @@ def away_on(sched, model, records, today) -> list:
             for n in b["names"]:
                 if (n, b["date"]) not in seen and any(a < b["end"] and b["start"] < z for a, z in away.get((n, b["date"]), ())):
                     seen.add((n, b["date"]))
-                    out.append(dict(name=n, date=b["date"], text="Away (from relief): %s on %s, going with the event. Replace them "
-                                                                 "under Someone is away." % (n, _days.nice(b["date"]))))
+                    text = ("Away (from relief): %s on %s, in the programme. Choose a stand-in under Someone is away." if _programme.is_programme(ap)
+                            else "Away (from relief): %s on %s, going with the event. Replace them under Someone is away.")
+                    out.append(dict(name=n, date=b["date"], text=text % (n, _days.nice(b["date"]))))
     else:
         for d in (ap.get("made") or {}).get("duties") or []:
             if d["date"] < iso_today:

@@ -101,7 +101,11 @@ def new_event(name, levels, classes, start, end, by, in_charge, runs="block", pr
 
 
 def place(s) -> str:
-    """where an event is: the words typed, else its venues, else nothing"""
+    """where an event is: the words typed, else its venues, else nothing; a programme says how many activities over how many days"""
+    if _programme.is_programme(s):
+        days = _programme.dates_with_rows(s)
+        n = sum(len(_programme.rows_on(s, d)) for d in days)
+        return "Programme: %s over %s" % ("1 activity" if n == 1 else "%d activities" % n, "1 day" if len(days) == 1 else "%d days" % len(days))
     return str(s.get("where") or "").strip() or ", ".join(s.get("venues") or [])
 
 
@@ -283,7 +287,7 @@ def all_saved() -> list:
 def listing(today, published_at=None, kinds=None, in_charge=None) -> list:
     """one row per schedule, newest first; today (the caller's: app._exams_today) gives the label's 'Ended', published_at
     the 'retimed' flag; kinds keeps only those kinds, in_charge only the events whose teacher in charge that is. An event
-    row adds in_charge, where, classes and n_going, and is never 'retimed' (it has no times of its own)"""
+    row adds in_charge, where, classes and n_going, and is 'retimed' only when it is a programme (a one-block event has no times of its own)"""
     rows = []
     for s in _all():
         if kinds is not None and s.get("kind") not in kinds:
@@ -299,7 +303,7 @@ def listing(today, published_at=None, kinds=None, in_charge=None) -> list:
                          papers=len(s.get("papers") or []), status=s.get("status"), saved_at=s.get("saved_at"), label=_approval.label(s, today),
                          note=s.get("note") or "", sent_by=s.get("sent_by"), sent_at=s.get("sent_at"), approved_at=s.get("approved_at"),
                          on_site=[ap["start"], ap["end"]] if ap else None,
-                         retimed=not event and st in ("waiting", "approved", "changes") and _approval.retimed(read, published_at), _c=s.get("created_at") or ""))
+                         retimed=(not event or _programme.is_programme(read)) and st in ("waiting", "approved", "changes") and _approval.retimed(read, published_at), _c=s.get("created_at") or ""))
     rows.sort(key=lambda r: r["saved_at"] or r["_c"], reverse=True)
     for r in rows: r.pop("_c")
     return rows
