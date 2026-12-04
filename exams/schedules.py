@@ -349,8 +349,8 @@ def event_busy(copy, model) -> list:
         d += datetime.timedelta(days=1)
         if not win:
             continue
-        sp = next(iter(win.values()))
-        a, b = sp[0][0], sp[-1][1]
+        # one-block events: every class shares one window; programme events get their own busies (Task 4: programme.busies)
+        a, b = min(sp[0][0] for sp in win.values()), max(sp[-1][1] for sp in win.values())
         base = dict(id=copy["id"], name=copy.get("name"), status=copy["status"], date=iso, start=a, end=b, kind=EVENT)
         if copy.get("going"):
             out.append(dict(base, room="", names=list(copy["going"]), classes=list(win)))
