@@ -7,12 +7,15 @@ import re
 from exams import days as _days
 from exams import make as _make
 from exams import papers as _papers
+from exams import programme as _prog
 from exams import seating as _seat
 from relief.codes import _cell
 
 WHATS = ("seating", "doors", "attendance", "classes", "roster-day", "roster-teacher", "timetable")
 TITLES = {"seating": "Seating plan", "doors": "Door list", "attendance": "Attendance sheet", "classes": "Class lists",
           "roster-day": "Roster by day", "roster-teacher": "Roster by teacher", "timetable": "Exam timetable"}   # the page's button words
+EVENT_WHATS = ("programme", "classes")
+EVENT_TITLES = {"programme": "Programme", "classes": "Class sheets"}
 LISTS = dict(none="No relief needed", backup="Backup needed", runs="Runs as usual")
 
 
@@ -48,14 +51,14 @@ def _where(sched):
 
 
 class _Doc:
-    def __init__(self, pub, sched, what, out):
+    def __init__(self, pub, sched, what, out, titles=None):
         from reportlab.lib.pagesizes import A4
         from reportlab.pdfgen import canvas
         from ttgen.export import _fonts
         self.R, self.B = _fonts()
         self.W, self.H = A4
         self.M = 36
-        self.head = "%s · %s · %s" % (pub["model"]["school"]["name"], sched.get("name"), TITLES.get(what, what))
+        self.head = "%s · %s · %s" % (pub["model"]["school"]["name"], sched.get("name"), (titles or TITLES).get(what, what))
         self.c = canvas.Canvas(out, pagesize=A4)
         self.c.setTitle(self.head)
         self.page()
@@ -237,6 +240,72 @@ def pdf(what, pub, cal, sched, xset, out) -> None:
         _timetable(d, sched)
     else:
         _roster(d, sched, what == "roster-teacher")
+    d.c.showPage()
+    d.c.save()
+
+
+_PW = (78, 150, 95, 110, 90)    # an event's programme sheet: from–to, activity, for, where, led by (A4 less its margins is 523)
+_CW = (78, 190, 140, 115)       # an event's class sheet: from–to, activity, where, led by
+
+
+def _where_of(row, sched, model):
+    return ", ".join(_prog.row_rooms(row, sched, model) + ([row["place"]] if row.get("place") else []))
+
+
+def _event_programme(d, pub, sched):
+    """one page per date with rows: the team at the top, then each activity in the order the pages use"""
+    model = pub["model"]
+    first = True
+    for date in _prog.dates_with_rows(sched):
+        if not first:
+            d.c.showPage()
+            d.page()
+        first = False
+        d.title("%s" % _day(date))
+        d.line("Team: " + (", ".join(_prog.team_on(sched, date)) or "none"), muted=True)
+        d.y -= 4
+        d.row(("From–to", "Activity", "For", "Where", "Led by"), _PW, bold=True)
+        d.rule()
+        for r in _prog.rows_in_order(sched, date):
+            d.row(("%s–%s" % (r["from"], r["to"]), r["what"], _prog.for_text(r), _where_of(r, sched, model),
+                   ", ".join(_prog.leaders_on(r, sched, date, model))), _PW)
+
+
+def _event_classes(d, pub, sched):
+    """one page per class of the event: its form teachers and the teacher in charge, then every date with rows, the gaps between
+    its activities written as usual lessons"""
+    model = pub["model"]
+    bnds = _days.bounds(model)
+    first = True
+    for c in _prog._event_classes(sched, model):
+        if not first:
+            d.c.showPage()
+            d.page()
+        first = False
+        d.title(c["name"])
+        d.line("Form teachers: " + (", ".join(c.get("parents") or []) or "none"), muted=True)
+        d.line("Teacher in charge: " + str(sched.get("in_charge") or ""), muted=True)
+        for date in _prog.dates_with_rows(sched):
+            d.y -= 4
+            d.line(_day(date), bold=True, size=11, gap=3)
+            rows = [r for r in _prog.rows_in_order(sched, date) if c["name"] in _prog.row_classes(r, sched, model)]
+            lo, hi = min([a for a, _ in bnds] + [_days.minutes(r["from"]) for r in rows]), max([b for _, b in bnds] + [_days.minutes(r["to"]) for r in rows])
+            at = lo
+            usual = lambda a, b: d.row(("%s–%s" % (_days.hhmm(a), _days.hhmm(b)), "Lessons as usual", "", ""), _CW, size=9) if b > a else None
+            for r in rows:
+                a, b = _days.minutes(r["from"]), _days.minutes(r["to"])
+                usual(at, a)
+                d.row(("%s–%s" % (r["from"], r["to"]), r["what"], _where_of(r, sched, model), ", ".join(_prog.leaders_on(r, sched, date, model))), _CW, bold=True)
+                at = max(at, b)
+            usual(at, hi)
+
+
+def event_pdf(what, pub, cal, sched, out) -> None:
+    """the programme of an event that runs as one: "programme" (a page per date) or "classes" (a page per class)"""
+    if what not in EVENT_WHATS or not _prog.is_programme(sched):
+        raise ValueError(what)
+    d = _Doc(pub, sched, what, out, EVENT_TITLES)
+    (_event_programme if what == "programme" else _event_classes)(d, pub, sched)
     d.c.showPage()
     d.c.save()
 

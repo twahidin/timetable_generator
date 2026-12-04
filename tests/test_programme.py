@@ -686,4 +686,182 @@ def programme_on_a_date_with_two_events_for_one_class():
     ex = PB.day(_PUB, _CAL, [_approved(a), dict(b, id="p2", status="approved")], "2026-10-05", True)["exams"]
     assert [i["label"] for i in ex["classes"]["3A"]][-2:] == ["School tour", "Pack up"] and len(ex["classes"]["3A"]) == 4
 
+# ---- Task 7: routes and printouts
+import re, shutil, time  # noqa: E402
+from accounts import people as ACC  # noqa: E402
+from relief import absences as AB, settings as RS  # noqa: E402
+
+BEN, AISHA, CHLOE = "Mr Ben Ong", "Ms Aisha Rahman", "Ms Chloe Tan"
+D5, D6 = "2026-10-05", "2026-10-06"
+EWRONG = {"error": SC.EVENT_WRONG}
+STAMP = "2026-09-30T10:00:00"
+_SPUB = dict(_PUB, meta=dict(_PUB.get("meta") or {}, published_at=STAMP))     # a publish with a time, so a stamp can be told from none
+
+@contextlib.contextmanager
+def _today(d):
+    old = A._exams_today; A._exams_today = lambda: d
+    try: yield
+    finally: A._exams_today = old
+
+def committee():
+    c = A.app.test_client()
+    assert c.post("/login", data={"code": os.environ["COMMITTEE_CODE"]}).status_code == 302
+    return c
+
+def staff(name):
+    c = A.app.test_client()
+    with c.session_transaction() as s:
+        s.update(who=name, via="code", n=ACC.record(ACC.load(), name)["n"])
+    return c
+
+def _routes_reset():
+    shutil.rmtree(SC.DIR, ignore_errors=True)
+    shutil.rmtree(AB.DIR, ignore_errors=True)
+    os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
+    store.write_json(RS.PATH, dict(calendar=F.CAL))
+
+def _ok(r):
+    assert r.status_code == 200, (r.status_code, r.get_data(as_text=True)[:300])
+    return r.get_json()
+
+def _pages(r):
+    assert r.status_code == 200 and r.data[:4] == b"%PDF", (r.status_code, r.data[:200])
+    return len(re.findall(rb"/Type\s*/Page\b(?!s)", r.data))
+
+def _made_programme(a):
+    """a programme event made through the routes: created, the fixture's rows and team put, sent by its teacher in charge"""
+    e = _ok(a.post("/api/events", json=dict(name="Sec 3 Orientation", levels=["Sec 3", "Sec 4"], classes=[], start=D5, end=D6, in_charge=AISHA, runs="programme")))
+    assert e["runs"] == "programme" and e["programme"] == {} and e["stand_ins"] == {}, e
+    fx = _prog()
+    return _ok(a.put("/api/events/" + e["id"], json=dict(e, programme=fx["programme"], going=fx["going"])))
+
+def _grace_backups(id):
+    return [(r["teacher"], [(x["classes"], x.get("subject")) for x in r["lessons"] if not x.get("cancelled")]) for r in AB.exams_records(id)]
+
+@t
+def programme_routes():
+    _routes_reset()
+    with published(_SPUB), _today(date(2026, 10, 1)):
+        c, a = committee(), staff(AISHA)
+        e = _made_programme(a); id = e["id"]
+        assert [r["what"] for r in e["programme"][D5]] == ["Opening assembly", "Form time", "Library visit", "School tour"] or len(e["programme"][D5]) == 4
+        # a page save never changes stand_ins or published_at
+        got = _ok(a.put("/api/events/" + id, json=dict(e, stand_ins={D5: {AISHA: CHLOE}}, published_at="x", rev=e.get("rev"))))
+        assert got["stand_ins"] == {} and got.get("published_at") is None, got
+        e = _ok(a.get("/api/events/" + id))
+        # fill: a programme needs the classes
+        r = a.post(f"/api/events/{id}/fill", json=dict(way="form teachers")); assert r.status_code == 400 and r.get_json() == {"error": "Pick which classes."}, r.data
+        r = a.post(f"/api/events/{id}/fill", json=dict(way="form teachers", classes="3A")); assert r.status_code == 400, r.data
+        got = _ok(a.post(f"/api/events/{id}/fill", json=dict(way="form teachers", classes=["4A"])))
+        assert got["going"] == [AISHA, CHLOE, "Mr Daniel Koh"], got["going"]
+        e = _ok(a.get("/api/events/" + id)); e["going"] = [AISHA, CHLOE]
+        _ok(a.put("/api/events/" + id, json=e))
+        # the view
+        v = _ok(a.get(f"/api/events/{id}/view"))
+        assert v["runs"] == "programme" and [d["date"] for d in v["programme_days"]] == [D5, D6] and v["retimed"] is False and "republished" not in v, v.keys()
+        d5 = v["programme_days"][0]
+        assert d5["day"] == "Odd Mon" and [r["what"] for r in d5["rows"]] == ["Opening assembly", "Form time", "Library visit", "School tour"], d5
+        assert d5["rows"][1]["text"] == "Form time 08:00–09:50 for Sec 3 in own classrooms, led by the form teachers"
+        assert d5["rows"][1]["leaders"] == [AISHA, CHLOE] and d5["rows"][1]["rooms"] == ["3-01", "3-02"], d5["rows"][1]
+        assert d5["summary"] == P.summary(SC.load(id), D5, _M) and d5["summary"][0].endswith("usual lessons the rest of the day."), d5["summary"]
+        assert v["programme_days"][1]["rows"] == [] and v["cuts"] == P.cut_lines(SC.load(id), _M, D.bounds(_M)) and v["stand_ins"] == {} and v["vanished"] == []
+        # a one-block event's view is as it was
+        o = _ok(a.post("/api/events", json=dict(name="Plain", levels=["Sec 3"], classes=[], start=D5, end=D5)))
+        assert o["runs"] == "block"
+        ov = _ok(a.get(f"/api/events/{o['id']}/view"))
+        assert "programme_days" not in ov and "runs" not in ov and "retimed" not in ov
+        # send stamps published_at; approve; relief's backups
+        _ok(a.post(f"/api/events/{id}/send"))
+        assert SC.load(id)["published_at"] == STAMP and SC.load(id)["sent_fp"] == AP.fp(SC.load(id))
+        assert AP.retimed(SC.load(id), STAMP) is False
+        _ok(c.post(f"/api/events/{id}/approve"))
+        assert SC.load(id)["approved"]["published_at"] == STAMP and SC.load(id)["approved"]["stand_ins"] == {}
+        mine = {t_: ls for t_, ls in _grace_backups(id)}
+        assert GRACE in mine and (["4A"], "English") in mine[GRACE], mine
+        before = AB.exams_records(id)
+        g = next(r for r in before if r["teacher"] == GRACE)
+        lesson = next(x for x in g["lessons"] if x["classes"] == ["4A"] and x.get("subject") == "English")
+        assert D5 in g["dates"], g["dates"]
+        v = _ok(a.get(f"/api/events/{id}/view")); assert v["retimed"] is False
+        with published(dict(_SPUB, meta=dict(_SPUB["meta"], published_at="2026-10-02T08:00:00"))):
+            v = _ok(a.get(f"/api/events/{id}/view"))
+            assert v["retimed"] is True and v["republished"] == AP.REPUBLISHED, v.get("retimed")
+        # who may stand in
+        w = _ok(a.get(f"/api/events/{id}/who?away={GRACE}&dates={D5}"))
+        names = {x["name"] for k in ("freed", "free", "period") for x in w[k]}
+        assert BEN in names and GRACE not in names and AISHA not in names, w
+        assert _ok(a.get(f"/api/events/{id}/who")) == {"freed": [], "free": [], "period": []}
+        assert _ok(a.get(f"/api/events/{id}/who?away={GRACE}")) == {"freed": [], "free": [], "period": []}
+        assert _ok(a.get(f"/api/events/{id}/who?dates={D5}")) == {"freed": [], "free": [], "period": []}
+        # away: refusals first, nothing changes
+        fp0 = AP.fp(SC.load(id))
+        for body, said in ((dict(away=GRACE, name=BEN, dates=[]), "Pick at least one day."), (dict(away=GRACE, name="Mr Nobody", dates=[D5]), "Mr Nobody is not free then."),
+                           (dict(away="Mr Ivan Lee", name=BEN, dates=[D5]), None), (dict(away=GRACE, name=BEN), SC.EVENT_WRONG), (dict(away=GRACE, name=BEN, dates="x"), SC.EVENT_WRONG)):
+            r = a.post(f"/api/events/{id}/away", json=body); assert r.status_code == 400, (body, r.data)
+            if said: assert r.get_json() == {"error": said}, (body, r.data)
+        assert SC.load(id)["approved"]["stand_ins"] == {} and AP.fp(SC.load(id)) == fp0
+        r = _ok(a.post(f"/api/events/{id}/away", json=dict(away=GRACE, name=BEN, dates=[D5])))
+        assert SC.load(id)["approved"]["stand_ins"] == {D5: {GRACE: BEN}} and SC.load(id)["stand_ins"] == {D5: {GRACE: BEN}}
+        assert SC.load(id)["status"] == "approved" and SC.load(id)["sent_fp"] == AP.fp(SC.load(id)) and AP.fp(SC.load(id)) != fp0
+        assert SC.load(id)["log"][-1]["what"] == "replaced" and SC.load(id)["log"][-1]["detail"] == f"Mon 5 Oct: {GRACE} (away) \u2192 {BEN}", SC.load(id)["log"][-1]
+        assert GRACE not in {r["teacher"] for r in AB.exams_records(id)}, "Grace's backup is gone from relief's records"
+        assert BEN not in {r["teacher"] for r in AB.exams_records(id)}, "Ben's lessons stop then: he gets none"
+        v = _ok(a.get(f"/api/events/{id}/view")); assert v["stand_ins"] == {D5: {GRACE: BEN}}
+        assert next(r for r in v["programme_days"][0]["rows"] if r["what"] == "Library visit")["leaders"] == [BEN]
+        # stand-in-off
+        for body in (dict(away=GRACE, date=D6), dict(away=1, date=D5), dict(away=GRACE)):
+            r = a.post(f"/api/events/{id}/stand-in-off", json=body); assert r.status_code == 400, (body, r.data)
+        assert a.post(f"/api/events/{id}/stand-in-off", json=dict(away=GRACE, date=D6)).get_json() == {"error": f"There is no stand-in for {GRACE} on Tue 6 Oct."}
+        _ok(a.post(f"/api/events/{id}/stand-in-off", json=dict(away=GRACE, date=D5)))
+        assert SC.load(id)["approved"]["stand_ins"] == {} and SC.load(id)["stand_ins"] == {} and AP.fp(SC.load(id)) == fp0 == SC.load(id)["sent_fp"]
+        assert SC.load(id)["log"][-1]["detail"] == f"Mon 5 Oct: {GRACE} is back"
+        back = next((r for r in AB.exams_records(id) if r["teacher"] == GRACE), None)
+        assert back is not None and [x["classes"] for x in back["lessons"] if x.get("subject") == "English" and not x.get("cancelled")] == [["4A"]], "the backup is back"
+        # rights: another teacher may not open it
+        b = staff(CHLOE)
+        for r in (b.post(f"/api/events/{id}/stand-in-off", json=dict(away=GRACE, date=D5)), b.get(f"/api/events/{id}/print/programme.pdf"), b.get(f"/api/events/{id}/who")):
+            assert r.status_code == 403, r.status_code
+        # printouts
+        assert _pages(a.get(f"/api/events/{id}/print/programme.pdf")) == 1
+        assert _pages(a.get(f"/api/events/{id}/print/classes.pdf")) == 3
+        assert a.get(f"/api/events/{id}/print/nope.pdf").status_code == 404
+        r = a.get(f"/api/events/{o['id']}/print/programme.pdf"); assert r.status_code == 409 and r.get_json() == {"error": "This event has no programme."}, r.data
+        # a one-block event keeps today's away; dates and stand-in-off are refused there
+        r = a.post(f"/api/events/{o['id']}/stand-in-off", json=dict(away=GRACE, date=D5)); assert r.status_code == 400 and r.get_json() == {"error": EWRONG["error"]}, r.data
+        r = a.post(f"/api/events/{o['id']}/away", json=dict(away=GRACE, name=BEN, dates=[D5])); assert r.status_code == 400 and r.get_json() == EWRONG, r.data
+        r = a.post(f"/api/events/{o['id']}/away", json=dict(away=GRACE, name=BEN)); assert r.status_code == 400 and r.get_json() == {"error": A.exams_approval.NOT_ON_SITE}, r.data
+
+@t
+def an_old_event_is_put_back_unchanged():
+    _routes_reset()
+    with published(_SPUB), _today(date(2026, 10, 1)):
+        a = staff(AISHA)
+        e = SC.new_event("Old", ["Sec 3"], [], D5, D5, AISHA, AISHA)
+        e["days"] = {D5: dict(levels=["Sec 3"], whole=False, **{"from": "07:40", "to": "10:40"})}
+        e["going"] = [AISHA]
+        e = SC.save(e, _SPUB, F.CAL, AISHA)
+        AP.send(e, _M, AISHA, NOW, False, []); AP.approve(e, "Timetable committee", NOW)
+        for k in ("runs", "programme", "stand_ins", "published_at"): e.pop(k, None)
+        store.write_json(SC._path(e["id"]), e)                    # stored as an event saved before programmes was
+        raw = SC.load(e["id"]); assert not any(k in raw for k in ("runs", "programme", "stand_ins", "published_at")), raw.keys()
+        fp0, sent0 = AP.fp(raw), raw["sent_fp"]
+        got = _ok(a.get("/api/events/" + e["id"]))
+        _ok(a.put("/api/events/" + e["id"], json=got))
+        now = SC.load(e["id"])
+        assert AP.fp(now) == fp0 and now["sent_fp"] == sent0 and now["status"] == "approved", (now["status"], now["sent_fp"], sent0)
+        assert (now["runs"], now["programme"], now["stand_ins"]) == ("block", {}, {}) and "published_at" not in AP.public(now) and "runs" not in AP.public(now)
+
+@t
+def a_programme_prints_its_pages():
+    _routes_reset()
+    with published(_SPUB), _today(date(2026, 10, 1)):
+        a = staff(AISHA)
+        e = _made_programme(a); id = e["id"]
+        fx = _prog()
+        e["programme"][D6] = [_row("z1", "09:00", "09:40", "Talk", {"classes": ["4A"]}, rooms=["Hall"])]
+        _ok(a.put("/api/events/" + id, json=e))
+        assert _pages(a.get(f"/api/events/{id}/print/programme.pdf")) == 2
+        assert _pages(a.get(f"/api/events/{id}/print/classes.pdf")) == 3
+
+
 print(f"{COUNT} programme tests passed")
