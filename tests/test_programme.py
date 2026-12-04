@@ -100,6 +100,12 @@ def _snapshot():
                 listing=PB.listing(pub, [ex_copy, ev_copy], date(2026, 10, 1), True, F.CAL))
             out["exam_busies"] = SC.busies([ex_copy], m)
 
+            ct = AP.as_schedule(_common_test(pub))
+            out["common_test"] = dict(
+                busies=SC.busies([ct], m), day=PB.day(pub, F.CAL, [ct], "2026-10-05", True),
+                my_duties={n: PB.my_duties(pub, F.CAL, [ct], n, date(2026, 10, 1)) for n in ("Ms Chloe Tan", "Ms Aisha Rahman", GRACE)},
+                day_view=dict(D.day_view(pub, F.CAL, ct, "2026-10-05"), window=sorted(D.day_view(pub, F.CAL, ct, "2026-10-05")["window"])))
+
             both = [ex_copy, ev_copy]
             def view_sans_window(v):
                 v = dict(v); v["window"] = sorted(v["window"]); return v
@@ -113,6 +119,23 @@ def _snapshot():
                 stopped=[dict(row=i, key=k, stopped=links.stopped(dict(date="2026-10-05", key=k, p=L["p"], n=L.get("n") or 1, classes=L["classes"])))
                          for i, L in enumerate(m["lessons"]) if L["d"] == 0 for k in [RL.key_of(m, i, "2026-10-05", "Odd Mon")]])
     return json.loads(json.dumps(out, sort_keys=True, default=str))
+
+def _common_test(pub):
+    """a made and approved Sec 3 common test on 2026-10-05: one Mathematics paper at 07:50, lesson teachers supervise, home rooms"""
+    from exams import make, settings
+    paper = dict(id=secrets.token_hex(3), level="Sec 3", subject="Mathematics", paper="Paper 1", minutes=30, date="2026-10-05", start="07:50",
+                 who="groups", students=[], together="")
+    s = SC.new("test", "Sec 3 Mathematics Test", ["Sec 3"], "2026-10-05", "2026-10-06", GRACE, pub=pub)
+    s.update(papers=[paper], levels=["Sec 3"], access=[], supervision="lesson", days={"2026-10-05": dict(levels=["Sec 3"], whole=True)})
+    s["seating"]["home_rooms"] = True
+    x = settings.defaults()
+    full = {"3-01": (40, 6, 7, False, False), "3-02": (40, 6, 7, False, False), "4-01": (40, 6, 7, False, False), "Hall": (240, 24, 10, True, False)}
+    x["rooms"] = {n: dict(seats=v[0], rows=v[1], cols=v[2], hall=v[3], access=v[4], note="") for n, v in full.items()}
+    s = make.make(pub, F.CAL, s, x, only=None, elsewhere=[])
+    AP.send(s, pub["model"], GRACE, NOW, False, [])
+    AP.approve(s, "Timetable committee", NOW)
+    s["id"] = "ct1"
+    return s
 
 def _send(m, e):
     AP.send(e, m, "Ms Aisha Rahman", NOW, False, [])

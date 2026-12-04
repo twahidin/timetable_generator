@@ -1,4 +1,360 @@
 {
+ "common_test": {
+  "busies": [
+   {
+    "date": "2026-10-05",
+    "end": 510,
+    "id": "ct1",
+    "name": "Sec 3 Mathematics Test",
+    "names": [
+     "Ms Chloe Tan"
+    ],
+    "room": "3-02",
+    "start": 455,
+    "status": "approved"
+   }
+  ],
+  "day": {
+   "date": "2026-10-05",
+   "day": "Odd Mon",
+   "exams": {
+    "banner": "Sec 3 Mathematics Test",
+    "classes": {
+     "3B": [
+      {
+       "end": "08:20",
+       "exam": "Sec 3 Mathematics Test",
+       "label": "Sec 3 Mathematics Paper 1",
+       "n": 1.5,
+       "p": 0.5,
+       "room": "3-02",
+       "seat_note": "",
+       "start": "07:50"
+      }
+     ]
+    },
+    "rooms": {
+     "3-02": [
+      {
+       "end": "08:30",
+       "exam": "Sec 3 Mathematics Test",
+       "label": "Sec 3 Mathematics Paper 1",
+       "n": 2.5,
+       "p": 0.0,
+       "start": "07:35"
+      }
+     ]
+    },
+    "shortened": [],
+    "stopped": [
+     0,
+     1,
+     3,
+     4
+    ],
+    "teachers": {
+     "Ms Chloe Tan": [
+      {
+       "end": "08:30",
+       "exam": "Sec 3 Mathematics Test",
+       "label": "Sec 3 Mathematics Paper 1",
+       "n": 2.5,
+       "p": 0.0,
+       "role": "Invigilate",
+       "room": "3-02",
+       "start": "07:35"
+      }
+     ]
+    }
+   }
+  },
+  "day_view": {
+   "blocked": {
+    "Mr Ivan Lee": [
+     [
+      460,
+      580
+     ]
+    ]
+   },
+   "date": "2026-10-05",
+   "day": "Odd Mon",
+   "lessons": [
+    {
+     "classes": [
+      "3A"
+     ],
+     "end": 500,
+     "level": "Sec 3",
+     "rain": "",
+     "room": "3-01",
+     "row": 0,
+     "running": [],
+     "start": 460,
+     "stopped": [
+      [
+       460,
+       500
+      ]
+     ],
+     "subject": "English",
+     "teachers": [
+      "Ms Aisha Rahman"
+     ]
+    },
+    {
+     "classes": [
+      "3B"
+     ],
+     "end": 500,
+     "level": "Sec 3",
+     "rain": "",
+     "room": "3-02",
+     "row": 1,
+     "running": [],
+     "start": 460,
+     "stopped": [
+      [
+       460,
+       500
+      ]
+     ],
+     "subject": "Mathematics",
+     "teachers": [
+      "Ms Chloe Tan"
+     ]
+    },
+    {
+     "classes": [
+      "4A"
+     ],
+     "end": 520,
+     "level": "Sec 4",
+     "rain": "",
+     "room": "4-01",
+     "row": 2,
+     "running": [
+      [
+       480,
+       520
+      ]
+     ],
+     "start": 480,
+     "stopped": [],
+     "subject": "Mathematics",
+     "teachers": [
+      "Mr Daniel Koh"
+     ]
+    },
+    {
+     "classes": [
+      "3A",
+      "3B"
+     ],
+     "end": 640,
+     "level": "Sec 3",
+     "rain": "",
+     "room": "Lab 3-08",
+     "row": 3,
+     "running": [],
+     "start": 580,
+     "stopped": [
+      [
+       580,
+       640
+      ]
+     ],
+     "subject": "Pure Chemistry",
+     "teachers": [
+      "Mr Ben Ong"
+     ]
+    },
+    {
+     "classes": [
+      "3A",
+      "3B"
+     ],
+     "end": 640,
+     "level": "Sec 3",
+     "rain": "",
+     "room": "3-01",
+     "row": 4,
+     "running": [],
+     "start": 580,
+     "stopped": [
+      [
+       580,
+       640
+      ]
+     ],
+     "subject": "Combined Science",
+     "teachers": [
+      "Ms Grace Yeo"
+     ]
+    },
+    {
+     "classes": [
+      "4A"
+     ],
+     "end": 580,
+     "level": "Sec 4",
+     "rain": "Hall",
+     "room": "Field",
+     "row": 5,
+     "running": [
+      [
+       540,
+       580
+      ]
+     ],
+     "start": 540,
+     "stopped": [],
+     "subject": "PE",
+     "teachers": [
+      "Mr Hafiz Rahman"
+     ]
+    },
+    {
+     "classes": [
+      "4A"
+     ],
+     "end": 680,
+     "level": "Sec 4",
+     "rain": "",
+     "room": "4-01",
+     "row": 6,
+     "running": [
+      [
+       640,
+       680
+      ]
+     ],
+     "start": 640,
+     "stopped": [],
+     "subject": "English",
+     "teachers": [
+      "Ms Grace Yeo"
+     ]
+    },
+    {
+     "classes": [
+      "4A"
+     ],
+     "end": 540,
+     "level": "Sec 4",
+     "rain": "",
+     "room": "LT1",
+     "row": 7,
+     "running": [
+      [
+       520,
+       540
+      ]
+     ],
+     "start": 520,
+     "stopped": [],
+     "subject": "Literature",
+     "teachers": [
+      "Ms Grace Yeo"
+     ]
+    },
+    {
+     "classes": [
+      "3A",
+      "4A"
+     ],
+     "end": 720,
+     "level": "Sec 3",
+     "rain": "",
+     "room": "Hall",
+     "row": 8,
+     "running": [
+      [
+       700,
+       720
+      ]
+     ],
+     "start": 700,
+     "stopped": [],
+     "subject": "Assembly",
+     "teachers": [
+      "Mr Hafiz Rahman"
+     ]
+    }
+   ],
+   "periods": {},
+   "window": [
+    "3A",
+    "3B"
+   ]
+  },
+  "my_duties": {
+   "Ms Aisha Rahman": {
+    "lessons": [
+     {
+      "classes": [
+       "3A"
+      ],
+      "date": "2026-10-05",
+      "end": "08:20",
+      "start": "07:40",
+      "subject": "English"
+     }
+    ],
+    "schedules": []
+   },
+   "Ms Chloe Tan": {
+    "lessons": [
+     {
+      "classes": [
+       "3B"
+      ],
+      "date": "2026-10-05",
+      "end": "08:20",
+      "start": "07:40",
+      "subject": "Mathematics"
+     }
+    ],
+    "schedules": [
+     {
+      "duties": [
+       {
+        "chief": null,
+        "date": "2026-10-05",
+        "end": "08:30",
+        "label": "Sec 3 Mathematics Paper 1",
+        "others": [],
+        "role": "Invigilate",
+        "room": "3-02",
+        "start": "07:35",
+        "students": 30
+       }
+      ],
+      "id": "ct1",
+      "kind": "test",
+      "minutes": 55,
+      "name": "Sec 3 Mathematics Test",
+      "scripts": ""
+     }
+    ]
+   },
+   "Ms Grace Yeo": {
+    "lessons": [
+     {
+      "classes": [
+       "3A",
+       "3B"
+      ],
+      "date": "2026-10-05",
+      "end": "10:40",
+      "start": "09:40",
+      "subject": "Combined Science"
+     }
+    ],
+    "schedules": []
+   }
+  }
+ },
  "exam": {
   "day_full": {
    "date": "2026-10-05",
