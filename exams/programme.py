@@ -229,11 +229,15 @@ def row_rooms(row, s, model) -> list:
     return list(dict.fromkeys(out))
 
 
+def for_text(row) -> str:
+    """who a row is for in words: everyone, the levels or the classes joined with commas"""
+    f = row.get("for") or {}
+    return "everyone" if f.get("all") else ", ".join(f.get("levels") or f.get("classes") or [])
+
+
 def row_text(row, s, model, with_what=True) -> str:
     """a row in one line: `{what} {from}–{to} for {for}[ in {place}][, led by {leaders}]`"""
-    f = row.get("for") or {}
-    who = "everyone" if f.get("all") else ", ".join(f.get("levels") or f.get("classes") or [])
-    text = "%s–%s for %s" % (row["from"], row["to"], who)
+    text = "%s–%s for %s" % (row["from"], row["to"], for_text(row))
     if with_what:
         text = "%s %s" % (row["what"], text)
     place = list(row.get("rooms") or []) + (["own classrooms"] if row.get("own_rooms") else []) + ([row["place"]] if row.get("place") else [])

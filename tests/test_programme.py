@@ -605,4 +605,85 @@ def relief_names_an_away_leader():
     assert RL.away_on(e, _M, [rec("Mr Daniel Koh", [7, 8])], today) == []   # a stand-in is chosen already
     assert RL.away_on(_approved(_ev()), _M, [rec("Mr Hafiz Rahman", None)], today)[0]["text"].endswith("going with the event. Replace them under Someone is away.")
 
+def _sched(e):
+    return [_approved(e)]
+
+@t
+def programme_on_a_date():
+    ex = PB.day(_PUB, _CAL, _sched(_prog()), "2026-10-05", True)["exams"]
+    got = [(i["start"], i["end"], i["label"], i["room"]) for i in ex["classes"]["3A"]]
+    assert got == [("07:30", "08:00", "Opening assembly", "Hall"), ("08:00", "09:50", "Form time", "3-01"),
+                   ("10:00", "10:40", "School tour", "Around the school")], got
+    assert all(i["kind"] == "event" and i["exam"] == "Sec 3 Orientation" for i in ex["classes"]["3A"])
+    assert [(i["start"], i["end"], i["label"]) for i in ex["classes"]["3B"]][-1] == ("10:00", "11:00", "Library visit")
+    assert [i["room"] for i in ex["classes"]["3B"]] == ["Hall", "3-02", "LT1"]
+    k = ex["teachers"]["Mr Daniel Koh"]
+    assert [(i["start"], i["end"], i["label"], i["room"]) for i in k] == [("10:00", "10:40", "Sec 3 Orientation, School tour", "Around the school")], k
+    c = ex["teachers"]["Ms Chloe Tan"]
+    assert [(i["start"], i["end"], i["label"], i["room"], i["role"]) for i in c] == [("07:30", "11:00", "Sec 3 Orientation", "Programme", "At event")], c
+    assert [(i["start"], i["end"]) for i in ex["rooms"]["LT1"]] == [("10:00", "11:00")], ex["rooms"]
+    assert [i["start"] for i in ex["rooms"]["Hall"]] == ["07:30"] and "3-01" in ex["rooms"]
+    # a student's code: no teachers, no rooms; one teacher's own page keeps only theirs
+    assert PB.day(_PUB, _CAL, _sched(_prog()), "2026-10-05", False)["exams"]["teachers"] == {}
+    only = PB.day(_PUB, _CAL, _sched(_prog()), "2026-10-05", False, only="Mr Daniel Koh")["exams"]
+    assert list(only["teachers"]) == ["Mr Daniel Koh"] and only["rooms"] == {}
+    # a stand-in for that date takes the away person's place
+    e = _prog(stand_ins={"2026-10-05": {"Ms Chloe Tan": "Mr Ivan Lee"}})
+    assert sorted(PB.day(_PUB, _CAL, _sched(e), "2026-10-05", True)["exams"]["teachers"]) == sorted(
+        ["Ms Aisha Rahman", "Mr Ivan Lee", "Mr Hafiz Rahman", "Mr Daniel Koh", "Ms Grace Yeo"])
+    # the listing row says the same sentence as the listing
+    row = PB._event_row(_PUB, _CAL, _prog(), True)
+    assert row["where"] == "Programme: 4 activities over 1 day" == SC.place(_prog())
+
+@t
+def rows_outside_the_period_grid():
+    e = _prog(programme={"2026-10-05": [_row("r1", "07:30", "08:00", "Early", {"classes": ["3A"]}),
+                                        _row("r9", "16:30", "17:00", "Clinic", {"classes": ["3A"]}, place="Hall")]})
+    ex = PB.day(_PUB, _CAL, _sched(e), "2026-10-05", True)
+    items = {i["label"]: i for i in ex["exams"]["classes"]["3A"]}
+    assert items["Clinic"]["start"] == "16:30" and items["Clinic"]["p"] == 26.0 and items["Clinic"]["n"] == 0.0, items["Clinic"]
+    assert items["Early"]["p"] == 0.0 and items["Early"]["n"] >= 0
+    held = lambda e: {r["row"] for r in D.merged_view(_PUB, _CAL, _sched(e), "2026-10-05")["lessons"] if r["stopped"]}
+    late = _prog(programme={"2026-10-05": [_row("r9", "16:30", "17:00", "Clinic", {"classes": ["3A"]}, place="Hall")]})
+    assert held(late) == set() == held(_prog(programme={}))
+    assert held(e) == held(_prog(programme={"2026-10-05": [e["programme"]["2026-10-05"][0]]}))   # only the early row stops anything
+
+@t
+def my_pages_for_a_programme():
+    sid = next(x["id"] for x in _M["students"] if x.get("cls") == "3A")
+    mine = PB.my_exams(_PUB, _CAL, _sched(_prog()), sid, date(2026, 10, 1))["schedules"]
+    assert len(mine) == 1 and mine[0]["kind"] == "event" and mine[0]["where"] == "Programme: 4 activities over 1 day"
+    days = mine[0]["days"]
+    assert [(d["date"], d["start"], d["end"], d["label"], d["where"], d["note"]) for d in days] == [
+        ("2026-10-05", "07:30", "08:00", "Opening assembly", "Hall", ""), ("2026-10-05", "08:00", "09:50", "Form time", "3-01", ""),
+        ("2026-10-05", "10:00", "10:40", "School tour", "Around the school", "then lessons as usual")], days
+    got = PB.my_duties(_PUB, _CAL, _sched(_prog()), "Mr Daniel Koh", date(2026, 10, 1))["schedules"]
+    assert [(d["date"], d["start"], d["end"], d["duty"], d["room"], d["for"]) for d in got[0]["duties"]] == [
+        ("2026-10-05", "10:00", "10:40", "School tour", "Around the school", "3A")], got
+    team = PB.my_duties(_PUB, _CAL, _sched(_prog()), "Ms Aisha Rahman", date(2026, 10, 1))["schedules"][0]["duties"]
+    assert [(d["start"], d["end"], d["duty"], d["room"], d["for"]) for d in team] == [
+        ("07:30", "08:00", "Opening assembly", "Hall", "everyone"), ("08:00", "09:50", "Form time", "3-01, 3-02", "Sec 3"),
+        ("10:00", "11:00", "Library visit", "LT1", "3B"), ("10:00", "10:40", "School tour", "Around the school", "3A")], team   # by start, then activity
+    assert PB.my_duties(_PUB, _CAL, _sched(_prog()), "Mr Ivan Lee", date(2026, 10, 1))["schedules"] == []
+
+@t
+def relief_reads_a_programme():
+    links = RL.Links(_PUB, _CAL, _sched(_prog()))
+    assert links.busy("Mr Daniel Koh", "2026-10-05", 7, 1) == "At event: Sec 3 Orientation"
+    assert links.busy("Mr Daniel Koh", "2026-10-05", 1, 1) == ""
+    assert links.busy("Ms Chloe Tan", "2026-10-05", 12, 1) == ""
+    def stop(subject, cls):
+        i = next(i for i, L in enumerate(_M["lessons"]) if L["d"] == 0 and L["subject"] == subject and cls in L["classes"])
+        L = _M["lessons"][i]
+        return links.stopped(dict(date="2026-10-05", key=RL.key_of(_M, i, "2026-10-05", "Odd Mon"), p=L["p"], n=L.get("n") or 1, classes=L["classes"]))
+    assert stop("Mathematics", "4A") == ""
+    assert "Sec 3 Orientation" in stop("English", "3A"), stop("English", "3A")
+
+@t
+def programme_on_a_date_with_two_events_for_one_class():
+    a, b = _prog(), _prog(name="Other", programme={"2026-10-05": [_row("z", "10:40", "11:00", "Pack up", {"classes": ["3A"]})]})
+    b["id"] = "p2"
+    ex = PB.day(_PUB, _CAL, [_approved(a), dict(b, id="p2", status="approved")], "2026-10-05", True)["exams"]
+    assert [i["label"] for i in ex["classes"]["3A"]][-2:] == ["School tour", "Pack up"] and len(ex["classes"]["3A"]) == 4
+
 print(f"{COUNT} programme tests passed")
