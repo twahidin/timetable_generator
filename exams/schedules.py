@@ -7,6 +7,7 @@ from accounts import people as _accounts
 from exams import approval as _approval
 from exams import days as _days
 from exams import papers as _papers
+from exams import programme as _programme
 
 DIR = os.path.join(store.DATA, "exams", "schedules")
 _LOCK = threading.RLock()   # one process (gunicorn: one worker, threads): held by a route from loading a schedule to saving it
@@ -92,10 +93,10 @@ def new(kind, name, levels, start, end, by, pub=None) -> dict:
                 status="draft", log=[], approved=None, note="", created_at=_now(), created_by=by, saved_at=None, saved_by=None)
 
 
-def new_event(name, levels, classes, start, end, by, in_charge) -> dict:
+def new_event(name, levels, classes, start, end, by, in_charge, runs="block", programme=None, stand_ins=None) -> dict:
     """a new event: a schedule of kind "event" (no papers, seats or duties of its own); reads no file"""
     return dict(id=secrets.token_hex(4), kind=EVENT, name=name, levels=list(levels), classes=list(classes), start=start, end=end,
-                days={}, in_charge=in_charge, where="", venues=[], going=[], going_by="people", duties=[], made=None,
+                days={}, in_charge=in_charge, where="", venues=[], going=[], going_by="people", duties=[], runs=runs, programme=dict(programme or {}), stand_ins=dict(stand_ins or {}), made=None,
                 status="draft", log=[], approved=None, note="", created_at=_now(), created_by=by, saved_at=None, saved_by=None)
 
 
@@ -158,8 +159,11 @@ def _check_event(s, pub):
 
 def _check_event_body(s, pub):
     model = ((pub or {}).get("model") or {})
+    for k, d in (("runs", "block"), ("programme", {}), ("stand_ins", {})):   # an old event, or a page save copying None: a block
+        if s.get(k) is None: s[k] = d
     for k, typ in (("name", str), ("levels", list), ("classes", list), ("days", dict), ("start", str), ("end", str),
-                   ("in_charge", str), ("where", str), ("venues", list), ("going", list), ("duties", list)):
+                   ("in_charge", str), ("where", str), ("venues", list), ("going", list), ("duties", list),
+                   ("runs", str), ("programme", dict), ("stand_ins", dict)):
         if not isinstance(s.get(k), typ): raise ValueError(WRONG)
     if not s["name"].strip(): raise ValueError("Give the event a name.")
     if s.get("going_by") not in GOING_BY: raise ValueError(WRONG)
@@ -180,6 +184,7 @@ def _check_event_body(s, pub):
     for n in s["going"]:
         if n not in known: raise ValueError(f"{n} is not on the published timetable or the staff list.")
     s["going"] = list(dict.fromkeys(s["going"]))
+    _programme.check(s, model, known)
     # an event holds no exam items: whatever came with it is emptied, so a forged copy puts none on the main site
     s.update(made=None, papers=[], access=[], times={}, seating={}, supervision="", scripts="", pins=dict(rooms={}, duties={}), use_anyway=[])
 

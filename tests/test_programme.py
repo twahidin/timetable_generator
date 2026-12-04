@@ -11,6 +11,7 @@ import app as A, store  # noqa: E402
 from exams import fake as F, days as D, schedules as SC, approval as AP  # noqa: E402
 from exams import events as EV, relief_links as RL  # noqa: E402
 import exams.published as PB  # noqa: E402
+from exams import programme as P  # noqa: E402
 from datetime import date  # noqa: E402
 
 COUNT = 0
@@ -178,5 +179,110 @@ def spans_are_lists():
     assert D.spans(_sched(days=SEC3), "2026-10-07", m, b) == {}
     assert D.day_view(F.sample_pub(), F.CAL, _sched(days=SEC3), "2026-10-05")["window"] == want
     assert not hasattr(D, "_windows")
+
+def _row(id, a, b, what, for_, rooms=(), place="", own_rooms=False, leaders=(), form_teachers=False):
+    return dict(id=id, **{"from": a, "to": b}, what=what, **{"for": for_}, rooms=list(rooms), place=place, own_rooms=own_rooms,
+                leaders=list(leaders), form_teachers=form_teachers)
+
+def _prog(**kw):
+    e = SC.new_event("Sec 3 Orientation", ["Sec 3", "Sec 4"], [], "2026-10-05", "2026-10-06", "Ms Aisha Rahman", "Ms Aisha Rahman")
+    e.update(runs="programme", going=["Ms Aisha Rahman", "Ms Chloe Tan"], programme={"2026-10-05": [
+        _row("r1", "07:30", "08:00", "Opening assembly", {"all": True}, rooms=["Hall"], leaders=["Mr Hafiz Rahman"]),
+        _row("r2", "08:00", "09:50", "Form time", {"levels": ["Sec 3"]}, own_rooms=True, form_teachers=True),
+        _row("r3", "10:00", "10:40", "School tour", {"classes": ["3A"]}, place="Around the school", leaders=["Mr Daniel Koh"]),
+        _row("r4", "10:00", "11:00", "Library visit", {"classes": ["3B"]}, rooms=["LT1"], leaders=["Ms Grace Yeo"])]})
+    e.update(kw)
+    return e
+
+@t
+def programme_spans_and_hours():
+    m = F.sample_pub()["model"]; b = D.bounds(m); e = _prog()
+    assert P.class_spans(e, "2026-10-05", m) == {"3A": [(450, 590), (600, 640)], "3B": [(450, 590), (600, 660)], "4A": [(450, 480)]}
+    assert P.stop_spans(e, "2026-10-05", m, b) == {"3A": [(450, 640)], "3B": [(450, 660)], "4A": [(450, 480)]}
+    assert D.spans(e, "2026-10-05", m, b) == P.class_spans(e, "2026-10-05", m)
+    assert D.stop_spans(e, "2026-10-05", m, b) == P.stop_spans(e, "2026-10-05", m, b)
+    assert P.hours(e, "2026-10-05") == (450, 660) and P.hours(e, "2026-10-06") is None
+    assert D.spans(e, "2026-10-06", m, b) == {} and D.stop_spans(e, "2026-10-06", m, b) == {}
+    assert D._window(e, "2026-10-05", b) == (450, 660) and D._window(e, "2026-10-06", b) == (b[0][0], b[-1][1])
+    assert D._levels(e, "2026-10-05", m) == ["Sec 3", "Sec 4"] and D._levels(e, "2026-10-06", m) == []
+    e["programme"]["2026-10-05"] = e["programme"]["2026-10-05"][1:3]
+    assert D._levels(e, "2026-10-05", m) == ["Sec 3"]
+    assert D.spans(_prog(), "2026-10-09", m, b) == {}
+    # rows that overlap merge; a row touching the next merges
+    o = _prog(programme={"2026-10-05": [_row("a", "08:00", "09:00", "A", {"all": True}), _row("b", "08:30", "09:30", "B", {"classes": ["3A"]})]})
+    assert P.class_spans(o, "2026-10-05", m) == {"3A": [(480, 570)], "3B": [(480, 540)], "4A": [(480, 540)]}
+
+@t
+def programme_leaders_and_rooms():
+    m = F.sample_pub()["model"]; e = _prog(); rows = {r["id"]: r for r in e["programme"]["2026-10-05"]}
+    r2, r4 = rows["r2"], rows["r4"]
+    assert P.leaders_on(r2, e, "2026-10-05", m) == ["Ms Aisha Rahman", "Ms Chloe Tan"]
+    assert P.row_rooms(r2, e, m) == ["3-01", "3-02"] and P.row_classes(r2, e, m) == ["3A", "3B"]
+    assert P.team_on(e, "2026-10-05") == ["Ms Aisha Rahman", "Ms Chloe Tan"]
+    e["stand_ins"] = {"2026-10-05": {"Ms Chloe Tan": "Mr Ben Ong"}}
+    assert P.team_on(e, "2026-10-05") == ["Ms Aisha Rahman", "Mr Ben Ong"]
+    assert P.team_on(e, "2026-10-06") == ["Ms Aisha Rahman", "Ms Chloe Tan"]
+    assert P.leaders_on(r2, e, "2026-10-05", m) == ["Ms Aisha Rahman", "Mr Ben Ong"]
+    assert P.row_text(r4, e, m) == "Library visit 10:00–11:00 for 3B in LT1, led by Ms Grace Yeo"
+    assert P.row_text(r4, e, m, with_what=False) == "10:00–11:00 for 3B in LT1, led by Ms Grace Yeo"
+    assert P.row_text(r2, e, m) == "Form time 08:00–09:50 for Sec 3 in own classrooms, led by the form teachers"
+    assert P.row_text(rows["r1"], e, m) == "Opening assembly 07:30–08:00 for everyone in Hall, led by Mr Hafiz Rahman"
+
+def _bad(sentence, change, **kw):
+    pub = F.sample_pub()
+    e = _prog(**kw)
+    change(e)
+    try: SC._check(e, pub)
+    except ValueError as x: assert str(x) == sentence, str(x)
+    else: raise AssertionError("not refused: " + sentence)
+
+@t
+def programme_check_refuses_bad_rows():
+    pub = F.sample_pub()
+    day = lambda e: e["programme"]["2026-10-05"]
+    SC._check(_prog(), pub)
+    _bad("Give each activity a name.", lambda e: day(e)[0].update(what="  "))
+    _bad("An activity name can be at most 80 characters.", lambda e: day(e)[0].update(what="x" * 81))
+    _bad("Where can be at most 80 characters.", lambda e: day(e)[0].update(place="x" * 81))
+    _bad("On Mon 5 Oct, Form time ends before it starts.", lambda e: day(e)[1].update(**{"from": "16:00", "to": "15:00"}))
+    _bad("Programme times are between 06:00 and 20:00.", lambda e: day(e)[0].update(**{"from": "05:30"}))
+    _bad("Programme times are between 06:00 and 20:00.", lambda e: day(e)[0].update(to="20:30"))
+    _bad("A day can have at most 40 activities.", lambda e: day(e).extend(_row("x%d" % i, "16:00", "16:10", "Extra", {"all": True}) for i in range(37)))
+    _bad("Wed 7 Oct is not a date of the event.", lambda e: e["programme"].update({"2026-10-07": [_row("z", "08:00", "09:00", "Z", {"all": True})]}))
+    _bad("Sec 4 is not in this event.", lambda e: day(e).append(_row("rx", "12:00", "13:00", "X", {"levels": ["Sec 4"]})), levels=["Sec 3"])
+    _bad("4A is not in this event.", lambda e: day(e).append(_row("rx", "12:00", "13:00", "X", {"classes": ["4A"]})), levels=["Sec 3"])
+    _bad("Nowhere is not a room of the published timetable.", lambda e: day(e)[0].update(rooms=["Nowhere"]))
+    _bad("Mr Nobody is not on the published timetable or the staff list.", lambda e: day(e)[0].update(leaders=["Mr Nobody"]))
+    _bad(SC.EVENT_WRONG, lambda e: day(e)[0].update(**{"for": {"levels": []}}))
+    _bad(SC.EVENT_WRONG, lambda e: day(e)[0].update(**{"from": "late"}))
+    _bad(SC.EVENT_WRONG, lambda e: day(e)[0].update(own_rooms="yes"))
+    _bad(SC.EVENT_WRONG, lambda e: e.update(runs="both"))
+    _bad(SC.EVENT_WRONG, lambda e: e.update(programme=[]))
+    _bad(SC.EVENT_WRONG, lambda e: e.update(stand_ins={"2026-10-05": {"a": 1}}))
+    # while it runs as a block the rows are kept and only their shape is checked
+    blk = _prog(runs="block", levels=["Sec 3"], classes=[])
+    SC._check(blk, pub)
+    assert blk["programme"]["2026-10-05"][0]["id"] == "r1" and len(blk["programme"]["2026-10-05"]) == 4
+    # None kept from an old record is a block, never refused; rows are sorted and given the keys they lack
+    e = _prog(runs=None, programme=None, stand_ins=None)
+    SC._check(e, pub)
+    assert (e["runs"], e["programme"], e["stand_ins"]) == ("block", {}, {})
+    e = _prog(programme={"2026-10-05": [{"from": "09:00", "to": "10:00", "what": "B", "for": {"all": True}},
+                                       {"from": "09:00", "to": "09:30", "what": "A", "for": {"all": True}, "leaders": None}]})
+    SC._check(e, pub)
+    rows = e["programme"]["2026-10-05"]
+    assert [r["what"] for r in rows] == ["A", "B"] and all(len(r["id"]) == 6 and r["rooms"] == [] and r["place"] == "" for r in rows)
+
+@t
+def an_old_event_reads_as_one_block():
+    pub = F.sample_pub()
+    with counted_ids():
+        e = _ev_ok(pub["model"])
+    SC._check(e, pub)   # as saved before: the check empties an event's exam items, which the fp reads
+    for k in ("runs", "programme", "stand_ins"): e.pop(k, None)
+    before = AP.fp(e)
+    SC._check(e, pub)
+    assert (e["runs"], e["programme"], e["stand_ins"]) == ("block", {}, {})
+    assert AP.fp(e) == before
 
 print(f"{COUNT} programme tests passed")

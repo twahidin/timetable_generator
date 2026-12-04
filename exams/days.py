@@ -84,6 +84,9 @@ def _entry(sched, date):
 
 
 def _window(sched, date, bnds):
+    from exams import programme
+    if programme.is_programme(sched):
+        return programme.hours(sched, date) or (bnds[0][0], bnds[-1][1])
     e = _entry(sched, date)
     if e.get("whole", True) or not (e.get("from") and e.get("to")):
         return bnds[0][0], bnds[-1][1]
@@ -104,7 +107,11 @@ def levels_of(sched, model):
 
 def _levels(sched, date, model):
     """the levels sitting on a date: the day's own list when it has one (an exam of chosen classes cannot name a day's
-    levels on the page, so an empty list there means its classes' levels), else the schedule's levels"""
+    levels on the page, so an empty list there means its classes' levels), else the schedule's levels; a programme: the levels of the classes in that date's rows"""
+    from exams import programme
+    if programme.is_programme(sched):
+        got = {c["level"] for n in programme.class_spans(sched, date, model) for c in model["classes"] if c["name"] == n}
+        return [lv for lv in model.get("levels") or [] if lv in got]
     e = _entry(sched, date)
     if e.get("levels") is not None and (e["levels"] or sched.get("levels")):
         return list(e["levels"])
@@ -168,6 +175,9 @@ def _rows(model, bnds, day, windows):
 def spans(sched, date, model, bnds):
     """{class: [(start, end), ...]} of the classes sitting on a date of one schedule: each class's exact spans, sorted,
     touching spans merged; a one-block schedule gives a list of one"""
+    from exams import programme
+    if programme.is_programme(sched):
+        return programme.class_spans(sched, date, model)
     out = {}
     if sched["start"] <= date <= sched["end"]:
         levels = _levels(sched, date, model)
@@ -179,8 +189,12 @@ def spans(sched, date, model, bnds):
     return out
 
 
+# differs from `spans` for a programme: its rows are widened to the period edges (a one-block schedule: equal to spans)
 def stop_spans(sched, date, model, bnds):
-    """the same shape as spans: where lessons are stopped (for a one-block schedule, equal to spans)"""
+    """the same shape as spans: where lessons are stopped"""
+    from exams import programme
+    if programme.is_programme(sched):
+        return programme.stop_spans(sched, date, model, bnds)
     return spans(sched, date, model, bnds)
 
 
