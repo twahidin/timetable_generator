@@ -226,10 +226,19 @@
   /* ---------------------------------------------------------------- my exam duties */
   const nTimes = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+  /* an event duty row: a programme's row carries its own place (maybe none) and its leaders; a one-block event's has neither */
+  function eventDutyRow(sc, d, me) {
+    const prog = "room" in d;
+    const where = prog ? (d.room ? " · " + esc(d.room) : "") : (sc.where ? " · " + esc(sc.where) : "");
+    const others = prog ? (d.leaders || []).filter(n => n !== me) : [];
+    const what = d.duty ? (prog ? "" : "duty: ") + esc(d.duty) + (others.length ? " · with " + esc(others.join(", ")) : "") : "";
+    return `<tr><td>${esc(fmtDate(d.date))} · ${esc(d.start)}–${esc(d.end)}</td><td>At the event${where}</td>
+        <td class="small">${what}</td></tr>`;
+  }
+
   function dutyBlock(sc) {
     if (sc.kind === "event") {
-      const er = sc.duties.map(d => `<tr><td>${esc(fmtDate(d.date))} · ${esc(d.start)}–${esc(d.end)}</td><td>At the event${sc.where ? " · " + esc(sc.where) : ""}</td>
-        <td class="small">${d.duty ? "duty: " + esc(d.duty) : ""}</td></tr>`).join("");
+      const er = sc.duties.map(d => eventDutyRow(sc, d, S.myName || "")).join("");
       return `<h3>${esc(sc.name)}</h3><div class="tablewrap"><table><tbody>${er}</tbody></table></div>
         <p class="muted small">teacher in charge: ${esc(sc.in_charge || "")}</p>`;
     }
@@ -254,7 +263,7 @@
     if (me.status === 401 || me.status === 403) return;
     if (!me.ok) { fail(me.j.error || "Something went wrong."); return; }
     const du = await api("GET", "/api/exams/my-duties");
-    S.duties = du.ok ? du.j : null;
+    S.duties = du.ok ? du.j : null; S.myName = me.j.name || "";
     S.home = me.j.home || "/home";   /* a person's way back is their home page */
     if (!me.j.can_use) {   /* a teacher's title row says what the tab and the Home tile say */
       const tt = $("#title"), ts = $("#titlesub");

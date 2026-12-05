@@ -912,4 +912,22 @@ t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's
     assert(tab(S).includes("None of the event's dates is a school day."));
   });
 }
+/* My duties card: an event's row, programme or one-block */
+{
+  const row = new Function("esc", "fmtDate", `${cut("eventDutyRow")}; return eventDutyRow;`)(esc, d => d);
+  const cells = h => (h.match(/<td[^>]*>(.*?)<\/td>/gs) || []).map(x => x.replace(/<[^>]+>/g, "").trim());
+  const sc = { where: "Programme: 3 activities over 1 day" };
+  t("a programme row gives its own place and its other leaders", () => {
+    const c = cells(row(sc, { date: "2027-01-04", start: "7.30", end: "8.00", duty: "Opening <assembly>", room: "Hall", leaders: ["Ms Me", "Mr Lead"] }, "Ms Me"));
+    assert.deepStrictEqual(c, ["2027-01-04 · 7.30–8.00", "At the event · Hall", "Opening &lt;assembly&gt; · with Mr Lead"]);
+  });
+  t("a programme row with no place or other leaders says neither", () => {
+    const c = cells(row(sc, { date: "2027-01-04", start: "9.00", end: "9.20", duty: "Recess", room: "", leaders: ["Ms Me"] }, "Ms Me"));
+    assert.deepStrictEqual(c, ["2027-01-04 · 9.00–9.20", "At the event", "Recess"]);
+  });
+  t("a one-block row is as before", () => {
+    const c = cells(row({ where: "Museum" }, { date: "2027-01-04", start: "7.30", end: "8.00", duty: "Bus captain" }, "Ms Me"));
+    assert.deepStrictEqual(c, ["2027-01-04 · 7.30–8.00", "At the event · Museum", "duty: Bus captain"]);
+  });
+}
 console.log(`${n} exams page tests passed`);
