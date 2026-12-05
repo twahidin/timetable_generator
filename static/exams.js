@@ -113,14 +113,15 @@
   const awayNotes = list => (list || []).length ? `<div class="notice" role="status" aria-label="Away (from relief)">${list.map(t => `<div>${esc(t)}</div>`).join("")}</div>` : "";
 
   /* the lines under a schedule's name in the list */
-  function statusLines(s) {
+  const REPUBLISHED = "The timetable was published again since this was approved. Check the Programme and Lessons tabs.";
+  function statusLines(s, ev) {
     const out = [];
     (s.away || []).forEach(t => out.push(`<b>${esc(t)}</b>`));
     if (s.note && s.status === "approved") out.push(`Changes sent back: “${esc(s.note)}”`);
     else if (s.note && (s.status || "draft") === "draft") out.push(`Sent back: “${esc(s.note)}”`);
     if (s.status === "waiting" || s.status === "changes") out.push(`sent by ${esc(s.sent_by || "")}, ${esc(sentOn(s.sent_at))}`);
     if ((s.status === "approved" || s.status === "changes") && s.on_site) out.push(`on the main site ${esc(fmtDate(s.on_site[0]))} to ${esc(fmtDate(s.on_site[1]))}`);
-    if (s.retimed) out.push("The timetable changed since this was made.");
+    if (s.retimed) out.push(ev ? `<span class="flag">${esc(REPUBLISHED)}</span>` : "The timetable changed since this was made.");
     return out.map(x => `<br><span class="muted small">${x}</span>`).join("");
   }
 
@@ -138,7 +139,7 @@
     const line = [dates(s), esc(who), esc(s.where || ""), `${s.n_going} going`].filter(Boolean).join(" · ");
     return `<div class="card scard"><div><span class="chip ev-kind">Event</span>
       <a class="name" href="/events/${esc(s.id)}">${esc(s.name)}</a><span class="muted small"> · teacher in charge ${esc(s.in_charge || "")}</span><br>
-      <span class="muted small">${line}</span>${statusLines(s)}</div>
+      <span class="muted small">${line}</span>${statusLines(s, true)}</div>
       <div><span class="chip ${chipClass(s)}">${esc(s.label || "Draft")}</span></div></div>`;
   }
 
@@ -355,11 +356,14 @@
     const el = focus ? document.querySelector(focus) : null; if (el) el.focus({ preventScroll: true });
   }
 
+  /* a programme event sent or approved before the timetable was published again says so on every tab */
+  const repubLine = () => S.view && S.view.republished ? `<p class="flag small">${esc(S.view.republished)}</p>` : "";
+
   function render() {
     const s = S.sched;
     if (isEv()) S.tabs = EV_TABS.filter(t => !t.prog || isProg());   /* the Programme tab is there only while the event is a programme */
     $("#main").innerHTML = `<div class="head"><div><h1>${esc(s.name)} <span class="chip ${chipClass({ label: S.label })}" id="statchip">${esc(S.label)}</span></h1>
-      <div class="muted small"><a href="/exams">${isEv() ? "All exams and events" : "All exams"}</a> · ${esc(KINDS[s.kind] || s.kind)} · ${esc(fmtDate(s.start, true))} to ${esc(fmtDate(s.end, true))}${isEv() ? `<span id="icname">${icName()}</span>` : ""}</div>${isEv() ? `<div id="icline">${icLine()}</div>` : ""}${planLine(S.plan, s, isEv(), S.label)}</div>
+      <div class="muted small"><a href="/exams">${isEv() ? "All exams and events" : "All exams"}</a> · ${esc(KINDS[s.kind] || s.kind)} · ${esc(fmtDate(s.start, true))} to ${esc(fmtDate(s.end, true))}${isEv() ? `<span id="icname">${icName()}</span>` : ""}</div>${isEv() ? `<div id="icline">${icLine()}</div>` : ""}${planLine(S.plan, s, isEv(), S.label)}<div id="repub">${repubLine()}</div></div>
       <div class="savebar" id="saveline">${saveInner()}</div></div>
       ${onSite() ? `<p class="notice">On the main site. Changes you make here wait for the timetable committee: send them from the Approval tab.</p>` : ""}
       <div class="xtabs" role="tablist">${S.tabs.map(t => `<button type="button" role="tab" class="${t.key === S.tab ? "on" : ""}" aria-selected="${t.key === S.tab}" data-act="tab" data-a="${t.key}">${esc(t.name)}</button>`).join("")}</div>
@@ -420,6 +424,7 @@
     const r = await api("GET", `${S.base}/${S.id}/view`);
     if (!r.ok) return;
     S.view = r.j;
+    const rp = $("#repub"); if (rp) rp.innerHTML = repubLine();
     if (S.sched) paint();
   }
 
@@ -1225,7 +1230,6 @@
     const table = rows.length ? `<div class="tablewrap"><table class="pgtable"><colgroup><col class="c-time"><col class="c-time"><col><col class="c-for"><col class="c-where"><col class="c-lead"><col class="c-act"></colgroup><thead><tr><th>From</th><th>To</th><th>Activity</th><th>For</th><th>Where</th><th>Led by</th><th></th></tr></thead><tbody>${rows.map(r => progRow(date, r)).join("")}</tbody></table></div>`
       : `<p class="muted">No rows on this day: the event does nothing on ${esc(fmtDate(date))}, and lessons run as usual. Add a row to plan it.</p>`;
     return `<datalist id="pgRooms">${(V.rooms || []).map(r => `<option value="${esc(r)}"></option>`).join("")}</datalist><datalist id="pgPeople">${(V.people || []).map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist>
-      ${V.republished ? `<div class="card"><p class="flag">${esc(V.republished)}</p></div>` : ""}
       <div class="card"><h2>Programme</h2><p class="muted small">Pick a day, then add a row for each activity. Lessons run as usual outside the rows.</p>
       <div class="pgdays">${chips}</div>
       <h3>${esc(fmtDate(date, true))} · ${esc(cur.day)}</h3>
@@ -1316,8 +1320,15 @@
       <td><button type="button" class="small danger" data-act="goDrop" data-a="${esc(n)}" title="Take ${esc(n)} off the list" aria-label="Take ${esc(n)} off the list">✕</button></td></tr>`;
   }).join("");
 
+  /* who a duty can go to: the people going and, for a programme, the leaders its rows name */
+  function dutyNames() {
+    const s = S.sched, out = (s.going || []).slice();
+    if (isProg()) Object.values(s.programme || {}).forEach(rows => rows.forEach(r => (r.leaders || []).forEach(n => { if (!out.includes(n)) out.push(n); })));
+    return out;
+  }
+
   function dutyEvRow(d, i) {
-    const names = S.sched.going || [];
+    const names = dutyNames();
     const who = names.includes(d.who) || !d.who ? names : names.concat([d.who]);
     return `<tr><td><input type="text" ${at("evDuty", i)} value="${esc(d.duty)}" maxlength="120" placeholder="e.g. Bus captain" aria-label="Duty"></td>
       <td><select ${at("evWho", i)} aria-label="Who does the duty"><option value="">Choose a name</option>${who.map(n => opt(n, d.who)).join("")}</select></td>
@@ -1325,7 +1336,55 @@
       <td><button type="button" class="small danger" data-act="dutyDel" data-a="${i}" title="Take this duty off" aria-label="Take this duty off">✕</button></td></tr>`;
   }
 
+  /* Someone is away, programme: the programme days from today on, as ticks; today is ticked (the first day from today when today is not one) */
+  function awayDays(days, today) {
+    const list = days.filter(d => d.date >= today).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    const first = (list.find(d => d.date === today) || list[0] || {}).date;
+    return list.map(d => ({ date: d.date, label: fmtDate(d.date), checked: d.date === first }));
+  }
+
+  /* the card works on the approved copy: a programme there has days with rows, and its own team and leaders */
+  const awayProg = () => onSite() && S.sched.approved.runs === "programme";
+  const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const awayList = () => awayDays(Object.entries(S.sched.approved.programme || {}).filter(([, rows]) => rows.length).map(([date]) => ({ date })), todayIso());
+  const awayTicked = () => S.aw.days || awayList().filter(d => d.checked).map(d => d.date);
+
+  /* who can be away: the approved team and the leaders its rows name, then (form teachers) the names the view reads for those days */
+  function awayPeople() {
+    const ap = S.sched.approved, V = S.view || {};
+    const stand = Object.values(V.stand_ins || {}).flatMap(o => Object.values(o));
+    const base = (ap.going || []).concat(Object.values(ap.programme || {}).flatMap(rows => rows.flatMap(r => r.leaders || [])));
+    const more = (V.programme_days || []).flatMap(d => (d.team || []).concat(d.rows.flatMap(r => r.leaders || []))).filter(n => !stand.includes(n));
+    return uniq(base.concat(more)).sort((a, b) => a.localeCompare(b));
+  }
+
+  function standIns() {
+    const si = (S.view && S.view.stand_ins) || {};
+    const rows = Object.keys(si).sort().flatMap(date => Object.entries(si[date] || {}).map(([away, name]) => `<tr><td>${esc(fmtDate(date))}</td><td>${esc(away)} (away) → ${esc(name)}</td>
+      <td><button type="button" class="small" data-act="standOff" data-a="${esc(away)}" data-b="${esc(date)}" ${S.busy ? "disabled" : ""} aria-label="Take off ${esc(name)} for ${esc(away)} on ${esc(fmtDate(date))}">Take off</button></td></tr>`));
+    return rows.length ? `<h3>Stand-ins</h3><div class="tablewrap"><table><tbody>${rows.join("")}</tbody></table></div>` : "";
+  }
+
+  function awayEvProg() {
+    const A = S.aw, G = A.data;
+    const say = A.say ? `<p class="msg ok" role="status">${esc(A.say)}</p>` : "";
+    if (!S.view) return `<div class="card"><h2>Someone is away</h2><p class="muted small">Loading…</p>${say}</div>`;
+    if (A.err) return `<div class="card"><h2>Someone is away</h2><p class="msg bad">${esc(A.err)}</p>${say}${standIns()}</div>`;
+    const groups = [["freed", "Freed by the event"], ["free", "Free then"], ["period", "In a teacher-only period"]];
+    const names = groups.flatMap(([k]) => ((G || {})[k] || []).map(c => c.name));
+    const who = names.includes(A.who) ? A.who : "";
+    const sel = groups.map(([k, title]) => ((G || {})[k] || []).length ? `<optgroup label="${esc(title)}">${G[k].map(c => opt(c.name, who, `${c.name} · ${c.reason}`)).join("")}</optgroup>` : "").join("");
+    const ticked = awayTicked();
+    const days = awayList().map(d => `<label class="tick"><input type="checkbox" data-aw="day" data-d="${esc(d.date)}" ${ticked.includes(d.date) ? "checked" : ""}> ${esc(d.label)}</label>`).join("");
+    return `${awayNotes((S.rv || {}).away)}<div class="card"><h2>Someone is away</h2><p class="muted small">A stand-in covers only the days ticked. This changes who goes on the main site now, without a new approval.</p>
+      <div class="line"><b>Who is away</b><select data-aw="away" aria-label="Who is away"><option value="">Choose a name</option>${awayPeople().map(n => opt(n, A.away)).join("")}</select></div>
+      <div class="line"><b>Which days</b><div class="chiprow">${days || `<span class="muted small">No programme days from today on.</span>`}</div></div>
+      <div class="line"><b>Who takes it</b><select data-aw="who" aria-label="Who takes it"><option value="">Choose a name</option>${sel}</select></div>
+      <div class="row"><button type="button" data-act="evReplace" ${S.busy ? "disabled" : ""}>Replace now</button></div>${say}${standIns()}</div>`;
+  }
+
   function awayEv() {
+    if (awayProg()) return awayEvProg();
     const ap = onSite() ? (S.sched.approved.going || []) : [];
     if (!ap.length) return "";
     const A = S.aw, G = A.data;
@@ -1345,15 +1404,41 @@
   async function loadEvAway(keep) {
     if (!onSite()) return;
     const tok = ++S.aw.tok;
-    if (!keep) { S.aw.data = null; S.aw.err = ""; S.aw.say = ""; S.aw.away = (S.sched.approved.going || [])[0] || ""; S.aw.who = ""; if (S.tab === "egoes") paint(); }
-    const r = await api("GET", `${S.base}/${S.id}/who`);
+    const prog = awayProg();
+    if (!keep) { S.aw.data = null; S.aw.err = ""; S.aw.say = ""; S.aw.away = prog ? "" : (S.sched.approved.going || [])[0] || ""; S.aw.who = ""; S.aw.days = null; if (S.tab === "egoes") paint(); }
+    if (prog && (!S.aw.away || !awayTicked().length)) { S.aw.data = { freed: [], free: [], period: [] }; S.aw.err = ""; if (S.tab === "egoes") paint(); return; }   /* a programme names who is away and the days first */
+    const r = await api("GET", prog ? `${S.base}/${S.id}/who?away=${encodeURIComponent(S.aw.away)}&dates=${encodeURIComponent(awayTicked().join(","))}` : `${S.base}/${S.id}/who`);
     if (tok !== S.aw.tok || r.status === 401 || r.status === 403) return;
     if (r.ok) { S.aw.data = r.j; S.aw.err = ""; } else { S.aw.data = null; S.aw.err = r.j.error || "Could not list who could take it."; }
     if (S.tab === "egoes") paint();
   }
 
+  /* the person away or a day ticked changes: who could take it is asked again for those days */
+  function awayProgChange(el) {
+    const A = S.aw;
+    if (el.dataset.aw === "away") { A.away = el.value; A.days = null; } else { const t = awayTicked(), d = el.dataset.d; A.days = el.checked ? uniq(t.concat([d])) : t.filter(x => x !== d); }
+    A.who = ""; A.say = "";
+    loadEvAway(true); paint();
+  }
+
+  async function evStandOff(away, date) {
+    const ok = await approvalAction("stand-in-off", { away, date }, "");
+    if (!ok) return;
+    await loadEvAway(false); S.aw.say = `${away} is back on ${fmtDate(date)}.`; if (S.tab === "egoes") paint();
+  }
+
   async function evReplace() {
     const A = S.aw;
+    if (awayProg()) {
+      const dates = awayTicked(), name = A.who;
+      if (!A.away || !name) { S.bad = true; S.msg = "Choose who is away and who takes it."; paintSave(); return; }
+      if (!dates.length) { S.bad = true; S.msg = "Pick at least one day."; paintSave(); return; }
+      const ok = await approvalAction("away", { away: A.away, name, dates }, "");
+      if (!ok) return;
+      const say = `${name} stands in for ${A.away} on ${dates.map(d => fmtDate(d)).join(", ")}. The timetable committee sees it under Done without approval.`;
+      await loadEvAway(false); S.aw.say = say; if (S.tab === "egoes") paint();
+      return;
+    }
     if (!A.away || !A.who) { S.bad = true; S.msg = "Choose who is away and who takes it."; paintSave(); return; }
     const name = A.who, say = `${name} goes in their place on the main site now. The timetable committee sees it under Done without approval.`;
     const ok = await approvalAction("away", { away: A.away, name }, "");
@@ -1436,7 +1521,8 @@
   /* the classes a programme team is filled from: the level picked, or the classes ticked */
   function teamClasses() {
     const t = S.ev.tc;
-    return !t ? [] : t === "*" ? S.ev.tcs.slice() : evClasses(S.sched).filter(([, l]) => l === t).map(([c]) => c);
+    const mine = evClasses(S.sched).map(c => c[0]);   /* a class ticked earlier stays in tcs after the event's Who narrows: only the event's own classes are sent */
+    return !t ? [] : t === "*" ? S.ev.tcs.filter(c => mine.includes(c)) : evClasses(S.sched).filter(([, l]) => l === t).map(([c]) => c);
   }
 
   /* an event's three ways of filling the list, and the two that add the chosen names */
@@ -1473,7 +1559,7 @@
     await flush();
     if (S.dirty) return false;
     S.busy = true; S.msg = ""; S.bad = false; paintSave(); paint();
-    const keys = isEv() && path === "away";   /* an event's away changes who is going: a page-owned key */
+    const keys = isEv() && (path === "away" || path === "stand-in-off");   /* an event's away changes who is going: a page-owned key */
     return onChain(async () => {
       const r = await api("POST", `${S.base}/${S.id}/${path}`, body);
       S.busy = false;
@@ -1583,6 +1669,7 @@
     if (S.id && el.dataset.x) { onVenue(el); return; }
     if (S.id && el.dataset.mk) { onMakeup(el); return; }
     if (S.id && el.dataset.aw === "duty") { const v = el.value, i = v.indexOf("|"); S.aw.duty = v ? { key: v.slice(0, i), room: v.slice(i + 1) } : null; loadAway(false); paint(); return; }
+    if (S.id && el.dataset.aw && isEv() && awayProg() && (el.dataset.aw === "away" || el.dataset.aw === "day")) { awayProgChange(el); return; }
     if (S.id && el.dataset.aw) { S.aw[el.dataset.aw] = el.value; return; }
     if (S.id && el.dataset.sb) { S.sbNote = el.value; return; }
     if (S.id && el.dataset.acc === "cls") { S.accCls = el.value; paint(); return; }
@@ -1698,6 +1785,7 @@
       if (act === "dutyAdd") { edit(() => { s.duties = (s.duties || []).concat([{ duty: "", who: "", time: "" }]); }, true); return; }
       if (act === "dutyDel") { edit(() => { s.duties.splice(Number(a), 1); }, true); return; }
       if (act === "evReplace") { evReplace(); return; }
+      if (act === "standOff") { evStandOff(a, b.dataset.b); return; }
       if (act === "icOpen" || act === "icOff") {
         S.ic = { open: act === "icOpen", who: "", msg: "" };
         paintIc(S.ic.open ? '[data-ic="who"]' : '[data-act="icOpen"]');

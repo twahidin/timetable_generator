@@ -822,4 +822,20 @@ t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's
     assert.strictEqual(prog.newRow([row("a", "08:00", "11:45", "x")]).to, "12:15", "past the hour");
   });
 }
+/* Someone is away, programme: the days to tick, from today on, today ticked first */
+{
+  const awayDays = new Function("fmtDate", `${cut("awayDays")}; return awayDays;`)(new Function(`const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"], WEEK = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]; ${cut("fmtDate")}; return fmtDate;`)());
+  const days = ["2026-10-05", "2026-10-06", "2026-10-07"].map(date => ({ date }));
+  t("awayDays gives the days from today on, today ticked", () => {
+    assert.deepStrictEqual(awayDays(days, "2026-10-06"), [{ date: "2026-10-06", label: "Tue 6 Oct", checked: true }, { date: "2026-10-07", label: "Wed 7 Oct", checked: false }]);
+  });
+  t("awayDays: before the event the first day is ticked, after it nothing is listed, a day off today ticks the next", () => {
+    assert.deepStrictEqual(awayDays(days, "2026-09-01").map(d => d.checked), [true, false, false]);
+    assert.deepStrictEqual(awayDays(days, "2026-11-01"), []);
+    assert.deepStrictEqual(awayDays([days[0], days[2]], "2026-10-06").map(d => [d.date, d.checked]), [["2026-10-07", true]]);
+  });
+  t("awayDays puts the days in date order", () => {
+    assert.deepStrictEqual(awayDays([days[2], days[0]], "2026-10-01").map(d => d.date), ["2026-10-05", "2026-10-07"]);
+  });
+}
 console.log(`${n} exams page tests passed`);
