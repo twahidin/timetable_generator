@@ -6,6 +6,7 @@ import datetime, logging
 
 from exams import days as _days
 from exams import approval as _approval
+from exams import programme as _programme
 from exams import schedules as _schedules
 from relief import absences as _absences
 from relief import lessons as _lessons
@@ -89,11 +90,12 @@ class Links:
         return self._days[iso]
 
     def _read_day(self, iso, d):
-        out = dict(day=school_day(self.cal, self.model["days"], d), stopped={}, runs={}, wins=[])
+        out = dict(day=school_day(self.cal, self.model["days"], d), stopped={}, runs={}, wins=[], holds=[])
         if out["day"] is None:
             return out
         view = _days.merged_view(self.pub, self.cal, self.scheds, iso)
-        out["wins"] = [(s, _days._windows(s, iso, self.model, self.bnds)) for s in self.scheds]
+        out["wins"] = [(s, _days.spans(s, iso, self.model, self.bnds)) for s in self.scheds]
+        out["holds"] = [(s, _days.stop_spans(s, iso, self.model, self.bnds)) for s in self.scheds]
         for r in view["lessons"]:
             L = self.model["lessons"][r["row"]]
             key = key_of(self.model, r["row"], iso, out["day"])
@@ -109,9 +111,9 @@ class Links:
         whose window overlaps the stopped time (two may meet mid-period)"""
         held = []
         for s, w in wins:
-            mine = [c for c in classes if c in w and any(w[c][0] < b and a < w[c][1] for a, b in spans)]
+            mine = [c for c in classes if c in w and any(x < b and a < y for a, b in spans for x, y in w[c])]
             if mine:
-                held.append((min(w[c][0] for c in mine), s["name"], mine))
+                held.append((min(w[c][0][0] for c in mine), s["name"], mine))
         held.sort(key=lambda h: h[0])
         named = [c for c in classes if any(c in h[2] for h in held)]
         return "%s %s on %s" % (", ".join(named), "is" if len(named) == 1 else "are", _names([h[1] for h in held]))
@@ -124,9 +126,9 @@ class Links:
         if lesson.get("key") in d["runs"] or not d["wins"]:
             return d["stopped"].get(lesson.get("key"), "")
         windows = {}
-        for _, w in d["wins"]:
+        for _, w in d["holds"]:
             for c, at in w.items():
-                windows.setdefault(c, []).append(at)
+                windows.setdefault(c, []).extend(at)
         try:
             span = self._span(int(lesson["p"]), int(lesson.get("n") or 1))
             if span is None or not _held(lesson, self.bnds, windows):
@@ -314,8 +316,8 @@ def relief_busies(model, records, scheds=()) -> list:
             windows[iso] = {}
             for s in scheds:
                 try:
-                    for c, w in _days._windows(s, iso, model, bnds).items():
-                        windows[iso].setdefault(c, []).append(w)
+                    for c, w in _days.stop_spans(s, iso, model, bnds).items():
+                        windows[iso].setdefault(c, []).extend(w)
                 except (KeyError, ValueError, TypeError, AttributeError):
                     continue
         return _held(x, bnds, windows[iso])
@@ -353,8 +355,9 @@ def away_on(sched, model, records, today) -> list:
             for n in b["names"]:
                 if (n, b["date"]) not in seen and any(a < b["end"] and b["start"] < z for a, z in away.get((n, b["date"]), ())):
                     seen.add((n, b["date"]))
-                    out.append(dict(name=n, date=b["date"], text="Away (from relief): %s on %s, going with the event. Replace them "
-                                                                 "under Someone is away." % (n, _days.nice(b["date"]))))
+                    text = ("Away (from relief): %s on %s, in the programme. Choose a stand-in under Someone is away." if _programme.is_programme(ap)
+                            else "Away (from relief): %s on %s, going with the event. Replace them under Someone is away.")
+                    out.append(dict(name=n, date=b["date"], text=text % (n, _days.nice(b["date"]))))
     else:
         for d in (ap.get("made") or {}).get("duties") or []:
             if d["date"] < iso_today:

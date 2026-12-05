@@ -671,10 +671,13 @@ function eventHTML(s) {
   const staff = s.in_charge ? `<p class="evl">Teacher in charge: ${esc(s.in_charge)}</p>${(s.going || []).length ? `<p class="evl">Going: ${esc(s.going.join(", "))}</p>` : ""}${(s.duties || []).length ? tbl(["Duty", "Who", "Time"], s.duties.map(d => [d.duty, d.who, hmAll(d.time)])) : ""}` : "";
   return `<h2>${esc(s.name)}<small>${esc(KINDS.event)} · ${esc(span2(s.start, s.end))}</small></h2>${line ? `<p class="evl">${esc(line)}</p>` : ""}${dy}${staff}`;
 }
-/* a teacher's own duties (staff mode; /api/exams/my-duties holds only the caller's): date, time, room, paper, role; nothing when there are none */
+/* an event duty's role: what they do and, on a programme row, who else leads it (the row's leaders less this teacher) */
+function withOthers(d) { const others = (d.leaders || []).filter(n => n !== APP.me); return [d.duty || "At event", others.length ? `with ${others.join(", ")}` : ""].filter(Boolean).join(" · "); }
+/* a teacher's own duties (staff mode; /api/exams/my-duties holds only the caller's): date, time, room, paper, role; nothing when there are none. A programme row's
+   place is its own, even when it has none (only a one-block event's day, which has no room of its own, takes the event's where) */
 function dutiesHTML() {
   const rows = [];
-  for (const s of (S.duties && S.duties.schedules) || []) for (const d of s.duties || []) rows.push([d.date, d.start, d.end, s.kind === "event" ? s.where || "" : d.room, s.kind === "event" ? s.name : d.label, s.kind === "event" ? d.duty || "At event" : d.role]);
+  for (const s of (S.duties && S.duties.schedules) || []) for (const d of s.duties || []) rows.push([d.date, d.start, d.end, s.kind === "event" ? ("room" in d ? d.room : s.where || "") : d.room, s.kind === "event" ? s.name : d.label, s.kind === "event" ? withOthers(d) : d.role]);
   rows.sort((a, b) => (a[0] + a[1]).localeCompare(b[0] + b[1]));
   return rows.length ? `<div class="myduties"><h2>Your duties</h2>${tbl(["Date", "Time", "Room", "Paper", "Role"], rows.map(r => [niceDate(r[0]), `${hm(r[1])}–${hm(r[2])}`, r[3], r[4], r[5]]))}</div>` : "";
 }
@@ -729,7 +732,7 @@ function myExams() {
   const ss = S.me.schedules.filter(s => (s.papers || []).length || (s.days || []).length);
   if (!ss.length) return;   /* no papers and no event days: nothing shows */
   const row = p => `<tr><td>${esc(niceDate(p.date))}${p.report ? ` · report ${esc(hmAll(p.report))}` : ""}</td><td>${esc(p.label)}</td><td>${esc(hm(p.start))}–${esc(hm(p.end))}</td><td>${esc(p.room || "")}</td><td>${p.seat ? `Seat ${esc(p.seat)}` : ""}</td><td>${esc(hmAll(p.note || ""))}</td></tr>`;
-  const evRow = s => d => `<tr><td>${esc(niceDate(d.date))}</td><td>${esc([s.name, s.where, `${hm(d.start)}–${hm(d.end)}`].filter(Boolean).join(" · "))}</td><td>${esc(hmAll(d.note || ""))}</td></tr>`;   /* an event's day: its name, where and times */
+  const evRow = s => d => `<tr><td>${esc(niceDate(d.date))}</td><td>${esc([s.name, d.label, "where" in d ? d.where : s.where, `${hm(d.start)}–${hm(d.end)}`].filter(Boolean).join(" · "))}</td><td>${esc(hmAll(d.note || ""))}</td></tr>`;   /* an event's day: its name, activity, where and times (a programme row's own place, even none; a one-block day the event's where) */
   $("#view").insertAdjacentHTML("afterbegin", `<div class="card myexams" id="myexams"><h2>My exam timetable</h2>${ss.map(s => `<h3>${esc(s.name)}</h3><div class="tablebox"><table class="lt"><tbody>${(s.papers || []).map(row).join("")}${(s.days || []).map(evRow(s)).join("")}</tbody></table></div>`).join("")}</div>`);
 }
 

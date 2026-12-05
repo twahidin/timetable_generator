@@ -156,7 +156,7 @@ def whole_day_stops_every_sec3_lesson():
     for i in (0, 1, 3, 4): assert r[i]["stopped"] and not r[i]["running"], i
     for i in (2, 5, 6, 7): assert r[i]["running"] and not r[i]["stopped"], i
     assert v["day"] == "Odd Mon" and set(v["window"]) == {"3A", "3B"}
-    assert v["window"]["3A"] == (460, 460 + 26 * 20)
+    assert v["window"]["3A"] == [(460, 460 + 26 * 20)]
 
 @t
 def part_day_edge_shortens_a_lesson():

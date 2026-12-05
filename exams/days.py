@@ -84,6 +84,9 @@ def _entry(sched, date):
 
 
 def _window(sched, date, bnds):
+    from exams import programme
+    if programme.is_programme(sched):
+        return programme.hours(sched, date) or (bnds[0][0], bnds[-1][1])
     e = _entry(sched, date)
     if e.get("whole", True) or not (e.get("from") and e.get("to")):
         return bnds[0][0], bnds[-1][1]
@@ -104,7 +107,11 @@ def levels_of(sched, model):
 
 def _levels(sched, date, model):
     """the levels sitting on a date: the day's own list when it has one (an exam of chosen classes cannot name a day's
-    levels on the page, so an empty list there means its classes' levels), else the schedule's levels"""
+    levels on the page, so an empty list there means its classes' levels), else the schedule's levels; a programme: the levels of the classes in that date's rows"""
+    from exams import programme
+    if programme.is_programme(sched):
+        got = {c["level"] for n in programme.class_spans(sched, date, model) for c in model["classes"] if c["name"] == n}
+        return [lv for lv in model.get("levels") or [] if lv in got]
     e = _entry(sched, date)
     if e.get("levels") is not None and (e["levels"] or sched.get("levels")):
         return list(e["levels"])
@@ -165,8 +172,12 @@ def _rows(model, bnds, day, windows):
     return lessons
 
 
-def _windows(sched, date, model, bnds):
-    """{class: (start, end)} of the classes sitting on a date of one schedule"""
+def spans(sched, date, model, bnds):
+    """{class: [(start, end), ...]} of the classes sitting on a date of one schedule: each class's exact spans, sorted,
+    touching spans merged; a one-block schedule gives a list of one"""
+    from exams import programme
+    if programme.is_programme(sched):
+        return programme.class_spans(sched, date, model)
     out = {}
     if sched["start"] <= date <= sched["end"]:
         levels = _levels(sched, date, model)
@@ -174,8 +185,17 @@ def _windows(sched, date, model, bnds):
         win = _window(sched, date, bnds)
         for c in model["classes"]:
             if c["level"] in levels and (not chosen or c["name"] in chosen):
-                out[c["name"]] = win
+                out[c["name"]] = _merge(sorted([win]))
     return out
+
+
+# differs from `spans` for a programme: its rows are widened to the period edges (a one-block schedule: equal to spans)
+def stop_spans(sched, date, model, bnds):
+    """the same shape as spans: where lessons are stopped"""
+    from exams import programme
+    if programme.is_programme(sched):
+        return programme.stop_spans(sched, date, model, bnds)
+    return spans(sched, date, model, bnds)
 
 
 def merged_view(pub, cal, scheds, date):
@@ -185,8 +205,8 @@ def merged_view(pub, cal, scheds, date):
     day = school_day(cal, model["days"], _date(date))
     windows = {}
     for s in scheds:
-        for c, w in _windows(s, date, model, bnds).items():
-            windows.setdefault(c, []).append(w)
+        for c, w in stop_spans(s, date, model, bnds).items():
+            windows.setdefault(c, []).extend(w)
     return dict(date=date, day=day, lessons=_rows(model, bnds, day, windows))
 
 
@@ -195,8 +215,8 @@ def day_view(pub, cal, sched, date):
     bnds = bounds(model)
     NP = len(bnds)
     day = school_day(cal, model["days"], _date(date))
-    window = _windows(sched, date, model, bnds)
-    lessons = _rows(model, bnds, day, {c: [w] for c, w in window.items()})
+    window = spans(sched, date, model, bnds)
+    lessons = _rows(model, bnds, day, stop_spans(sched, date, model, bnds))
     blocked, periods = {}, {}
     setup = model.get("setup") or {}
     if day is not None:
@@ -208,9 +228,9 @@ def day_view(pub, cal, sched, date):
             a, b = r.get("from"), r.get("to")
             a = int(a) if a not in (None, "") else 0
             b = int(b) if b not in (None, "") else NP - 1
-            spans = [bnds[p] for p in range(max(a, 0), min(b, NP - 1) + 1)]
-            if spans:
-                blocked.setdefault(r["target"], []).extend(spans)
+            held = [bnds[p] for p in range(max(a, 0), min(b, NP - 1) + 1)]
+            if held:
+                blocked.setdefault(r["target"], []).extend(held)
         blocked = {t: _merge(sorted(s)) for t, s in blocked.items()}
         for it in _staff_items(setup):   # teacher-only periods never block: carried beside blocked, as a mark
             if rule_on_day(day, it):

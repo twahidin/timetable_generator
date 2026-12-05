@@ -310,6 +310,33 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     const F = boot({ "/api/published/exams": LIST }, APP);
     await F.tick(); assert(!F.fetched.includes("/api/exams/my-duties"), "only staff mode asks");
   });
+  await t("a programme on the own pages: a row with no place shows none (never the listing's sentence); a leader's duty says who else leads it", async () => {
+    const STAFF = Object.assign({}, APP, { mode: "staff", tabs: ["classes", "teachers", "exams"], me: "Ms Grace Yeo" });
+    const cut = d => { d.teachers = d.teachers.map(r => [r[0], r[1], "", ""]); d.rooms = []; d.students = []; };
+    const PW = "Programme: 3 activities over 1 day";
+    const DU = { schedules: [
+      { id: "p1", name: "Sec 3 Orientation", kind: "event", where: PW, in_charge: "Ms Aisha Rahman", minutes: 100, duties: [
+        { date: "2026-10-05", start: "07:30", end: "08:00", duty: "Opening assembly", room: "Hall", for: "everyone", leaders: ["Ms Grace Yeo", "Mr Ben Ong", "Mr Daniel <b>"] },
+        { date: "2026-10-05", start: "09:50", end: "10:00", duty: "Recess", room: "", for: "Sec 3", leaders: [] },
+        { date: "2026-10-05", start: "10:00", end: "11:00", duty: "Library visit", room: "LT1", for: "3B", leaders: ["Ms Grace Yeo"] }] },
+      { id: "ev1", name: TRIP, kind: "event", where: "Off site (museum)", minutes: 180, duties: [{ date: "2026-10-06", start: "07:40", end: "10:40", duty: "Bus marshal" }] }], lessons: [] };
+    const P = boot({ "/api/published/exams": [200, { schedules: [], banner: null }], "/api/exams/my-duties": [200, DU] }, STAFF, cut);
+    await P.tick(); P.run("show('exams', null)");
+    const v = P.view();
+    assert(v.includes("<td>7.30–8.00</td><td>Hall</td><td>Sec 3 Orientation</td><td>Opening assembly · with Mr Ben Ong, Mr Daniel &lt;b&gt;</td>"), v);
+    assert(v.includes("<td>9.50–10.00</td><td></td><td>Sec 3 Orientation</td><td>Recess</td>") && !v.includes(PW), "no place, and never the listing's sentence: " + v);
+    assert(v.includes("<td>10.00–11.00</td><td>LT1</td><td>Sec 3 Orientation</td><td>Library visit</td>"), "led alone: no one else named");
+    assert(v.includes("<td>7.40–10.40</td><td>Off site (museum)</td><td>Sec 3 Learning Journey</td><td>Bus marshal</td>"), "a one-block event's day keeps the event's where");
+    const ME = { mode: "personal", exams: true, pdf: true, logout: "/logout", files: [] };
+    const prog = { id: "p1", name: "Sec 3 Orientation", kind: "event", where: PW, papers: [], days: [
+      { date: "2026-10-05", start: "07:30", end: "08:00", label: "Opening assembly", where: "Hall", note: "" },
+      { date: "2026-10-05", start: "09:50", end: "10:00", label: "Recess", where: "", note: "then lessons as usual" }] };
+    const R = boot({ "/api/me/exams": [200, { schedules: [prog] }] }, ME);
+    await R.tick();
+    const m = R.view();
+    assert(m.includes("<tr><td>Mon 5 Oct</td><td>Sec 3 Orientation · Opening assembly · Hall · 7.30–8.00</td><td></td></tr>"), m);
+    assert(m.includes("<tr><td>Mon 5 Oct</td><td>Sec 3 Orientation · Recess · 9.50–10.00</td><td>then lessons as usual</td></tr>") && !m.includes(PW), m);
+  });
   await t("a teacher-only period: a box on the teacher's own timetable, its line in the legend, nothing in the counts, none on a class, and the teacher busy in Who's free", async () => {
     const ROW = ["Mr Ben Ong", 1, 22, 4, "Zone computing class", "West Zone centre", "3.00", "5.30", false, true, 900, 1050];   /* Odd Tue, periods 22 to 25, runs on to 5.30 */
     const LINE = "Zone computing class · Tue · 3.00 to 5.30 · West Zone centre";

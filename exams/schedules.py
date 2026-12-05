@@ -7,6 +7,7 @@ from accounts import people as _accounts
 from exams import approval as _approval
 from exams import days as _days
 from exams import papers as _papers
+from exams import programme as _programme
 
 DIR = os.path.join(store.DATA, "exams", "schedules")
 _LOCK = threading.RLock()   # one process (gunicorn: one worker, threads): held by a route from loading a schedule to saving it
@@ -92,15 +93,20 @@ def new(kind, name, levels, start, end, by, pub=None) -> dict:
                 status="draft", log=[], approved=None, note="", created_at=_now(), created_by=by, saved_at=None, saved_by=None)
 
 
-def new_event(name, levels, classes, start, end, by, in_charge) -> dict:
+def new_event(name, levels, classes, start, end, by, in_charge, runs="block", programme=None, stand_ins=None) -> dict:
     """a new event: a schedule of kind "event" (no papers, seats or duties of its own); reads no file"""
     return dict(id=secrets.token_hex(4), kind=EVENT, name=name, levels=list(levels), classes=list(classes), start=start, end=end,
-                days={}, in_charge=in_charge, where="", venues=[], going=[], going_by="people", duties=[], made=None,
+                days={}, in_charge=in_charge, where="", venues=[], going=[], going_by="people", duties=[], runs=runs, programme=dict(programme or {}), stand_ins=dict(stand_ins or {}), made=None,
                 status="draft", log=[], approved=None, note="", created_at=_now(), created_by=by, saved_at=None, saved_by=None)
 
 
-def place(s) -> str:
-    """where an event is: the words typed, else its venues, else nothing"""
+def place(s, cal=None, model=None) -> str:
+    """where an event is: the words typed, else its venues, else nothing; a programme says how many activities over how many days
+    (with cal and model, the school days only)"""
+    if _programme.is_programme(s):
+        days = _programme.dates_with_rows(s, cal, model)
+        n = sum(len(_programme.rows_on(s, d)) for d in days)
+        return "Programme: %s over %s" % ("1 activity" if n == 1 else "%d activities" % n, "1 day" if len(days) == 1 else "%d days" % len(days))
     return str(s.get("where") or "").strip() or ", ".join(s.get("venues") or [])
 
 
@@ -158,8 +164,11 @@ def _check_event(s, pub):
 
 def _check_event_body(s, pub):
     model = ((pub or {}).get("model") or {})
+    for k, d in (("runs", "block"), ("programme", {}), ("stand_ins", {})):   # an old event, or a page save copying None: a block
+        if s.get(k) is None: s[k] = d
     for k, typ in (("name", str), ("levels", list), ("classes", list), ("days", dict), ("start", str), ("end", str),
-                   ("in_charge", str), ("where", str), ("venues", list), ("going", list), ("duties", list)):
+                   ("in_charge", str), ("where", str), ("venues", list), ("going", list), ("duties", list),
+                   ("runs", str), ("programme", dict), ("stand_ins", dict)):
         if not isinstance(s.get(k), typ): raise ValueError(WRONG)
     if not s["name"].strip(): raise ValueError("Give the event a name.")
     if s.get("going_by") not in GOING_BY: raise ValueError(WRONG)
@@ -180,6 +189,7 @@ def _check_event_body(s, pub):
     for n in s["going"]:
         if n not in known: raise ValueError(f"{n} is not on the published timetable or the staff list.")
     s["going"] = list(dict.fromkeys(s["going"]))
+    _programme.check(s, model, known)
     # an event holds no exam items: whatever came with it is emptied, so a forged copy puts none on the main site
     s.update(made=None, papers=[], access=[], times={}, seating={}, supervision="", scripts="", pins=dict(rooms={}, duties={}), use_anyway=[])
 
@@ -275,10 +285,11 @@ def all_saved() -> list:
     return _all()
 
 
-def listing(today, published_at=None, kinds=None, in_charge=None) -> list:
+def listing(today, published_at=None, kinds=None, in_charge=None, cal=None, model=None) -> list:
     """one row per schedule, newest first; today (the caller's: app._exams_today) gives the label's 'Ended', published_at
     the 'retimed' flag; kinds keeps only those kinds, in_charge only the events whose teacher in charge that is. An event
-    row adds in_charge, where, classes and n_going, and is never 'retimed' (it has no times of its own)"""
+    row adds in_charge, where (a programme's days counted on the school days of cal when given), classes and n_going, and is
+    'retimed' only when it is a programme (a one-block event has no times of its own)"""
     rows = []
     for s in _all():
         if kinds is not None and s.get("kind") not in kinds:
@@ -289,12 +300,12 @@ def listing(today, published_at=None, kinds=None, in_charge=None) -> list:
         ap = s.get("approved")
         read = ap if st in ("approved", "changes") and ap else s
         event = s.get("kind") == EVENT
-        more = dict(in_charge=s.get("in_charge"), where=place(s), classes=list(s.get("classes") or []), n_going=len(s.get("going") or [])) if event else {}
+        more = dict(in_charge=s.get("in_charge"), where=place(s, cal, model), classes=list(s.get("classes") or []), n_going=len(s.get("going") or [])) if event else {}
         rows.append(dict(more, id=s["id"], kind=s.get("kind"), name=s.get("name"), levels=s.get("levels"), start=s.get("start"), end=s.get("end"),
                          papers=len(s.get("papers") or []), status=s.get("status"), saved_at=s.get("saved_at"), label=_approval.label(s, today),
                          note=s.get("note") or "", sent_by=s.get("sent_by"), sent_at=s.get("sent_at"), approved_at=s.get("approved_at"),
                          on_site=[ap["start"], ap["end"]] if ap else None,
-                         retimed=not event and st in ("waiting", "approved", "changes") and _approval.retimed(read, published_at), _c=s.get("created_at") or ""))
+                         retimed=(not event or _programme.is_programme(read)) and st in ("waiting", "approved", "changes") and _approval.retimed(read, published_at), _c=s.get("created_at") or ""))
     rows.sort(key=lambda r: r["saved_at"] or r["_c"], reverse=True)
     for r in rows: r.pop("_c")
     return rows
@@ -341,15 +352,19 @@ def event_busy(copy, model) -> list:
     bnds = _days.bounds(model) if model else []
     if not bnds:
         return []
+    from exams import programme
+    if programme.is_programme(copy):   # no calendar here: rows on a date that is no longer a school day stay busy (see programme.busies)
+        return programme.busies(copy, model)
     out = []
     d, last = _days._date(copy["start"]), _days._date(copy["end"])
     while d <= last:
         iso = d.isoformat()
-        win = _days._windows(copy, iso, model, bnds)
+        win = _days.spans(copy, iso, model, bnds)
         d += datetime.timedelta(days=1)
         if not win:
             continue
-        a, b = next(iter(win.values()))
+        # one-block events: every class shares one window; programme events get their own busies (Task 4: programme.busies)
+        a, b = min(sp[0][0] for sp in win.values()), max(sp[-1][1] for sp in win.values())
         base = dict(id=copy["id"], name=copy.get("name"), status=copy["status"], date=iso, start=a, end=b, kind=EVENT)
         if copy.get("going"):
             out.append(dict(base, room="", names=list(copy["going"]), classes=list(win)))
@@ -401,6 +416,9 @@ def shared_line(model, s, tag, date, start, end, classes) -> str:
     """"{other} ({status}) has {classes} on {date} too.": the classes of s, among the other's classes, whose window on that
     date overlaps start..end; "" when none. The one sentence behind the exam review and the event clashes."""
     bnds = _days.bounds(model)
-    win = _days._windows(s, date, model, bnds)
-    both = [c for c in win if c in classes and win[c][0] < end and win[c][1] > start]
+    win = _days.spans(s, date, model, bnds)
+    if isinstance(classes, dict):   # the other's spans per class: compared exactly with ours, start and end unused
+        both = [c for c in win if c in classes and any(a < z2 and z > a2 for a, z in win[c] for a2, z2 in classes[c])]
+    else:
+        both = [c for c in win if c in classes and any(a < end and z > start for a, z in win[c])]
     return "%s has %s on %s too." % (tag, ", ".join(both), _days.nice(date)) if both else ""

@@ -10,6 +10,8 @@ from exams import approval as _approval
 from exams import days as _days
 from exams import papers as _papers
 from exams import printouts as _printouts
+from exams import programme as _programme
+from exams import schedules as _schedules
 from exams import seating as _seating
 
 PRINTS = ("seating", "roster-day", "roster-teacher", "timetable")
@@ -21,12 +23,24 @@ def _event(s):
     return s.get("kind") == "event"
 
 
-def _place(s):
-    return str(s.get("where") or "").strip() or ", ".join(s.get("venues") or [])
+_place = _schedules.place   # where an event is (a programme: how many activities over how many days)
+
+
+_row_place = _programme.row_place
+
+
+def _prog_rows(s, date):
+    """the rows of a programme event on a date (none outside the event's dates), in the order every sentence uses"""
+    return _programme.rows_in_order(s, date) if s["start"] <= date <= s["end"] else []
+
+
+def _first_last(win):
+    """(first start, last end) over every class's spans of a day: the one stretch an event holds"""
+    return min(sp[0][0] for sp in win.values()), max(sp[-1][1] for sp in win.values())
 
 
 def _ev_dates(pub, cal, s):
-    """[(date, {class: (start, end)})] of an event: the school dates (every date when cal is None) with classes on"""
+    """[(date, {class: [(start, end), ...]})] of an event: the school dates (every date when cal is None) with classes on"""
     model = pub["model"]
     bnds = _days.bounds(model)
     out = []
@@ -34,7 +48,7 @@ def _ev_dates(pub, cal, s):
     while d <= last:
         iso = d.isoformat()
         if cal is None or _days.school_day(cal, model["days"], d) is not None:
-            win = _days._windows(s, iso, model, bnds)
+            win = _days.spans(s, iso, model, bnds)
             if win:
                 out.append((iso, win))
         d += _datetime.timedelta(days=1)
@@ -104,10 +118,17 @@ def _class_items(pub, s, date, bnds):
     out = {}
     if _event(s):
         bnds = _days.bounds(model)
-        a, b = None, None
-        for c, (a, b) in _days._windows(s, date, model, bnds).items():
-            out.setdefault(c, []).append(dict(start=_hm(a), end=_hm(b), label=s["name"], room=_place(s), seat_note="", exam=s["name"], kind="event",
-                                              **_span(a, b, bnds)))
+        if _programme.is_programme(s):
+            for r in _prog_rows(s, date):
+                a, b = _days.minutes(r["from"]), _days.minutes(r["to"])
+                for c in _programme.row_classes(r, s, model):
+                    out.setdefault(c, []).append(dict(start=r["from"], end=r["to"], label=r["what"], room=_row_place(r, s, model, c), seat_note="",
+                                                      exam=s["name"], kind="event", **_span(a, b, bnds)))
+            return out
+        for c, sp in _days.spans(s, date, model, bnds).items():
+            for a, b in sp:
+                out.setdefault(c, []).append(dict(start=_hm(a), end=_hm(b), label=s["name"], room=_place(s), seat_note="", exam=s["name"], kind="event",
+                                                  **_span(a, b, bnds)))
         return out
     for sit in _seating.sittings(s):
         if sit["date"] != date:
@@ -168,11 +189,31 @@ def day(pub, cal, scheds, date, full, only=None) -> dict:
             classes.setdefault(c, []).extend(items)
         if not full and only is None:
             continue
+        if _event(s) and _programme.is_programme(s):
+            rows = _prog_rows(s, date)
+            if rows:
+                h = _programme.hours(s, date)
+                team = _programme.team_on(s, date)
+                for n in team:
+                    if not full and n != only: continue
+                    teachers.setdefault(n, []).append(dict(start=_hm(h[0]), end=_hm(h[1]), label=s["name"], room="Programme", role=EVENT_ROLE,
+                                                           duty=_duty_text(s, n), exam=s["name"], kind="event", **_span(h[0], h[1], bnds)))
+                for r in rows:
+                    a, b = _days.minutes(r["from"]), _days.minutes(r["to"])
+                    span = dict(start=r["from"], end=r["to"], label="%s, %s" % (s["name"], r["what"]))
+                    for n in _programme.leaders_on(r, s, date, model):
+                        if n in team or (not full and n != only): continue
+                        teachers.setdefault(n, []).append(dict(span, room=_row_place(r, s, model), role=EVENT_ROLE, duty="", exam=s["name"], kind="event",
+                                                               **_span(a, b, bnds)))
+                    for v in _programme.row_rooms(r, s, model) if full else []:
+                        rooms.setdefault(v, []).append(dict(span, exam=s["name"], kind="event", **_span(a, b, bnds)))
+            continue
         if _event(s):
-            win = next(iter(_days._windows(s, date, model, bnds).values()), None)
-            if win:
-                span = dict(start=_hm(win[0]), end=_hm(win[1]), label=s["name"])
-                pn = _span(win[0], win[1], bnds)
+            day_win = _days.spans(s, date, model, bnds)
+            if day_win:
+                a, b = _first_last(day_win)
+                span = dict(start=_hm(a), end=_hm(b), label=s["name"])
+                pn = _span(a, b, bnds)
                 for n in s.get("going") or []:
                     if not full and n != only: continue
                     teachers.setdefault(n, []).append(dict(span, room=_place(s), role=EVENT_ROLE, duty=_duty_text(s, n), exam=s["name"], kind="event", **pn))
@@ -210,7 +251,7 @@ def _event_row(pub, cal, s, full):
     seen = {c for _, win in dates for c in win}
     bnds = _days.bounds(model)
     row = dict(id=s["id"], name=s["name"], kind="event", start=s["start"], end=s["end"], classes=[c["name"] for c in model.get("classes") or [] if c["name"] in seen],
-               where=_place(s), days=[dict(date=iso, start=_hm(min(w[0] for w in win.values())), end=_hm(max(w[1] for w in win.values()))) for iso, win in dates])
+               where=_place(s, cal, model), days=[dict(date=iso, start=_hm(_first_last(win)[0]), end=_hm(_first_last(win)[1])) for iso, win in dates])
     if full:
         row.update(in_charge=s.get("in_charge"), going=list(s.get("going") or []), duties=[dict(duty=d.get("duty"), who=d.get("who"), time=d.get("time")) for d in s.get("duties") or []])
     return row
@@ -248,9 +289,23 @@ def my_duties(pub, cal, scheds, name, today) -> dict:
         while d0 <= d1:
             dates.add(d0.isoformat())
             d0 += _datetime.timedelta(days=1)
+        if _event(s) and _programme.is_programme(s):   # the school days' rows: the team's all, a leader's own, each with who leads it
+            model = pub["model"]
+            rows = []
+            for iso in _programme.dates_with_rows(s, cal, model):
+                team = name in _programme.team_on(s, iso)
+                for r in _prog_rows(s, iso):
+                    leaders = _programme.leaders_on(r, s, iso, model)
+                    if team or name in leaders:
+                        rows.append(dict(date=iso, start=r["from"], end=r["to"], duty=r["what"], room=_row_place(r, s, model),
+                                         leaders=leaders, **{"for": _programme.for_text(r)}))
+            if rows:
+                out.append(dict(id=s["id"], name=s["name"], kind="event", where=_place(s, cal, model), in_charge=s.get("in_charge"),
+                                minutes=sum(_days.minutes(d["end"]) - _days.minutes(d["start"]) for d in rows), duties=rows))
+            continue
         if _event(s):
             if name in (s.get("going") or []):
-                spans = [(iso, min(w[0] for w in win.values()), max(w[1] for w in win.values())) for iso, win in _ev_dates(pub, cal, s)]
+                spans = [(iso,) + _first_last(win) for iso, win in _ev_dates(pub, cal, s)]
                 out.append(dict(id=s["id"], name=s["name"], kind="event", where=_place(s), in_charge=s.get("in_charge"),
                                 minutes=sum(b - a for _, a, b in spans),
                                 duties=[dict(date=iso, start=_hm(a), end=_hm(b), duty=_duty_text(s, name)) for iso, a, b in spans]))
@@ -276,15 +331,37 @@ def my_duties(pub, cal, scheds, name, today) -> dict:
     return dict(schedules=out, lessons=lessons)
 
 
+def _programme_days(s, model, bnds, cls, cal=None):
+    """a class's rows of a programme on the school days of cal (every date when None), one item each; the note says lessons run
+    again when a whole period lies between a row's end and the class's next row (or the last period's end) and the class is not
+    held in it"""
+    out = []
+    for iso in _programme.dates_with_rows(s, cal, model):
+        mine = [r for r in _prog_rows(s, iso) if cls in _programme.row_classes(r, s, model)]
+        held = _programme.stop_spans(s, iso, model, bnds).get(cls, [])
+        for i, r in enumerate(mine):
+            end = _days.minutes(r["to"])
+            nxt = _days.minutes(mine[i + 1]["from"]) if i + 1 < len(mine) else (bnds[-1][1] if bnds else end)
+            free = any(end <= p and q <= nxt and not any(a < q and p < b for a, b in held) for p, q in bnds)
+            out.append(dict(date=iso, start=r["from"], end=r["to"], label=r["what"], where=_row_place(r, s, model, cls),
+                            note="then lessons as usual" if free else ""))
+    return out
+
+
 def my_exams(pub, cal, scheds, sid, today) -> dict:
     model = pub["model"]
     bnds = _days.bounds(model)
     out = []
     cls = next((x.get("cls") for x in model.get("students") or [] if x["id"] == sid), None)
     for s in _active(scheds, today):
+        if _event(s) and _programme.is_programme(s):
+            days = _programme_days(s, model, bnds, cls, cal)
+            if days:
+                out.append(dict(id=s["id"], name=s["name"], kind="event", where=_place(s, cal, model), papers=[], days=days))
+            continue
         if _event(s):
-            days = [dict(date=iso, start=_hm(win[cls][0]), end=_hm(win[cls][1]),
-                         note="then lessons from %s" % _hm(win[cls][1]) if bnds and win[cls][1] < bnds[-1][1] else "")
+            days = [dict(date=iso, start=_hm(win[cls][0][0]), end=_hm(win[cls][-1][1]),
+                         note="then lessons from %s" % _hm(win[cls][-1][1]) if bnds and win[cls][-1][1] < bnds[-1][1] else "")
                     for iso, win in _ev_dates(pub, cal, s) if cls in win]
             if days:
                 out.append(dict(id=s["id"], name=s["name"], kind="event", where=_place(s), papers=[], days=days))

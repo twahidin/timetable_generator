@@ -5,10 +5,13 @@ import json
 
 from exams import days as _days
 from exams import papers as _papers
+from exams import programme as _prog
 
 SNAP = ("name", "kind", "levels", "classes", "start", "end", "days", "times", "papers", "access", "seating", "supervision",
         "scripts", "made", "pins", "use_anyway")
 EVENT_KEYS = ("in_charge", "where", "venues", "going", "going_by", "duties")
+PROGRAMME_KEYS = ("runs", "programme", "stand_ins", "published_at")   # only in the copy of an event that runs as a programme
+REPUBLISHED = "The timetable was published again since this was approved. Check the Programme and Lessons tabs."
 WHO = dict(event="the teacher in charge")
 STALE = "The exam changed since Make: press Make again."
 NOT_ON_SITE = "This schedule is not on the main site."
@@ -20,7 +23,8 @@ LABELS = dict(draft="Draft", waiting="Waiting for the timetable committee", appr
 def public(sched) -> dict:
     """what the main site may show: deep copies of SNAP, the made part cut to seats, unseated, duties and published_at"""
     event = sched.get("kind") == "event"
-    out = {k: copy.deepcopy(sched.get(k)) for k in SNAP + (EVENT_KEYS if event else ())}
+    keys = SNAP + (EVENT_KEYS if event else ()) + (PROGRAMME_KEYS if event and _prog.is_programme(sched) else ())
+    out = {k: copy.deepcopy(sched.get(k)) for k in keys}
     if out["scripts"] is None:
         out["scripts"] = ""
     m = sched.get("made")
@@ -44,7 +48,10 @@ def last_date(s) -> str:
 
 
 def retimed(copy_, published_at) -> bool:
-    """the copy was made for another publish of the timetable than the one on the main site now"""
+    """the copy was made for another publish of the timetable than the one on the main site now (a programme event keeps the
+    publish it was last sent for in its own published_at)"""
+    if _prog.is_programme(copy_):
+        return copy_.get("published_at") != published_at
     return (copy_.get("made") or {}).get("published_at") != published_at
 
 
@@ -187,10 +194,11 @@ def _by_class(seats, cls) -> dict:
 
 def _event_changes(old, new, add) -> None:
     pl = lambda v: ", ".join(v) if v else "none"
-    if (old.get("where") or "") != (new.get("where") or ""):
-        add("where", "Where: %s → %s." % (old.get("where") or "not set", new.get("where") or "not set"))
-    if list(old.get("venues") or []) != list(new.get("venues") or []):
-        add("venues", "Venues taken: %s → %s." % (pl(old.get("venues")), pl(new.get("venues"))))
+    if not _prog.is_programme(new):   # a programme's where, venues and days are unused
+        if (old.get("where") or "") != (new.get("where") or ""):
+            add("where", "Where: %s → %s." % (old.get("where") or "not set", new.get("where") or "not set"))
+        if list(old.get("venues") or []) != list(new.get("venues") or []):
+            add("venues", "Venues taken: %s → %s." % (pl(old.get("venues")), pl(new.get("venues"))))
     a, b = list(old.get("going") or []), list(new.get("going") or [])
     for n in b:
         if n not in a:
@@ -219,7 +227,14 @@ def changes(sched, model) -> list:
     lc = lambda s: ", ".join(list(s.get("levels") or []) + list(s.get("classes") or [])) or "none"
     if lc(old) != lc(new):
         add("levels", "Levels and classes: %s → %s." % (lc(old), lc(new)))
-    for d in sorted(set(old["days"] or {}) | set(new["days"] or {})):
+    if _prog.is_programme(new) or _prog.is_programme(old):
+        if _prog.is_programme(new) != _prog.is_programme(old):
+            add("runs", "How it runs: one block each day → a programme of activities." if _prog.is_programme(new)
+                else "How it runs: a programme of activities → one block each day.")
+        if _prog.is_programme(new):
+            for line in _prog.change_lines(old, new, model):
+                add("programme", line)
+    for d in sorted(set(old["days"] or {}) | set(new["days"] or {})) if not _prog.is_programme(new) else ():
         a, b = _entry((old["days"] or {}).get(d), new["kind"]), _entry((new["days"] or {}).get(d), new["kind"])
         if a != b:
             add("day", "%s: %s → %s." % (_days.nice(d), a, b))
@@ -250,6 +265,8 @@ def changes(sched, model) -> list:
     for i, q in po.items():
         if i not in pn:
             add("paper", "Removed %s." % _papers.label(q))
+    if _prog.is_programme(new) and _prog.is_programme(old) and new.get("published_at") and new["published_at"] != old.get("published_at"):   # a copy approved as one block was never checked for a publish
+        add("timetable", "Checked again for the timetable published on %s." % _days.nice(new["published_at"][:10]))
     mo, mn = old["made"] or {}, new["made"]
     if mn is None:
         return out
@@ -388,5 +405,57 @@ def replace_going(sched, away, name, by, now) -> str:
         sched["sent_fp"] = fp(sched)
     a, b = _days.nice(ap["start"]), _days.nice(ap["end"])
     detail = "%s, going: %s (away) → %s" % (a if a == b else "%s–%s" % (a, b), away, name)
+    log(sched, by, "replaced", detail, now)
+    return detail
+
+
+def _in_programme(c, date, model) -> dict:
+    return _prog.busy_spans(c, date, model)
+
+
+def stand_in(sched, away, name, dates, by, now, model) -> str:
+    """someone in an approved programme is away on some dates: name takes their place on those dates only, in both copies at
+    once (a stand-in is no change awaiting approval). Nothing changes unless every date is fine. The route checks name is free
+    in the lessons"""
+    ap = sched.get("approved")
+    if not ap:
+        raise ValueError(NOT_ON_SITE)
+    dates = sorted(set(dates or ()))
+    if not dates:
+        raise ValueError("Pick at least one day.")
+    bare = dict(ap, stand_ins={})
+    for d in dates:
+        if away not in _in_programme(bare, d, model):
+            raise ValueError("%s is not in the programme on %s." % (away, _days.nice(d)))
+        if name in _in_programme(ap, d, model) or name in _in_programme(bare, d, model):
+            raise ValueError("%s is in the programme already on %s." % (name, _days.nice(d)))
+    was_sent = sched.get("sent_fp") is not None and sched["sent_fp"] == fp(sched)
+    for c in (ap, sched):
+        for d in dates:
+            c.setdefault("stand_ins", {}).setdefault(d, {})[away] = name
+    if was_sent:
+        sched["sent_fp"] = fp(sched)
+    detail = "; ".join("%s: %s (away) → %s" % (_days.nice(d), away, name) for d in dates)
+    log(sched, by, "replaced", detail, now)
+    return detail
+
+
+def stand_in_off(sched, away, date, by, now) -> str:
+    """away is back on date: the stand-in goes, in both copies at once"""
+    ap = sched.get("approved")
+    if not ap:
+        raise ValueError(NOT_ON_SITE)
+    if not ((ap.get("stand_ins") or {}).get(date) or {}).get(away):
+        raise ValueError("There is no stand-in for %s on %s." % (away, _days.nice(date)))
+    was_sent = sched.get("sent_fp") is not None and sched["sent_fp"] == fp(sched)
+    for c in (ap, sched):
+        by_date = (c.get("stand_ins") or {}).get(date)
+        if by_date is not None:
+            by_date.pop(away, None)
+            if not by_date:
+                c["stand_ins"].pop(date)
+    if was_sent:
+        sched["sent_fp"] = fp(sched)
+    detail = "%s: %s is back" % (_days.nice(date), away)
     log(sched, by, "replaced", detail, now)
     return detail

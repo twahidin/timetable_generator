@@ -80,6 +80,32 @@ details.pickc .classes{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
 .mk .line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
 .mk .stu{display:flex;flex-wrap:wrap;gap:6px;max-height:200px;overflow:auto;margin:6px 0}
 .add{margin-top:8px}
+/* the Programme tab: day chips, the rows table, the For box */
+.pgdays{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.pgday{display:inline-flex;flex-direction:column;align-items:center;gap:1px;border-radius:10px;padding:6px 12px;font-size:13px}
+.pgday small{font-size:11px;color:var(--muted)}
+.pgday.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.pgday.on small{color:#e6efff}
+.pgday.off{border:1px dashed var(--line);color:var(--muted);cursor:default;background:transparent}
+.pgday.off.has{border-color:var(--warn);color:var(--warn);cursor:pointer}
+.pgday.off.has.on{background:var(--warn);color:#fff;border-style:solid}
+.pgday.off.has.on small{color:#fff}
+.pgtable{width:100%;min-width:760px;table-layout:fixed}
+.pgtable td,.pgtable th{padding-left:4px;padding-right:4px}
+.pgtable col.c-time{width:132px}
+.pgtable col.c-for{width:120px}
+.pgtable col.c-where,.pgtable col.c-lead{width:180px}
+.pgtable col.c-act{width:44px}
+.pgtable td{vertical-align:top}
+.pgtable input:not([type=checkbox]),.pgtable td.what input{width:100%;min-width:0;box-sizing:border-box}
+.pgtable td.pgwhere input[type=text],.pgtable td.pglead input[type=text]{margin:4px 0}
+.pgtable td.pgact button{display:block;margin:0 0 4px}
+.pgtable td.pgwhere label.tick,.pgtable td.pglead label.tick{margin-top:2px;white-space:nowrap;padding:3px 8px}
+.pgtable td.pgfor{position:relative}
+.pgforbox{position:absolute;z-index:5;left:0;top:100%;width:280px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 4px 14px rgba(27,35,48,.18)}
+.pgforbox .chiprow{margin:6px 0}
+a.btnlink{display:inline-block;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:var(--panel);color:var(--ink);text-decoration:none;font-size:14px}
+a.btnlink:hover{background:var(--chip)}
 .kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 14px}
 .kpi>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
 .kpi .k{font-size:12px;color:var(--muted)}

@@ -13,7 +13,8 @@
   const NO_STUDENTS_YET = "The published timetable has no students yet: add them on the Students step and publish again to check clashes and seat students.";
   const S = {
     id: null, list: null, sched: null, view: null, levels: [], classes: [],
-    base: "/api/exams", tabs: null, evl: null, me0: null, ne: null, ev: { dept: "", pick: "" },
+    base: "/api/exams", tabs: null, evl: null, me0: null, ne: null, ev: { dept: "", pick: "", tc: "", tcs: [] },
+    pd: "", pfo: "", pc: { open: false, picks: [] },   /* the Programme tab: the day shown, the row whose For is open, the Copy this day list */
     tab: "when", timer: null, chain: Promise.resolve(), dirty: false, blocked: false, rev: 0, saving: false, msg: "", bad: false,
     nf: null, mk: null, duties: null, accCls: "", note: "",
     busy: false, sit: "", room: "", mvCls: "", mvStu: "", duty: null, who: null, whoTok: 0, open: {},
@@ -31,9 +32,10 @@
     { key: "lessons", name: "Lessons", draw: () => tabLessons() },
     { key: "approval", name: "Approval", draw: () => tabApproval() }
   ];
-  /* an event has four tabs; the approval tab is the exams' own */
+  /* an event has four tabs, five when it runs as a programme (render keeps the Programme one only then); the approval tab is the exams' own */
   const EV_TABS = [
     { key: "ewhen", name: "What and when", draw: () => tabEvWhen() },
+    { key: "eprog", name: "Programme", prog: true, draw: () => tabEvProgramme() },
     { key: "egoes", name: "Who goes", draw: () => tabEvGoes() },
     { key: "elessons", name: "Lessons", draw: () => tabEvLessons() },
     { key: "approval", name: "Approval", draw: () => tabApproval() }
@@ -111,14 +113,15 @@
   const awayNotes = list => (list || []).length ? `<div class="notice" role="status" aria-label="Away (from relief)">${list.map(t => `<div>${esc(t)}</div>`).join("")}</div>` : "";
 
   /* the lines under a schedule's name in the list */
-  function statusLines(s) {
+  const REPUBLISHED = "The timetable was published again since this was approved. Check the Programme and Lessons tabs.";
+  function statusLines(s, ev) {
     const out = [];
     (s.away || []).forEach(t => out.push(`<b>${esc(t)}</b>`));
     if (s.note && s.status === "approved") out.push(`Changes sent back: “${esc(s.note)}”`);
     else if (s.note && (s.status || "draft") === "draft") out.push(`Sent back: “${esc(s.note)}”`);
     if (s.status === "waiting" || s.status === "changes") out.push(`sent by ${esc(s.sent_by || "")}, ${esc(sentOn(s.sent_at))}`);
     if ((s.status === "approved" || s.status === "changes") && s.on_site) out.push(`on the main site ${esc(fmtDate(s.on_site[0]))} to ${esc(fmtDate(s.on_site[1]))}`);
-    if (s.retimed) out.push("The timetable changed since this was made.");
+    if (s.retimed) out.push(ev ? `<span class="flag">${esc(REPUBLISHED)}</span>` : "The timetable changed since this was made.");
     return out.map(x => `<br><span class="muted small">${x}</span>`).join("");
   }
 
@@ -136,7 +139,7 @@
     const line = [dates(s), esc(who), esc(s.where || ""), `${s.n_going} going`].filter(Boolean).join(" · ");
     return `<div class="card scard"><div><span class="chip ev-kind">Event</span>
       <a class="name" href="/events/${esc(s.id)}">${esc(s.name)}</a><span class="muted small"> · teacher in charge ${esc(s.in_charge || "")}</span><br>
-      <span class="muted small">${line}</span>${statusLines(s)}</div>
+      <span class="muted small">${line}</span>${statusLines(s, true)}</div>
       <div><span class="chip ${chipClass(s)}">${esc(s.label || "Draft")}</span></div></div>`;
   }
 
@@ -160,7 +163,7 @@
     return `<div class="line"><a href="/plan?exam=${encodeURIComponent(s.id)}">Open in Plan with AI</a></div>`;
   }
 
-  function blankEv() { return { open: false, name: "", levels: [], classes: [], start: "", end: "", in_charge: "" }; }
+  function blankEv() { return { open: false, name: "", runs: "block", levels: [], classes: [], start: "", end: "", in_charge: "" }; }
 
   function newEvForm() {
     const ne = S.ne, E = S.evl;
@@ -169,7 +172,8 @@
     const ppl = (E.people || []).length ? `<div class="line"><b>Teacher in charge</b><select data-ne="in_charge" aria-label="Teacher in charge"><option value="">Choose a teacher</option>${E.people.map(n => opt(n, ne.in_charge)).join("")}</select></div>` : "";
     return `<div class="card form"><h2>New event</h2>
       <div class="line"><b>Name</b><input type="text" data-ne="name" value="${esc(ne.name)}" maxlength="120" placeholder="e.g. Sec 2 Learning Journey" aria-label="Name"></div>
-      <div class="line"><b>Who</b><span class="chiprow">${lv || `<span class="muted small">The published timetable has no levels.</span>`}</span></div>
+      <div class="line"><b>How it runs</b>${runsSeg(ne.runs, "neRuns")}</div>
+      <div class="line"><b>Who</b><span class="chiprow">${ne.runs === "programme" ? `<label class="tick"><input type="checkbox" data-ne="whole" ${E.levels.length && E.levels.every(l => ne.levels.includes(l)) ? "checked" : ""}> Whole school</label>` : ""}${lv || `<span class="muted small">The published timetable has no levels.</span>`}</span></div>
       <div class="line"><b></b><details class="pickc" ${ne.classes.length ? "open" : ""}><summary>Or pick classes</summary><div class="classes">${cl}</div></details></div>
       <div class="line"><b>Dates</b><input type="date" data-ne="start" value="${esc(ne.start)}" aria-label="First day"> to <input type="date" data-ne="end" value="${esc(ne.end)}" aria-label="Last day"></div>
       ${ppl}
@@ -182,6 +186,7 @@
     say(""); if (btn) btn.disabled = true;
     const body = { name: ne.name, levels: ne.levels, classes: ne.classes, start: ne.start, end: ne.end };
     if ((S.evl.people || []).length) body.in_charge = ne.in_charge;
+    if (ne.runs === "programme") body.runs = "programme";
     const r = await api("POST", "/api/events", body);
     if (!r.ok) { if (btn) btn.disabled = false; if (r.status !== 403) say(r.j.error || "That did not work. Try again."); return; }
     location.href = "/events/" + r.j.id;
@@ -221,10 +226,19 @@
   /* ---------------------------------------------------------------- my exam duties */
   const nTimes = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+  /* an event duty row: a programme's row carries its own place (maybe none) and its leaders; a one-block event's has neither */
+  function eventDutyRow(sc, d, me) {
+    const prog = "room" in d;
+    const where = prog ? (d.room ? " · " + esc(d.room) : "") : (sc.where ? " · " + esc(sc.where) : "");
+    const others = prog ? (d.leaders || []).filter(n => n !== me) : [];
+    const what = d.duty ? (prog ? "" : "duty: ") + esc(d.duty) + (others.length ? " · with " + esc(others.join(", ")) : "") : "";
+    return `<tr><td>${esc(fmtDate(d.date))} · ${esc(d.start)}–${esc(d.end)}</td><td>At the event${where}</td>
+        <td class="small">${what}</td></tr>`;
+  }
+
   function dutyBlock(sc) {
     if (sc.kind === "event") {
-      const er = sc.duties.map(d => `<tr><td>${esc(fmtDate(d.date))} · ${esc(d.start)}–${esc(d.end)}</td><td>At the event${sc.where ? " · " + esc(sc.where) : ""}</td>
-        <td class="small">${d.duty ? "duty: " + esc(d.duty) : ""}</td></tr>`).join("");
+      const er = sc.duties.map(d => eventDutyRow(sc, d, S.myName || "")).join("");
       return `<h3>${esc(sc.name)}</h3><div class="tablewrap"><table><tbody>${er}</tbody></table></div>
         <p class="muted small">teacher in charge: ${esc(sc.in_charge || "")}</p>`;
     }
@@ -249,7 +263,7 @@
     if (me.status === 401 || me.status === 403) return;
     if (!me.ok) { fail(me.j.error || "Something went wrong."); return; }
     const du = await api("GET", "/api/exams/my-duties");
-    S.duties = du.ok ? du.j : null;
+    S.duties = du.ok ? du.j : null; S.myName = me.j.name || "";
     S.home = me.j.home || "/home";   /* a person's way back is their home page */
     if (!me.j.can_use) {   /* a teacher's title row says what the tab and the Home tile say */
       const tt = $("#title"), ts = $("#titlesub");
@@ -351,10 +365,14 @@
     const el = focus ? document.querySelector(focus) : null; if (el) el.focus({ preventScroll: true });
   }
 
+  /* a programme event sent or approved before the timetable was published again says so on every tab */
+  const repubLine = () => S.view && S.view.republished ? `<p class="flag small">${esc(S.view.republished)}</p>` : "";
+
   function render() {
     const s = S.sched;
+    if (isEv()) S.tabs = EV_TABS.filter(t => !t.prog || isProg());   /* the Programme tab is there only while the event is a programme */
     $("#main").innerHTML = `<div class="head"><div><h1>${esc(s.name)} <span class="chip ${chipClass({ label: S.label })}" id="statchip">${esc(S.label)}</span></h1>
-      <div class="muted small"><a href="/exams">${isEv() ? "All exams and events" : "All exams"}</a> · ${esc(KINDS[s.kind] || s.kind)} · ${esc(fmtDate(s.start, true))} to ${esc(fmtDate(s.end, true))}${isEv() ? `<span id="icname">${icName()}</span>` : ""}</div>${isEv() ? `<div id="icline">${icLine()}</div>` : ""}${planLine(S.plan, s, isEv(), S.label)}</div>
+      <div class="muted small"><a href="/exams">${isEv() ? "All exams and events" : "All exams"}</a> · ${esc(KINDS[s.kind] || s.kind)} · ${esc(fmtDate(s.start, true))} to ${esc(fmtDate(s.end, true))}${isEv() ? `<span id="icname">${icName()}</span>` : ""}</div>${isEv() ? `<div id="icline">${icLine()}</div>` : ""}${planLine(S.plan, s, isEv(), S.label)}<div id="repub">${repubLine()}</div></div>
       <div class="savebar" id="saveline">${saveInner()}</div></div>
       ${onSite() ? `<p class="notice">On the main site. Changes you make here wait for the timetable committee: send them from the Approval tab.</p>` : ""}
       <div class="xtabs" role="tablist">${S.tabs.map(t => `<button type="button" role="tab" class="${t.key === S.tab ? "on" : ""}" aria-selected="${t.key === S.tab}" data-act="tab" data-a="${t.key}">${esc(t.name)}</button>`).join("")}</div>
@@ -415,6 +433,7 @@
     const r = await api("GET", `${S.base}/${S.id}/view`);
     if (!r.ok) return;
     S.view = r.j;
+    const rp = $("#repub"); if (rp) rp.innerHTML = repubLine();
     if (S.sched) paint();
   }
 
@@ -1035,17 +1054,283 @@
     const clashes = V ? ((V.clashes || []).map(bad).join("") || `<div><span class="okc">✓</span> No clashes.</div>`) : `<p class="muted">Loading…</p>`;
     const flags = V && (V.flags || []).length ? `<h3>Lessons that use a venue taken</h3>${V.flags.map(bad).join("")}` : "";
     const cuts = V && (V.cuts || []).length ? V.cuts.map(bad).join("") : "";
-    return `<div class="card form"><div class="line"><b>What is it</b><span>Event</span></div>
+    const prog = isProg();
+    const whole = prog ? `<label class="tick"><input type="checkbox" ${at("whole")} ${S.levels.length && S.levels.every(l => s.levels.includes(l)) ? "checked" : ""}> Whole school</label>` : "";
+    const top = `<div class="card form"><div class="line"><b>What is it</b><span>Event</span></div>
       <div class="line"><b>Name</b><input type="text" ${at("name")} value="${esc(s.name)}" maxlength="120" placeholder="e.g. Sec 2 Learning Journey" aria-label="Name"></div>
-      <div class="line"><b>Who</b><span class="chiprow">${lv}</span></div>
+      <div class="line"><b>How it runs</b>${runsSeg(prog ? "programme" : "block", "runs")}</div>
+      <div class="line"><b>Who</b><span class="chiprow">${whole}${lv}</span></div>
       <div class="line"><b></b><details class="pickc" ${s.classes.length ? "open" : ""}><summary>Or pick classes</summary><div class="classes">${cl}</div></details></div>
-      <div class="line"><b>Dates</b><input type="date" ${at("start")} value="${esc(s.start)}" aria-label="First day"> to <input type="date" ${at("end")} value="${esc(s.end)}" aria-label="Last day"></div>
+      <div class="line"><b>Dates</b><input type="date" ${at("start")} value="${esc(s.start)}" aria-label="First day"> to <input type="date" ${at("end")} value="${esc(s.end)}" aria-label="Last day"></div>`;
+    if (prog) {   /* a programme: each row has its own place and time, so Each day, Where and Venues in school are not here */
+      return `${top}</div>
+      <div class="card"><h2>The programme</h2><p>The Programme tab sets each day's activities, times and places.</p>
+      <div class="row"><button type="button" class="primary" data-act="tab" data-a="eprog">Open the Programme tab</button></div></div>`;
+    }
+    return `${top}
       <div class="line"><b>Where</b><input type="text" ${at("where")} value="${esc(s.where || "")}" maxlength="120" placeholder="Off site (museum)" aria-label="Where"></div>
       <div class="line"><b>Venues in school</b><span class="chiprow">${rooms || `<span class="muted small">Loading…</span>`}</span></div>
       <p class="muted small">Venues ticked here are taken: exams and other events cannot use them then.</p></div>
       <div class="card"><h2>Each day</h2><div class="tablewrap"><table class="daytable"><thead><tr><th>Date</th><th>Timetable day</th><th>Levels going</th><th>How much of the day</th></tr></thead><tbody>${rows}</tbody></table></div>
       <p class="muted small">A level that is not going on a day keeps its full timetable that day. On a part day, lessons stop from the first time to the second and run as usual outside it.</p></div>
       <div class="card"><h2>Clashes</h2>${clashes}${flags}${cuts ? `<h3>Where the time cuts a lesson</h3>${cuts}` : ""}</div>`;
+  }
+
+  /* ---------------------------------------------------------------- how an event runs, and its Programme tab */
+  const isProg = () => !!S.sched && S.sched.runs === "programme";
+
+  /* "How it runs": one block each day (the old way) or a programme of activities. act is the button's data-act */
+  function runsSeg(cur, act) {
+    const on = cur === "programme";
+    return `<span class="seg"><button type="button" class="${on ? "" : "on"}" data-act="${act}" data-a="block">One block each day</button><button type="button" class="${on ? "on" : ""}" data-act="${act}" data-a="programme">A programme of activities</button></span>`;
+  }
+
+  /* a "HH:MM" time as minutes, and back; null when it is not a time. Programme times are 24-hour, any minute */
+  function toMin(t) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || ""));
+    return m ? +m[1] * 60 + +m[2] : null;
+  }
+  function fromMin(n) {
+    n = Math.max(0, Math.min(1439, Math.round(n)));
+    return String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+  }
+
+  /* the rows of a day in the order the server keeps them: by start, then by activity (a copy; an equal pair stays as it was) */
+  function progSort(rows) {
+    const key = r => toMin(r.from) ?? -1;
+    return (rows || []).map((r, i) => [r, i]).sort((x, y) => key(x[0]) - key(y[0]) || (x[0].what < y[0].what ? -1 : x[0].what > y[0].what ? 1 : 0) || x[1] - y[1]).map(x => x[0]);
+  }
+
+  /* who a row is for, in words: Everyone, the levels, or the classes */
+  function forText(row) {
+    const f = (row && row.for) || {};
+    if (f.levels) return f.levels.length ? f.levels.join(", ") : "No one picked";
+    if (f.classes) return f.classes.length ? f.classes.join(", ") : "No one picked";
+    return "Everyone";
+  }
+
+  /* the other school days that Copy this day to… offers, each with the number of rows it has now. days: [{date, rows}] */
+  function copyTargets(days, from) {
+    return (days || []).filter(d => d.date !== from).map(d => ({ date: d.date, label: fmtDate(d.date), has: (d.rows || []).length }));
+  }
+
+  /* a new row: it starts where the last one ended (08:00 on an empty day), runs 30 minutes, for everyone */
+  function newRow(rows) {
+    const last = rows && rows.length ? rows[rows.length - 1] : null;
+    const from = last && toMin(last.to) != null ? last.to : "08:00";
+    return { id: newId(), from, to: fromMin(toMin(from) + 30), what: "", for: { all: true }, rooms: [], place: "", own_rooms: false, leaders: [], form_teachers: false };
+  }
+
+  const progRows = date => ((S.sched.programme || {})[date]) || [];
+  const progSet = (date, rows) => { S.sched.programme = Object.assign({}, S.sched.programme, { [date]: rows }); };
+  const rowCopy = r => Object.assign(copyOf(r), { id: newId() });
+
+  /* who the event is for: its levels, and the classes of those levels (only the picked ones when classes are picked), as the server reads them */
+  function evLevels(s) { return s.levels.length ? s.levels : uniq(S.classes.filter(([c]) => s.classes.includes(c)).map(([, l]) => l)); }
+  function evClasses(s) {
+    const lv = evLevels(s);
+    return S.classes.filter(([c, l]) => lv.includes(l) && (!s.classes.length || s.classes.includes(c)));
+  }
+
+  /* the rows when the event's Who narrows to these levels and classes: a row's For loses what is no longer there, and a row left
+     with no one goes. -> { programme, touched (rows changed or gone), lost (the names taken off) } */
+  function narrowRows(programme, levels, classes) {
+    const out = {}, lost = []; let touched = 0;
+    for (const [date, rows] of Object.entries(programme || {})) {
+      out[date] = [];
+      for (const r of rows) {
+        const f = r.for || {}, key = f.levels ? "levels" : f.classes ? "classes" : null;
+        if (!key) { out[date].push(r); continue; }
+        const keep = f[key].filter(x => (key === "levels" ? levels : classes).includes(x));
+        if (keep.length === f[key].length) { out[date].push(r); continue; }
+        touched++; f[key].filter(x => !keep.includes(x)).forEach(x => { if (!lost.includes(x)) lost.push(x); });
+        if (keep.length) out[date].push(Object.assign({}, r, { for: { [key]: keep } }));
+      }
+    }
+    return { programme: out, touched, lost };
+  }
+
+  /* a level or class ticked or unticked on a programme: rows that use what goes are asked about first */
+  function whoChange(k, a, on) {
+    const s = S.sched;
+    const lv = k === "level" ? (on ? uniq(s.levels.concat([a])) : s.levels.filter(x => x !== a)) : k === "whole" ? (on ? S.levels.slice() : []) : s.levels;
+    const cl = k === "class" ? (on ? uniq(s.classes.concat([a])) : s.classes.filter(x => x !== a)) : s.classes;
+    const next = { levels: lv, classes: cl };
+    const n = narrowRows(s.programme, evLevels(next), evClasses(next).map(c => c[0]));
+    if (n.touched) {
+      const list = n.lost.join(", "), rows = `${n.touched} ${n.touched === 1 ? "activity" : "activities"}`;
+      if (!confirm(`${list} ${n.lost.length === 1 ? "is" : "are"} used in ${rows}. Take ${n.lost.length === 1 ? "it" : "them"} off? An activity left with no one is removed.`)) { paint(); return; }
+    }
+    edit(() => {
+      if (k === "class") s.classes = cl; else if (k === "level") setLevel(a, on); else S.levels.forEach(l => setLevel(l, on));
+      if (n.touched) s.programme = n.programme;
+    }, true);
+  }
+
+  /* the dates changed: a programme's rows on days that are now outside the event are asked about first, then dropped */
+  function datesChange(k, el) {
+    const s = S.sched, v = el.value;
+    const start = k === "start" ? v : s.start, end = k === "end" ? v : s.end;
+    const gone = v ? Object.keys(s.programme || {}).filter(d => progRows(d).length && (d < start || d > end)) : [];
+    if (gone.length) {
+      const n = gone.reduce((t, d) => t + progRows(d).length, 0);
+      if (!confirm(`${n} ${n === 1 ? "activity" : "activities"} on ${gone.map(d => fmtDate(d)).join(", ")} ${n === 1 ? "falls" : "fall"} outside the new dates. Remove ${n === 1 ? "it" : "them"}?`)) { el.value = s[k]; return; }
+    }
+    edit(() => { s[k] = v; gone.forEach(d => { delete s.programme[d]; }); });
+  }
+
+  const rowLabel = r => r.what ? `“${r.what}”` : "this activity";
+
+  /* the For box of an open row: Everyone, or levels, or classes of the event (the same choice as Who) */
+  function forBox(date, r) {
+    const f = r.for || {}, s = S.sched, all = !f.levels && !f.classes;
+    const lv = evLevels(s).map(l => `<label class="tick"><input type="checkbox" ${at("pgForLevel", date, r.id + "|" + l)} data-v="${esc(l)}" ${(f.levels || []).includes(l) ? "checked" : ""}> ${esc(l)}</label>`).join("");
+    const cl = evClasses(s).map(([c, l]) => `<label class="tick" title="${esc(l)}"><input type="checkbox" ${at("pgForClass", date, r.id + "|" + c)} data-v="${esc(c)}" ${(f.classes || []).includes(c) ? "checked" : ""}> ${esc(c)}</label>`).join("");
+    return `<div class="pgforbox"><button type="button" class="${all ? "primary" : ""}" data-act="pgForAll" data-a="${esc(r.id)}">Everyone</button>
+      ${lv ? `<div class="chiprow">${lv}</div>` : ""}
+      <details class="pickc" ${f.classes ? "open" : ""}><summary>Or pick classes</summary><div class="classes">${cl}</div></details></div>`;
+  }
+
+  function progRow(date, r) {
+    const k = name => at(name, date, r.id), id = esc(r.id), what = r.what || "this activity";
+    const chip = (list, act, empty) => (list || []).map(n => `<span class="pchip">${esc(n)}<button type="button" data-act="${act}" data-a="${id}" data-b="${esc(n)}" title="Take ${esc(n)} off" aria-label="Take ${esc(n)} off ${esc(what)}">✕</button></span>`).join("") || empty;
+    const open = S.pfo === r.id;
+    return `<tr>
+      <td><input type="time" ${k("pgFrom")} value="${esc(r.from)}" min="06:00" max="20:00" aria-label="From, ${esc(what)}"></td>
+      <td><input type="time" ${k("pgTo")} value="${esc(r.to)}" min="06:00" max="20:00" aria-label="To, ${esc(what)}"></td>
+      <td class="what"><input type="text" ${k("pgWhat")} value="${esc(r.what)}" maxlength="80" placeholder="e.g. Opening assembly" aria-label="Activity"></td>
+      <td class="pgfor"><button type="button" class="linkb ${open ? "on" : ""}" data-act="pgForOpen" data-a="${id}" aria-expanded="${open}" title="Change who this is for">${esc(forText(r))} ▾</button>${open ? forBox(date, r) : ""}</td>
+      <td class="pgwhere"><div class="chiprow">${chip(r.rooms, "pgRoomDrop", "")}</div>
+        <input type="text" list="pgRooms" ${k("pgRoomAdd")} value="" placeholder="Add a room" autocomplete="off" aria-label="Add a room for ${esc(what)}">
+        <label class="tick"><input type="checkbox" ${k("pgOwn")} ${r.own_rooms ? "checked" : ""}> Own classrooms</label>
+        <input type="text" ${k("pgPlace")} value="${esc(r.place || "")}" maxlength="80" placeholder="or words, e.g. Around the school" aria-label="Where, in words, for ${esc(what)}"></td>
+      <td class="pglead"><div class="chiprow">${chip(r.leaders, "pgLeadDrop", "")}</div>
+        <input type="text" list="pgPeople" ${k("pgLeadAdd")} value="" placeholder="Add a name" autocomplete="off" aria-label="Add a leader for ${esc(what)}">
+        <label class="tick"><input type="checkbox" ${k("pgForm")} ${r.form_teachers ? "checked" : ""}> Form teachers</label></td>
+      <td class="pgact"><button type="button" class="small" data-act="pgCopyRow" data-a="${id}" title="Copy this row just below, for the next group" aria-label="Copy ${esc(what)} just below">⧉</button>
+        <button type="button" class="small danger" data-act="pgDel" data-a="${id}" title="Take this row off" aria-label="Take ${esc(what)} off">✕</button></td></tr>`;
+  }
+
+  function copyBox(school, date) {
+    const t = copyTargets(school, date), picks = S.pc.picks.filter(d => t.some(x => x.date === d));
+    if (!t.length) return `<div class="mk"><p class="muted small">The event has no other school day to copy to.</p></div>`;
+    return `<div class="mk"><p class="small">Copy ${esc(fmtDate(date))}'s rows to:</p><div class="chiprow">${t.map(x => `<label class="tick"><input type="checkbox" ${at("pgCopyTick", x.date)} ${picks.includes(x.date) ? "checked" : ""}> ${esc(x.label)}${x.has ? ` <span class="muted">(has ${x.has} ${x.has === 1 ? "row" : "rows"})</span>` : ""}</label>`).join("")}</div>
+      <div class="row"><button type="button" class="primary" data-act="pgCopyGo" ${picks.length ? "" : "disabled"}>Copy</button><button type="button" data-act="pgCopyCancel">Cancel</button></div></div>`;
+  }
+
+  /* a date that is not a school day now but still has rows (the calendar changed after they were set): they do nothing there and stop
+     the send, so the day opens only to show them, each with ✕ to take it off */
+  function offDay(date) {
+    const rows = progSort(progRows(date));
+    return `<h3>${esc(fmtDate(date, true))} · Not a school day</h3><p class="flag small">Not a school day now: take these activities off.</p>
+      <div class="tablewrap"><table><thead><tr><th>From</th><th>To</th><th>Activity</th><th>For</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.from)}</td><td>${esc(r.to)}</td><td>${esc(r.what)}</td><td>${esc(forText(r))}</td>
+        <td><button type="button" class="small danger" data-act="pgDel" data-a="${esc(r.id)}" title="Take this row off" aria-label="Take ${esc(r.what || "this activity")} off">✕</button></td></tr>`).join("")}</tbody></table></div>`;
+  }
+
+  function tabEvProgramme() {
+    const s = S.sched, V = S.view;
+    if (!V) return `<div class="card"><p class="muted">Loading…</p></div>`;
+    const all = V.summary.days || [], school = all.filter(d => d.day != null).map(d => ({ date: d.date, day: d.day, rows: progRows(d.date) }));
+    const stuck = all.filter(d => d.day == null && progRows(d.date).length).map(d => d.date);
+    if (!school.length && !stuck.length) return `<div class="card"><h2>Programme</h2><p class="muted">None of the event's dates is a school day. Change the dates on the What and when tab.</p></div>`;
+    if (!school.some(d => d.date === S.pd) && !stuck.includes(S.pd)) S.pd = school.length ? school[0].date : stuck[0];
+    const date = S.pd, off = stuck.includes(date), cur = school.find(d => d.date === date), rows = off ? [] : progSort(cur.rows);
+    const pv = (V.programme_days || []).find(d => d.date === date) || {};
+    const chips = all.map(d => {
+      const n = progRows(d.date).length;
+      if (d.day == null && n) return `<button type="button" class="pgday off has ${d.date === date ? "on" : ""}" data-act="pgDay" data-a="${esc(d.date)}" aria-pressed="${d.date === date}">${esc(fmtDate(d.date))}<small>Not a school day · ${n} ${n === 1 ? "row" : "rows"}</small></button>`;
+      return d.day == null ? `<span class="pgday off">${esc(fmtDate(d.date))}<small>Not a school day</small></span>`
+        : `<button type="button" class="pgday ${d.date === date ? "on" : ""}" data-act="pgDay" data-a="${esc(d.date)}" aria-pressed="${d.date === date}">${esc(fmtDate(d.date))}<small>${n} ${n === 1 ? "row" : "rows"}</small></button>`;
+    }).join("");
+    const bad = l => `<div><span class="flag">●</span> ${esc(l)}</div>`;
+    const list = (title, lines, cls) => lines && lines.length ? `<h3>${title}</h3>${lines.map(cls || bad).join("")}` : "";
+    const pdf = what => `${S.base}/${encodeURIComponent(S.id)}/print/${what}.pdf`;
+    const sum = (pv.summary || []).map(l => `<p class="small">${esc(l)}</p>`).join("");
+    const clashes = (V.clashes || []).map(bad).join("") || `<div><span class="okc">✓</span> No clashes.</div>`;
+    const table = rows.length ? `<div class="tablewrap"><table class="pgtable"><colgroup><col class="c-time"><col class="c-time"><col><col class="c-for"><col class="c-where"><col class="c-lead"><col class="c-act"></colgroup><thead><tr><th>From</th><th>To</th><th>Activity</th><th>For</th><th>Where</th><th>Led by</th><th></th></tr></thead><tbody>${rows.map(r => progRow(date, r)).join("")}</tbody></table></div>`
+      : `<p class="muted">No rows on this day: the event does nothing on ${esc(fmtDate(date))}, and lessons run as usual. Add a row to plan it.</p>`;
+    return `<datalist id="pgRooms">${(V.rooms || []).map(r => `<option value="${esc(r)}"></option>`).join("")}</datalist><datalist id="pgPeople">${(V.people || []).map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist>
+      <div class="card"><h2>Programme</h2><p class="muted small">Pick a day, then add a row for each activity. Lessons run as usual outside the rows.</p>
+      <div class="pgdays">${chips}</div>
+      ${off ? offDay(date) : `<h3>${esc(fmtDate(date, true))} · ${esc(cur.day)}</h3>
+      ${table}
+      <div class="row"><button type="button" class="primary" data-act="pgAdd">+ Add a row</button><button type="button" data-act="pgCopyOpen" ${rows.length ? "" : "disabled"}>Copy this day to…</button>
+        <a class="btnlink" href="${esc(pdf("programme"))}" target="_blank" rel="noopener">Print the programme</a><a class="btnlink" href="${esc(pdf("classes"))}" target="_blank" rel="noopener">Print class sheets</a></div>
+      ${S.pc.open ? copyBox(school, date) : ""}`}</div>
+      ${sum ? `<div class="card"><h2>What each group's day looks like</h2>${sum}</div>` : ""}
+      <div class="card"><h2>Clashes</h2>${clashes}${list("Where the time cuts a lesson", V.cuts)}${list("Not on the timetable now", V.vanished)}</div>`;
+  }
+
+  /* the fields of a programme row (a = the date, b = the row's id, then "|" and the thing ticked); nothing here is a server action: the page saves it like the rest */
+  function onProgField(el, k, a, b) {
+    const s = S.sched, v = el.value;
+    if (k === "pgCopyTick") { S.pc.picks = el.checked ? uniq(S.pc.picks.concat([a])) : S.pc.picks.filter(x => x !== a); paint(); return; }
+    if (k === "pgTeam") { S.ev.tcs = el.checked ? uniq(S.ev.tcs.concat([a])) : S.ev.tcs.filter(x => x !== a); return; }
+    const id = String(b || "").split("|")[0], r = progRows(a).find(x => x.id === id);
+    if (!r) return;
+    if (k === "pgFrom") return edit(() => { r.from = v; });
+    if (k === "pgTo") return edit(() => { r.to = v; });
+    if (k === "pgWhat") return edit(() => { r.what = v; });
+    if (k === "pgPlace") return edit(() => { r.place = v; });
+    if (k === "pgOwn") return edit(() => { r.own_rooms = el.checked; });
+    if (k === "pgForm") return edit(() => { r.form_teachers = el.checked; });
+    if (k === "pgRoomAdd") { const x = v.trim(); if (((S.view && S.view.rooms) || []).includes(x)) edit(() => { r.rooms = uniq((r.rooms || []).concat([x])); }, true); return; }
+    if (k === "pgLeadAdd") { const x = v.trim(); if (((S.view && S.view.people) || []).includes(x)) edit(() => { r.leaders = uniq((r.leaders || []).concat([x])); }, true); return; }
+    if (k === "pgForLevel" || k === "pgForClass") {
+      const key = k === "pgForLevel" ? "levels" : "classes", x = el.dataset.v, f = r.for || {};
+      const cur = f[key] || [], next = el.checked ? uniq(cur.concat([x])) : cur.filter(y => y !== x);
+      edit(() => { r.for = next.length ? { [key]: next } : { all: true }; }, true);
+    }
+  }
+
+  /* the buttons of the Programme tab and of How it runs; true when it was one of them */
+  function onProgClick(act, a, b) {
+    const s = S.sched, date = S.pd;
+    if (act === "runs") {
+      if ((a === "programme") === isProg()) return true;
+      /* the rows kept while it was one block may no longer fit the event's Who and dates: asked about first, as when those change */
+      const n = a === "programme" ? narrowRows(s.programme, evLevels(s), evClasses(s).map(c => c[0])) : null;
+      const gone = a === "programme" ? Object.keys(s.programme || {}).filter(d => progRows(d).length && (d < s.start || d > s.end)) : [];
+      if (n && (n.touched || gone.length) && !confirm(`Some activities kept from before no longer fit the event${n.lost.length ? `: ${n.lost.join(", ")} ${n.lost.length === 1 ? "is" : "are"} not in it now` : ""}${gone.length ? `; ${gone.map(d => fmtDate(d)).join(", ")} ${gone.length === 1 ? "is" : "are"} outside its dates` : ""}. Take ${n.lost.length ? "those off, and remove the activities left with no one" : "them out"}?`)) return true;
+      edit(() => {
+        s.runs = a; if (a === "programme" && !s.programme) s.programme = {};
+        if (n && n.touched) s.programme = n.programme;
+        gone.forEach(d => { delete s.programme[d]; });
+      });
+      render(); return true;
+    }
+    if (act === "pgDay") { S.pd = a; S.pfo = ""; S.pc = { open: false, picks: [] }; paint(); return true; }
+    if (act === "pgAdd") {
+      const row = newRow(progSort(progRows(date)));
+      edit(() => { progSet(date, progRows(date).concat([row])); }, true);
+      const el = Array.from(document.querySelectorAll("[data-f]")).find(x => x.dataset.f === ["pgWhat", date, row.id].join("|")); if (el) el.focus();
+      return true;
+    }
+    if (act === "pgDel") { edit(() => { progSet(date, progRows(date).filter(r => r.id !== a)); }, true); return true; }
+    if (act === "pgCopyRow") {
+      const r = progRows(date).find(x => x.id === a); if (!r) return true;
+      const c = rowCopy(r); S.pfo = c.id;
+      edit(() => { const rows = progRows(date).slice(); rows.splice(rows.indexOf(r) + 1, 0, c); progSet(date, rows); }, true);
+      return true;
+    }
+    if (act === "pgForOpen") { S.pfo = S.pfo === a ? "" : a; paint(); return true; }
+    if (act === "pgForAll") { const r = progRows(date).find(x => x.id === a); if (r) edit(() => { r.for = { all: true }; }, true); return true; }
+    if (act === "pgRoomDrop" || act === "pgLeadDrop") {
+      const r = progRows(date).find(x => x.id === a), key = act === "pgRoomDrop" ? "rooms" : "leaders";
+      if (r) edit(() => { r[key] = (r[key] || []).filter(x => x !== b); }, true);
+      return true;
+    }
+    if (act === "pgCopyOpen") { S.pc = { open: !S.pc.open, picks: [] }; paint(); return true; }
+    if (act === "pgCopyCancel") { S.pc = { open: false, picks: [] }; paint(); return true; }
+    if (act === "pgCopyGo") {
+      const from = progRows(date), picks = S.pc.picks.filter(d => d !== date);
+      const has = picks.map(d => [d, progRows(d).length]).filter(x => x[1]);
+      if (has.length && !confirm(`Replace ${has.map(([d, n]) => `the ${n} ${n === 1 ? "row" : "rows"} on ${fmtDate(d)}`).join(" and ")}?`)) return true;
+      edit(() => { picks.forEach(d => progSet(d, from.map(rowCopy))); }, true);
+      S.pc = { open: false, picks: [] }; S.msg = `Copied ${from.length} ${from.length === 1 ? "row" : "rows"} to ${picks.map(d => fmtDate(d)).join(", ")}.`; paintSave(); paint();
+      return true;
+    }
+    return false;
   }
 
   const goingRows = () => (S.sched.going || []).map(n => {
@@ -1055,8 +1340,21 @@
       <td><button type="button" class="small danger" data-act="goDrop" data-a="${esc(n)}" title="Take ${esc(n)} off the list" aria-label="Take ${esc(n)} off the list">✕</button></td></tr>`;
   }).join("");
 
+  /* who a duty can go to: the people going and, for a programme, the leaders its rows name; a row led through the Form teachers tick
+     takes the names the view reads for that very row (same id, same date), as the send check takes them */
+  function dutyNames() {
+    const s = S.sched, out = (s.going || []).slice(), add = n => { if (!out.includes(n)) out.push(n); };
+    if (isProg()) Object.entries(s.programme || {}).forEach(([date, rows]) => rows.forEach(r => {
+      (r.leaders || []).forEach(add);
+      if (!r.form_teachers) return;
+      const day = ((S.view || {}).programme_days || []).find(x => x.date === date), vr = day && (day.rows || []).find(x => x.id === r.id);
+      (vr ? vr.leaders || [] : []).forEach(add);
+    }));
+    return out;
+  }
+
   function dutyEvRow(d, i) {
-    const names = S.sched.going || [];
+    const names = dutyNames();
     const who = names.includes(d.who) || !d.who ? names : names.concat([d.who]);
     return `<tr><td><input type="text" ${at("evDuty", i)} value="${esc(d.duty)}" maxlength="120" placeholder="e.g. Bus captain" aria-label="Duty"></td>
       <td><select ${at("evWho", i)} aria-label="Who does the duty"><option value="">Choose a name</option>${who.map(n => opt(n, d.who)).join("")}</select></td>
@@ -1064,7 +1362,63 @@
       <td><button type="button" class="small danger" data-act="dutyDel" data-a="${i}" title="Take this duty off" aria-label="Take this duty off">✕</button></td></tr>`;
   }
 
+  /* Someone is away, programme: the programme days from today on, as ticks; today is ticked (the first day from today when today is not one) */
+  function awayDays(days, today) {
+    const list = days.filter(d => d.date >= today).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    const first = (list.find(d => d.date === today) || list[0] || {}).date;
+    return list.map(d => ({ date: d.date, label: fmtDate(d.date), checked: d.date === first }));
+  }
+
+  /* the card works on the approved copy: a programme there has days with rows, and its own team and leaders */
+  const awayProg = () => onSite() && S.sched.approved.runs === "programme";
+  const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const awayList = () => awayDays(Object.entries(S.sched.approved.programme || {}).filter(([, rows]) => rows.length).map(([date]) => ({ date })), todayIso());
+  const awayTicked = () => S.aw.days || awayList().filter(d => d.checked).map(d => d.date);
+
+  /* who can be away: the approved copy's team and the leaders of its rows on the days from today on that have rows; a row led through the
+     Form teachers tick takes the names the view reads for that very row (same id, same date) minus the people already standing in */
+  function awayPeopleOf(ap, V, today) {
+    const dates = Object.entries(ap.programme || {}).filter(([d, rows]) => d >= today && rows.length).map(([d]) => d);
+    if (!dates.length) return [];
+    const stand = Object.values((V || {}).stand_ins || {}).flatMap(o => Object.values(o));
+    const out = (ap.going || []).slice();
+    dates.forEach(d => ap.programme[d].forEach(r => {
+      (r.leaders || []).forEach(n => out.push(n));
+      if (!r.form_teachers) return;
+      const day = ((V || {}).programme_days || []).find(x => x.date === d), vr = day && day.rows.find(x => x.id === r.id);
+      (vr ? vr.leaders || [] : []).filter(n => !stand.includes(n)).forEach(n => out.push(n));
+    }));
+    return uniq(out).sort((x, y) => x.localeCompare(y));
+  }
+  const awayPeople = () => awayPeopleOf(S.sched.approved, S.view, todayIso());
+
+  function standIns() {
+    const si = (S.view && S.view.stand_ins) || {};
+    const rows = Object.keys(si).sort().flatMap(date => Object.entries(si[date] || {}).map(([away, name]) => `<tr><td>${esc(fmtDate(date))}</td><td>${esc(away)} (away) → ${esc(name)}</td>
+      <td><button type="button" class="small" data-act="standOff" data-a="${esc(away)}" data-b="${esc(date)}" ${S.busy ? "disabled" : ""} aria-label="Take off ${esc(name)} for ${esc(away)} on ${esc(fmtDate(date))}">Take off</button></td></tr>`));
+    return rows.length ? `<h3>Stand-ins</h3><div class="tablewrap"><table><tbody>${rows.join("")}</tbody></table></div>` : "";
+  }
+
+  function awayEvProg() {
+    const A = S.aw, G = A.data;
+    const say = A.say ? `<p class="msg ok" role="status">${esc(A.say)}</p>` : "";
+    if (!S.view) return `<div class="card"><h2>Someone is away</h2><p class="muted small">Loading…</p>${say}</div>`;
+    if (A.err) return `<div class="card"><h2>Someone is away</h2><p class="msg bad">${esc(A.err)}</p>${say}${standIns()}</div>`;
+    const groups = [["freed", "Freed by the event"], ["free", "Free then"], ["period", "In a teacher-only period"]];
+    const names = groups.flatMap(([k]) => ((G || {})[k] || []).map(c => c.name));
+    const who = names.includes(A.who) ? A.who : "";
+    const sel = groups.map(([k, title]) => ((G || {})[k] || []).length ? `<optgroup label="${esc(title)}">${G[k].map(c => opt(c.name, who, `${c.name} · ${c.reason}`)).join("")}</optgroup>` : "").join("");
+    const ticked = awayTicked();
+    const days = awayList().map(d => `<label class="tick"><input type="checkbox" data-aw="day" data-d="${esc(d.date)}" ${ticked.includes(d.date) ? "checked" : ""}> ${esc(d.label)}</label>`).join("");
+    return `${awayNotes((S.rv || {}).away)}<div class="card"><h2>Someone is away</h2><p class="muted small">A stand-in covers only the days ticked. This changes who goes on the main site now, without a new approval.</p>
+      <div class="line"><b>Who is away</b><select data-aw="away" aria-label="Who is away"><option value="">Choose a name</option>${awayPeople().map(n => opt(n, A.away)).join("")}</select></div>
+      <div class="line"><b>Which days</b><div class="chiprow">${days || `<span class="muted small">No programme days from today on.</span>`}</div></div>
+      <div class="line"><b>Who takes it</b><select data-aw="who" aria-label="Who takes it"><option value="">Choose a name</option>${sel}</select></div>
+      <div class="row"><button type="button" data-act="evReplace" ${S.busy ? "disabled" : ""}>Replace now</button></div>${say}${standIns()}</div>`;
+  }
+
   function awayEv() {
+    if (awayProg()) return awayEvProg();
     const ap = onSite() ? (S.sched.approved.going || []) : [];
     if (!ap.length) return "";
     const A = S.aw, G = A.data;
@@ -1084,15 +1438,41 @@
   async function loadEvAway(keep) {
     if (!onSite()) return;
     const tok = ++S.aw.tok;
-    if (!keep) { S.aw.data = null; S.aw.err = ""; S.aw.say = ""; S.aw.away = (S.sched.approved.going || [])[0] || ""; S.aw.who = ""; if (S.tab === "egoes") paint(); }
-    const r = await api("GET", `${S.base}/${S.id}/who`);
+    const prog = awayProg();
+    if (!keep) { S.aw.data = null; S.aw.err = ""; S.aw.say = ""; S.aw.away = prog ? "" : (S.sched.approved.going || [])[0] || ""; S.aw.who = ""; S.aw.days = null; if (S.tab === "egoes") paint(); }
+    if (prog && (!S.aw.away || !awayTicked().length)) { S.aw.data = { freed: [], free: [], period: [] }; S.aw.err = ""; if (S.tab === "egoes") paint(); return; }   /* a programme names who is away and the days first */
+    const r = await api("GET", prog ? `${S.base}/${S.id}/who?away=${encodeURIComponent(S.aw.away)}&dates=${encodeURIComponent(awayTicked().join(","))}` : `${S.base}/${S.id}/who`);
     if (tok !== S.aw.tok || r.status === 401 || r.status === 403) return;
     if (r.ok) { S.aw.data = r.j; S.aw.err = ""; } else { S.aw.data = null; S.aw.err = r.j.error || "Could not list who could take it."; }
     if (S.tab === "egoes") paint();
   }
 
+  /* the person away or a day ticked changes: who could take it is asked again for those days */
+  function awayProgChange(el) {
+    const A = S.aw;
+    if (el.dataset.aw === "away") { A.away = el.value; A.days = null; } else { const t = awayTicked(), d = el.dataset.d; A.days = el.checked ? uniq(t.concat([d])) : t.filter(x => x !== d); }
+    A.who = ""; A.say = "";
+    loadEvAway(true); paint();
+  }
+
+  async function evStandOff(away, date) {
+    const ok = await approvalAction("stand-in-off", { away, date }, "");
+    if (!ok) return;
+    await loadEvAway(false); S.aw.say = `${away} is back on ${fmtDate(date)}.`; if (S.tab === "egoes") paint();
+  }
+
   async function evReplace() {
     const A = S.aw;
+    if (awayProg()) {
+      const dates = awayTicked(), name = A.who;
+      if (!A.away || !name) { S.bad = true; S.msg = "Choose who is away and who takes it."; paintSave(); return; }
+      if (!dates.length) { S.bad = true; S.msg = "Pick at least one day."; paintSave(); return; }
+      const ok = await approvalAction("away", { away: A.away, name, dates }, "");
+      if (!ok) return;
+      const say = `${name} stands in for ${A.away} on ${dates.map(d => fmtDate(d)).join(", ")}. The timetable committee sees it under Done without approval.`;
+      await loadEvAway(false); S.aw.say = say; if (S.tab === "egoes") paint();
+      return;
+    }
     if (!A.away || !A.who) { S.bad = true; S.msg = "Choose who is away and who takes it."; paintSave(); return; }
     const name = A.who, say = `${name} goes in their place on the main site now. The timetable committee sees it under Done without approval.`;
     const ok = await approvalAction("away", { away: A.away, name }, "");
@@ -1136,8 +1516,14 @@
     const nB = going.filter(n => { const g = ((V && V.going) || []).find(x => x.name === n); return g && g.status === "backup"; }).length;
     const pick = (V && V.people) ? `<div class="line"><b>Pick people</b><select data-ev="pick" aria-label="Pick people"><option value="">Choose a name</option>${notGoing.map(n => opt(n, me.pick)).join("")}</select> <button type="button" data-act="goPick">Add</button></div>` : "";
     const dept = depts.length ? `<div class="line"><b>A department</b><select data-ev="dept" aria-label="A department"><option value="">Choose a department</option>${depts.map(d => opt(d, me.dept)).join("")}</select> <button type="button" data-act="goDept">Add</button></div>` : "";
-    return `<div class="card"><h2>Who goes</h2>
-      <div class="row"><button type="button" data-act="goFill" data-a="form teachers">Form teachers of ${esc(classes)}</button><button type="button" data-act="goFill" data-a="teachers then">Teachers who'd teach them then</button></div>
+    const prog = isProg(), lvs = evLevels(s);
+    /* a programme's Who is often the whole school while its team is one level's form teachers: which classes is picked first */
+    const which = prog ? `<div class="line"><b>Which classes</b><select data-ev="tc" aria-label="Which classes the two buttons below are for"><option value="">Choose classes</option>${lvs.map(l => opt(l, me.tc)).join("")}${opt("*", me.tc, "Some classes…")}</select></div>
+      ${me.tc === "*" ? `<div class="line"><b></b><div class="classes chiprow">${evClasses(s).map(([c, l]) => `<label class="tick" title="${esc(l)}"><input type="checkbox" ${at("pgTeam", c)} ${me.tcs.includes(c) ? "checked" : ""}> ${esc(c)}</label>`).join("")}</div></div>` : ""}` : "";
+    const fills = prog ? `<button type="button" data-act="goFill" data-a="form teachers">Form teachers of these classes</button><button type="button" data-act="goFill" data-a="teachers then">Teachers who'd teach them then</button>`
+      : `<button type="button" data-act="goFill" data-a="form teachers">Form teachers of ${esc(classes)}</button><button type="button" data-act="goFill" data-a="teachers then">Teachers who'd teach them then</button>`;
+    return `<div class="card"><h2>${prog ? "Programme team" : "Who goes"}</h2>${prog ? `<p class="muted small">The people who are at the programme all week. Each row can name its own leaders on the Programme tab.</p>` : ""}
+      ${which}<div class="row">${fills}</div>
       ${dept}${pick}
       ${S.note ? `<p class="msg ok" role="status">${esc(S.note)}</p>` : ""}
       <div class="tablewrap"><table><tbody>${goingRows() || `<tr><td class="muted">No one yet.</td></tr>`}</tbody></table></div>
@@ -1154,6 +1540,10 @@
 
   function onEventField(el, k, a, b) {
     const s = S.sched, v = el.value;
+    if (k.startsWith("pg")) return onProgField(el, k, a, b);
+    if (isProg() && (k === "level" || k === "class" || k === "whole")) return whoChange(k, a, el.checked);
+    if (!isProg() && k === "whole") return;
+    if (isProg() && (k === "start" || k === "end")) return datesChange(k, el);
     if (k === "where") return edit(() => { s.where = v; });
     if (k === "venue") return edit(() => { s.venues = el.checked ? uniq((s.venues || []).concat([a])) : (s.venues || []).filter(x => x !== a); });
     if (k === "evDuty") return edit(() => { s.duties[+a].duty = v; });
@@ -1162,10 +1552,17 @@
     return onWhenField(el, k, a, b);
   }
 
+  /* the classes a programme team is filled from: the level picked, or the classes ticked */
+  function teamClasses() {
+    const t = S.ev.tc;
+    const mine = evClasses(S.sched).map(c => c[0]);   /* a class ticked earlier stays in tcs after the event's Who narrows: only the event's own classes are sent */
+    return !t ? [] : t === "*" ? S.ev.tcs.filter(c => mine.includes(c)) : evClasses(S.sched).filter(([, l]) => l === t).map(([c]) => c);
+  }
+
   /* an event's three ways of filling the list, and the two that add the chosen names */
-  function goFill(way, dept, names) {
+  function goFill(way, dept, names, classes) {
     const before = (S.sched.going || []).length;
-    serverAction("POST", `${S.base}/${S.id}/fill`, { way, dept, names }, undefined, j => { const n = (j.going || []).length - before; S.note = n > 0 ? `Added ${n} ${n === 1 ? "person" : "people"}.` : "There is no one new to add."; });
+    serverAction("POST", `${S.base}/${S.id}/fill`, classes ? { way, dept, names, classes } : { way, dept, names }, undefined, j => { const n = (j.going || []).length - before; S.note = n > 0 ? `Added ${n} ${n === 1 ? "person" : "people"}.` : "There is no one new to add."; });
   }
 
   /* ---------------------------------------------------------------- tab 8: approval */
@@ -1196,7 +1593,7 @@
     await flush();
     if (S.dirty) return false;
     S.busy = true; S.msg = ""; S.bad = false; paintSave(); paint();
-    const keys = isEv() && path === "away";   /* an event's away changes who is going: a page-owned key */
+    const keys = isEv() && (path === "away" || path === "stand-in-off");   /* an event's away changes who is going: a page-owned key */
     return onChain(async () => {
       const r = await api("POST", `${S.base}/${S.id}/${path}`, body);
       S.busy = false;
@@ -1241,7 +1638,7 @@
 
   function whatBlock(w) {
     const part = w.days.filter(d => !d.whole), all = w.days.length;
-    const when = !part.length ? "whole days" : part.length === all ? "part of the day" : `whole days, part day on ${part.map(d => esc(fmtDate(d.date))).join(", ")}`;
+    const when = w.programme ? w.days.map(d => `${esc(fmtDate(d.date))} ${esc(d.window[0])}–${esc(d.window[1])}`).join(", ") : !part.length ? "whole days" : part.length === all ? "part of the day" : `whole days, part day on ${part.map(d => esc(fmtDate(d.date))).join(", ")}`;
     const venues = w.venues.map(v => `${esc(v.room)} ${esc(v.start)}–${esc(v.end)} on ${nTimes(v.dates, "day", "days")}`).join("; ");
     if (w.kind === "event") {
       return `<div class="card"><h2>What changes on the main site</h2>
@@ -1306,12 +1703,13 @@
     if (S.id && el.dataset.x) { onVenue(el); return; }
     if (S.id && el.dataset.mk) { onMakeup(el); return; }
     if (S.id && el.dataset.aw === "duty") { const v = el.value, i = v.indexOf("|"); S.aw.duty = v ? { key: v.slice(0, i), room: v.slice(i + 1) } : null; loadAway(false); paint(); return; }
+    if (S.id && el.dataset.aw && isEv() && awayProg() && (el.dataset.aw === "away" || el.dataset.aw === "day")) { awayProgChange(el); return; }
     if (S.id && el.dataset.aw) { S.aw[el.dataset.aw] = el.value; return; }
     if (S.id && el.dataset.sb) { S.sbNote = el.value; return; }
     if (S.id && el.dataset.acc === "cls") { S.accCls = el.value; paint(); return; }
     if (!S.id && el.dataset.nf) { onNewField(el); return; }
     if (!S.id && el.dataset.ne) { onNewEvField(el); return; }
-    if (S.id && el.dataset.ev) { S.ev[el.dataset.ev] = el.value; return; }
+    if (S.id && el.dataset.ev) { S.ev[el.dataset.ev] = el.value; if (el.dataset.ev === "tc") paint(); return; }
     if (S.id && el.dataset.ic) { S.ic.who = el.value; const go = document.querySelector('[data-act="icGo"]'); if (go) go.disabled = S.busy || !S.ic.who; return; }
     if (!S.id || !S.sched) return;
     const k = el.dataset.k, a = el.dataset.a, b = el.dataset.b;
@@ -1326,6 +1724,7 @@
   function onInput(e) {
     const el = e.target, ty = el.type;
     if (el.tagName === "SELECT" || ty === "checkbox" || ty === "date" || ty === "file") return;
+    if (/^pg(Room|Lead)Add$/.test(el.dataset.k || "")) return;   /* a room or name is added when the box is left or a choice is picked, not while it is typed ("LT1" is on the way to "LT10") */
     onField(e);
   }
   /* "Handled ourselves": the answer is the schedule's view again (the Lessons tab reads it); the Approval counts are read again */
@@ -1350,7 +1749,7 @@
     const el = e.target, ty = el.type;
     if (ty === "checkbox" && el.dataset.h && S.id) { onHandled(el); return; }
     if (ty === "file") { onFile(el); return; }
-    if (el.tagName === "SELECT" || ty === "checkbox" || ty === "date") onField(e);
+    if (el.tagName === "SELECT" || ty === "checkbox" || ty === "date" || /^pg(Room|Lead)Add$/.test(el.dataset.k || "")) onField(e);
   }
 
   function onNewField(el) {
@@ -1363,9 +1762,13 @@
 
   function onNewEvField(el) {
     const ne = S.ne, k = el.dataset.ne, v = el.value;
-    if (k === "level" || k === "class") {
+    if (k === "whole") {   /* Whole school ticks every level, and the level ticks follow it */
+      ne.levels = el.checked ? S.evl.levels.slice() : [];
+      document.querySelectorAll('[data-ne="level"]').forEach(x => { x.checked = ne.levels.includes(x.dataset.v); });
+    } else if (k === "level" || k === "class") {
       const key = k === "level" ? "levels" : "classes";
       ne[key] = el.checked ? uniq(ne[key].concat([el.dataset.v])) : ne[key].filter(x => x !== el.dataset.v);
+      const w = $('[data-ne="whole"]'); if (w) w.checked = !!S.evl.levels.length && S.evl.levels.every(l => ne.levels.includes(l));
     } else {
       ne[k] = v;
       if (k === "start" && v && (!ne.end || ne.end < v)) { ne.end = v; const e = $('[data-ne="end"]'); if (e) e.value = v; }   /* the last day starts as the first */
@@ -1380,6 +1783,13 @@
   }
 
   function onClick(e) {
+    /* the For box of a row closes on a click anywhere outside it (ticking inside it keeps it open) */
+    if (S.id && S.pfo && !e.target.closest(".pgforbox, [data-act=pgForOpen]")) {
+      /* closed in place, not by a repaint: a repaint would replace the control just clicked before its change event and drop its focus */
+      S.pfo = "";
+      document.querySelectorAll(".pgforbox").forEach(x => x.remove());
+      document.querySelectorAll('[data-act="pgForOpen"].on').forEach(x => { x.classList.remove("on"); x.setAttribute("aria-expanded", "false"); });
+    }
     const b = e.target.closest("button[data-act]"); if (!b || b.matches(":disabled")) return;
     const act = b.dataset.act, a = b.dataset.a, s = S.sched;
     if (act === "reload") { location.reload(); return; }
@@ -1388,6 +1798,7 @@
       else if (act === "newCancel") { S.nf = blankForm(); drawList(); }
       else if (act === "newSave") newSave();
       else if (act === "evOpen") { S.ne.open = true; drawList(); const n = $('[data-ne="name"]'); if (n) n.focus(); }
+      else if (act === "neRuns") { S.ne.runs = a; drawList(); }
       else if (act === "evCancel") { S.ne = blankEv(); drawList(); }
       else if (act === "evSave") evSave();
       return;
@@ -1395,13 +1806,20 @@
     if (!s) return;
     if (act === "tab") { S.tab = a; S.note = ""; render(); if (a === "approval") { S.abMsg = ""; loadReview(false); } if (a === "egoes") loadEvAway(false); return; }
     if (isEv()) {
-      if (act === "goFill") { goFill(a, "", []); return; }
+      if (onProgClick(act, a, b.dataset.b)) return;
+      if (act === "goFill") {
+        if (!isProg()) { goFill(a, "", []); return; }
+        const cl = teamClasses();
+        if (!cl.length) { S.note = ""; S.bad = true; S.msg = "Pick which classes."; paintSave(); return; }
+        goFill(a, "", [], cl); return;
+      }
       if (act === "goDept") { if (!S.ev.dept) { S.note = ""; S.bad = true; S.msg = "Pick a department."; paintSave(); return; } goFill("department", S.ev.dept, []); return; }
       if (act === "goPick") { if (!S.ev.pick) { S.bad = true; S.msg = "Pick a person."; paintSave(); return; } const n = S.ev.pick; S.ev.pick = ""; goFill("people", "", [n]); return; }
       if (act === "goDrop") { edit(() => { s.going = (s.going || []).filter(x => x !== a); (s.duties || []).forEach(d => { if (d.who === a) d.who = ""; }); }, true); return; }
       if (act === "dutyAdd") { edit(() => { s.duties = (s.duties || []).concat([{ duty: "", who: "", time: "" }]); }, true); return; }
       if (act === "dutyDel") { edit(() => { s.duties.splice(Number(a), 1); }, true); return; }
       if (act === "evReplace") { evReplace(); return; }
+      if (act === "standOff") { evStandOff(a, b.dataset.b); return; }
       if (act === "icOpen" || act === "icOff") {
         S.ic = { open: act === "icOpen", who: "", msg: "" };
         paintIc(S.ic.open ? '[data-ic="who"]' : '[data-act="icOpen"]');

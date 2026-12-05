@@ -22,7 +22,7 @@ from relief import links as relief_links
 import exams.relief_links as exams_relief_links
 from plan import ai as plan_ai, steps as plan_steps, web as plan_web
 from ttgen import choices
-import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events
+import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL_DIR = os.path.join(HERE, "skill", "school-timetable-generator")
@@ -3105,11 +3105,12 @@ ONLY_EXAMS = "Only the exams committee and the timetable committee can open exam
 NO_STUDENTS = "The published timetable has no students. Add them on the Students step and publish again to seat them."
 NO_EXAM = "That exam is not there any more."
 NO_EVENT = "That event is not there any more."
+NO_PROGRAMME = "This event has no programme."
 ONLY_IN_CHARGE = "Only the teacher in charge and the timetable committee can open this event."
 PICK_IN_CHARGE = "Pick the teacher in charge."
 ONLY_GIVES = "Only the timetable committee can change the teacher in charge."
 EVENT_KEEPS = ("id", "kind", "in_charge", "created_at", "created_by", "status", "approved", "approved_at", "approved_by", "sent_at",
-               "sent_by", "sent_fp", "note", "log", "handled")
+               "sent_by", "sent_fp", "note", "log", "handled", "stand_ins", "published_at")   # stand_ins and published_at: changed only by their own routes
 ONLY_APPROVE = "Only the timetable committee can approve, send back or withdraw."
 ON_SITE = "This schedule is on the main site: the timetable committee must withdraw it before it can be deleted."
 EXAM_KEEPS = ("id", "created_at", "created_by", "made", "pins", "use_anyway", "status", "approved", "approved_at", "approved_by",
@@ -3542,6 +3543,20 @@ def _short(text, n):
     """text cut to n characters (the last one an ellipsis) for the history: a room name sent by the page is not trusted to be short"""
     return text if len(text) <= n else text[:n - 1] + "…"
 
+@app.get("/api/events/<id>/print/<what>.pdf")
+@need("committee", "timetable")
+def events_print(id, what):
+    pub, who, s, _, err = _event_gate(id)
+    if err: return err
+    if what not in exams_printouts.EVENT_WHATS: abort(404)
+    if not exams_programme.is_programme(s): return {"error": NO_PROGRAMME}, 409
+    from ttgen.export import safe_name
+    buf = io.BytesIO()
+    try: exams_printouts.event_pdf(what, pub, _exam_cal(pub), s, buf)
+    except BAD_INPUT + (ValueError, IndexError): return {"error": exams_schedules.EVENT_WRONG}, 400
+    buf.seek(0)
+    return send_file(buf, as_attachment=False, download_name=safe_name(f"{s.get('name')} {exams_printouts.EVENT_TITLES[what]}") + ".pdf", mimetype="application/pdf")
+
 @app.get("/api/exams/<id>/print/<what>.pdf")
 @need("exams", "committee")
 def exams_print(id, what):
@@ -3870,7 +3885,28 @@ def _event_view(pub, s):
                 lessons=_marked(exams_events.lesson_lists(pub, cal, s), s, pub, cal), freed=exams_events.freed(pub, cal, s, busy), flags=exams_events.flags(pub, cal, s),
                 cuts=exams_events.cuts(pub, cal, s), clashes=exams_events.clashes(pub, cal, s, busy, others),
                 periods=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(model)], rooms=[r["name"] for r in model.get("rooms") or []],
-                depts=sorted({d for p in people for d in p["depts"]}), people=[p["name"] for p in people])
+                depts=sorted({d for p in people for d in p["depts"]}), people=[p["name"] for p in people], **_programme_view(pub, cal, s, people))
+
+def _programme_view(pub, cal, s, people):
+    """what the view adds for an event that runs as a programme (nothing for a one-block event): the days with their rows read as the
+    pages show them (resolved leaders and rooms, a line of words), the vanished lines (the cut lines are the view's own cuts), the stand-ins, and whether the
+    timetable was published again since the event was last sent"""
+    if not exams_programme.is_programme(s): return {}
+    model = pub["model"]
+    days = []
+    for e in exams_days.dates(s, cal, model):
+        if e["day"] is None: continue
+        rows = [dict(r, text=exams_programme.row_text(r, s, model), leaders=exams_programme.leaders_on(r, s, e["date"], model),
+                     rooms=exams_programme.row_rooms(r, s, model), classes=exams_programme.row_classes(r, s, model))
+                for r in exams_programme.rows_in_order(s, e["date"])]
+        days.append(dict(date=e["date"], day=e["day"], rows=rows, team=exams_programme.team_on(s, e["date"]), summary=exams_programme.summary(s, e["date"], model)))
+    st, ap = s.get("status") or "draft", s.get("approved")
+    read = ap if st in ("approved", "changes") and ap else s   # as the listing reads it: a copy approved as one block has no times of its own
+    retimed = st in ("waiting", "approved", "changes") and exams_programme.is_programme(read) and exams_approval.retimed(read, exams_make.published_at(pub))
+    out = dict(runs="programme", programme_days=days, stand_ins=s.get("stand_ins") or {}, retimed=bool(retimed),
+               vanished=exams_programme.vanished(s, model, [p["name"] for p in people], cal))
+    if retimed: out["republished"] = exams_approval.REPUBLISHED
+    return out
 
 @app.get("/events/<id>")
 @need("committee", "timetable")
@@ -3891,7 +3927,7 @@ def events_list():
     pub, who, _, every, err = _event_gate()
     if err: return err
     m = pub["model"]
-    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), exams_make.published_at(pub), ("event",), None if every else who), pub),
+    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), exams_make.published_at(pub), ("event",), None if every else who, cal=_exam_cal(pub), model=m), pub),
                    levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
                    calendar_ok=bool(_exam_cal(pub).get("terms")), people=[p["name"] for p in relief_staff(pub)] if every else [])
 
@@ -3907,7 +3943,7 @@ def events_create():
         try: _may_be_in_charge(pub, in_charge)
         except ValueError as e: return {"error": str(e)}, 400
     else: in_charge = who
-    try: sched = exams_schedules.new_event(b["name"], b["levels"], b.get("classes") or [], b["start"], b["end"], who, in_charge)
+    try: sched = exams_schedules.new_event(b["name"], b["levels"], b.get("classes") or [], b["start"], b["end"], who, in_charge, runs=b.get("runs", "block"))
     except ValueError as e: return {"error": str(e)}, 400
     except BAD_INPUT: return {"error": exams_schedules.EVENT_WRONG}, 400
     with exams_schedules.editing():
@@ -3965,7 +4001,9 @@ def events_fill(id):
         try:
             names = b.get("names") or []
             if not isinstance(names, list) or not all(isinstance(x, str) for x in names) or not isinstance(b.get("dept") or "", str): raise ValueError(exams_schedules.EVENT_WRONG)
-            added = exams_events.fill(pub, _exam_cal(pub), s, b.get("way"), b.get("dept") or "", names)
+            classes = b.get("classes") or []
+            if not isinstance(classes, list) or not all(isinstance(x, str) for x in classes): raise ValueError(exams_schedules.EVENT_WRONG)
+            added = exams_events.fill(pub, _exam_cal(pub), s, b.get("way"), b.get("dept") or "", names, classes)
             if not added: return jsonify(s)   # nobody to add: nothing changes, so a sent event keeps its fingerprint
             s["going"] = list(s.get("going") or []) + added
             s["going_by"] = b["way"]
@@ -3980,19 +4018,34 @@ EVENT_FILLS = {"form teachers": "the form teachers", "teachers then": "the teach
 
 def _event_send(pub, s, by, now, b):
     others, busy = _event_others(pub, s)
+    if exams_programme.is_programme(s): s["published_at"] = exams_make.published_at(pub)   # the publish the programme is sent for: without it every sent programme would read as published again
     exams_approval.send(s, pub["model"], by, now, False, exams_events.send_errors(pub, _exam_cal(pub), s, busy, others))
 
-def _event_free(pub, s):
-    """who may stand in for someone going with the approved event: the names relief finds free then (freed, then free, then those in a teacher-only period)"""
+def _event_free(pub, s, away=None, dates=()):
+    """who may stand in for someone going with the approved event: the names relief finds free then (freed, then free, then those in a teacher-only period).
+    A programme: free over the away person's own activities on dates; with no away person or no dates, nobody"""
     ap = exams_approval.as_schedule(s)
     if ap is None: raise ValueError(exams_approval.NOT_ON_SITE)
-    return exams_events.who_free(pub, _exam_cal(pub), ap, exams_schedules.elsewhere(s.get("id"), pub["model"], own=ap))
+    if exams_programme.is_programme(ap) and not (away and dates): return dict(freed=[], free=[], period=[])
+    return exams_events.who_free(pub, _exam_cal(pub), ap, exams_schedules.elsewhere(s.get("id"), pub["model"], own=ap), away, dates)
 
 def _event_away(pub, s, by, now, b):
-    away, name = b["away"], b["name"]
+    away, name, dates = b["away"], b["name"], b.get("dates")
     if not all(isinstance(x, str) for x in (away, name)): raise ValueError(exams_schedules.EVENT_WRONG)
+    if exams_programme.is_programme(exams_approval.as_schedule(s) or s):
+        if not isinstance(dates, list) or not all(isinstance(x, str) for x in dates): raise ValueError(exams_schedules.EVENT_WRONG)
+        if dates and name not in {c["name"] for g in ("freed", "free", "period") for c in _event_free(pub, s, away, dates)[g]}: raise ValueError("%s is not free then." % name)
+        exams_approval.stand_in(s, away, name, dates, by, now, pub["model"])   # an empty list is refused there ("Pick at least one day.")
+        return
+    if dates is not None: raise ValueError(exams_schedules.EVENT_WRONG)
     if name not in {c["name"] for g in ("freed", "free", "period") for c in _event_free(pub, s)[g]}: raise ValueError("%s is not free then." % name)
     exams_approval.replace_going(s, away, name, by, now)
+
+def _event_stand_in_off(pub, s, by, now, b):
+    away, date = b["away"], b["date"]
+    if not all(isinstance(x, str) for x in (away, date)): raise ValueError(exams_schedules.EVENT_WRONG)
+    if not exams_programme.is_programme(exams_approval.as_schedule(s) or s): raise ValueError(exams_schedules.EVENT_WRONG)
+    exams_approval.stand_in_off(s, away, date, by, now)
 
 @app.get("/api/events/<id>/review")
 @need("committee", "timetable")
@@ -4020,6 +4073,10 @@ def events_withdraw(id): return _exam_approval(id, _act_withdraw, "withdraw", ap
 @need("committee", "timetable")
 def events_away(id): return _exam_approval(id, _event_away, "away", event=True)
 
+@app.post("/api/events/<id>/stand-in-off")
+@need("committee", "timetable")
+def events_stand_in_off(id): return _exam_approval(id, _event_stand_in_off, "away", event=True)   # {away, date}: away is back, their stand-in goes
+
 @app.post("/api/events/<id>/handled")
 @need("committee", "timetable")
 def events_handled(id):
@@ -4042,7 +4099,8 @@ def events_in_charge(id):
 def events_who(id):
     pub, who, s, _, err = _event_gate(id)
     if err: return err
-    try: return jsonify(_event_free(pub, s))
+    dates = [x.strip() for x in (request.args.get("dates") or "").split(",") if x.strip()]
+    try: return jsonify(_event_free(pub, s, request.args.get("away") or None, dates))
     except ValueError as e: return {"error": str(e)}, 400
 
 startup_log()
