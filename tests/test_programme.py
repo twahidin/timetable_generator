@@ -852,6 +852,19 @@ def an_old_event_is_put_back_unchanged():
         assert (now["runs"], now["programme"], now["stand_ins"]) == ("block", {}, {}) and "published_at" not in AP.public(now) and "runs" not in AP.public(now)
 
 @t
+def a_class_sheet_gives_the_classs_own_place():
+    from exams import printouts as PR
+    e = _prog(); e["id"] = "p1"
+    c3a = next(c for c in _M["classes"] if c["name"] == "3A")
+    rows = PR.class_sheet_rows(e, _M, c3a, D5)
+    form = next(r for r in rows if r[1] == "Form time")
+    assert form[2] == "3-01" and "3-02" not in form[2], form          # the whole programme says "3-01, 3-02"; 3A's sheet its own
+    assert P.row_place(_prog()["programme"][D5][1], e, _M) == "3-01, 3-02"
+    assert [r[:2] for r in rows][:4] == [("7.30 to 8.00", "Opening assembly"), ("8.00 to 9.50", "Form time"), ("9.50 to 10.00", "Lessons as usual"),
+                                         ("10.00 to 10.40", "School tour")], rows
+    assert rows[0][0] == "7.30 to 8.00" and rows[2][1:] == ("Lessons as usual", "", "", False), rows
+
+@t
 def a_programme_prints_its_pages():
     _routes_reset()
     with published(_SPUB), _today(date(2026, 10, 1)):

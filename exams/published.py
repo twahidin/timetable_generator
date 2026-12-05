@@ -26,15 +26,7 @@ def _event(s):
 _place = _schedules.place   # where an event is (a programme: how many activities over how many days)
 
 
-def _row_place(row, s, model, only_class=None):
-    """where a programme row is: its rooms (with, for one class, only that class's home room when Own classrooms is ticked), then
-    the typed place, joined with commas"""
-    if only_class is None:
-        rooms = _programme.row_rooms(row, s, model)
-    else:
-        home = next((c.get("home") for c in model.get("classes") or [] if c["name"] == only_class), None)
-        rooms = list(row.get("rooms") or []) + ([home] if row.get("own_rooms") and home else [])
-    return ", ".join(dict.fromkeys(rooms + ([row["place"]] if row.get("place") else [])))
+_row_place = _programme.row_place
 
 
 def _prog_rows(s, date):

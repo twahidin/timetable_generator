@@ -29,7 +29,7 @@ def _bool(v):
     return isinstance(v, bool)
 
 
-def _event_classes(s, model):
+def event_classes(s, model):
     """the classes of the event (its chosen classes, else the classes of its levels), in the model's order"""
     levels, chosen = _days.levels_of(s, model), s.get("classes") or []
     return [c for c in model.get("classes") or [] if c["level"] in levels and (not chosen or c["name"] in chosen)]
@@ -81,7 +81,7 @@ def check(s, model, known) -> None:
         if not (isinstance(date, str) and isinstance(by, dict) and all(isinstance(a, str) and isinstance(b, str) for a, b in by.items())):
             raise _wrong()
     live = is_programme(s)
-    classes = {c["name"] for c in _event_classes(s, model)}
+    classes = {c["name"] for c in event_classes(s, model)}
     levels = set(_days.levels_of(s, model)) if not s.get("levels") else set(s["levels"])
     rooms = {r["name"] for r in model.get("rooms") or []}
     ids = set()
@@ -134,6 +134,17 @@ def check(s, model, known) -> None:
     s["programme"] = out
 
 
+def row_place(row, s, model, only_class=None) -> str:
+    """where a row is: its rooms (with only_class, only that class's home room when Own classrooms is ticked), then the typed
+    place, joined with commas"""
+    if only_class is None:
+        rooms = row_rooms(row, s, model)
+    else:
+        home = next((c.get("home") for c in model.get("classes") or [] if c["name"] == only_class), None)
+        rooms = list(row.get("rooms") or []) + ([home] if row.get("own_rooms") and home else [])
+    return ", ".join(dict.fromkeys(rooms + ([row["place"]] if row.get("place") else [])))
+
+
 def rows_on(s, date) -> list:
     return list((s.get("programme") or {}).get(date) or [])
 
@@ -141,7 +152,7 @@ def rows_on(s, date) -> list:
 def row_classes(row, s, model) -> list:
     """the classes a row is for, in the model's class order"""
     f = row.get("for") or {}
-    mine = _event_classes(s, model)
+    mine = event_classes(s, model)
     if f.get("all"):
         return [c["name"] for c in mine]
     return [c["name"] for c in mine if c["level"] in (f.get("levels") or []) or c["name"] in (f.get("classes") or [])]

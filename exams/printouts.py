@@ -244,12 +244,49 @@ def pdf(what, pub, cal, sched, xset, out) -> None:
     d.c.save()
 
 
-_PW = (78, 150, 95, 110, 90)    # an event's programme sheet: from–to, activity, for, where, led by (A4 less its margins is 523)
-_CW = (78, 190, 140, 115)       # an event's class sheet: from–to, activity, where, led by
+_PW = (78, 150, 95, 110, 90)    # an event's programme sheet: when, activity, for, where, led by (A4 less its margins is 523)
+_CW = (78, 190, 140, 115)       # an event's class sheet: when, activity, where, led by
 
 
-def _where_of(row, sched, model):
-    return ", ".join(_prog.row_rooms(row, sched, model) + ([row["place"]] if row.get("place") else []))
+def _when(a, b):
+    """a span as the exam printouts write it: "7.30 to 8.00" (the school's 12-hour style), from minutes"""
+    return "%s to %s" % (_days.school(a), _days.school(b))
+
+
+def _wrapped(d, cells, widths, bold=False, size=9, gap=5):
+    """a table row whose long cells go onto more lines at the normal size (words kept whole; one word longer than its cell is cut)"""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    from ttgen.export import INK, _hex
+    font = d.B if bold else d.R
+    cols = []
+    for text, w in zip(cells, widths):
+        lines, cur = [], ""
+        for word in str(text).split():
+            while stringWidth(word, font, size) > w - 6 and len(word) > 1:
+                k = len(word) - 1
+                while k > 1 and stringWidth(word[:k], font, size) > w - 6:
+                    k -= 1
+                if cur:
+                    lines.append(cur); cur = ""
+                lines.append(word[:k]); word = word[k:]
+            t = (cur + " " + word).strip()
+            if cur and stringWidth(t, font, size) > w - 6:
+                lines.append(cur); cur = word
+            else:
+                cur = t
+        lines.append(cur)
+        cols.append(lines)
+    n = max(len(c) for c in cols)
+    d.need(n * (size + 2) + gap)
+    d.c.setFillColor(_hex(INK))
+    d.c.setFont(font, size)
+    top = d.y
+    x = d.M
+    for lines, w in zip(cols, widths):
+        for k, line in enumerate(lines):
+            d.c.drawString(x, top - size - k * (size + 2), line)
+        x += w
+    d.y = top - n * (size + 2) - gap + 2
 
 
 def _event_programme(d, pub, sched):
@@ -261,23 +298,40 @@ def _event_programme(d, pub, sched):
             d.c.showPage()
             d.page()
         first = False
-        d.title("%s" % _day(date))
+        d.title(_day(date))
         d.line("Team: " + (", ".join(_prog.team_on(sched, date)) or "none"), muted=True)
         d.y -= 4
-        d.row(("From–to", "Activity", "For", "Where", "Led by"), _PW, bold=True)
+        _wrapped(d, ("When", "Activity", "For", "Where", "Led by"), _PW, bold=True)
         d.rule()
         for r in _prog.rows_in_order(sched, date):
-            d.row(("%s–%s" % (r["from"], r["to"]), r["what"], _prog.for_text(r), _where_of(r, sched, model),
-                   ", ".join(_prog.leaders_on(r, sched, date, model))), _PW)
+            _wrapped(d, (_when(_days.minutes(r["from"]), _days.minutes(r["to"])), r["what"], _prog.for_text(r), _prog.row_place(r, sched, model),
+                         ", ".join(_prog.leaders_on(r, sched, date, model))), _PW)
+
+
+def class_sheet_rows(sched, model, c, date) -> list:
+    """what a class does on a date, as table rows (when, activity, where, led by, is an activity): its own place (its own home
+    room when Own classrooms is ticked), and "Lessons as usual" for the gaps between its activities"""
+    bnds = _days.bounds(model)
+    rows = [r for r in _prog.rows_in_order(sched, date) if c["name"] in _prog.row_classes(r, sched, model)]
+    lo = min([a for a, _ in bnds] + [_days.minutes(r["from"]) for r in rows])
+    hi = max([b for _, b in bnds] + [_days.minutes(r["to"]) for r in rows])
+    out, at = [], lo
+    for r in rows:
+        a, b = _days.minutes(r["from"]), _days.minutes(r["to"])
+        if a > at:
+            out.append((_when(at, a), "Lessons as usual", "", "", False))
+        out.append((_when(a, b), r["what"], _prog.row_place(r, sched, model, c["name"]), ", ".join(_prog.leaders_on(r, sched, date, model)), True))
+        at = max(at, b)
+    if hi > at:
+        out.append((_when(at, hi), "Lessons as usual", "", "", False))
+    return out
 
 
 def _event_classes(d, pub, sched):
-    """one page per class of the event: its form teachers and the teacher in charge, then every date with rows, the gaps between
-    its activities written as usual lessons"""
+    """one page per class of the event: its form teachers and the teacher in charge, then every date with rows"""
     model = pub["model"]
-    bnds = _days.bounds(model)
     first = True
-    for c in _prog._event_classes(sched, model):
+    for c in _prog.event_classes(sched, model):
         if not first:
             d.c.showPage()
             d.page()
@@ -288,16 +342,8 @@ def _event_classes(d, pub, sched):
         for date in _prog.dates_with_rows(sched):
             d.y -= 4
             d.line(_day(date), bold=True, size=11, gap=3)
-            rows = [r for r in _prog.rows_in_order(sched, date) if c["name"] in _prog.row_classes(r, sched, model)]
-            lo, hi = min([a for a, _ in bnds] + [_days.minutes(r["from"]) for r in rows]), max([b for _, b in bnds] + [_days.minutes(r["to"]) for r in rows])
-            at = lo
-            usual = lambda a, b: d.row(("%s–%s" % (_days.hhmm(a), _days.hhmm(b)), "Lessons as usual", "", ""), _CW, size=9) if b > a else None
-            for r in rows:
-                a, b = _days.minutes(r["from"]), _days.minutes(r["to"])
-                usual(at, a)
-                d.row(("%s–%s" % (r["from"], r["to"]), r["what"], _where_of(r, sched, model), ", ".join(_prog.leaders_on(r, sched, date, model))), _CW, bold=True)
-                at = max(at, b)
-            usual(at, hi)
+            for when, what, where, led, act in class_sheet_rows(sched, model, c, date):
+                _wrapped(d, (when, what, where, led), _CW, bold=act)
 
 
 def event_pdf(what, pub, cal, sched, out) -> None:
