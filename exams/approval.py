@@ -265,7 +265,7 @@ def changes(sched, model) -> list:
     for i, q in po.items():
         if i not in pn:
             add("paper", "Removed %s." % _papers.label(q))
-    if _prog.is_programme(new) and new.get("published_at") and new["published_at"] != old.get("published_at"):
+    if _prog.is_programme(new) and _prog.is_programme(old) and new.get("published_at") and new["published_at"] != old.get("published_at"):   # a copy approved as one block was never checked for a publish
         add("timetable", "Checked again for the timetable published on %s." % _days.nice(new["published_at"][:10]))
     mo, mn = old["made"] or {}, new["made"]
     if mn is None:

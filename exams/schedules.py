@@ -100,10 +100,11 @@ def new_event(name, levels, classes, start, end, by, in_charge, runs="block", pr
                 status="draft", log=[], approved=None, note="", created_at=_now(), created_by=by, saved_at=None, saved_by=None)
 
 
-def place(s) -> str:
-    """where an event is: the words typed, else its venues, else nothing; a programme says how many activities over how many days"""
+def place(s, cal=None, model=None) -> str:
+    """where an event is: the words typed, else its venues, else nothing; a programme says how many activities over how many days
+    (with cal and model, the school days only)"""
     if _programme.is_programme(s):
-        days = _programme.dates_with_rows(s)
+        days = _programme.dates_with_rows(s, cal, model)
         n = sum(len(_programme.rows_on(s, d)) for d in days)
         return "Programme: %s over %s" % ("1 activity" if n == 1 else "%d activities" % n, "1 day" if len(days) == 1 else "%d days" % len(days))
     return str(s.get("where") or "").strip() or ", ".join(s.get("venues") or [])
@@ -284,10 +285,11 @@ def all_saved() -> list:
     return _all()
 
 
-def listing(today, published_at=None, kinds=None, in_charge=None) -> list:
+def listing(today, published_at=None, kinds=None, in_charge=None, cal=None, model=None) -> list:
     """one row per schedule, newest first; today (the caller's: app._exams_today) gives the label's 'Ended', published_at
     the 'retimed' flag; kinds keeps only those kinds, in_charge only the events whose teacher in charge that is. An event
-    row adds in_charge, where, classes and n_going, and is 'retimed' only when it is a programme (a one-block event has no times of its own)"""
+    row adds in_charge, where (a programme's days counted on the school days of cal when given), classes and n_going, and is
+    'retimed' only when it is a programme (a one-block event has no times of its own)"""
     rows = []
     for s in _all():
         if kinds is not None and s.get("kind") not in kinds:
@@ -298,7 +300,7 @@ def listing(today, published_at=None, kinds=None, in_charge=None) -> list:
         ap = s.get("approved")
         read = ap if st in ("approved", "changes") and ap else s
         event = s.get("kind") == EVENT
-        more = dict(in_charge=s.get("in_charge"), where=place(s), classes=list(s.get("classes") or []), n_going=len(s.get("going") or [])) if event else {}
+        more = dict(in_charge=s.get("in_charge"), where=place(s, cal, model), classes=list(s.get("classes") or []), n_going=len(s.get("going") or [])) if event else {}
         rows.append(dict(more, id=s["id"], kind=s.get("kind"), name=s.get("name"), levels=s.get("levels"), start=s.get("start"), end=s.get("end"),
                          papers=len(s.get("papers") or []), status=s.get("status"), saved_at=s.get("saved_at"), label=_approval.label(s, today),
                          note=s.get("note") or "", sent_by=s.get("sent_by"), sent_at=s.get("sent_at"), approved_at=s.get("approved_at"),
@@ -351,7 +353,7 @@ def event_busy(copy, model) -> list:
     if not bnds:
         return []
     from exams import programme
-    if programme.is_programme(copy):
+    if programme.is_programme(copy):   # no calendar here: rows on a date that is no longer a school day stay busy (see programme.busies)
         return programme.busies(copy, model)
     out = []
     d, last = _days._date(copy["start"]), _days._date(copy["end"])

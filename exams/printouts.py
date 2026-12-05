@@ -289,11 +289,11 @@ def _wrapped(d, cells, widths, bold=False, size=9, gap=5):
     d.y = top - n * (size + 2) - gap + 2
 
 
-def _event_programme(d, pub, sched):
-    """one page per date with rows: the team at the top, then each activity in the order the pages use"""
+def _event_programme(d, pub, sched, cal=None):
+    """one page per school day with rows: the team at the top, then each activity in the order the pages use"""
     model = pub["model"]
     first = True
-    for date in _prog.dates_with_rows(sched):
+    for date in _prog.dates_with_rows(sched, cal, model):
         if not first:
             d.c.showPage()
             d.page()
@@ -310,25 +310,27 @@ def _event_programme(d, pub, sched):
 
 def class_sheet_rows(sched, model, c, date) -> list:
     """what a class does on a date, as table rows (when, activity, where, led by, is an activity): its own place (its own home
-    room when Own classrooms is ticked), and "Lessons as usual" for the gaps between its activities"""
+    room when Own classrooms is ticked), and "Lessons as usual" for each stretch of the school day that its lessons run in: the
+    periods less where the programme stops them for the class (a row ending in the middle of a period stops that whole period)"""
     bnds = _days.bounds(model)
     rows = [r for r in _prog.rows_in_order(sched, date) if c["name"] in _prog.row_classes(r, sched, model)]
-    lo = min([a for a, _ in bnds] + [_days.minutes(r["from"]) for r in rows])
-    hi = max([b for _, b in bnds] + [_days.minutes(r["to"]) for r in rows])
-    out, at = [], lo
-    for r in rows:
-        a, b = _days.minutes(r["from"]), _days.minutes(r["to"])
-        if a > at:
-            out.append((_when(at, a), "Lessons as usual", "", "", False))
-        out.append((_when(a, b), r["what"], _prog.row_place(r, sched, model, c["name"]), ", ".join(_prog.leaders_on(r, sched, date, model)), True))
+    held = _prog.stop_spans(sched, date, model, bnds).get(c["name"], [])
+    gaps, at = [], bnds[0][0] if bnds else 0
+    hi = bnds[-1][1] if bnds else 0
+    for a, b in held:   # sorted and merged
+        if min(a, hi) > at:
+            gaps.append((at, min(a, hi)))
         at = max(at, b)
     if hi > at:
-        out.append((_when(at, hi), "Lessons as usual", "", "", False))
-    return out
+        gaps.append((at, hi))
+    items = [(a, 1, i, (_when(a, b), "Lessons as usual", "", "", False)) for i, (a, b) in enumerate(gaps)]
+    items += [(_days.minutes(r["from"]), 0, i, (_when(_days.minutes(r["from"]), _days.minutes(r["to"])), r["what"], _prog.row_place(r, sched, model, c["name"]),
+                                                ", ".join(_prog.leaders_on(r, sched, date, model)), True)) for i, r in enumerate(rows)]
+    return [x[3] for x in sorted(items, key=lambda x: x[:3])]
 
 
-def _event_classes(d, pub, sched):
-    """one page per class of the event: its form teachers and the teacher in charge, then every date with rows"""
+def _event_classes(d, pub, sched, cal=None):
+    """one page per class of the event: its form teachers and the teacher in charge, then every school day with rows"""
     model = pub["model"]
     first = True
     for c in _prog.event_classes(sched, model):
@@ -339,7 +341,7 @@ def _event_classes(d, pub, sched):
         d.title(c["name"])
         d.line("Form teachers: " + (", ".join(c.get("parents") or []) or "none"), muted=True)
         d.line("Teacher in charge: " + str(sched.get("in_charge") or ""), muted=True)
-        for date in _prog.dates_with_rows(sched):
+        for date in _prog.dates_with_rows(sched, cal, model):
             d.y -= 4
             d.line(_day(date), bold=True, size=11, gap=3)
             for when, what, where, led, act in class_sheet_rows(sched, model, c, date):
@@ -351,7 +353,7 @@ def event_pdf(what, pub, cal, sched, out) -> None:
     if what not in EVENT_WHATS or not _prog.is_programme(sched):
         raise ValueError(what)
     d = _Doc(pub, sched, what, out, EVENT_TITLES)
-    (_event_programme if what == "programme" else _event_classes)(d, pub, sched)
+    (_event_programme if what == "programme" else _event_classes)(d, pub, sched, cal)
     d.c.showPage()
     d.c.save()
 

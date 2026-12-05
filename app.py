@@ -3901,9 +3901,10 @@ def _programme_view(pub, cal, s, people):
                 for r in exams_programme.rows_in_order(s, e["date"])]
         days.append(dict(date=e["date"], day=e["day"], rows=rows, team=exams_programme.team_on(s, e["date"]), summary=exams_programme.summary(s, e["date"], model)))
     st, ap = s.get("status") or "draft", s.get("approved")
-    retimed = st in ("waiting", "approved", "changes") and exams_approval.retimed(ap if st in ("approved", "changes") and ap else s, exams_make.published_at(pub))
+    read = ap if st in ("approved", "changes") and ap else s   # as the listing reads it: a copy approved as one block has no times of its own
+    retimed = st in ("waiting", "approved", "changes") and exams_programme.is_programme(read) and exams_approval.retimed(read, exams_make.published_at(pub))
     out = dict(runs="programme", programme_days=days, stand_ins=s.get("stand_ins") or {}, retimed=bool(retimed),
-               vanished=exams_programme.vanished(s, model, [p["name"] for p in people]))
+               vanished=exams_programme.vanished(s, model, [p["name"] for p in people], cal))
     if retimed: out["republished"] = exams_approval.REPUBLISHED
     return out
 
@@ -3926,7 +3927,7 @@ def events_list():
     pub, who, _, every, err = _event_gate()
     if err: return err
     m = pub["model"]
-    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), exams_make.published_at(pub), ("event",), None if every else who), pub),
+    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), exams_make.published_at(pub), ("event",), None if every else who, cal=_exam_cal(pub), model=m), pub),
                    levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
                    calendar_ok=bool(_exam_cal(pub).get("terms")), people=[p["name"] for p in relief_staff(pub)] if every else [])
 

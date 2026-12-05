@@ -265,9 +265,19 @@ def rows_in_order(s, date) -> list:
     return sorted(rows_on(s, date), key=lambda r: (_days.minutes(r["from"]), r["what"]))
 
 
-def dates_with_rows(s) -> list:
-    """the dates of the event that have rows, in date order"""
-    return sorted(d for d in (s.get("programme") or {}) if s["start"] <= d <= s["end"] and rows_on(s, d))
+def dates_with_rows(s, cal=None, model=None) -> list:
+    """the dates of the event that have rows, in date order. With cal and model only the school days among them: the calendar
+    may change after the rows were set, and a date that is no longer a school day keeps its rows, which do nothing (see off_dates)"""
+    got = sorted(d for d in (s.get("programme") or {}) if s["start"] <= d <= s["end"] and rows_on(s, d))
+    if cal is None or model is None:
+        return got
+    return [d for d in got if _days.school_day(cal, model["days"], datetime.date.fromisoformat(d)) is not None]
+
+
+def off_dates(s, cal, model) -> list:
+    """the dates of the event that have rows but are not school days now, in date order"""
+    on = set(dates_with_rows(s, cal, model))
+    return [d for d in dates_with_rows(s) if d not in on]
 
 
 def busy_spans(s, date, model) -> dict:
@@ -290,7 +300,9 @@ def busy_spans(s, date, model) -> dict:
 def busies(s, model) -> list:
     """what a programme event holds, per date in order: the team over the programme hours (people only, no classes), then per row
     one busy for its classes holding its leaders who are not on the team (names may be []) and one busy per room the row holds
-    (the shape schedules.event_busy gives). Rows are read in stored order: check keeps them sorted by (from, what)"""
+    (the shape schedules.event_busy gives). Rows are read in stored order: check keeps them sorted by (from, what).
+    No calendar here: a date that is no longer a school day still gives its busies (nothing runs on it to meet them), and such
+    a programme cannot be sent until its rows there are taken off (events.send_errors)"""
     from exams import schedules
     out = []
     for date in dates_with_rows(s):
@@ -310,10 +322,10 @@ def busies(s, model) -> list:
     return out
 
 
-def inside_clashes(s, model) -> list:
-    """a class in two rows at once, a leader in two rows at once (rows that only touch do not clash)"""
+def inside_clashes(s, model, cal=None) -> list:
+    """a class in two rows at once, a leader in two rows at once (rows that only touch do not clash); with cal, on school days only"""
     out = []
-    for date in dates_with_rows(s):
+    for date in dates_with_rows(s, cal, model):
         info = [(r, _days.minutes(r["from"]), _days.minutes(r["to"]), row_classes(r, s, model), leaders_on(r, s, date, model))
                 for r in rows_in_order(s, date)]
         said, led = [], []
@@ -330,11 +342,11 @@ def inside_clashes(s, model) -> list:
     return out
 
 
-def cut_lines(s, model, bnds) -> list:
+def cut_lines(s, model, bnds, cal=None) -> list:
     """a row starting or ending in the middle of a period: that period stops for its classes. A start or end that another row
-    of the same class carries on across is no cut"""
+    of the same class carries on across is no cut. With cal, on school days only"""
     out = []
-    for date in dates_with_rows(s):
+    for date in dates_with_rows(s, cal, model):
         exact = class_spans(s, date, model)
         for r in rows_in_order(s, date):
             a, b = _days.minutes(r["from"]), _days.minutes(r["to"])
@@ -358,14 +370,14 @@ def summary(s, date, model) -> list:
         ", ".join(cs), " and ".join("%s–%s" % (_days.hhmm(a), _days.hhmm(b)) for a, b in sp)) for sp, cs in groups.items()]
 
 
-def vanished(s, model, known) -> list:
+def vanished(s, model, known, cal=None) -> list:
     """rows (of a copy saved before a new publish) naming a class, a room or a leader that the timetable or the staff no longer
-    has, by date then row order; each name once per row"""
+    has, by date then row order; each name once per row. With cal, on school days only"""
     classes = {c["name"] for c in model.get("classes") or []}
     rooms = {r["name"] for r in model.get("rooms") or []}
     known = set(known)
     out = []
-    for date in dates_with_rows(s):
+    for date in dates_with_rows(s, cal, model):
         for r in rows_in_order(s, date):
             f = r.get("for") or {}
             gone = [c for c in f.get("classes") or [] if c not in classes] + [x for x in r.get("rooms") or [] if x not in rooms] \

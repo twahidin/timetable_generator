@@ -251,7 +251,7 @@ def _event_row(pub, cal, s, full):
     seen = {c for _, win in dates for c in win}
     bnds = _days.bounds(model)
     row = dict(id=s["id"], name=s["name"], kind="event", start=s["start"], end=s["end"], classes=[c["name"] for c in model.get("classes") or [] if c["name"] in seen],
-               where=_place(s), days=[dict(date=iso, start=_hm(_first_last(win)[0]), end=_hm(_first_last(win)[1])) for iso, win in dates])
+               where=_place(s, cal, model), days=[dict(date=iso, start=_hm(_first_last(win)[0]), end=_hm(_first_last(win)[1])) for iso, win in dates])
     if full:
         row.update(in_charge=s.get("in_charge"), going=list(s.get("going") or []), duties=[dict(duty=d.get("duty"), who=d.get("who"), time=d.get("time")) for d in s.get("duties") or []])
     return row
@@ -289,17 +289,18 @@ def my_duties(pub, cal, scheds, name, today) -> dict:
         while d0 <= d1:
             dates.add(d0.isoformat())
             d0 += _datetime.timedelta(days=1)
-        if _event(s) and _programme.is_programme(s):
+        if _event(s) and _programme.is_programme(s):   # the school days' rows: the team's all, a leader's own, each with who leads it
             model = pub["model"]
             rows = []
-            for iso in _programme.dates_with_rows(s):
+            for iso in _programme.dates_with_rows(s, cal, model):
                 team = name in _programme.team_on(s, iso)
                 for r in _prog_rows(s, iso):
-                    if team or name in _programme.leaders_on(r, s, iso, model):
+                    leaders = _programme.leaders_on(r, s, iso, model)
+                    if team or name in leaders:
                         rows.append(dict(date=iso, start=r["from"], end=r["to"], duty=r["what"], room=_row_place(r, s, model),
-                                         **{"for": _programme.for_text(r)}))
+                                         leaders=leaders, **{"for": _programme.for_text(r)}))
             if rows:
-                out.append(dict(id=s["id"], name=s["name"], kind="event", where=_place(s), in_charge=s.get("in_charge"),
+                out.append(dict(id=s["id"], name=s["name"], kind="event", where=_place(s, cal, model), in_charge=s.get("in_charge"),
                                 minutes=sum(_days.minutes(d["end"]) - _days.minutes(d["start"]) for d in rows), duties=rows))
             continue
         if _event(s):
@@ -330,11 +331,12 @@ def my_duties(pub, cal, scheds, name, today) -> dict:
     return dict(schedules=out, lessons=lessons)
 
 
-def _programme_days(s, model, bnds, cls):
-    """a class's rows of a programme, one item each; the note says lessons run again when a whole period lies between a row's end and
-    the class's next row (or the last period's end) and the class is not held in it"""
+def _programme_days(s, model, bnds, cls, cal=None):
+    """a class's rows of a programme on the school days of cal (every date when None), one item each; the note says lessons run
+    again when a whole period lies between a row's end and the class's next row (or the last period's end) and the class is not
+    held in it"""
     out = []
-    for iso in _programme.dates_with_rows(s):
+    for iso in _programme.dates_with_rows(s, cal, model):
         mine = [r for r in _prog_rows(s, iso) if cls in _programme.row_classes(r, s, model)]
         held = _programme.stop_spans(s, iso, model, bnds).get(cls, [])
         for i, r in enumerate(mine):
@@ -353,9 +355,9 @@ def my_exams(pub, cal, scheds, sid, today) -> dict:
     cls = next((x.get("cls") for x in model.get("students") or [] if x["id"] == sid), None)
     for s in _active(scheds, today):
         if _event(s) and _programme.is_programme(s):
-            days = _programme_days(s, model, bnds, cls)
+            days = _programme_days(s, model, bnds, cls, cal)
             if days:
-                out.append(dict(id=s["id"], name=s["name"], kind="event", where=_place(s), papers=[], days=days))
+                out.append(dict(id=s["id"], name=s["name"], kind="event", where=_place(s, cal, model), papers=[], days=days))
             continue
         if _event(s):
             days = [dict(date=iso, start=_hm(win[cls][0][0]), end=_hm(win[cls][-1][1]),

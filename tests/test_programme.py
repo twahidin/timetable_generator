@@ -748,7 +748,7 @@ def programme_routes():
     with published(_SPUB), _today(date(2026, 10, 1)):
         c, a = committee(), staff(AISHA)
         e = _made_programme(a); id = e["id"]
-        assert [r["what"] for r in e["programme"][D5]] == ["Opening assembly", "Form time", "Library visit", "School tour"] or len(e["programme"][D5]) == 4
+        assert [r["what"] for r in e["programme"][D5]] == ["Opening assembly", "Form time", "Library visit", "School tour"], e["programme"][D5]
         # a page save never changes stand_ins or published_at
         got = _ok(a.put("/api/events/" + id, json=dict(e, stand_ins={D5: {AISHA: CHLOE}}, published_at="x", rev=e.get("rev"))))
         assert got["stand_ins"] == {} and got.get("published_at") is None, got
@@ -864,9 +864,17 @@ def a_class_sheet_gives_the_classs_own_place():
     form = next(r for r in rows if r[1] == "Form time")
     assert form[2] == "3-01" and "3-02" not in form[2], form          # the whole programme says "3-01, 3-02"; 3A's sheet its own
     assert P.row_place(_prog()["programme"][D5][1], e, _M) == "3-01, 3-02"
-    assert [r[:2] for r in rows][:4] == [("7.30 to 8.00", "Opening assembly"), ("8.00 to 9.50", "Form time"), ("9.50 to 10.00", "Lessons as usual"),
-                                         ("10.00 to 10.40", "School tour")], rows
-    assert rows[0][0] == "7.30 to 8.00" and rows[2][1:] == ("Lessons as usual", "", "", False), rows
+    # Form time ends 09:50, in the middle of 09:40–10:00: that period stops for 3A, so no lessons run between it and the tour
+    assert [r[:2] for r in rows] == [("7.30 to 8.00", "Opening assembly"), ("8.00 to 9.50", "Form time"), ("10.00 to 10.40", "School tour"),
+                                     ("10.40 to 4.20", "Lessons as usual")], rows
+    assert rows[-1][1:] == ("Lessons as usual", "", "", False), rows
+    # a last row ending mid-period: lessons as usual from the end of that period; a gap of whole periods between rows runs as usual
+    rows = PR.class_sheet_rows(_prog(programme={D5: _prog()["programme"][D5][:2]}), _M, c3a, D5)
+    assert [r[:2] for r in rows] == [("7.30 to 8.00", "Opening assembly"), ("8.00 to 9.50", "Form time"), ("10.00 to 4.20", "Lessons as usual")], rows
+    two = _prog(programme={D5: [_row("a", "08:00", "08:10", "Talk", {"classes": ["3A"]}), _row("b", "09:00", "09:30", "Quiz", {"classes": ["3A"]})]})
+    assert [r[:2] for r in PR.class_sheet_rows(two, _M, c3a, D5)] == [
+        ("7.40 to 8.00", "Lessons as usual"), ("8.00 to 8.10", "Talk"), ("8.20 to 9.00", "Lessons as usual"), ("9.00 to 9.30", "Quiz"),
+        ("9.40 to 4.20", "Lessons as usual")], PR.class_sheet_rows(two, _M, c3a, D5)
 
 @t
 def a_programme_prints_its_pages():
@@ -879,6 +887,93 @@ def a_programme_prints_its_pages():
         _ok(a.put("/api/events/" + id, json=e))
         assert _pages(a.get(f"/api/events/{id}/print/programme.pdf")) == 2
         assert _pages(a.get(f"/api/events/{id}/print/classes.pdf")) == 3
+
+# ---- the whole-branch review's fixes
+import io  # noqa: E402
+CAL6 = dict(F.CAL, holidays=list(F.CAL["holidays"]) + [dict(start=D6, end=D6, name="Extra holiday")])   # Tue 6 Oct stops being a school day
+OFF6 = "Tue 6 Oct: not a school day now. Take its activities off on the Programme tab."
+
+def _pdf_pages(what, cal, e):
+    from exams import printouts as PR
+    b = io.BytesIO()
+    PR.event_pdf(what, _PUB, cal, e, b)
+    return len(re.findall(rb"/Type\s*/Page\b(?!s)", b.getvalue()))
+
+@t
+def rows_on_a_date_that_is_no_longer_a_school_day():
+    e = _two_days()   # the same 4 rows on Mon 5 Oct and on Tue 6 Oct, approved
+    assert P.dates_with_rows(e) == [D5, D6] and P.dates_with_rows(e, CAL6, _M) == [D5] and P.off_dates(e, CAL6, _M) == [D6] and P.off_dates(e, _CAL, _M) == []
+    assert SC.place(e) == "Programme: 8 activities over 2 days" == SC.place(e, _CAL, _M) and SC.place(e, CAL6, _M) == "Programme: 4 activities over 1 day"
+    assert PB._event_row(_PUB, CAL6, e, True)["where"] == "Programme: 4 activities over 1 day" and PB._event_row(_PUB, _CAL, e, True)["where"] == SC.place(e)
+    today = date(2026, 10, 1)
+    sid = next(x["id"] for x in _M["students"] if x.get("cls") == "3A")
+    for cal, want in ((_CAL, {D5, D6}), (CAL6, {D5})):
+        mine = PB.my_exams(_PUB, cal, _sched(e), sid, today)["schedules"][0]
+        assert {d["date"] for d in mine["days"]} == want and mine["where"] == SC.place(e, cal, _M), mine
+        for n in ("Mr Daniel Koh", AISHA):
+            got = PB.my_duties(_PUB, cal, _sched(e), n, today)["schedules"][0]
+            assert {d["date"] for d in got["duties"]} == want and got["where"] == SC.place(e, cal, _M), (n, got)
+    # the send stops, one line per such date; the event's own cuts and clashes leave the date out
+    assert OFF6 in EV.send_errors(_PUB, CAL6, e, [], []) and OFF6 not in EV.send_errors(_PUB, _CAL, e, [], [])
+    assert [x for x in EV.cuts(_PUB, _CAL, e) if "Tue 6 Oct" in x], "on a school day the same rows cut a period"
+    assert not [x for x in EV.cuts(_PUB, CAL6, e) + EV.clashes(_PUB, CAL6, e, [], []) if "Tue 6 Oct" in x]
+    assert EV.review(_PUB, CAL6, e, [], [])["what"]["where"] == "Programme: 4 activities over 1 day"
+    # one programme page per school day with rows
+    assert _pdf_pages("programme", _CAL, e) == 2 and _pdf_pages("programme", CAL6, e) == 1
+
+@t
+def a_date_that_stops_being_a_school_day_on_the_routes():
+    _routes_reset()
+    with published(_SPUB), _today(date(2026, 10, 1)):
+        a = staff(AISHA)
+        e = _made_programme(a); id = e["id"]
+        e["programme"][D6] = [_row("z1", "09:00", "09:40", "Talk", {"classes": ["4A"]}, rooms=["Hall"])]
+        e = _ok(a.put("/api/events/" + id, json=e))
+        store.write_json(RS.PATH, dict(calendar=CAL6))   # the school calendar changes after the rows were set
+        v = _ok(a.get(f"/api/events/{id}/view"))
+        assert [d["date"] for d in v["programme_days"]] == [D5] and not [x for x in v["cuts"] + v["clashes"] + v["vanished"] if "Tue 6 Oct" in x], v
+        assert next(x for x in _ok(a.get("/api/events"))["schedules"] if x["id"] == id)["where"] == "Programme: 4 activities over 1 day"
+        assert _pages(a.get(f"/api/events/{id}/print/programme.pdf")) == 1
+        r = a.post(f"/api/events/{id}/send"); assert r.status_code == 400 and r.get_json() == {"error": OFF6}, r.data
+        assert _ok(a.get(f"/api/events/{id}/review"))["can_send"] == OFF6
+        e = _ok(a.get("/api/events/" + id)); e["programme"][D6] = []   # the page takes them off (its ✕ leaves the date with no rows)
+        _ok(a.put("/api/events/" + id, json=e))
+        assert D6 not in SC.load(id)["programme"]
+        _ok(a.post(f"/api/events/{id}/send"))
+
+@t
+def a_one_block_event_made_a_programme_is_not_published_again():
+    b = _ev_ok(_M)                                       # approved as one block: no times of its own
+    b.update(runs="programme", programme=_prog()["programme"], status="changes", published_at=STAMP)   # then made a programme, sent for this publish
+    people = A.relief_staff(_SPUB)
+    v = A._programme_view(_SPUB, _CAL, b, people)
+    assert v["retimed"] is False and "republished" not in v, v.get("retimed")
+    got = [c["text"] for c in AP.changes(b, _M)]
+    assert got[0] == "How it runs: one block each day → a programme of activities." and not [x for x in got if x.startswith("Checked again")], got
+    # a programme approved for an older publish still says so, on the view and in the change list
+    p = _prog_ok(published_at="2026-09-01T08:00:00"); p.update(status="changes", published_at=STAMP)
+    v = A._programme_view(_SPUB, _CAL, p, people)
+    assert v["retimed"] is True and v["republished"] == AP.REPUBLISHED
+    assert [c["text"] for c in AP.changes(p, _M)] == ["Checked again for the timetable published on Wed 30 Sep."]
+
+@t
+def a_leaders_duties_say_who_leads_each_row():
+    e = _prog(stand_ins={D5: {CHLOE: "Mr Ivan Lee"}})
+    today = date(2026, 10, 1)
+    team = PB.my_duties(_PUB, _CAL, _sched(e), AISHA, today)["schedules"][0]["duties"]
+    assert [(d["duty"], d["leaders"]) for d in team] == [("Opening assembly", ["Mr Hafiz Rahman"]), ("Form time", [AISHA, "Mr Ivan Lee"]),
+                                                         ("Library visit", [GRACE]), ("School tour", ["Mr Daniel Koh"])], team   # stand-ins applied
+    koh = PB.my_duties(_PUB, _CAL, _sched(e), "Mr Daniel Koh", today)["schedules"][0]["duties"]
+    assert [(d["duty"], d["leaders"]) for d in koh] == [("School tour", ["Mr Daniel Koh"])], koh
+    # a student's own page names no one
+    sid = next(x["id"] for x in _M["students"] if x.get("cls") == "3A")
+    assert not any("leaders" in d for d in PB.my_exams(_PUB, _CAL, _sched(e), sid, today)["schedules"][0]["days"])
+
+@t
+def a_programme_with_no_team_asks_for_the_team():
+    assert "Add at least one person to the programme team." in EV.send_errors(_PUB, _CAL, _prog(going=[]), [], [])
+    assert "Add at least one person going with the classes." not in EV.send_errors(_PUB, _CAL, _prog(going=[]), [], [])
+    assert EV.send_errors(_PUB, _CAL, _ev(going=[], duties=[]), [], []) == ["Add at least one person going with the classes."]
 
 
 print(f"{COUNT} programme tests passed")

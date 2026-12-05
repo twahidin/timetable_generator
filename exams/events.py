@@ -233,7 +233,7 @@ def flags(pub, cal, s) -> list:
 
 def cuts(pub, cal, s) -> list:
     if _prog.is_programme(s):
-        return _prog.cut_lines(s, pub["model"], _days.bounds(pub["model"]))
+        return _prog.cut_lines(s, pub["model"], _days.bounds(pub["model"]), cal)
     out = []
     for e, view in _views(pub, cal, s):
         n = _days.edge_cuts(view)
@@ -312,7 +312,7 @@ def other_lines(pub, cal, s, elsewhere, others) -> list:
 
 def clashes(pub, cal, s, elsewhere, others) -> list:
     if _prog.is_programme(s):
-        return (people_lines(pub, cal, s, elsewhere) + leader_lines(pub, cal, s, elsewhere) + _prog.inside_clashes(s, pub["model"])
+        return (people_lines(pub, cal, s, elsewhere) + leader_lines(pub, cal, s, elsewhere) + _prog.inside_clashes(s, pub["model"], cal)
                 + other_lines(pub, cal, s, elsewhere, others))
     return people_lines(pub, cal, s, elsewhere) + other_lines(pub, cal, s, elsewhere, others)
 
@@ -324,7 +324,7 @@ def send_errors(pub, cal, s, elsewhere, others) -> list:
         out.append("Pick at least one school day for the event.")
     going = s.get("going") or []
     if not going:
-        out.append("Add at least one person going with the classes.")
+        out.append("Add at least one person to the programme team." if _prog.is_programme(s) else "Add at least one person going with the classes.")
     doing = set(going)
     if _prog.is_programme(s):   # the team or any row leader
         for date in _prog.dates_with_rows(s):
@@ -332,8 +332,9 @@ def send_errors(pub, cal, s, elsewhere, others) -> list:
             doing.update(n for r in _prog.rows_on(s, date) for n in r.get("leaders") or [])
     if any(d.get("who") not in doing for d in s.get("duties") or []):
         out.append("Pick a person going for every duty.")
-    if _prog.is_programme(s):
-        out += _prog.vanished(s, pub["model"], [p["name"] for p in _people(pub)])
+    if _prog.is_programme(s):   # rows on a date that the calendar no longer has as a school day do nothing: they are taken off first
+        out += _prog.vanished(s, pub["model"], [p["name"] for p in _people(pub)], cal)
+        out += ["%s: not a school day now. Take its activities off on the Programme tab." % _days.nice(d) for d in _prog.off_dates(s, cal, pub["model"])]
     found = clashes(pub, cal, s, elsewhere, others)
     if found:
         out.append("Fix the clashes first: %s" % found[0])
@@ -406,7 +407,7 @@ def _what(pub, cal, s) -> dict:
                 levels=_days.levels_of(s, model), start=s.get("start"), end=s.get("end"),
                 days=[dict(date=e["date"], whole=bool(entry(e["date"]).get("whole", True)) and not _prog.is_programme(s),
                            window=[_days.hhmm(e["start"]), _days.hhmm(e["end"])]) for e in dts],
-                where=_sched.place(s), in_charge=s.get("in_charge"), stopped=len(ll["none"]), going=len(s.get("going") or []),
+                where=_sched.place(s, cal, model), in_charge=s.get("in_charge"), stopped=len(ll["none"]), going=len(s.get("going") or []),
                 backups=len(ll["backup"]), venues=venues, flagged=len(flags(pub, cal, s)),
                 **(dict(programme=True) if _prog.is_programme(s) else {}))
 
@@ -419,8 +420,8 @@ def review(pub, cal, sched, elsewhere, others) -> dict:
     lines = lambda found, ok: found or [ok]
     going, vs, oth = people_lines(pub, cal, s, elsewhere), flags(pub, cal, s), other_lines(pub, cal, s, elsewhere, others)
     if _prog.is_programme(s):
-        going += (leader_lines(pub, cal, s, elsewhere) + _prog.inside_clashes(s, pub["model"])
-                  + _prog.vanished(s, pub["model"], [p["name"] for p in _people(pub)]))
+        going += (leader_lines(pub, cal, s, elsewhere) + _prog.inside_clashes(s, pub["model"], cal)
+                  + _prog.vanished(s, pub["model"], [p["name"] for p in _people(pub)], cal))
     checks = [dict(key="going", ok=not going, lines=lines(going, "Everyone going is free then.")),
               dict(key="venues", ok=not vs, lines=lines(vs, "No running lesson uses the venues taken.")),
               dict(key="others", ok=not oth, lines=lines(oth, "No clash with other schedules."))]
