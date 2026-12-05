@@ -1209,16 +1209,27 @@
       <div class="row"><button type="button" class="primary" data-act="pgCopyGo" ${picks.length ? "" : "disabled"}>Copy</button><button type="button" data-act="pgCopyCancel">Cancel</button></div></div>`;
   }
 
+  /* a date that is not a school day now but still has rows (the calendar changed after they were set): they do nothing there and stop
+     the send, so the day opens only to show them, each with ✕ to take it off */
+  function offDay(date) {
+    const rows = progSort(progRows(date));
+    return `<h3>${esc(fmtDate(date, true))} · Not a school day</h3><p class="flag small">Not a school day now: take these activities off.</p>
+      <div class="tablewrap"><table><thead><tr><th>From</th><th>To</th><th>Activity</th><th>For</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.from)}</td><td>${esc(r.to)}</td><td>${esc(r.what)}</td><td>${esc(forText(r))}</td>
+        <td><button type="button" class="small danger" data-act="pgDel" data-a="${esc(r.id)}" title="Take this row off" aria-label="Take ${esc(r.what || "this activity")} off">✕</button></td></tr>`).join("")}</tbody></table></div>`;
+  }
+
   function tabEvProgramme() {
     const s = S.sched, V = S.view;
     if (!V) return `<div class="card"><p class="muted">Loading…</p></div>`;
     const all = V.summary.days || [], school = all.filter(d => d.day != null).map(d => ({ date: d.date, day: d.day, rows: progRows(d.date) }));
-    if (!school.length) return `<div class="card"><h2>Programme</h2><p class="muted">None of the event's dates is a school day. Change the dates on the What and when tab.</p></div>`;
-    if (!school.some(d => d.date === S.pd)) S.pd = school[0].date;
-    const date = S.pd, cur = school.find(d => d.date === date), rows = progSort(cur.rows);
+    const stuck = all.filter(d => d.day == null && progRows(d.date).length).map(d => d.date);
+    if (!school.length && !stuck.length) return `<div class="card"><h2>Programme</h2><p class="muted">None of the event's dates is a school day. Change the dates on the What and when tab.</p></div>`;
+    if (!school.some(d => d.date === S.pd) && !stuck.includes(S.pd)) S.pd = school.length ? school[0].date : stuck[0];
+    const date = S.pd, off = stuck.includes(date), cur = school.find(d => d.date === date), rows = off ? [] : progSort(cur.rows);
     const pv = (V.programme_days || []).find(d => d.date === date) || {};
     const chips = all.map(d => {
       const n = progRows(d.date).length;
+      if (d.day == null && n) return `<button type="button" class="pgday off has ${d.date === date ? "on" : ""}" data-act="pgDay" data-a="${esc(d.date)}" aria-pressed="${d.date === date}">${esc(fmtDate(d.date))}<small>Not a school day · ${n} ${n === 1 ? "row" : "rows"}</small></button>`;
       return d.day == null ? `<span class="pgday off">${esc(fmtDate(d.date))}<small>Not a school day</small></span>`
         : `<button type="button" class="pgday ${d.date === date ? "on" : ""}" data-act="pgDay" data-a="${esc(d.date)}" aria-pressed="${d.date === date}">${esc(fmtDate(d.date))}<small>${n} ${n === 1 ? "row" : "rows"}</small></button>`;
     }).join("");
@@ -1232,11 +1243,11 @@
     return `<datalist id="pgRooms">${(V.rooms || []).map(r => `<option value="${esc(r)}"></option>`).join("")}</datalist><datalist id="pgPeople">${(V.people || []).map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist>
       <div class="card"><h2>Programme</h2><p class="muted small">Pick a day, then add a row for each activity. Lessons run as usual outside the rows.</p>
       <div class="pgdays">${chips}</div>
-      <h3>${esc(fmtDate(date, true))} · ${esc(cur.day)}</h3>
+      ${off ? offDay(date) : `<h3>${esc(fmtDate(date, true))} · ${esc(cur.day)}</h3>
       ${table}
       <div class="row"><button type="button" class="primary" data-act="pgAdd">+ Add a row</button><button type="button" data-act="pgCopyOpen" ${rows.length ? "" : "disabled"}>Copy this day to…</button>
         <a class="btnlink" href="${esc(pdf("programme"))}" target="_blank" rel="noopener">Print the programme</a><a class="btnlink" href="${esc(pdf("classes"))}" target="_blank" rel="noopener">Print class sheets</a></div>
-      ${S.pc.open ? copyBox(school, date) : ""}</div>
+      ${S.pc.open ? copyBox(school, date) : ""}`}</div>
       ${sum ? `<div class="card"><h2>What each group's day looks like</h2>${sum}</div>` : ""}
       <div class="card"><h2>Clashes</h2>${clashes}${list("Where the time cuts a lesson", V.cuts)}${list("Not on the timetable now", V.vanished)}</div>`;
   }
@@ -1320,10 +1331,16 @@
       <td><button type="button" class="small danger" data-act="goDrop" data-a="${esc(n)}" title="Take ${esc(n)} off the list" aria-label="Take ${esc(n)} off the list">✕</button></td></tr>`;
   }).join("");
 
-  /* who a duty can go to: the people going and, for a programme, the leaders its rows name */
+  /* who a duty can go to: the people going and, for a programme, the leaders its rows name; a row led through the Form teachers tick
+     takes the names the view reads for that very row (same id, same date), as the send check takes them */
   function dutyNames() {
-    const s = S.sched, out = (s.going || []).slice();
-    if (isProg()) Object.values(s.programme || {}).forEach(rows => rows.forEach(r => (r.leaders || []).forEach(n => { if (!out.includes(n)) out.push(n); })));
+    const s = S.sched, out = (s.going || []).slice(), add = n => { if (!out.includes(n)) out.push(n); };
+    if (isProg()) Object.entries(s.programme || {}).forEach(([date, rows]) => rows.forEach(r => {
+      (r.leaders || []).forEach(add);
+      if (!r.form_teachers) return;
+      const day = ((S.view || {}).programme_days || []).find(x => x.date === date), vr = day && (day.rows || []).find(x => x.id === r.id);
+      (vr ? vr.leaders || [] : []).forEach(add);
+    }));
     return out;
   }
 

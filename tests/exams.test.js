@@ -852,4 +852,64 @@ t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's
   });
   t("awayPeopleOf is empty when no day with rows is left", () => { assert.deepStrictEqual(awayPeopleOf(ap, V, "2026-11-01"), []); });
 }
+/* Who narrowed: a row's For loses what is no longer in the event, and a row left with no one goes */
+{
+  const narrowRows = new Function(`${cut("narrowRows")}; return narrowRows;`)();
+  const R = (id, f) => ({ id, from: "08:00", to: "09:00", what: id, for: f });
+  t("narrowRows takes a level off a row's For and removes a row left with nobody", () => {
+    const prog = { "2026-10-05": [R("a", { levels: ["Sec 3", "Sec 4"] }), R("b", { levels: ["Sec 4"] }), R("c", { all: true }), R("d", { classes: ["3A", "4A"] })] };
+    const n = narrowRows(prog, ["Sec 3"], ["3A", "3B"]);
+    assert.deepStrictEqual(n.programme["2026-10-05"].map(r => [r.id, r.for]), [["a", { levels: ["Sec 3"] }], ["c", { all: true }], ["d", { classes: ["3A"] }]]);
+    assert.strictEqual(n.touched, 3);
+    assert.deepStrictEqual(n.lost, ["Sec 4", "4A"]);
+    assert.deepStrictEqual(prog["2026-10-05"][0].for, { levels: ["Sec 3", "Sec 4"] }, "the rows given are left alone");
+    const same = narrowRows(prog, ["Sec 3", "Sec 4"], ["3A", "3B", "4A"]);
+    assert.strictEqual(same.touched, 0); assert.deepStrictEqual(same.lost, []); assert.deepStrictEqual(same.programme, prog);
+  });
+}
+/* the duties' Who list: the team, the names the rows give, and the form teachers the view reads for a row with the Form teachers tick */
+{
+  const names = S => new Function("S", "isProg", `${cut("dutyNames")}; return dutyNames();`)(S, () => !!S.sched && S.sched.runs === "programme");
+  const D = "2026-10-05";
+  const sched = (runs, ft) => ({ runs, going: ["Ms Team"], programme: { [D]: [{ id: "a", leaders: ["Mr Lead"], form_teachers: false }, { id: "b", leaders: [], form_teachers: ft }] } });
+  const view = { programme_days: [{ date: D, rows: [{ id: "a", leaders: ["Mr Lead"] }, { id: "b", leaders: ["Ms Form", "Mr Form"] }] }] };
+  t("dutyNames adds the form teachers a row leads through its tick", () => {
+    assert.deepStrictEqual(names({ sched: sched("programme", true), view }), ["Ms Team", "Mr Lead", "Ms Form", "Mr Form"]);
+  });
+  t("dutyNames: no view yet, the tick taken off since, or one block: only the names given", () => {
+    assert.deepStrictEqual(names({ sched: sched("programme", true), view: null }), ["Ms Team", "Mr Lead"]);
+    assert.deepStrictEqual(names({ sched: sched("programme", false), view }), ["Ms Team", "Mr Lead"]);
+    assert.deepStrictEqual(names({ sched: sched("block", true), view }), ["Ms Team"]);
+  });
+}
+/* the Programme tab: a date that is not a school day now but has rows opens to show them, each with ✕ */
+{
+  const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const tab = S => new Function("S", "WEEK", "MONTHS", "esc", "progRow", "copyBox",
+    `const progRows = date => ((S.sched.programme || {})[date]) || [];\n${cut("fmtDate")}\n${cut("toMin")}\n${cut("progSort")}\n${cut("forText")}\n${cut("offDay")}\n${cut("tabEvProgramme")}; return tabEvProgramme();`)(
+    S, WEEK, MONTHS, esc, (date, r) => `<tr data-row="${r.id}"></tr>`, () => "");
+  const R = (id, from, what) => ({ id, from, to: "09:00", what, for: { all: true } });
+  const D5 = "2026-10-05", D6 = "2026-10-06", D7 = "2026-10-07";
+  const view = days => ({ summary: { days }, programme_days: [], clashes: [], cuts: [], vanished: [], rooms: [], people: [] });
+  const page = (programme, days) => ({ base: "/api/events", id: "e1", pc: { open: false, picks: [] }, pd: "", sched: { programme }, view: view(days) });
+  t("Programme tab: a date that is not a school day now and has rows opens, shows them with ✕ and says to take them off", () => {
+    const S = page({ [D5]: [R("a", "08:00", "Talk")], [D6]: [R("b", "08:00", "Walk <b>"), R("c", "07:30", "Early")] },
+      [{ date: D5, day: "Odd Mon" }, { date: D6, day: null }, { date: D7, day: null }]);
+    let html = tab(S);
+    assert.strictEqual(S.pd, D5, "a school day opens first");
+    assert(html.includes('data-act="pgDay" data-a="2026-10-06"') && html.includes("Not a school day · 2 rows") && html.includes('data-row="a"'), html);
+    assert(html.includes('<span class="pgday off">Wed 7 Oct<small>Not a school day</small></span>'), "a date with no rows stays greyed and shut");
+    S.pd = D6; html = tab(S);
+    assert(html.includes("Tue 6 Oct 2026 · Not a school day") && html.includes("Not a school day now: take these activities off."), html);
+    assert(html.indexOf("Early") < html.indexOf("Walk &lt;b&gt;") && !html.includes("<b>"), "in time order, escaped");
+    assert(html.includes('data-act="pgDel" data-a="b"') && html.includes('data-act="pgDel" data-a="c"'), html);
+    assert(!html.includes('data-act="pgAdd"') && !html.includes('data-act="pgCopyOpen"') && !html.includes("data-row="), "nothing to add or copy there: " + html);
+  });
+  t("Programme tab: every date off and one with rows opens that day; with no rows left the tab says no date is a school day", () => {
+    const S = page({ [D6]: [R("b", "08:00", "Walk")] }, [{ date: D6, day: null }]);
+    assert(tab(S).includes("Not a school day now: take these activities off.") && S.pd === D6);
+    S.sched.programme[D6] = [];
+    assert(tab(S).includes("None of the event's dates is a school day."));
+  });
+}
 console.log(`${n} exams page tests passed`);
