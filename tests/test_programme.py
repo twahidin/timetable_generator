@@ -918,6 +918,15 @@ def rows_on_a_date_that_is_no_longer_a_school_day():
     assert [x for x in EV.cuts(_PUB, _CAL, e) if "Tue 6 Oct" in x], "on a school day the same rows cut a period"
     assert not [x for x in EV.cuts(_PUB, CAL6, e) + EV.clashes(_PUB, CAL6, e, [], []) if "Tue 6 Oct" in x]
     assert EV.review(_PUB, CAL6, e, [], [])["what"]["where"] == "Programme: 4 activities over 1 day"
+    # a clash inside the programme and a name gone from the timetable: said on a school day only
+    c = json.loads(json.dumps(e)); c["programme"][D6].append(_row("x", "10:10", "10:30", "Quiz", {"classes": ["3A"]}))
+    tue = "3A is in School tour and Quiz at 10:10 on Tue 6 Oct."
+    assert P.inside_clashes(c, _M) == [tue] and P.inside_clashes(c, _M, _CAL) == [tue] and P.inside_clashes(c, _M, CAL6) == []
+    assert tue in EV.clashes(_PUB, _CAL, c, [], []) and tue not in EV.clashes(_PUB, CAL6, c, [], [])
+    m2 = json.loads(json.dumps(_M)); m2["classes"] = [x for x in m2["classes"] if x["name"] != "3B"]
+    names = [x["name"] for x in EV._people(_PUB)]
+    gone = lambda cal: [x.split(",")[0] for x in P.vanished(e, m2, names, cal)]
+    assert gone(None) == gone(_CAL) == ["Mon 5 Oct", "Tue 6 Oct"] and gone(CAL6) == ["Mon 5 Oct"], gone(None)
     # one programme page per school day with rows
     assert _pdf_pages("programme", _CAL, e) == 2 and _pdf_pages("programme", CAL6, e) == 1
 
