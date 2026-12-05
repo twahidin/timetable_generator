@@ -1663,7 +1663,12 @@
 
   function onClick(e) {
     /* the For box of a row closes on a click anywhere outside it (ticking inside it keeps it open) */
-    if (S.id && S.pfo && !e.target.closest(".pgforbox, [data-act=pgForOpen]")) { S.pfo = ""; if (S.tab === "eprog" && S.sched) paint(); }
+    if (S.id && S.pfo && !e.target.closest(".pgforbox, [data-act=pgForOpen]")) {
+      /* closed in place, not by a repaint: a repaint would replace the control just clicked before its change event and drop its focus */
+      S.pfo = "";
+      document.querySelectorAll(".pgforbox").forEach(x => x.remove());
+      document.querySelectorAll('[data-act="pgForOpen"].on').forEach(x => { x.classList.remove("on"); x.setAttribute("aria-expanded", "false"); });
+    }
     const b = e.target.closest("button[data-act]"); if (!b || b.matches(":disabled")) return;
     const act = b.dataset.act, a = b.dataset.a, s = S.sched;
     if (act === "reload") { location.reload(); return; }
