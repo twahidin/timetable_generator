@@ -838,4 +838,18 @@ t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's
     assert.deepStrictEqual(awayDays([days[2], days[0]], "2026-10-01").map(d => d.date), ["2026-10-05", "2026-10-07"]);
   });
 }
+/* Someone is away, programme: who can be away comes from the approved copy, on days from today on */
+{
+  const awayPeopleOf = new Function("uniq", `${cut("awayPeopleOf")}; return awayPeopleOf;`)(uniq);
+  const R = (id, leaders, ft) => ({ id, leaders, form_teachers: !!ft });
+  const ap = { going: ["Ms Team"], programme: { "2026-10-01": [R("a", ["Mr Past"])], "2026-10-06": [R("b", ["Mr Lead"]), R("c", [], true)], "2026-10-07": [] } };
+  const V = { stand_ins: { "2026-10-06": { "Ms Team": "Mr Stand" } }, programme_days: [
+    { date: "2026-10-01", rows: [{ id: "a", leaders: ["Mr Past"] }] },
+    { date: "2026-10-06", rows: [{ id: "b", leaders: ["Mr Lead", "Mr Draft"] }, { id: "c", leaders: ["Ms Form", "Mr Stand"] }, { id: "d", leaders: ["Mr New"] }] },
+    { date: "2026-10-07", rows: [{ id: "e", leaders: ["Mr Later"] }] }] };
+  t("awayPeopleOf leaves out a past-day-only leader and a working-copy-only leader", () => {
+    assert.deepStrictEqual(awayPeopleOf(ap, V, "2026-10-05"), ["Mr Lead", "Ms Form", "Ms Team"]);
+  });
+  t("awayPeopleOf is empty when no day with rows is left", () => { assert.deepStrictEqual(awayPeopleOf(ap, V, "2026-11-01"), []); });
+}
 console.log(`${n} exams page tests passed`);

@@ -1349,14 +1349,22 @@
   const awayList = () => awayDays(Object.entries(S.sched.approved.programme || {}).filter(([, rows]) => rows.length).map(([date]) => ({ date })), todayIso());
   const awayTicked = () => S.aw.days || awayList().filter(d => d.checked).map(d => d.date);
 
-  /* who can be away: the approved team and the leaders its rows name, then (form teachers) the names the view reads for those days */
-  function awayPeople() {
-    const ap = S.sched.approved, V = S.view || {};
-    const stand = Object.values(V.stand_ins || {}).flatMap(o => Object.values(o));
-    const base = (ap.going || []).concat(Object.values(ap.programme || {}).flatMap(rows => rows.flatMap(r => r.leaders || [])));
-    const more = (V.programme_days || []).flatMap(d => (d.team || []).concat(d.rows.flatMap(r => r.leaders || []))).filter(n => !stand.includes(n));
-    return uniq(base.concat(more)).sort((a, b) => a.localeCompare(b));
+  /* who can be away: the approved copy's team and the leaders of its rows on the days from today on that have rows; a row led through the
+     Form teachers tick takes the names the view reads for that very row (same id, same date) minus the people already standing in */
+  function awayPeopleOf(ap, V, today) {
+    const dates = Object.entries(ap.programme || {}).filter(([d, rows]) => d >= today && rows.length).map(([d]) => d);
+    if (!dates.length) return [];
+    const stand = Object.values((V || {}).stand_ins || {}).flatMap(o => Object.values(o));
+    const out = (ap.going || []).slice();
+    dates.forEach(d => ap.programme[d].forEach(r => {
+      (r.leaders || []).forEach(n => out.push(n));
+      if (!r.form_teachers) return;
+      const day = ((V || {}).programme_days || []).find(x => x.date === d), vr = day && day.rows.find(x => x.id === r.id);
+      (vr ? vr.leaders || [] : []).filter(n => !stand.includes(n)).forEach(n => out.push(n));
+    }));
+    return uniq(out).sort((x, y) => x.localeCompare(y));
   }
+  const awayPeople = () => awayPeopleOf(S.sched.approved, S.view, todayIso());
 
   function standIns() {
     const si = (S.view && S.view.stand_ins) || {};
