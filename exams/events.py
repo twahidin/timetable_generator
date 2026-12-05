@@ -392,13 +392,23 @@ def _what(pub, cal, s) -> dict:
     entry = lambda date: (s.get("days") or {}).get(date) or {}
     venues = [dict(room=v, dates=len(dts), start=_days.hhmm(min(e["start"] for e in dts)), end=_days.hhmm(max(e["end"] for e in dts)))
               for v in sorted(s.get("venues") or []) if dts and not _prog.is_programme(s)]
+    if _prog.is_programme(s):   # each room the rows hold, over the rows that hold it
+        held = {}
+        for e in dts:
+            for r in _prog.rows_on(s, e["date"]):
+                for x in _prog.row_rooms(r, s, model):
+                    h = held.setdefault(x, dict(dates=set(), start=_days.minutes(r["from"]), end=_days.minutes(r["to"])))
+                    h["dates"].add(e["date"])
+                    h["start"], h["end"] = min(h["start"], _days.minutes(r["from"])), max(h["end"], _days.minutes(r["to"]))
+        venues = [dict(room=x, dates=len(h["dates"]), start=_days.hhmm(h["start"]), end=_days.hhmm(h["end"])) for x, h in sorted(held.items())]
     ll = lesson_lists(pub, cal, s)
     return dict(kind="event", classes=[c["name"] for c in model.get("classes") or [] if c["name"] in inside],
                 levels=_days.levels_of(s, model), start=s.get("start"), end=s.get("end"),
                 days=[dict(date=e["date"], whole=bool(entry(e["date"]).get("whole", True)) and not _prog.is_programme(s),
                            window=[_days.hhmm(e["start"]), _days.hhmm(e["end"])]) for e in dts],
                 where=_sched.place(s), in_charge=s.get("in_charge"), stopped=len(ll["none"]), going=len(s.get("going") or []),
-                backups=len(ll["backup"]), venues=venues, flagged=len(flags(pub, cal, s)))
+                backups=len(ll["backup"]), venues=venues, flagged=len(flags(pub, cal, s)),
+                **(dict(programme=True) if _prog.is_programme(s) else {}))
 
 
 def review(pub, cal, sched, elsewhere, others) -> dict:

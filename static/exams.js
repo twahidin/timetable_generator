@@ -1612,7 +1612,7 @@
 
   function whatBlock(w) {
     const part = w.days.filter(d => !d.whole), all = w.days.length;
-    const when = !part.length ? "whole days" : part.length === all ? "part of the day" : `whole days, part day on ${part.map(d => esc(fmtDate(d.date))).join(", ")}`;
+    const when = w.programme ? w.days.map(d => `${esc(fmtDate(d.date))} ${esc(d.window[0])}–${esc(d.window[1])}`).join(", ") : !part.length ? "whole days" : part.length === all ? "part of the day" : `whole days, part day on ${part.map(d => esc(fmtDate(d.date))).join(", ")}`;
     const venues = w.venues.map(v => `${esc(v.room)} ${esc(v.start)}–${esc(v.end)} on ${nTimes(v.dates, "day", "days")}`).join("; ");
     if (w.kind === "event") {
       return `<div class="card"><h2>What changes on the main site</h2>

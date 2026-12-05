@@ -586,6 +586,10 @@ def review_of_a_programme():
     r = EV.review(_PUB, _CAL, _prog_ok(), [], [])
     assert r["what"]["where"] == "Programme: 4 activities over 1 day"
     assert r["what"]["days"] == [dict(date="2026-10-05", whole=False, window=["07:30", "11:00"])], r["what"]["days"]
+    assert r["what"]["venues"] == [dict(room="3-01", dates=1, start="08:00", end="09:50"), dict(room="3-02", dates=1, start="08:00", end="09:50"),
+                                   dict(room="Hall", dates=1, start="07:30", end="08:00"),
+                                   dict(room="LT1", dates=1, start="10:00", end="11:00")], r["what"]["venues"]
+    assert r["what"]["flagged"] == len(EV.flags(_PUB, _CAL, _prog())) and r["what"]["programme"] is True
     w = _prog_ok(programme={"2026-10-05": [_row("a", "08:00", "09:00", "A", {"classes": ["3A"]}, leaders=["Mr Daniel Koh"]),
                                            _row("b", "08:30", "09:30", "B", {"classes": ["3B"]}, leaders=["Mr Daniel Koh"])]})
     lines = EV.review(_PUB, _CAL, w, [], [])["checks"][0]["lines"]
