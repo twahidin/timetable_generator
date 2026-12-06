@@ -16,7 +16,7 @@
     base: "/api/exams", tabs: null, evl: null, me0: null, ne: null, ev: { dept: "", pick: "", tc: "", tcs: [] },
     pd: "", pfo: "", pc: { open: false, picks: [] },   /* the Programme tab: the day shown, the row whose For is open, the Copy this day list */
     tab: "when", timer: null, chain: Promise.resolve(), dirty: false, blocked: false, rev: 0, saving: false, msg: "", bad: false,
-    nf: null, mk: null, duties: null, accCls: "", note: "",
+    nf: null, mk: null, duties: null, accCls: "", note: "", listNote: "", deleting: false,
     busy: false, sit: "", room: "", mvCls: "", mvStu: "", duty: null, who: null, whoTok: 0, open: {},
     me: { can_approve: false }, label: "", rv: null, rvErr: "", rvTok: 0, abMsg: "", sbNote: "", aw: { duty: null, away: "", who: "", data: null, err: "", say: "", tok: 0 },
     ic: { open: false, who: "", msg: "" }   /* the timetable committee's change of an event's teacher in charge, with a line of its own */
@@ -152,7 +152,7 @@
     const cal = calOk ? "" : `<p class="notice">${esc(NO_CALENDAR)} <a href="/relief/settings">Relief settings</a></p>`;
     $("#main").innerHTML = `<div class="head"><h1>${use ? "Exams, tests and events" : "Exams and events"}</h1>
       <div class="row">${use ? `<button type="button" class="primary" data-act="newOpen" ${L.calendar_ok && !nf.open ? "" : "disabled"}>+ New exam or test</button>` : ""}<button type="button" ${use ? "" : `class="primary"`} data-act="evOpen" ${E.calendar_ok && !ne.open ? "" : "disabled"}>+ New event</button></div></div>
-      ${cal}${nf.open ? newForm() : ""}${ne.open ? newEvForm() : ""}${dutiesCard()}
+      ${S.listNote ? `<p class="msg ok" role="status">${esc(S.listNote)}</p>` : ""}${cal}${nf.open ? newForm() : ""}${ne.open ? newEvForm() : ""}${dutiesCard()}
       ${rows || `<div class="card"><p class="muted">${use ? "No exams, tests or events yet." : "You are not in charge of an event yet."}</p></div>`}${use ? "" : `<p><a href="${esc(S.home || "/home")}">Back to Home</a></p>`}`;
   }
 
@@ -259,6 +259,7 @@
   }
 
   async function startList() {
+    try { S.listNote = sessionStorage.getItem("examsListNote") || ""; sessionStorage.removeItem("examsListNote"); } catch (e) { S.listNote = ""; }
     const me = await api("GET", "/api/exams/me");
     if (me.status === 401 || me.status === 403) return;
     if (!me.ok) { fail(me.j.error || "Something went wrong."); return; }
@@ -456,6 +457,40 @@
   }
 
   /* ---------------------------------------------------------------- tab 1: what and when */
+  /* what the schedule is called in a sentence: event, exam or common test */
+  function kindWord() { return isEv() ? "event" : S.sched && S.sched.kind === "test" ? "common test" : "exam"; }
+
+  /* the foot of the What and when tab: a schedule that is not on the main site can be deleted; one that is must be withdrawn
+     first (the server refuses it too) */
+  function delCard() {
+    const w = kindWord();
+    if (S.sched.approved) return `<div class="card"><h2>Delete this ${w}</h2><p class="muted small">It is on the main site, so it cannot be deleted yet. The timetable committee must withdraw it first, on the Approval tab.</p></div>`;
+    return `<div class="card"><h2>Delete this ${w}</h2><p class="muted small">Deletes the ${w} and everything in it. It cannot be put back.</p>
+      <div class="row"><button type="button" class="danger" data-act="delOne">Delete this ${w}</button></div></div>`;
+  }
+
+  /* Delete, once the person says yes. Nothing more is saved (a save already on its way lands first), then the server deletes it
+     or refuses (on the main site); refused, what was typed is saved after all. Deleted, or gone already: the list, which says so */
+  async function delOne() {
+    const s = S.sched;
+    if (!s || S.blocked || S.deleting) return;
+    if (!confirm(`Delete "${s.name}"? Everything in this ${kindWord()} goes with it, and it cannot be put back.`)) return;
+    S.deleting = true;
+    clearTimeout(S.timer); S.timer = null;
+    const typed = S.dirty; S.dirty = false;
+    await S.chain.catch(() => {});
+    const r = await api("DELETE", `${S.base}/${S.id}`);
+    S.deleting = false;
+    if (r.status === 401 || r.status === 403) return;
+    if (!r.ok && r.status !== 404) {
+      if (typed || S.dirty) { S.dirty = true; clearTimeout(S.timer); S.timer = setTimeout(flush, 800); }
+      S.bad = true; S.msg = r.j.error || "It was not deleted. Try again."; paintSave(); return;
+    }
+    clearTimeout(S.timer); S.timer = null; S.dirty = false;   /* typed while it was deleted: nothing to save, and no "leave the page?" */
+    try { sessionStorage.setItem("examsListNote", `Deleted "${s.name}".`); } catch (e) { /* no storage: the list does not say so */ }
+    location.href = "/exams";
+  }
+
   const periods = () => (S.view && S.view.periods) || [];
 
   function dayState(date) {
@@ -509,7 +544,7 @@
       <div class="card times"><h2>Exam-day times</h2>
       <div class="line">Students report at <input type="time" ${at("time", "report")} value="${esc(t.report || "")}" aria-label="Students report at"></div>
       <div class="line">At least <input type="number" min="0" max="240" step="1" ${at("time", "min_break")} value="${esc(t.min_break ?? "")}" aria-label="Minutes between papers"> minutes between two papers for one student</div>
-      <div class="line">At most <input type="number" min="1" max="10" step="1" ${at("time", "max_papers")} value="${esc(t.max_papers ?? "")}" aria-label="Most papers a day"> papers a day for one student</div></div>`;
+      <div class="line">At most <input type="number" min="1" max="10" step="1" ${at("time", "max_papers")} value="${esc(t.max_papers ?? "")}" aria-label="Most papers a day"> papers a day for one student</div></div>${delCard()}`;
   }
 
   function setLevel(l, on) {
@@ -1065,7 +1100,7 @@
     if (prog) {   /* a programme: each row has its own place and time, so Each day, Where and Venues in school are not here */
       return `${top}</div>
       <div class="card"><h2>The programme</h2><p>The Programme tab sets each day's activities, times and places.</p>
-      <div class="row"><button type="button" class="primary" data-act="tab" data-a="eprog">Open the Programme tab</button></div></div>`;
+      <div class="row"><button type="button" class="primary" data-act="tab" data-a="eprog">Open the Programme tab</button></div></div>${delCard()}`;
     }
     return `${top}
       <div class="line"><b>Where</b><input type="text" ${at("where")} value="${esc(s.where || "")}" maxlength="120" placeholder="Off site (museum)" aria-label="Where"></div>
@@ -1073,7 +1108,7 @@
       <p class="muted small">Venues ticked here are taken: exams and other events cannot use them then.</p></div>
       <div class="card"><h2>Each day</h2><div class="tablewrap"><table class="daytable"><thead><tr><th>Date</th><th>Timetable day</th><th>Levels going</th><th>How much of the day</th></tr></thead><tbody>${rows}</tbody></table></div>
       <p class="muted small">A level that is not going on a day keeps its full timetable that day. On a part day, lessons stop from the first time to the second and run as usual outside it.</p></div>
-      <div class="card"><h2>Clashes</h2>${clashes}${flags}${cuts ? `<h3>Where the time cuts a lesson</h3>${cuts}` : ""}</div>`;
+      <div class="card"><h2>Clashes</h2>${clashes}${flags}${cuts ? `<h3>Where the time cuts a lesson</h3>${cuts}` : ""}</div>${delCard()}`;
   }
 
   /* ---------------------------------------------------------------- how an event runs, and its Programme tab */
@@ -1805,6 +1840,7 @@
     }
     if (!s) return;
     if (act === "tab") { S.tab = a; S.note = ""; render(); if (a === "approval") { S.abMsg = ""; loadReview(false); } if (a === "egoes") loadEvAway(false); return; }
+    if (act === "delOne") { delOne(); return; }
     if (isEv()) {
       if (onProgClick(act, a, b.dataset.b)) return;
       if (act === "goFill") {

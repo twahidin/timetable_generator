@@ -930,4 +930,80 @@ t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's
     assert.deepStrictEqual(c, ["2027-01-04 · 7.30–8.00", "At the event · Museum", "duty: Bus captain"]);
   });
 }
+/* Delete on the What and when tab: the card, yes or no, a save on its way, a refusal, and the way back to the list */
+(async () => {
+  const card = (sched, ev) => new Function("S", "isEv", `${cut("kindWord")}\n${cut("delCard")}; return delCard();`)({ sched }, () => ev);
+  const rigDel = (o = {}) => {
+    const R = { calls: [], asked: [], saved: {}, loc: { href: "/events/e1" }, painted: 0, timers: [], answer: o.answer || { ok: true, status: 200, j: { ok: true } } };
+    const S = Object.assign({ base: "/api/events", id: "e1", sched: { name: "Orientation week", kind: "event", approved: null }, blocked: false, deleting: false,
+      dirty: false, timer: null, chain: Promise.resolve(), msg: "", bad: false }, o.S || {});
+    const api = async (m, u) => { R.calls.push(`${m} ${u}`); if (o.hold) await o.hold; return R.answer; };
+    R.f = new Function("S", "api", "confirm", "location", "sessionStorage", "paintSave", "flush", "isEv", "setTimeout", "clearTimeout",
+      `${cut("kindWord")}\n${cutA("delOne")}; return delOne;`)(S, api, q => { R.asked.push(q); return o.no ? false : true; }, R.loc,
+      { setItem: (k, v) => { R.saved[k] = v; } }, () => { R.painted++; }, () => {}, () => S.base === "/api/events", (fn, ms) => { R.timers.push(ms); return 7; }, () => {});
+    R.S = S; return R;
+  };
+  const dc = [];
+  const c = (name, f) => dc.push([name, f]);
+  c("the card: a button while not on the main site, a sentence once it is; each kind by its own name", async () => {
+    const free = card({ name: "X", kind: "event", approved: null }, true);
+    assert(free.includes('<button type="button" class="danger" data-act="delOne">Delete this event</button>') && free.includes("It cannot be put back."), free);
+    const on = card({ name: "X", kind: "event", approved: { name: "X" } }, true);
+    assert(!on.includes("data-act=") && on.includes("must withdraw it first, on the Approval tab"), on);
+    for (const status of ["waiting", "withdrawn"])   /* sent and not yet approved, or taken off the site: the server deletes these too */
+      assert(card({ name: "X", kind: "event", status, approved: null }, true).includes('data-act="delOne"'), status);
+    assert(card({ kind: "test", approved: null }, false).includes("Delete this common test"));
+    assert(card({ kind: "exam", approved: null }, false).includes("Delete this exam"));
+  });
+  c("No: nothing is deleted and what was typed stays to be saved", async () => {
+    const R = rigDel({ no: true, S: { dirty: true } });
+    await R.f();
+    assert.deepStrictEqual([R.calls, R.S.dirty, R.loc.href, R.asked.length], [[], true, "/events/e1", 1]);
+  });
+  c("Yes: one delete, then the list, which says what was deleted", async () => {
+    const R = rigDel({ S: { dirty: true } });
+    await R.f();
+    assert(R.asked[0].startsWith('Delete "Orientation week"? Everything in this event goes with it'), R.asked[0]);
+    assert.deepStrictEqual([R.calls, R.loc.href, R.saved.examsListNote, R.S.dirty], [["DELETE /api/events/e1"], "/exams", 'Deleted "Orientation week".', false]);
+  });
+  c("an exam is deleted at its own address", async () => {
+    const R = rigDel({ S: { base: "/api/exams", id: "x1", sched: { name: "EOY", kind: "exam", approved: null } } });
+    await R.f();
+    assert(R.asked[0].includes("Everything in this exam"));
+    assert.deepStrictEqual([R.calls, R.loc.href], [["DELETE /api/exams/x1"], "/exams"]);
+  });
+  c("a save on its way lands before the delete is sent", async () => {
+    const g = gate(), R = rigDel({ S: { chain: g.p } });
+    const p = R.f(); await tick();
+    assert.deepStrictEqual(R.calls, [], "waits for the save");
+    g.go(); await p;
+    assert.deepStrictEqual(R.calls, ["DELETE /api/events/e1"]);
+  });
+  c("refused (on the main site): the server's sentence, the page stays, and what was typed is saved after all", async () => {
+    const R = rigDel({ S: { dirty: true }, answer: { ok: false, status: 409, j: { error: "This schedule is on the main site." } } });
+    await R.f();
+    assert.deepStrictEqual([R.S.msg, R.S.bad, R.S.dirty, R.timers, R.loc.href, R.saved, R.S.deleting], ["This schedule is on the main site.", true, true, [800], "/events/e1", {}, false]);
+  });
+  c("gone already (404): the list", async () => {
+    const R = rigDel({ answer: { ok: false, status: 404, j: { error: "No such event." } } });
+    await R.f();
+    assert.strictEqual(R.loc.href, "/exams");
+  });
+  c("a page someone else changed asks nothing and deletes nothing; pressed twice, one delete", async () => {
+    const B = rigDel({ S: { blocked: true } }); await B.f();
+    assert.deepStrictEqual([B.asked, B.calls], [[], []]);
+    const g = gate(), R = rigDel({ hold: g.p });
+    const a = R.f(), b = R.f(); await tick(); g.go(); await a; await b;
+    assert.deepStrictEqual([R.calls, R.asked.length], [["DELETE /api/events/e1"], 1]);
+  });
+  c("the list reads its line once", async () => {
+    const at = SRC.indexOf("async function startList() {");
+    assert(at >= 0 && SRC.slice(at, at + 260).includes('S.listNote = sessionStorage.getItem("examsListNote") || ""; sessionStorage.removeItem("examsListNote")'));
+    assert(cut("drawList").includes('${S.listNote ? `<p class="msg ok" role="status">${esc(S.listNote)}</p>` : ""}'));
+  });
+  const bad = [];
+  for (const [name, run] of dc) { try { await run(); } catch (e) { bad.push(`${name}: ${String(e && e.message).split("\n").slice(0, 2).join(" ")}`); } }
+  if (bad.length) { console.error(`delete: ${bad.length} of ${dc.length} failed\n  ${bad.join("\n  ")}`); process.exit(1); }
+  console.log(`delete cases passed (${dc.length})`);
+})().catch(e => { console.error(e); process.exit(1); });
 console.log(`${n} exams page tests passed`);
