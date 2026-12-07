@@ -1229,6 +1229,8 @@ def draft_download():
         return send_file(data, as_attachment=True, download_name=safe_name(f"{m['school']['name']} {m['school']['timetable']}") + " - draft.sqlite", mimetype="application/vnd.sqlite3")
     finally: shutil.rmtree(work, ignore_errors=True)
 
+VERSION_NAMED = "This copy is what a published timetable opens on step 8, so it cannot be deleted."
+
 def _version_error(e):
     """a ValueError from versions.* as a sentence: 404 for a version that is not there, else 400"""
     return {"error": str(e)}, (404 if str(e) == "There is no such version." else 400)
@@ -1239,8 +1241,9 @@ def draft_versions():
     """the saved versions of the draft, newest first, with the draft's own counts and the published timetable's"""
     try:
         j = draft.info(); summary = None
-        if j: summary = dict(source=j.get("source"), fixes=len(j.get("fixes") or []), critical=j["critical"], warnings=sum(1 for w in j["warnings"] if not w.get("decision") and not w.get("crit")))
-        return jsonify(versions=versions.listing(), draft=summary, published=compare.published_counts())
+        if j: summary = dict(source=j.get("source"), fixes=len(j.get("fixes") or []), critical=j["critical"], warnings=sum(1 for w in j["warnings"] if draft.counted(w)))   # as the versions' own counts: information is not a warning
+        named = store.version_ids()   # named: a published timetable opens it on step 8, so it cannot be deleted
+        return jsonify(versions=[dict(v, named=v["id"] in named) for v in versions.listing()], draft=summary, published=compare.published_counts())
     except LookupError: return {"error": NO_SETUP}, 409
     except Exception as e:
         app.logger.exception("listing the versions"); return {"error": f"Could not list the versions: {e}"}, 400
@@ -1267,7 +1270,11 @@ def draft_version_open(vid):
 @app.delete("/api/draft/versions/<vid>")
 @need("committee")
 def draft_version_delete(vid):
-    try: v = versions.delete(vid)
+    try:
+        with draft._lock:   # the lock a publish keeps its version under: a version it is naming meanwhile is never deleted
+            versions.folder(vid)   # one that is not there: 404, as before
+            if vid in store.version_ids(): return {"error": VERSION_NAMED}, 400
+            v = versions.delete(vid)
     except ValueError as e: return _version_error(e)
     _draft_entry("version", f"Deleted version “{v['name']}”")
     return jsonify(deleted=v)

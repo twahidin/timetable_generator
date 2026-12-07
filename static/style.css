@@ -765,3 +765,12 @@ table.sv-grid td.clash small{display:none}
 #bdBox.bdfull .rlist{height:auto}   /* full screen: the list takes the rest of the height */
 @media (max-width:899px){.rlist{height:72vh;flex:none}}
 @media (max-width:699px){.rltg{grid-template-columns:22px minmax(0,1fr)}.rlcells,.rlset{grid-column:2}.rlhint{display:none}}
+/* step 8 for a temporary timetable: the banner and the Start form at the top of the step, information in the warnings, Add a new lesson in the Not placed tab */
+.tpbanner{margin-top:12px;padding:10px 12px;border-radius:8px;background:#eef3fb;border-left:4px solid var(--accent)}.tpbanner p{margin:0 0 6px}
+.tpstart{margin-top:10px}.tpform{display:flex;flex-direction:column;gap:8px;margin-top:12px;max-width:460px}.tpform input[type=text]{width:100%}
+.tptick,.nltick{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;cursor:pointer}
+.chip.info{background:#eef3fb;color:var(--accent)}li.warn.info .wt{color:var(--muted)}
+.nlbox{margin:0 0 8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.nlform{display:flex;flex-direction:column;gap:6px}.nlform h3{margin:0;font-size:13px}.nlform input[type=text]{width:100%}.nlform select{max-width:100%}
+.nlform fieldset{border:0;margin:0;padding:0;min-width:0}.nlform legend{font-size:12.5px;color:var(--muted);padding:0;margin-bottom:2px}.nlform #nlFor{margin:2px 0 0}
+.nlrow{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;margin:2px 0}.nlwhen select{max-width:none}

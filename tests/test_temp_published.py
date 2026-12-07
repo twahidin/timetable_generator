@@ -1173,6 +1173,35 @@ def a_new_lesson_is_a_lesson_everywhere():
             if isinstance(p, str): assert os.path.exists(os.path.join(store.folder_of(vid), p)), p
     store.published()["views"].clear(); week["views"].clear()
 
+# --------------------------------------------------------------------------------------------------------- Task 11
+NAMED = "This copy is what a published timetable opens on step 8, so it cannot be deleted."
+
+def listed_versions():
+    r = c.get("/api/draft/versions"); assert r.status_code == 200, r.get_json()
+    return {v["id"]: v for v in r.get_json()["versions"]}
+
+@t
+def a_version_a_published_timetable_opens_is_not_deleted():
+    nothing_published(); upload(CLEAN); today = TODAY.isoformat()
+    draft.publish(by="Tester", today=today); main = store.published()["meta"]["version"]
+    vid = draft.publish(temp=dict(WEEK), by="Tester", today=today)["published_as"]["id"]
+    week = store.published().version(vid)["pub"]["meta"]["version"]
+    mine = versions.save("Mine", "Tester")
+    vs = listed_versions()
+    assert vs[main]["named"] is True and vs[week]["named"] is True and vs[mine["id"]]["named"] is False, vs
+    assert vs[main]["kind"] == vs[week]["kind"] == "published" and vs[week]["name"].startswith("Orientation week, published "), vs[week]["name"]
+    for x in (main, week):                                                   # the main timetable's and the week's: refused, and still there
+        r = c.delete(f"/api/draft/versions/{x}"); assert r.status_code == 400 and r.get_json() == {"error": NAMED}, (r.status_code, r.get_json())
+        assert x in listed_versions() and x in store.version_ids()
+    assert not [e for e in drafts() if e["what"] == "version" and e["text"].startswith("Deleted version")]
+    r = c.delete(f"/api/draft/versions/{mine['id']}"); assert r.status_code == 200 and r.get_json()["deleted"]["id"] == mine["id"]   # one no timetable names: deleted
+    assert c.delete("/api/draft/versions/0123456789ab").status_code == 404   # one that is not there: as before
+    draft.publish(by="Tester", today=today); again = store.published()["meta"]["version"]   # the main published again: its old copy is no longer named
+    assert again != main and listed_versions()[main]["named"] is False
+    r = c.delete(f"/api/draft/versions/{main}"); assert r.status_code == 200, r.get_json()
+    j = start(); j = draft.fix(drop(1)); assert any(w.get("info") for w in j["warnings"])   # the draft's own row counts as the versions' rows do: information is not a warning
+    r = c.get("/api/draft/versions").get_json()["draft"]; assert r["warnings"] == sum(1 for w in j["warnings"] if draft.counted(w)) == 0, r
+
 if __name__ == "__main__":
     for f in TESTS: f()
     print(f"{len(TESTS)} checks passed")
