@@ -1,6 +1,6 @@
 """Saved versions of the step 8 draft: named copies of the draft folder in DATA_DIR/draft_versions/<id>/, each with a version.json.
 Saved by hand (kind "saved") or kept by the app before something replaces the draft ("upload", "open"; "refit" is for the re-fit),
-or kept as it was published ("published", one a publish, never dropped by the trim).
+or kept as it was published ("published", one a publish; the one a published timetable names is never dropped by the trim).
 Nothing here publishes anything. Every function takes draft._lock (an RLock), so a caller may already hold it."""
 import datetime, hashlib, json, os, re, secrets, shutil, sys, time
 import store, draft
@@ -70,10 +70,14 @@ def _make(kind, by, name):
     return v
 
 def _trim(*protect):
-    """drop the oldest versions of an automatic kind beyond AUTO_KEEP (never one saved by hand or kept by a publish, which do not count, never one of
-    protect: the one just kept, the one being opened)"""
-    auto = [v for v in _all() if v["kind"] not in ("saved", "published")]
-    for v in [v for v in reversed(auto) if v["id"] not in protect][:max(0, len(auto) - AUTO_KEEP)]: shutil.rmtree(_dir(v["id"]), ignore_errors=True)
+    """drop the oldest versions beyond AUTO_KEEP of each pool: the other automatic kinds together, and those kept by a publish. Never one saved by
+    hand, never one of protect (the one just kept, the one being opened), and never one a published timetable names (store.version_ids: the main
+    one's and every timetable for some dates kept, ended ones too), which does not count either"""
+    vs, named = _all(), store.version_ids()
+    auto = [v for v in vs if v["kind"] not in ("saved", "published")]
+    kept = [v for v in vs if v["kind"] == "published" and v["id"] not in named]
+    for pool in (auto, kept):
+        for v in [v for v in reversed(pool) if v["id"] not in protect][:max(0, len(pool) - AUTO_KEEP)]: shutil.rmtree(_dir(v["id"]), ignore_errors=True)
 
 def keep(kind, by, name=None, protect=None, always=False):
     """copy the draft into a new version (its version.json); None when there is no draft or a version of this very draft (same identity) exists.

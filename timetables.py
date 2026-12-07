@@ -3,6 +3,7 @@ Dates are ISO "YYYY-MM-DD" strings. A version is dict(id, name, first, last); it
 import datetime
 
 NAME_MAX = 60
+NO_NAME = "Give the timetable a name."
 _WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -55,7 +56,7 @@ def _before(iso, days=1):
 def plan_publish(versions, has_main, name, first, last, today):
     name = str(name or "").strip()
     if not name:
-        raise Refused("Give the timetable a name.")
+        raise Refused(NO_NAME)
     if len(name) > NAME_MAX:
         raise Refused("A name can be at most 60 characters.")
     a, b = _d(first), _d(last)
@@ -116,7 +117,7 @@ def plan_take_off(versions, name, today):
     started = any(v["first"] < today for run in _chains(versions) if ids & {x["id"] for x in run} for v in run)   # its run's days began before today
     text = ("From today the main timetable is in use. Days before today keep %s." % nm if started
             else "%s will be taken off. Its dates use the main timetable." % nm)
-    return dict(end=end, remove=remove, text=text)
+    return dict(end=end, remove=remove, text=text, name=nm)
 
 
 def same_periods(a, b):

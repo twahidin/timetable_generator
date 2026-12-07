@@ -288,6 +288,7 @@ _book = dict(key=None, value=None)             # the Timetables last handed out 
 _VID = re.compile("[0-9a-f]{12}")
 VERSION_PERIODS = "The main timetable has other period times. A timetable for some dates keeps the main timetable's periods."
 MAIN_PERIODS = "{name} ({span}) was made with other period times. Take it off first, or publish it again with these periods."
+MAIN_NAME = "Main timetable"                  # the main timetable's name on step 9 and in its saved versions' names
 
 def _iso(x):
     """an ISO date string from a datetime.date (or datetime) or a string"""
@@ -398,9 +399,21 @@ def published():
             _book.update(key=pairs, value=Timetables(main, vs))
         return _book["value"]
 
-def _versions(book):
-    """the versions as timetables.py takes them: [dict(id, name, first, last)]"""
+def plain_versions(book):
+    """the versions of a Timetables as timetables.py takes them: [dict(id, name, first, last)], ended ones too; [] for None"""
     return [dict(id=v["id"], name=v["name"], first=v["first"], last=v["last"]) for v in book.versions] if book else []
+
+def version_ids():
+    """the ids of the saved draft versions that published timetables name (meta["version"]): the main one's and that of
+    every timetable for some dates kept on disk, ended ones too, read from each meta.json"""
+    out = set()
+    with _lock:
+        try: names = [n for n in os.listdir(TEMP) if _VID.fullmatch(n)]
+        except OSError: names = []
+        for folder in [PUB] + [os.path.join(TEMP, n) for n in names]:
+            meta = read_json(os.path.join(folder, "meta.json"), None)
+            if isinstance(meta, dict) and isinstance(meta.get("version"), str): out.add(meta["version"])
+    return out
 
 def published_note(key, value, vid=None):
     """one more key in a published timetable's meta.json (the main one, or the one for some dates vid) under the store's
@@ -419,16 +432,30 @@ def _new_id():
         vid = secrets.token_hex(6)
         if not any(os.path.exists(os.path.join(TEMP, vid + x)) for x in ("", ".new", ".old", ".files")): return vid
 
-def _check_main_periods(m, pairs, today):
-    """a main timetable whose periods differ from a version that has not ended on today is refused, naming that
-    version. pairs: the versions' [(id, dict)], read without the main folder (a main publish never reads the folder it
-    replaces); ended versions are never checked"""
+def _main_periods(m, pairs, today):
+    """the sentence a main timetable whose periods differ from a version that has not ended on today is refused with,
+    naming that version; "" when none differs. pairs: the versions' [(id, dict)], read without the main folder (a main
+    publish never reads the folder it replaces); ended versions are never checked"""
     live = sorted((dict(p["meta"]["temp"], id=vid, model=p["model"]) for vid, p in pairs if p["meta"]["temp"]["last"] >= today),
                   key=lambda v: (v["first"], v["last"], v["id"]))
     bad = next((v for v in live if not timetables.same_periods(m, v["model"])), None)
-    if bad is None: return
+    if bad is None: return ""
     same = [v for v in live if _key(v["name"]) == _key(bad["name"])]
-    raise timetables.Refused(MAIN_PERIODS.format(name=bad["name"], span=timetables.span_text(min(v["first"] for v in same), max(v["last"] for v in same))))
+    return MAIN_PERIODS.format(name=bad["name"], span=timetables.span_text(min(v["first"] for v in same), max(v["last"] for v in same)))
+
+def _version_periods(m, main):
+    """the sentence a timetable for some dates whose periods differ from the main timetable's is refused with, else "" """
+    return "" if timetables.same_periods(m, main["model"]) else VERSION_PERIODS
+
+def periods_refusal(m, today, temp=False):
+    """what publish would refuse model m with for its period times on today (an ISO date), "" when nothing: for some
+    dates (temp) the main timetable's periods, else each version that has not ended on today. publish's own rule, for
+    step 9 to say before publishing"""
+    if temp:
+        book = published()
+        return _version_periods(m, book.main) if book else ""
+    with _lock: pairs = _temp_pubs()
+    return _main_periods(m, pairs, _iso(today))
 
 def _apply_plan(end, remove):
     """the versions in end ({id: new last date}) end then, those in remove are set aside (the caller holds _publishing
@@ -467,17 +494,15 @@ def publish(setup_xlsx, timetable_path, run_id=None, source=None, log=print, spe
         if temp is not None:
             if not today: raise ValueError("A timetable for some dates needs today's date.")
             today = _iso(today); book = published()
-            plan = timetables.plan_publish(_versions(book), book is not None, temp.get("name"), temp.get("first"), temp.get("last"), today)
+            plan = timetables.plan_publish(plain_versions(book), book is not None, temp.get("name"), temp.get("first"), temp.get("last"), today)
         else:
             with _lock: pairs = _temp_pubs()
             if pairs and not today: raise ValueError("A main publish needs today's date while timetables for some dates are kept.")
         m = model_from_files(setup_xlsx, timetable_path, spec=spec, edit=edit); m["fixes"] = (extra or {}).get("fixes") or []
-        if plan is None:
-            if pairs: _check_main_periods(m, pairs, _iso(today))
-            folder = PUB
-        else:
-            if not timetables.same_periods(m, book.main["model"]): raise timetables.Refused(VERSION_PERIODS)
-            os.makedirs(TEMP, exist_ok=True); vid = _new_id(); folder = os.path.join(TEMP, vid)
+        why = (_main_periods(m, pairs, _iso(today)) if pairs else "") if plan is None else _version_periods(m, book.main)
+        if why: raise timetables.Refused(why)
+        if plan is None: folder = PUB
+        else: os.makedirs(TEMP, exist_ok=True); vid = _new_id(); folder = os.path.join(TEMP, vid)
         tmp, old = folder + ".new", folder + ".old"
         shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
         try:
@@ -520,20 +545,20 @@ def take_off(name, today):
     removed; during its dates it ends yesterday) and return the plan; timetables.Refused when nothing is left to take off"""
     today = _iso(today)
     with _publishing:
-        plan = timetables.plan_take_off(_versions(published()), name, today)
+        plan = timetables.plan_take_off(plain_versions(published()), name, today)
         with _lock: gone = _apply_plan(plan["end"], plan["remove"])
         for g in gone: shutil.rmtree(g, ignore_errors=True)
         return plan
 
 def timetable_list(today):
-    """what is published, for step 9: dict(id=None, name="Main timetable", published_at), then a row of
+    """what is published, for step 9: dict(id=None, name=MAIN_NAME, published_at), then a row of
     timetables.current per name (live ones by first date, then ended ones) with id (its newest version), published_at,
     version (that version's meta["version"] or None) and take_off (the sentence a take-off gives, "" when ended);
     [] when the main timetable is not published"""
     today = _iso(today); book = published()
     if not book: return []
-    plain = _versions(book)
-    rows = [dict(id=None, name="Main timetable", published_at=book.main["meta"].get("published_at"))]
+    plain = plain_versions(book)
+    rows = [dict(id=None, name=MAIN_NAME, published_at=book.main["meta"].get("published_at"))]
     for r in timetables.current(plain, today):
         v = book.version(r["ids"][-1]); off = ""
         if not r["ended"]:

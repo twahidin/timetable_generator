@@ -363,17 +363,20 @@ class published_as:
 
 @t
 def publish_for_dates_round_trip():
-    nothing_published(); upload(CLEAN)
+    nothing_published(); upload(CLEAN); title = c.get("/api/draft").get_json()["timetable"]
+    assert isinstance(title, str) and title                                  # the draft's timetable: the title the page shows
     with synced() as got:
         r = c.post("/api/draft/publish", json={}); j = r.get_json()
-    assert r.status_code == 200 and j["published"] is True and j["timetable"] == dict(id=None, name="Main timetable", first=None, last=None), j
+    assert r.status_code == 200 and j["published"] is True and j["published_as"] == dict(id=None, name="Main timetable", first=None, last=None), j
+    assert j["timetable"] == title                                           # still the title, not what was published
     main = store.published(); assert len(got) == 1 and got[0]["meta"]["published_at"] == main["meta"]["published_at"] and main.versions == []
     upload(CLEAN_WEEK); n = len(drafts())
     with synced() as got:
         r = c.post("/api/draft/publish", json={"for": dict(name=" Orientation week ", first="2027-01-04", last="2027-01-08")}); j = r.get_json()
     assert r.status_code == 200 and j["published"] is True and j["critical"] == 0, j
-    vid = j["timetable"]["id"]
-    assert j["timetable"] == dict(id=vid, name="Orientation week", first="2027-01-04", last="2027-01-08") and temp_names() == [vid]
+    vid = j["published_as"]["id"]
+    assert j["published_as"] == dict(id=vid, name="Orientation week", first="2027-01-04", last="2027-01-08") and temp_names() == [vid]
+    assert j["timetable"] == c.get("/api/draft").get_json()["timetable"] == title
     b = store.published(); v = b.version(vid)
     assert len(got) == 1 and isinstance(got[0], store.Timetables) and got[0].version(vid) and got[0].main is main.main   # all of them; the main folder is not read again
     assert b.on("2027-01-04") is v["pub"] and "Orientation" in subjects(v["pub"]) and "Orientation" not in subjects(b.main)
@@ -385,13 +388,15 @@ def publish_for_dates_round_trip():
     assert [x["name"] for x in pv] == ["Orientation week, published Tue 15 Dec 2026", "Main timetable, published Tue 15 Dec 2026"], [x["name"] for x in pv]
     assert v["pub"]["meta"]["version"] == pv[0]["id"] and b.main["meta"]["version"] == pv[1]["id"] and lst["timetables"][1]["version"] == pv[0]["id"]
     assert v["pub"]["meta"]["renamed"] == [] and draft.model_in(versions.folder(pv[0]["id"]))[0]["lessons"] == draft.model_now()[0]["lessons"]
+    who = [e["as"] for e in drafts() if e["what"] == "publish"][:2]
+    assert who[0] and [x["by"] for x in pv] == who, ([x["by"] for x in pv], who)     # each saved version names who published it, the main's too
     e = drafts()[0]
     assert len(drafts()) == n + 1 and (e["what"], e["where"], e["text"]) == ("publish", "Step 9 · Publish", "Published Orientation week for Mon 4 – Fri 8 Jan 2027"), e
     assert publishes()[:2] == ["Published Orientation week for Mon 4 – Fri 8 Jan 2027", "Published the timetable"]
     before, n = tree(store.PUB), len(drafts())
     r = c.post("/api/draft/publish", json={"for": "not a timetable"})                          # never taken for the main timetable
     assert r.status_code == 409 and r.get_json() == {"error": "Give the timetable a name."} and tree(store.PUB) == before and len(drafts()) == n, r.get_json()
-    r = c.post("/api/draft/publish", json={"for": None}); assert r.status_code == 200 and r.get_json()["timetable"]["id"] is None   # null: the main
+    r = c.post("/api/draft/publish", json={"for": None}); assert r.status_code == 200 and r.get_json()["published_as"]["id"] is None   # null: the main
 
 @t
 def publish_refusals_are_409():
@@ -469,18 +474,50 @@ def take_off_route():
     assert store.published().version(vid)["last"] == "2027-01-05"
 
 @t
-def published_versions_are_never_trimmed():
+def published_versions_are_trimmed_but_never_a_named_one():
     assert "published" in versions.KINDS
     nothing_published(); upload(CLEAN)
     p = versions.keep("published", "Tester", name="Main timetable, published Tue 15 Dec 2026", always=True)
     q = versions.keep("published", "Tester", name="again", always=True)
     assert p and q and p["id"] != q["id"] and versions.keep("upload", "Tester") is None   # always=True: kept though the draft is the same one
     meta = os.path.join(draft.DIR, "meta.json")
-    for i in range(12):                                                     # twelve other drafts kept by an upload
+    for i in range(12):                                                     # twelve other drafts kept by an upload: a pool of their own
         store.write_json(meta, dict(store.read_json(meta), upload_id=secrets.token_hex(8)))
         assert versions.keep("upload", "Tester")
     kinds = [v["kind"] for v in versions._all()]
-    assert kinds.count("upload") == versions.AUTO_KEEP and {p["id"], q["id"]} <= {v["id"] for v in versions._all()}, kinds
+    assert kinds.count("upload") == versions.AUTO_KEEP and kinds.count("published") == 2 and {p["id"], q["id"]} <= {v["id"] for v in versions._all()}, kinds
+    nothing_published(); upload(CLEAN); today = TODAY.isoformat()
+    draft.publish(by="Tester", today=today); first = store.published()["meta"]["version"]
+    vid = draft.publish(temp=WEEK, by="Tester", today=today)["published_as"]["id"]
+    week = store.published().version(vid)["pub"]["meta"]["version"]
+    for i in range(12): draft.publish(by="Tester", today=today)             # twelve main publishes
+    ids, main = [v["id"] for v in kept()], store.published()["meta"]["version"]
+    assert store.version_ids() == {main, week} and main == ids[0] and week in ids and first not in ids, (len(ids), first in ids)
+    assert len(ids) == versions.AUTO_KEEP + 1, len(ids)                     # the newest ten, and the one the version names
+    for i in range(versions.AUTO_KEEP + 1): versions.keep("published", "Tester", name=f"later {i}", always=True)
+    ids = [v["id"] for v in kept()]
+    assert main in ids and week in ids and len(ids) == versions.AUTO_KEEP + 2, len(ids)   # the main's is no longer among the newest: kept as named
+    store.take_off("Orientation week", "2027-01-06")                        # ended, kept on disk: still named
+    assert week in store.version_ids() and versions.keep("published", "Tester", name="one more", always=True) and week in [v["id"] for v in kept()]
+
+@t
+def check_and_publish_agree_on_periods():
+    fresh(); publish_week(); upload(CLEAN)
+    other = copy.deepcopy(store.setup_record()["spec"]); other["school"]["start_time"] = "08:00"   # the draft's period times change
+    assert c.put("/api/setup", json=other).status_code == 200
+    MAIN = "Orientation week (Mon 4 – Fri 8 Jan 2027) was made with other period times. Take it off first, or publish it again with these periods."
+    try:
+        assert check()["periods"] == MAIN                                    # the version has not ended: both refuse
+        r = c.post("/api/draft/publish", json={}); assert r.status_code == 409 and r.get_json() == {"error": MAIN}, r.get_json()
+        RLS.today = lambda: date(2027, 1, 11)                                # it has ended (other times): neither refuses
+        try:
+            assert check() == NO_CHECK
+            r = c.post("/api/draft/publish", json={}); assert r.status_code == 200 and r.get_json()["published_as"]["id"] is None, r.get_json()
+            assert store.published()["model"]["school"]["start_time"] == "08:00"
+        finally: RLS.today = lambda: TODAY
+    finally:
+        spec = copy.deepcopy(other); spec["school"]["start_time"] = SPEC["school"]["start_time"]
+        assert c.put("/api/setup", json=spec).status_code == 200
 
 if __name__ == "__main__":
     for f in TESTS: f()

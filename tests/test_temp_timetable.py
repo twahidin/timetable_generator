@@ -226,6 +226,7 @@ def take_off_the_day_after_a_mid_week_replace():   # Task 4: a name whose days h
     vs = [V("a", "Orientation week", "2026-10-05", "2026-10-06"), V("b", "Orientation week", "2026-10-07", "2026-10-09")]
     r = TT.plan_take_off(vs, "orientation week", "2026-10-07")     # a has ended, b starts today
     assert r["remove"] == ["b"] and r["end"] == {} and r["text"] == "From today the main timetable is in use. Days before today keep Orientation week."
+    assert r["name"] == "Orientation week"                           # the name as kept, for the History line
     r = TT.plan_take_off(vs, "Orientation week", "2026-10-08")
     assert r["end"] == {"b": "2026-10-07"} and r["remove"] == [] and r["text"].startswith("From today")
     r = TT.plan_take_off(vs, "Orientation week", T1)                # neither has started

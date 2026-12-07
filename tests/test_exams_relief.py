@@ -956,7 +956,7 @@ def a_republish_sends_a_lesson_that_moved_into_a_duty():
     _fresh()
     cur, pub2 = [PUB], copy.deepcopy(PUB)
     pub2["model"]["lessons"][2]["teachers"] = [CHLOE]       # 4A Mathematics (08:00-08:40, during the duty) is Chloe's now
-    def publish():
+    def publish(*a, **k):
         cur[0] = pub2
         return dict(published=True)
     old_pub, old_publish = store.published, A.draft.publish

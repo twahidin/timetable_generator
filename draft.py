@@ -328,16 +328,14 @@ def decide(key, answer, by=None, upload_id=None):
         except LookupError: raise ValueError("Save the school's setup first: the timetable is checked against it.")
         return _finish(_build(), (key, dict(answer="step5", at=store.now())))
 
-MAIN_NAME = "Main timetable"
-
 def publish(temp=None, by=None, today=None):
     """make the draft the published timetable, with its fixes applied, checked against the setup as it is now.
     temp=dict(name, first, last): published for those dates only, as store.publish does it (timetables.Refused, before
     anything is written, when its rules turn it down). today: the school's date, an ISO string (relief.lessons.today() when
     None), for store.publish's rules. Afterwards the draft as published is kept as a version (kind "published", by, named
     "{name}, published {today}"), and the timetable just published notes its id (meta["version"]); neither ever fails the
-    publish. -> info's answer with published=True and timetable=dict(id, name, first, last): the name and dates as published,
-    id, first and last None for the main timetable"""
+    publish. -> info's answer (its timetable is still the timetable's title) with published=True and
+    published_as=dict(id, name, first, last): the name and dates as published, id, first and last None for the main timetable"""
     import timetables, versions
     if today is None:
         from relief import lessons as relief_lessons
@@ -355,7 +353,7 @@ def publish(temp=None, by=None, today=None):
                           extra=dict(compared_v=j["setup_version"], open=j["open"], left=left, decisions={k: d["answer"] for k, d in decisions.items()}, fixes=list(texts)),
                           temp=temp, today=today)
         if temp is None:
-            vid, made = None, dict(id=None, name=MAIN_NAME, first=None, last=None)
+            vid, made = None, dict(id=None, name=store.MAIN_NAME, first=None, last=None)
             try:                      # a student save that landed after the setup was read above is put back on (nobody is removed)
                 import students
                 students.catch_up()
@@ -370,7 +368,7 @@ def publish(temp=None, by=None, today=None):
             if kept: store.published_note("version", kept["id"], vid=vid)
         except Exception as e:        # the publish is made: this never fails or undoes it
             print(f"WARNING: the published draft could not be kept as a version ({type(e).__name__})", file=sys.stderr, flush=True)
-        return dict(j, published=True, timetable=made)
+        return dict(j, published=True, published_as=made)
 
 def printouts(out_dir, individual):
     """the printouts of the draft with its fixes applied, checked against the setup as it is now, written under out_dir by
