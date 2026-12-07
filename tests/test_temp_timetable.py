@@ -340,6 +340,21 @@ def changed_after_take_off():
         assert not RLS.still_there(book(("2026-10-12", "2026-10-18")), F.CAL, A_, stored)
 
 @t
+def free_then_week_crosses_the_edge():
+    T = book(("2026-10-22", "2026-10-23")); mon = date(2026, 10, 19)
+    S = dict(fat_role="", limits=dict(fat_per_day=3, other_per_day=None, never=[]), calendar=F.CAL)
+    lesson = dict(date=date(2026, 10, 22), day="Odd Thu", p=12, n=1, subject="Mathematics", classes=["4A"], key="k", level="Sec 4")
+    with school_today(date(2026, 10, 1)):
+        got = FR.free_then(T, S, [], lesson, "Mr Daniel Koh")
+        weeks = {x["name"]: x["week"] for g in got["groups"] for x in g["people"]}
+        assert weeks, got
+        for n, w in weeks.items():
+            want = sum(sum(x["n"] for x in RLS.on_date(T.main, F.CAL, n, mon + timedelta(days=i))) for i in range(3)) \
+                 + sum(sum(x["n"] for x in RLS.on_date(T.versions[0]["pub"], F.CAL, n, mon + timedelta(days=i))) for i in (3, 4))
+            assert w == want, (n, w, want)
+        assert any(RLS.teaching_periods(T.versions[0]["pub"], F.CAL, n, mon) != w for n, w in weeks.items())   # a week read all from the version differs
+
+@t
 def ended_versions_still_read_their_days():
     T = book(("2026-10-05", "2026-10-09"))
     with school_today(date(2026, 10, 21)):

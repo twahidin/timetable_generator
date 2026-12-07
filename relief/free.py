@@ -115,8 +115,8 @@ def free_then(pub, settings, records, lesson, absent, links=None):
     lim = settings.get("limits") or {}
     fat_role = settings.get("fat_role") or ""
     date, p, n, subject = _date(lesson["date"]), int(lesson["p"]), int(lesson.get("n") or 1), lesson.get("subject") or ""
-    pub = _store.at(pub, date)      # the timetable in use on the lesson's date
-    model = ((pub or {}).get("model") or {})
+    dated = _store.at(pub, date)    # the timetable in use on the lesson's date; pub stays whole for the week's other dates
+    model = ((dated or {}).get("model") or {})
     iso = date.isoformat()
     day = lesson.get("day") or school_day(cal, model.get("days") or [], date)
     rules = rules_with_staff(model.get("setup") or {})   # a teacher-only period is a marked Must block-out: busy, with its name, not dropped silently
@@ -129,14 +129,14 @@ def free_then(pub, settings, records, lesson, absent, links=None):
     taught = {}
     for L in model.get("lessons") or []:
         for t in L.get("teachers") or []: taught.setdefault(t, set()).add(L.get("subject") or "")
-    everyone = _people(pub, [])     # the published teachers: staff who teach no lessons (added in the accounts) are never free then
+    everyone = _people(dated, [])     # the published teachers: staff who teach no lessons (added in the accounts) are never free then
     absent_depts = next((x["depts"] for x in everyone if x["name"] == absent), [])
     never = set(lim.get("never") or [])
     teaching, free, busy = [], [], []
     for who in everyone:
         name = who["name"]
         if who["staff_only"] or name == absent: continue
-        if any(links is None or not links.stopped(x) for x in _lessons.on_date(pub, cal, name, date, periods=(p, p + n - 1))):
+        if any(links is None or not links.stopped(x) for x in _lessons.on_date(dated, cal, name, date, periods=(p, p + n - 1))):
             teaching.append(name); continue
         why = links.busy(name, date, p, n) if links is not None else ""
         if why:
