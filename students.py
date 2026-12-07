@@ -309,7 +309,7 @@ def update_all(by, expect=None):
         _write(model, new_students, updated, added, removed, rows_now, text, by, None, lambda: _each(pub, one))   # no "of": no save made this line
         return _result(updated, added, removed, [_left(k, r, w) for k, r, w in left], 0, text)
 
-def catch_up(by=None, vid=None):
+def catch_up(vid=None, by=None):
     """after a full publish: every listed student who can follow and whose published record differs or is absent is put
     on it (a save that landed while the publish was being made, which the publish read too early); nobody is removed
     and nothing is written when all agree; by the app when by is None; None when nothing is published.
