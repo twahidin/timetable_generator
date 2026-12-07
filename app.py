@@ -1587,8 +1587,9 @@ def api_timetables_check():
     each "" when there is nothing to say. With name, first and last in the query (for some dates): the rules' refusal
     (error, and nothing else), or the timetable of that name it replaces, the first date moved to today, the weekdays not
     in any term of the school calendar, the timetable days its dates use (a main timetable of more than 5 days only) and
-    the draft's period times against the main timetable's. With no name (the main timetable): the draft's period times
-    against each timetable for some dates that has not ended, and those that stay in place. The rules and the period
+    the draft's period times against the main timetable's. With no name (the main timetable): a new lesson on the draft
+    (draft.main_refusal, as error and nothing else), else the draft's period times against each timetable for some dates that
+    has not ended, and those that stay in place. The rules and the period
     sentences are timetables.plan_publish's and store.periods_refusal's: what publishing would say"""
     out = dict(error="", replaces="", moved="", gaps="", days="", periods="", stay="")
     pub, today = store.published(), relief_lessons.today().isoformat()
@@ -1596,6 +1597,10 @@ def api_timetables_check():
     except Exception: m = None
     name, plain = request.args.get("name"), store.plain_versions(pub)
     if name is None:
+        if m is not None:   # a new lesson refuses the main timetable (draft.main_refusal), said alone as the version case says a refusal
+            try: why = draft.main_refusal()
+            except Exception: why = ""
+            if why: return jsonify(dict(out, error=why))
         if pub:
             if m is not None: out["periods"] = store.periods_refusal(m, today)
             stay = [r for r in timetables.current(plain, today) if not r["ended"]]

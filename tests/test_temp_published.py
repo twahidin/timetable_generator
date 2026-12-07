@@ -186,7 +186,7 @@ def replace_keeps_days_gone():
     for d in (6, 7, 8): assert T.on(date(2027, 1, d)) is new["pub"] and "Orientation" not in subjects(new["pub"])
     assert T.on("2027-01-11") is T.main
     rows = store.timetable_list("2027-01-06")
-    assert rows[0] == dict(id=None, name="Main timetable", published_at=T.main["meta"]["published_at"])
+    assert rows[0] == dict(id=None, name="Main timetable", published_at=T.main["meta"]["published_at"], version=None)   # a store publish keeps no version (ruling 27: the row carries it)
     assert [r["name"] for r in rows] == ["Main timetable", "Orientation week"]
     r = rows[1]
     assert (r["first"], r["last"], r["ids"], r["id"], r["ended"]) == ("2027-01-04", "2027-01-08", [a, b], b, False)
@@ -1236,6 +1236,41 @@ def a_version_a_published_timetable_opens_is_not_deleted():
     r = c.delete(f"/api/draft/versions/{main}"); assert r.status_code == 200, r.get_json()
     j = start(); j = draft.fix(drop(1)); assert any(w.get("info") for w in j["warnings"])   # the draft's own row counts as the versions' rows do: information is not a warning
     r = c.get("/api/draft/versions").get_json()["draft"]; assert r["warnings"] == sum(1 for w in j["warnings"] if draft.counted(w)) == 0, r
+
+# --------------------------------------------------------------------------------------------------------- Task 12, fix round 1
+NEW_MAIN = "This draft has new lessons, which only a timetable for some dates can have. Delete them first, then publish it as the main timetable."
+
+@t
+def a_main_publish_is_refused_while_new_lessons_are_there():
+    start(); nid = top() + 1; draft.fix(new()); today = TODAY.isoformat()
+    assert fixes.NEW_ON_MAIN_PUBLISH == NEW_MAIN and draft.main_refusal() == NEW_MAIN
+    main, week, n, vs, at = tree(store.PUB), tree(store.TEMP), len(drafts()), len(versions._all()), store.published()["meta"]["published_at"]
+    raises(TT.Refused, lambda: draft.publish(by="Test", today=today), NEW_MAIN)                       # before anything is written
+    with synced() as got:
+        r = c.post("/api/draft/publish", json={})
+    assert r.status_code == 409 and r.get_json() == {"error": NEW_MAIN}, (r.status_code, r.get_json())
+    assert tree(store.PUB) == main and tree(store.TEMP) == week and len(drafts()) == n and len(versions._all()) == vs and got == []
+    assert store.published()["meta"]["published_at"] == at and "Orientation" not in subjects(store.published())
+    assert check() == dict(NO_CHECK, error=NEW_MAIN)                                                       # step 9's main case says it, and nothing else
+    assert check(name="Orientation week", first=WEEK["first"], last=WEEK["last"])["error"] == ""          # for some dates it may be published
+    draft.fix(dict(kind="lift", id=nid)); assert draft.main_refusal() == NEW_MAIN and check()["error"] == NEW_MAIN   # waiting in Not placed: still there
+    draft.fix(drop(nid)); assert news(draft.model_now()[0]) == [] and draft.main_refusal() == "" and check() == NO_CHECK   # deleted
+    with synced():
+        r = c.post("/api/draft/publish", json={})
+    assert r.status_code == 200 and r.get_json()["published_as"]["id"] is None and publishes()[0] == "Published the timetable", r.get_json()
+    start(); draft.fix(new())                                                                               # for some dates: published, new lesson and all
+    got = draft.publish(temp=dict(WEEK), by="Test", today=today); assert got["published_as"]["name"] == "Orientation week"
+    assert news(store.published().version(got["published_as"]["id"])["pub"]["model"])
+
+@t
+def the_main_row_names_its_version():
+    nothing_published(); upload(CLEAN); today = TODAY.isoformat()
+    draft.publish(by="Tester", today=today); b = store.published(); mv = b["meta"]["version"]
+    assert mv and store.timetable_list(today)[0] == dict(id=None, name="Main timetable", published_at=b["meta"]["published_at"], version=mv)
+    vid = draft.publish(temp=dict(WEEK), by="Tester", today=today)["published_as"]["id"]
+    rows = c.get("/api/timetables").get_json()["timetables"]
+    assert [(r["id"], r["version"]) for r in rows] == [(None, mv), (vid, store.published().version(vid)["pub"]["meta"]["version"])], rows
+    fresh(); assert store.timetable_list(today)[0]["version"] is None                                      # a main kept no version (published before they were kept)
 
 if __name__ == "__main__":
     for f in TESTS: f()

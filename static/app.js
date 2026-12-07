@@ -4102,12 +4102,14 @@ function publishHTML(j) {
 }
 /* step 9's choice before Publish, and its Published list. PB.choice: what is chosen, in the shape of the draft's purpose (kind "main" or "temporary"; name, first
    and last as typed), started on the draft's purpose (from: the purpose it was last started on) and kept while the step is drawn again. check: the newest answer of
-   GET /api/timetables/check (checkSig: what it was asked for: the choice, the draft, what is published and turn), shown until the next one comes; gen drops a late
+   GET /api/timetables/check (checkKey: the choice it answered; checkSig: what it was asked for: the choice, the draft, what is published and turn); while the
+   boxes say something else it is pending (Publish off) until the next one comes; gen drops a late
    older answer; timer: the check waits for a pause in typing. rows and calendar: GET /api/timetables (listSig: the main timetable's publish it was fetched for;
    lgen); turn: moved by a publish, a take-off or a change of the list (the check is asked again); open: the list's folds that are open (ended, dl:<id>);
    busy: a publish, its check, a take-off or an opening is out (the buttons wait) */
-const PB = { choice: { kind: "main", name: "", first: "", last: "" }, from: null, check: null, checkSig: null, gen: 0, timer: 0, rows: null, calendar: "", listSig: null, lgen: 0, turn: 0, open: {}, busy: false };
+const PB = { choice: { kind: "main", name: "", first: "", last: "" }, from: null, check: null, checkKey: null, checkSig: null, gen: 0, timer: 0, rows: null, calendar: "", listSig: null, lgen: 0, turn: 0, open: {}, busy: false };
 const PB_CONFIRM = "Publish this timetable? Teachers and students will see it straight away, in place of what they see now.";
+const PB_PENDING = "Checking the name and the dates…";   // Publish waits while the check of what was typed is on its way
 const sgToday = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);   // the school's date (Singapore: UTC+8 all year), as relief.lessons.today() gives it
 function spanText(first, last, year = true) {   // timetables.span_text: "Mon 4 – Fri 8 Jan 2027"; one day "Mon 4 Jan 2027"; across months or years each side in full; year false: without the years
   const WK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -4128,17 +4130,25 @@ function publishBody(c, base) {   // POST /api/draft/publish's body: base (the r
   if (c && c.kind === "temporary") b.for = { name: c.name || "", first: c.first || "", last: c.last || "" };
   return b;
 }
-function pbConfirmText(check) {   // the confirm box: today's sentence, then what the check says publishing does: the timetable it replaces, the first date moved to today, those that stay in place
-  const c = check || {};
-  return [PB_CONFIRM, c.replaces, c.moved, c.stay].filter(Boolean).join("\n\n");
+function pbConfirmText(check, choice) {   // the confirm box (ruling 26): the main timetable's is today's sentence, then those that stay in place; for some dates its own sentence (the name as kept, the dates as typed), then the timetable it replaces and the first date moved to today
+  const c = check || {}, ch = choice || {};
+  if (ch.kind !== "temporary") return [PB_CONFIRM, c.stay].filter(Boolean).join("\n\n");
+  return [`Publish ${String(ch.name || "").trim()} for ${spanText(ch.first, ch.last)}? On those dates everyone sees it in place of the main timetable; on other dates nothing changes.`, c.replaces, c.moved].filter(Boolean).join("\n\n");
 }
-function publishNotesHTML(check) {   // the check's answers under the choice: a refusal in the error style (Publish is off); the calendar and the period times as warnings; the rest as notes. "" when there is nothing to say
-  const c = check || {}, note = k => c[k] ? `<p class="muted small">${esc(c[k])}</p>` : "", warn = k => c[k] ? `<p class="issue soft">${esc(c[k])}</p>` : "";
-  if (c.error) return `<p class="issue crit" id="pbWhy">${esc(c.error)}</p>`;
-  return note("replaces") + note("moved") + warn("gaps") + note("days") + warn("periods") + note("stay");
+function pbRefusal(check) { return (check && (check.error || check.periods)) || ""; }   // what the check refuses with: the rules' sentence (a new lesson on the main timetable too), else the period times (ruling 25): the publish answers 409 with it
+function pbOff(why, check) { return why || pbRefusal(check) || (check && check.pending ? PB_PENDING : ""); }   // why Publish is off: the critical mistakes' or renamed teachers' (why), the check's refusal, or the check still on its way
+function pbCheckFor(check, key, choice) {   // the check to show for the choice: the answer when it is for that choice (key: pbKey of what it answered); {pending: true} when the boxes changed since; null when none came yet (the click asks)
+  if (!check) return null;
+  return key === pbKey(choice) ? check : { pending: true };
 }
-function publishChoiceHTML(purpose, check, why) {   // step 9's choice: As the main timetable, or For some dates only with a name, a first and a last date (purpose: the choice, in the draft purpose's shape); the check's answers under it; Publish, off with its reason (why: the critical mistakes' or the renamed teachers', else the check's refusal)
-  const p = purpose || {}, tmp = p.kind === "temporary", off = why || (check && check.error) || "", dis = tmp ? "" : " disabled";
+function publishNotesHTML(check) {   // the check's answers under the choice: while it is on its way, that it is; a refusal (the rules', or the period times) in the error style (Publish is off); the calendar as a warning; the rest as notes. "" when there is nothing to say
+  const c = check || {}, note = k => c[k] ? `<p class="muted small">${esc(c[k])}</p>` : "", no = pbRefusal(c);
+  if (c.pending) return `<p class="muted small">${esc(PB_PENDING)}</p>`;
+  if (no) return `<p class="issue crit" id="pbWhy">${esc(no)}</p>`;
+  return note("replaces") + note("moved") + (c.gaps ? `<p class="issue soft">${esc(c.gaps)}</p>` : "") + note("days") + note("stay");
+}
+function publishChoiceHTML(purpose, check, why) {   // step 9's choice: As the main timetable, or For some dates only with a name, a first and a last date (purpose: the choice, in the draft purpose's shape); the check's answers under it; Publish, off with its reason (pbOff: why, the critical mistakes' or the renamed teachers'; else the check's refusal, or the check on its way)
+  const p = purpose || {}, tmp = p.kind === "temporary", off = pbOff(why, check), dis = tmp ? "" : " disabled";
   return `<div class="pbchoice" id="pbChoice"><h3>Publish</h3>
     <label class="radio"><input type="radio" name="pbFor" value="main"${tmp ? "" : " checked"}> As the main timetable</label>
     <div class="pbdates"><label class="radio"><input type="radio" name="pbFor" value="temporary"${tmp ? " checked" : ""}> For some dates only:</label>
@@ -4152,19 +4162,20 @@ function pbDownloadsHTML(id, open) {   // a timetable for some dates' own files 
   const t = "?t=" + encodeURIComponent(id);
   return `<details class="pbdl" data-pbfold="dl:${esc(id)}"${open ? " open" : ""}><summary>Downloads</summary><div class="links"><a href="/files/excel${t}">Excel, every timetable</a><a href="/files/zip${t}">PDFs, one per class, teacher, room and student (zip)</a><a href="/files/db${t}">Timetable database (.sqlite), for other systems</a></div></details>`;
 }
-function publishedListHTML(rows, today, open, busy) {   // step 9's Published (rows: GET /api/timetables's): the main timetable, then each timetable for some dates that has not ended with its dates, Open on step 8 (when it keeps a version), Downloads and Take it off; the ended ones folded under Ended (n). today: the school's date (a page left open past a last date); open: the folds open; busy: the buttons wait. "" when nothing is published
+function publishedListHTML(rows, today, open, busy) {   // step 9's Published (rows: GET /api/timetables's): the main timetable (Open on step 8 when it keeps a version), then each timetable for some dates that has not ended with its dates, Open on step 8 (when it keeps a version), Downloads and Take it off; the ended ones folded under Ended (n). today: the school's date (a page left open past a last date); open: the folds open; busy: the buttons wait. "" when nothing is published
   const rs = Array.isArray(rows) ? rows : [], o = open || {}, off = busy ? " disabled" : "";
   if (!rs.length) return "";
   const ended = r => !!r.ended || (!!today && !!r.last && r.last < today), main = rs.find(r => !r.id), live = rs.filter(r => r.id && !ended(r)), old = rs.filter(r => r.id && ended(r));
   const at = r => r.published_at ? ` · published ${esc(vsWhen(r.published_at))}` : "";
-  const row = (r, gone) => `<li class="pbrow"><span class="pbwhat"><b>${esc(r.name)}</b> · ${esc(spanText(r.first, r.last))}${at(r)}</span><span class="pbbtns">${r.version ? `<button data-pbopen="${esc(r.version)}"${off}>Open on step 8</button>` : ""}${pbDownloadsHTML(r.id, o["dl:" + r.id])}${!gone && r.take_off ? `<button data-pbtake="${esc(r.name)}"${off}>Take it off</button>` : ""}</span></li>`;
-  return `<h2>Published</h2><ul class="pblist">${main ? `<li class="pbrow"><span class="pbwhat"><b>${esc(main.name)}</b>${at(main)}</span></li>` : ""}${live.map(r => row(r, false)).join("")}</ul>`
+  const row = (r, gone) => `<li class="pbrow"><span class="pbwhat"><b>${esc(r.name)}</b> · ${esc(spanText(r.first, r.last))}${at(r)}</span><span class="pbbtns">${open8(r)}${pbDownloadsHTML(r.id, o["dl:" + r.id])}${!gone && r.take_off ? `<button data-pbtake="${esc(r.name)}"${off}>Take it off</button>` : ""}</span></li>`;
+  const open8 = r => r.version ? `<button data-pbopen="${esc(r.version)}"${off}>Open on step 8</button>` : "";
+  return `<h2>Published</h2><ul class="pblist">${main ? `<li class="pbrow"><span class="pbwhat"><b>${esc(main.name)}</b>${at(main)}</span>${main.version ? `<span class="pbbtns">${open8(main)}</span>` : ""}</li>` : ""}${live.map(r => row(r, false)).join("")}</ul>`
     + (old.length ? `<details class="pbended" data-pbfold="ended"${o.ended ? " open" : ""}><summary>Ended (${old.length})</summary><ul class="pblist">${old.map(r => row(r, true)).join("")}</ul></details>` : "");
 }
 function pbSync() {   // the choice starts on the draft's purpose, and again whenever that changes (a draft started for some dates, or opened from one): its kind and name; dates typed stay
   const p = (S.draft && S.draft.purpose) || { kind: "main" }, tmp = p.kind === "temporary", key = JSON.stringify([tmp, tmp ? p.name || "" : ""]);
   if (key === PB.from) return;
-  PB.from = key; PB.choice = Object.assign({}, PB.choice, tmp ? { kind: "temporary", name: p.name || "" } : { kind: "main" }); PB.check = null; PB.checkSig = null;
+  PB.from = key; PB.choice = Object.assign({}, PB.choice, tmp ? { kind: "temporary", name: p.name || "" } : { kind: "main" }); PB.check = null; PB.checkKey = null; PB.checkSig = null;
 }
 function pbGate(j) {   // why Publish is off before any check: the critical mistakes (on the steps they name), then a renamed teacher still to choose for
   const ws = (j && j.warnings) || [], nc = j ? (j.critical ?? Draft.critical(ws).length) : 0;
@@ -4172,13 +4183,14 @@ function pbGate(j) {   // why Publish is off before any check: the critical mist
 }
 const pbKey = c => JSON.stringify(c.kind === "temporary" ? ["temporary", c.name || "", c.first || "", c.last || ""] : ["main"]);
 const pbCheckSig = () => JSON.stringify([pbKey(PB.choice), draftSig(), G.st && G.st.published ? G.st.published.at : null, PB.turn]);
-function pbCheckShown() {   // the check under the choice (the newest answer, until the next one comes); for the main timetable with the school calendar's warning of the Published list
-  if (PB.choice.kind !== "main" || !PB.calendar) return PB.check;
-  return Object.assign({}, PB.check, { gaps: PB.calendar });
+function pbCheckShown() {   // the check under the choice (pending while the boxes say other than what it answered); for the main timetable with the school calendar's warning of the Published list
+  const c = pbCheckFor(PB.check, PB.checkKey, PB.choice);
+  if (PB.choice.kind !== "main" || !PB.calendar) return c;
+  return Object.assign({}, c, { gaps: PB.calendar });
 }
 function pbPaintCheck() {   // the check's answers and the Publish button again, not the whole step: the caret stays in the name
   const el = $("#pbCheck"), b = $("#pbPublish"); if (!el) return;
-  const c = pbCheckShown(), why = pbGate(S.draft) || (c && c.error) || "";
+  const c = pbCheckShown(), why = pbOff(pbGate(S.draft), c);
   el.innerHTML = publishNotesHTML(c);
   if (b) { b.disabled = !!why || PB.busy; if (why) b.title = why; else b.removeAttribute("title"); }
 }
@@ -4197,9 +4209,10 @@ async function pbFetchCheck(c) {   // the check of the choice c -> {j}; {error: 
 async function pbLoadCheck(force) {   // the check of the choice as it is, when the choice, the draft or what is published moved since the last one asked (force: whatever); a late answer of an older one is dropped
   if (STEPS[S.step][0] !== "publish" || S.practice || !committee() || !S.draft || S.draft.published) return;
   const sig = pbCheckSig(); if (!force && sig === PB.checkSig) return;
-  PB.checkSig = sig; const g = ++PB.gen, x = await pbFetchCheck(Object.assign({}, PB.choice));
+  const c = Object.assign({}, PB.choice); PB.checkSig = sig; const g = ++PB.gen, x = await pbFetchCheck(c);
   if (g !== PB.gen || !x) return;
-  if (x.j) PB.check = x.j; else PB.checkSig = null;   // not answered: asked again when the step is drawn or the status comes
+  if (x.j) { PB.check = x.j; PB.checkKey = pbKey(c); }
+  else { PB.checkSig = null; if (PB.checkKey !== pbKey(PB.choice)) { PB.check = null; PB.checkKey = null; } }   // not answered: asked again when the step is drawn or the status comes; an answer for other boxes is dropped, so Publish does not wait for ever (the click asks again)
   pbPaintCheck();
 }
 function pbWant() { clearTimeout(PB.timer); PB.timer = setTimeout(() => pbLoadCheck(), 350); }   // the check once typing pauses
@@ -4227,13 +4240,13 @@ async function pbPublish() {   // Publish: the check asked again for the choice 
   let x = null;
   try { x = await pbFetchCheck(c); } finally { PB.busy = false; pbPaintList(); }   // a step drawn meanwhile drew the list's buttons off
   const same = pbKey(c) === pbKey(PB.choice);
-  if (x && x.j && same) { PB.gen++; PB.check = x.j; PB.checkSig = sig; }   // a check still on its way is older than this one
+  if (x && x.j && same) { PB.gen++; PB.check = x.j; PB.checkKey = pbKey(c); PB.checkSig = sig; }   // a check still on its way is older than this one
   pbPaintCheck();
   if (!x) return;   // the page goes to sign in
   if (x.error) { toast(x.error); return; }
-  if (x.j.error) { toast(x.j.error); return; }
+  if (pbRefusal(x.j)) { toast(pbRefusal(x.j)); return; }   // the rules, a new lesson on the main timetable, or the period times
   if (!same) return;   // changed while it was checked: the check of what is typed now comes first
-  if (!confirm(pbConfirmText(x.j))) return;
+  if (!confirm(pbConfirmText(x.j, c))) return;
   publishDraft(c);
 }
 async function pbTakeOff(name) {   // Take it off: the confirm box says what it does (the row's take_off), then POST /api/timetables/take-off; the server's sentence is said
@@ -4269,11 +4282,14 @@ async function pbOpen(vid) {   // Open on step 8: the version a published timeta
   toast((r.ok ? "Opened “" + ((j.opened && j.opened.name) || "") + "”." : j.error || "Could not open the version.") + kept);
 }
 const PB_FIELD = Object.assign(Object.create(null), { pbName: "name", pbFirst: "first", pbLast: "last" });   // the choice's boxes by id (no inherited keys: any other id is not one)
-function pbTake(el) { PB.choice = Object.assign({}, PB.choice, { [PB_FIELD[el.id]]: el.value }); pbWant(); }   // a name or a date as typed: kept, and checked once typing pauses
+function pbTake(el) {   // a name or a date as typed: kept; Publish off and the notes say the check is on its way (the answer shown was for other boxes); checked once typing pauses
+  PB.choice = Object.assign({}, PB.choice, { [PB_FIELD[el.id]]: el.value });
+  pbPaintCheck(); pbWant();
+}
 document.addEventListener("change", e => {   // step 9's choice: As the main timetable or For some dates only (the step drawn again; the check follows); a date picked
   const el = e.target;
   if (el.name === "pbFor" && el.checked) {
-    PB.choice = Object.assign({}, PB.choice, { kind: el.value === "temporary" ? "temporary" : "main" }); PB.check = null; PB.checkSig = null; render();
+    PB.choice = Object.assign({}, PB.choice, { kind: el.value === "temporary" ? "temporary" : "main" }); PB.check = null; PB.checkKey = null; PB.checkSig = null; render();
     const n = PB.choice.kind === "temporary" && $("#pbName"); if (n && !n.value) n.focus();
     return;
   }

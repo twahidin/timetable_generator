@@ -12,6 +12,7 @@ NEW_ONLY = "A new lesson can only be added to a draft for a temporary timetable.
 NEW_NAME, NEW_NAME_LONG, NEW_NAME_MAX = "Give the lesson a name.", "A lesson name can be at most 60 characters.", 60
 NEW_CLASSES = "Pick at least one class."
 NEW_ON_MAIN = "This draft has new lessons, which only a timetable for some dates can have. Delete them first, then use it for the main timetable."
+NEW_ON_MAIN_PUBLISH = "This draft has new lessons, which only a timetable for some dates can have. Delete them first, then publish it as the main timetable."   # step 9: a main publish refused (draft.main_refusal)
 
 def what(x):
     """a lesson row in words: '{subject} for {class}' for an entire-class lesson, 'group {code}' otherwise"""

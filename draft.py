@@ -100,9 +100,14 @@ def set_purpose(kind, name="", by=None, from_main=False):
         store.write_json(_p("meta.json"), meta); _cache.clear()
         return dict(purpose=purpose_of(meta), kept=kept)
 
-def _has_new():
-    """whether the draft as it is now holds a new lesson (fix kind "new"), on the timetable or waiting in Not placed"""
-    m, rec, fx = model_now(); return any(x.get("new") for x in m["lessons"] + fx["pool"])
+def _has_new(rec=None):
+    """whether the draft as it is now (read against rec, default the setup as now) holds a new lesson (fix kind "new"), on the timetable or waiting in Not placed"""
+    m, rec, fx = model_now(rec); return any(x.get("new") for x in m["lessons"] + fx["pool"])
+
+def main_refusal(rec=None):
+    """why the draft cannot be published as the main timetable, before anything is written: fixes.NEW_ON_MAIN_PUBLISH while it holds a new lesson
+    (only a timetable for some dates may have one); "" otherwise. publish and step 9's check (GET /api/timetables/check, the main case) both say it"""
+    return fixes.NEW_ON_MAIN_PUBLISH if _has_new(rec) else ""
 
 def save(setup_path, timetable_path, source, spec, replace=False, by="Committee", out=None):
     """replace the draft with these files, read against the setup spec first (so a file that cannot be read never replaces a
@@ -374,7 +379,8 @@ def decide(key, answer, by=None, upload_id=None):
 def publish(temp=None, by=None, today=None):
     """make the draft the published timetable, with its fixes applied, checked against the setup as it is now.
     temp=dict(name, first, last): published for those dates only, as store.publish does it (timetables.Refused, before
-    anything is written, when its rules turn it down). today: the school's date, an ISO string (relief.lessons.today() when
+    anything is written, when its rules turn it down). As the main timetable (temp None) it is refused, before anything is
+    written, while the draft holds a new lesson (main_refusal: timetables.Refused). today: the school's date, an ISO string (relief.lessons.today() when
     None), for store.publish's rules. Afterwards a student saved while it was made is put on the timetable just published
     (students.catch_up, never failing the publish), and the draft as published is kept as a version (kind "published", by, named
     "{name}, published {today}"), and the timetable just published notes its id (meta["version"]); neither ever fails the
@@ -389,6 +395,9 @@ def publish(temp=None, by=None, today=None):
         if j is None: raise FileNotFoundError("no draft")
         meta = store.read_json(_p("meta.json"), {}); decisions = store.read_json(_p("decisions.json"), {}) or {}
         if j["critical"]: raise Critical(j["critical"], names_refusal(rec["spec"]) or None)   # judged and written under this one lock: none can arrive in between
+        if temp is None:
+            why = main_refusal(rec)   # a new lesson is never published as the main timetable (ruling 24); the model is the one info built
+            if why: raise timetables.Refused(why)
         left = [w["text"] for w in j["warnings"] if not w["decision"]]   # the warnings open at publishing
         fl = meta.get("fixes") or []; fx = model_now(rec)[2]; texts = fx["texts"]
         if fx["pool"]: raise NotPlaced(_count(fx["pool"]))   # a second guard: the critical count refuses first, but a lesson waiting is never published without

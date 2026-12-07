@@ -552,14 +552,14 @@ def take_off(name, today):
         return plan
 
 def timetable_list(today):
-    """what is published, for step 9: dict(id=None, name=MAIN_NAME, published_at), then a row of
+    """what is published, for step 9: dict(id=None, name=MAIN_NAME, published_at, version: the main's meta["version"] or None), then a row of
     timetables.current per name (live ones by first date, then ended ones) with id (its newest version), published_at,
     version (that version's meta["version"] or None) and take_off (the sentence a take-off gives, "" when ended);
     [] when the main timetable is not published"""
     today = _iso(today); book = published()
     if not book: return []
     plain = plain_versions(book)
-    rows = [dict(id=None, name=MAIN_NAME, published_at=book.main["meta"].get("published_at"))]
+    rows = [dict(id=None, name=MAIN_NAME, published_at=book.main["meta"].get("published_at"), version=book.main["meta"].get("version"))]
     for r in timetables.current(plain, today):
         v = book.version(r["ids"][-1]); off = ""
         if not r["ended"]:
