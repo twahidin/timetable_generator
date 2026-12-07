@@ -6,6 +6,7 @@ Times are whole minutes after midnight. A schedule is a dict with levels, classe
 import datetime
 import re
 
+import store
 from relief.calendar import school_day
 from ttgen.spec import plain_rules as _plain_rules, staff_items as _staff_items
 
@@ -200,6 +201,7 @@ def stop_spans(sched, date, model, bnds):
 
 def merged_view(pub, cal, scheds, date):
     """the lessons of a date with the windows of every schedule in scheds together"""
+    pub = store.at(pub, date)
     model = pub["model"]
     bnds = bounds(model)
     day = school_day(cal, model["days"], _date(date))
@@ -211,6 +213,7 @@ def merged_view(pub, cal, scheds, date):
 
 
 def day_view(pub, cal, sched, date):
+    pub = store.at(pub, date)
     model = pub["model"]
     bnds = bounds(model)
     NP = len(bnds)

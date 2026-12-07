@@ -112,7 +112,7 @@ def _others_check(s, elsewhere, model) -> dict:
 
 
 def _timetable_check(pub, s) -> dict:
-    now = _make.published_at(pub)
+    now = _make.published_at(pub, s)
     if (s.get("made") or {}).get("published_at") == now:
         return dict(key="timetable", ok=True, lines=["Made from the timetable on the main site now."])
     when = " on %s" % _days.nice(now) if now else ""

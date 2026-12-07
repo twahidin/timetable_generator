@@ -357,4 +357,44 @@ def absences_mark_changed_lessons():
         assert [y["changed"] for y in AB.matches_now(rec, T, F.CAL)["lessons"]] == [False]
         assert [y["changed"] for y in AB.matches_now(rec, book(("2026-10-12", "2026-10-18")), F.CAL)["lessons"]] == [True]
 
+def _retimed_row(s, stamp):
+    from exams import approval
+    pa = stamp(s) if callable(stamp) else stamp
+    return approval.retimed(approval.as_schedule(s), pa)
+
+@t
+def an_exam_in_the_week_reads_it():
+    from exams import invigilate as IV, settings as XS
+    s = F.approved_exam(main_pub())
+    T = book(("2026-10-05", "2026-10-09"))
+    lessons = D.day_view(T, F.CAL, s, "2026-10-05")["lessons"]
+    assert "Orientation" in _names(lessons), _names(lessons)
+    assert not [l for l in lessons if l["subject"] == "English" and l["classes"] == ["3A"]]
+    assert "Orientation" not in _names(D.day_view(main_pub(), F.CAL, s, "2026-10-05")["lessons"])
+    assert "Orientation" in _names(D.merged_view(T, F.CAL, [s], "2026-10-05")["lessons"])
+    ll = MK.lesson_lists(T, F.CAL, s)            # no IndexError; rows keyed against the dated model
+    assert [x for x in ll["none"] + ll["backup"] + ll["runs"] if x["subject"] == "Orientation"]
+    for x in ll["backup"]:
+        assert x["key"]
+    x = XS.defaults()
+    got = IV.candidates(T, F.CAL, s, x, "2026-10-05", 740, 780, [])
+    assert "Ms Aisha Rahman" in [c["name"] for c in got["freed"]], got   # teaching 3A and 3B then, on the exam
+    got = IV.candidates(main_pub(), F.CAL, s, x, "2026-10-05", 740, 780, [])
+    assert "Ms Aisha Rahman" not in [c["name"] for c in got["freed"]], got
+
+@t
+def stamp_per_schedule():
+    s = F.approved_exam(main_pub())
+    assert MK.published_at(main_pub()) == "30 Sep 2026, 10:00"
+    assert MK.published_at(main_pub(), s) == "30 Sep 2026, 10:00"
+    assert MK.published_at(book(("2026-10-19", "2026-10-23")), s) == "30 Sep 2026, 10:00"
+    T = book(("2026-10-05", "2026-10-09"))
+    assert MK.published_at(T, s) == "30 Sep 2026, 10:00 | 1 Oct 2026, 09:00", MK.published_at(T, s)
+    assert MK.published_at(T) == "30 Sep 2026, 10:00"
+    two = book(("2026-10-06", "2026-10-09"), ("2026-10-05", "2026-10-05"))
+    assert MK.published_at(two, s).count(" | ") == 2
+    assert not _retimed_row(s, "30 Sep 2026, 10:00")
+    assert _retimed_row(s, lambda sc: MK.published_at(T, sc))
+
+
 print(f"{COUNT} temp timetable checks passed")

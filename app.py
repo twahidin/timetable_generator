@@ -627,7 +627,7 @@ def _bar_waiting():
     try:
         pub = store.published()
         if not has("committee") or not pub: return None
-        rows = exams_schedules.listing(_exams_today(), exams_make.published_at(pub), kinds=("exam", "test", "event"))
+        rows = exams_schedules.listing(_exams_today(), lambda sc: exams_make.published_at(pub, sc), kinds=("exam", "test", "event"))
         return sum(1 for x in rows if x["status"] in ("waiting", "changes"))
     except Exception as e:
         print(f"WARNING: the top bar could not count what waits ({type(e).__name__})", file=sys.stderr, flush=True)
@@ -3430,7 +3430,7 @@ def exams_list():
     pub, who, err = _exams_gate()
     if err: return err
     m = pub["model"]
-    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), exams_make.published_at(pub), kinds=("exam", "test")), pub), levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
+    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), lambda sc: exams_make.published_at(pub, sc), kinds=("exam", "test")), pub), levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
                    calendar_ok=bool(_exam_cal(pub).get("terms")), plan=plan_ai.enabled())   # plan: the page shows its Plan with AI button
 
 @app.post("/api/exams")
@@ -3999,7 +3999,7 @@ def _programme_view(pub, cal, s, people):
         days.append(dict(date=e["date"], day=e["day"], rows=rows, team=exams_programme.team_on(s, e["date"]), summary=exams_programme.summary(s, e["date"], model)))
     st, ap = s.get("status") or "draft", s.get("approved")
     read = ap if st in ("approved", "changes") and ap else s   # as the listing reads it: a copy approved as one block has no times of its own
-    retimed = st in ("waiting", "approved", "changes") and exams_programme.is_programme(read) and exams_approval.retimed(read, exams_make.published_at(pub))
+    retimed = st in ("waiting", "approved", "changes") and exams_programme.is_programme(read) and exams_approval.retimed(read, exams_make.published_at(pub, s))
     out = dict(runs="programme", programme_days=days, stand_ins=s.get("stand_ins") or {}, retimed=bool(retimed),
                vanished=exams_programme.vanished(s, model, [p["name"] for p in people], cal))
     if retimed: out["republished"] = exams_approval.REPUBLISHED
@@ -4024,7 +4024,7 @@ def events_list():
     pub, who, _, every, err = _event_gate()
     if err: return err
     m = pub["model"]
-    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), exams_make.published_at(pub), ("event",), None if every else who, cal=_exam_cal(pub), model=m), pub),
+    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), lambda sc: exams_make.published_at(pub, sc), ("event",), None if every else who, cal=_exam_cal(pub), model=m), pub),
                    levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
                    calendar_ok=bool(_exam_cal(pub).get("terms")), people=[p["name"] for p in relief_staff(pub)] if every else [])
 
@@ -4115,7 +4115,7 @@ EVENT_FILLS = {"form teachers": "the form teachers", "teachers then": "the teach
 
 def _event_send(pub, s, by, now, b):
     others, busy = _event_others(pub, s)
-    if exams_programme.is_programme(s): s["published_at"] = exams_make.published_at(pub)   # the publish the programme is sent for: without it every sent programme would read as published again
+    if exams_programme.is_programme(s): s["published_at"] = exams_make.published_at(pub, s)   # the publish the programme is sent for: without it every sent programme would read as published again
     exams_approval.send(s, pub["model"], by, now, False, exams_events.send_errors(pub, _exam_cal(pub), s, busy, others))
 
 def _event_free(pub, s, away=None, dates=()):

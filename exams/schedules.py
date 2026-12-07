@@ -287,7 +287,7 @@ def all_saved() -> list:
 
 def listing(today, published_at=None, kinds=None, in_charge=None, cal=None, model=None) -> list:
     """one row per schedule, newest first; today (the caller's: app._exams_today) gives the label's 'Ended', published_at
-    the 'retimed' flag; kinds keeps only those kinds, in_charge only the events whose teacher in charge that is. An event
+    the 'retimed' flag (or a function of the schedule that gives its own stamp); kinds keeps only those kinds, in_charge only the events whose teacher in charge that is. An event
     row adds in_charge, where (a programme's days counted on the school days of cal when given), classes and n_going, and is
     'retimed' only when it is a programme (a one-block event has no times of its own)"""
     rows = []
@@ -305,7 +305,7 @@ def listing(today, published_at=None, kinds=None, in_charge=None, cal=None, mode
                          papers=len(s.get("papers") or []), status=s.get("status"), saved_at=s.get("saved_at"), label=_approval.label(s, today),
                          note=s.get("note") or "", sent_by=s.get("sent_by"), sent_at=s.get("sent_at"), approved_at=s.get("approved_at"),
                          on_site=[ap["start"], ap["end"]] if ap else None,
-                         retimed=(not event or _programme.is_programme(read)) and st in ("waiting", "approved", "changes") and _approval.retimed(read, published_at), _c=s.get("created_at") or ""))
+                         retimed=(not event or _programme.is_programme(read)) and st in ("waiting", "approved", "changes") and _approval.retimed(read, published_at(s) if callable(published_at) else published_at), _c=s.get("created_at") or ""))
     rows.sort(key=lambda r: r["saved_at"] or r["_c"], reverse=True)
     for r in rows: r.pop("_c")
     return rows
