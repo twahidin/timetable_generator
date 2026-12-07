@@ -1493,7 +1493,8 @@ _PUBLISHING = threading.Lock()   # one publish at a time from working out the re
 @need("committee")
 def draft_publish():
     """publish the draft: as the main timetable, or with "for": {"name", "first", "last"} in the body for those dates only (a
-    timetable for some dates beside the main one: draft.publish's temp). The rules of a timetable for some dates, and the
+    timetable for some dates beside the main one: draft.publish's temp; a "for" that is not an object is refused by the
+    rules, never taken for the main timetable). The rules of a timetable for some dates, and the
     main timetable's period times against those that have not ended, refuse with their sentence (409) before anything is
     written. Each renamed teacher with an account or a Telegram link (_rename_pairs) needs a choice in the body
     ({"renames": [{"old", "new", "choice": "same" | "different"}, ...]}, a choice for the pair as shown): without it, or
@@ -1505,8 +1506,8 @@ def draft_publish():
     The main timetable is published by draft.publish() with no arguments, as before (it works out today itself)"""
     body = request.get_json(force=True, silent=True)
     choices = renames.read_choices(body.get("renames") if isinstance(body, dict) else None)
-    temp = body.get("for") if isinstance(body, dict) else None
-    temp = dict(name=temp.get("name"), first=temp.get("first"), last=temp.get("last")) if isinstance(temp, dict) else None
+    temp = body.get("for") if isinstance(body, dict) else None   # absent or null: the main timetable; anything else goes to the rules, which refuse what is not dates
+    if temp is not None: temp = dict(name=temp.get("name"), first=temp.get("first"), last=temp.get("last")) if isinstance(temp, dict) else dict(name=None, first=None, last=None)
     with _PUBLISHING:
         pairs = _rename_pairs()
         why = renames.refusal(pairs, choices, has("admin"))

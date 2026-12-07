@@ -336,7 +336,10 @@ def publish_for_dates_round_trip():
     e = drafts()[0]
     assert len(drafts()) == n + 1 and (e["what"], e["where"], e["text"]) == ("publish", "Step 9 · Publish", "Published Orientation week for Mon 4 – Fri 8 Jan 2027"), e
     assert publishes()[:2] == ["Published Orientation week for Mon 4 – Fri 8 Jan 2027", "Published the timetable"]
-    r = c.post("/api/draft/publish", json={"for": "not a timetable"}); assert r.status_code == 200 and r.get_json()["timetable"]["id"] is None   # no dates: the main
+    before, n = tree(store.PUB), len(drafts())
+    r = c.post("/api/draft/publish", json={"for": "not a timetable"})                          # never taken for the main timetable
+    assert r.status_code == 409 and r.get_json() == {"error": "Give the timetable a name."} and tree(store.PUB) == before and len(drafts()) == n, r.get_json()
+    r = c.post("/api/draft/publish", json={"for": None}); assert r.status_code == 200 and r.get_json()["timetable"]["id"] is None   # null: the main
 
 @t
 def publish_refusals_are_409():
