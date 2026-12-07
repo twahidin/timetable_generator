@@ -103,4 +103,116 @@ def today_is_frozen():
     for k in want: assert got[k] == want[k], "changed: " + k
     assert got == want
 
+import timetables as TT  # noqa: E402
+
+def _refused(f, *a):
+    try: f(*a)
+    except TT.Refused as e: return str(e)
+    raise AssertionError("not refused")
+
+def V(i, name, first, last): return dict(id=i, name=name, first=first, last=last)
+T1 = "2026-10-01"
+
+@t
+def span_text_forms():
+    assert TT.span_text("2027-01-04", "2027-01-08") == "Mon 4 – Fri 8 Jan 2027"
+    assert TT.span_text("2027-01-04", "2027-01-04") == "Mon 4 Jan 2027"
+    assert TT.span_text("2026-12-28", "2027-01-08") == "Mon 28 Dec 2026 – Fri 8 Jan 2027"
+    assert TT.span_text("2027-01-04", "2027-01-08", year=False) == "Mon 4 – Fri 8 Jan"
+    assert TT.next_weekday("2027-01-08") == "2027-01-11"
+    assert TT.next_weekday("2027-01-04") == "2027-01-05"
+
+@t
+def plan_refusals():
+    P = lambda *a: _refused(TT.plan_publish, *a)
+    assert P([], True, "  ", "x", "y", T1) == "Give the timetable a name."
+    assert P([], True, "a" * 61, "2026-10-05", "2026-10-06", T1) == "A name can be at most 60 characters."
+    assert TT.plan_publish([], True, "a" * 60, "2026-10-05", "2026-10-06", T1)["name"] == "a" * 60
+    assert P([], True, "W", "", "2026-10-06", T1) == "Pick a first and a last date."
+    assert P([], True, "W", "2026-10-05", "nope", T1) == "Pick a first and a last date."
+    assert P([], True, "W", "2026-10-07", "2026-10-06", T1) == "The first date is after the last date."
+    assert P([], True, "W", "2026-09-07", "2026-09-30", T1) == "The last date is before today."
+    assert P([], False, "W", "2026-10-05", "2026-10-06", T1) == "Publish the main timetable first."
+    assert P([V("a", "Sports week", "2026-10-05", "2026-10-09")], True, "W", "2026-10-07", "2026-10-08", T1) \
+        == "These dates overlap Sports week (Mon 5 – Fri 9 Oct 2026)."
+
+@t
+def plan_moves_a_past_first_date():
+    r = TT.plan_publish([], True, " W ", "2026-09-28", "2026-10-09", T1)
+    assert r["first"] == T1 and r["moved"] is True and r["name"] == "W" and r["replaces"] == ""
+    r = TT.plan_publish([], True, "W", "2026-10-05", "2026-10-09", T1)
+    assert r["first"] == "2026-10-05" and r["moved"] is False
+
+@t
+def plan_replaces_by_name():
+    vs = [V("a", "Orientation week", "2026-10-05", "2026-10-09")]
+    r = TT.plan_publish(vs, True, " orientation WEEK ", "2026-10-07", "2026-10-16", "2026-10-07")
+    assert r["end"] == {"a": "2026-10-06"} and r["remove"] == [] and r["name"] == "orientation WEEK"
+    assert r["replaces"] == "This replaces Orientation week (Mon 5 – Fri 9 Oct 2026)."
+    r = TT.plan_publish(vs, True, " orientation WEEK ", "2026-10-07", "2026-10-16", T1)
+    assert r["remove"] == ["a"] and r["end"] == {}
+    r = TT.plan_publish(vs, True, "orientation week", "2026-10-08", "2026-10-16", "2026-10-07")
+    assert r["end"] == {"a": "2026-10-07"}
+    ended = [V("a", "Orientation week", "2026-10-05", "2026-10-09")]
+    r = TT.plan_publish(ended, True, "Orientation week", "2026-10-12", "2026-10-16", "2026-10-12")
+    assert r["end"] == {} and r["remove"] == [] and r["replaces"] == ""
+
+@t
+def plan_overlap():
+    vs = [V("s", "Sports week", "2026-10-12", "2026-10-16")]
+    assert _refused(TT.plan_publish, vs, True, "W", "2026-10-14", "2026-10-20", T1) == "These dates overlap Sports week (Mon 12 – Fri 16 Oct 2026)."
+    assert TT.plan_publish(vs, True, "W", "2026-10-19", "2026-10-20", T1)["first"] == "2026-10-19"
+    old = [V("s", "Sports week", "2026-09-14", "2026-09-18")]
+    assert TT.plan_publish(old, True, "W", "2026-09-16", "2026-10-20", T1)["first"] == T1
+
+@t
+def take_off_plans():
+    vs = [V("a", "Orientation week", "2026-10-05", "2026-10-09")]
+    r = TT.plan_take_off(vs, "orientation week", T1)
+    assert r["remove"] == ["a"] and r["end"] == {} and r["text"] == "Orientation week will be taken off. Its dates use the main timetable."
+    r = TT.plan_take_off(vs, "Orientation week", "2026-10-07")
+    assert r["end"] == {"a": "2026-10-06"} and r["remove"] == [] and r["text"] == "From today the main timetable is in use. Days before today keep Orientation week."
+    assert _refused(TT.plan_take_off, vs, "Orientation week", "2026-10-10") == "Orientation week has ended, so there is nothing to take off."
+    assert _refused(TT.plan_take_off, [], "Nothing", T1) == "Nothing has ended, so there is nothing to take off."
+
+@t
+def periods_compare():
+    import copy
+    m = F.sample_pub()["model"]; c = copy.deepcopy(m)
+    assert TT.same_periods(m, c)
+    c["times"][3][0] = "9.99"; assert not TT.same_periods(m, c)
+    c = copy.deepcopy(m); c["NP"] = 25; assert not TT.same_periods(m, c)
+    c = copy.deepcopy(m); c["days"][0] = "Monday"; assert not TT.same_periods(m, c)
+    c = copy.deepcopy(m); c["school"]["start_time"] = "07:50"; assert not TT.same_periods(m, c)
+    c = copy.deepcopy(m); c["school"]["period_minutes"] = 30; assert not TT.same_periods(m, c)
+
+@t
+def calendar_words():
+    g = TT.calendar_gaps(F.CAL, "2026-11-23", "2026-11-27")
+    assert g == ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"]
+    assert TT.gaps_warning(g) == "Mon 23 – Fri 27 Nov 2026 are not in any term in the school calendar. Add the term in Relief settings, or those days are not school days."
+    assert TT.calendar_gaps(F.CAL, "2026-10-12", "2026-10-12") == []
+    assert TT.gaps_warning([]) == ""
+    assert TT.gaps_warning(["2026-11-23"]) == "Mon 23 Nov 2026 is not in any term in the school calendar. Add the term in Relief settings, or that day is not a school day."
+    g = TT.calendar_gaps(F.CAL, "2026-11-19", "2026-12-01")
+    assert g[0] == "2026-11-23" and len(g) == 7   # the weekend does not break the run
+    assert TT.gaps_warning(g).startswith("Mon 23 Nov 2026 – Tue 1 Dec 2026 are not")
+    assert TT.calendar_gaps(F.CAL, "2026-11-20", "2026-11-24") == ["2026-11-23", "2026-11-24"]
+    assert TT.main_calendar_warning(F.CAL, "2026-11-23") == "The school calendar has no term after Fri 20 Nov 2026. Add the next term in Relief settings, or no day after it is a school day."
+    assert TT.main_calendar_warning(F.CAL, "2026-11-20") == ""
+    assert TT.main_calendar_warning(dict(terms=[], holidays=[]), T1) == "The school calendar has no terms. Add them in Relief settings, or no day is a school day."
+    assert TT.days_sentence("2027-01-04", "2027-01-08", []) == ""
+    assert TT.days_sentence("2027-01-04", "2027-01-08", ["Odd Mon", "Odd Tue"]) == "Mon 4 – Fri 8 Jan 2027 use these timetable days: Odd Mon, Odd Tue."
+
+@t
+def current_rows():
+    vs = [V("a", "Orientation week", "2026-10-05", "2026-10-06"), V("b", "orientation week", "2026-10-07", "2026-10-09"),
+          V("c", "Sports week", "2026-09-14", "2026-09-18"), V("d", "Open day", "2026-10-19", "2026-10-20")]
+    rows = TT.current(vs, "2026-10-07")
+    assert [r["name"] for r in rows] == ["Orientation week", "Open day", "Sports week"]
+    assert rows[0] == dict(name="Orientation week", first="2026-10-05", last="2026-10-09", ids=["a", "b"], ended=False)
+    assert [r["ended"] for r in rows] == [False, False, True]
+    rows = TT.current(vs, "2026-10-10")
+    assert [r["name"] for r in rows] == ["Open day", "Orientation week", "Sports week"] and rows[1]["ended"]
+
 print(f"{COUNT} temp timetable checks passed")
