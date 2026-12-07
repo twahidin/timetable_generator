@@ -10,7 +10,7 @@ sys.path.insert(0, ROOT)
 import app as A, store  # noqa: E402
 from exams import fake as F, days as D, make as MK, relief_links as RL, schedules as SC  # noqa: E402
 import exams.published as PB  # noqa: E402
-from relief import lessons as RLS, settings as RS  # noqa: E402
+from relief import lessons as RLS, settings as RS, free as FR  # noqa: E402
 from datetime import date, timedelta  # noqa: E402
 
 COUNT = 0
@@ -292,5 +292,69 @@ def live_and_version():
     assert T.live(date(2026, 10, 9)) == [(None, T.main), ("aaaaaaaaaaaa", T.versions[0]["pub"]), ("%012x" % 1, T.versions[1]["pub"])]
     assert T.version("aaaaaaaaaaaa") is T.versions[0] and T.version("bbbbbbbbbbbb") is None and T.version(None) is None
     assert T.on("2026-10-07") is T.versions[0]["pub"]                         # an ended one still reads its own days
+
+def _names(xs): return [x["subject"] for x in xs]
+
+@t
+def relief_reads_the_temporary_week_ahead():
+    T, A_ = book(("2026-10-19", "2026-10-23")), "Ms Aisha Rahman"
+    with school_today(date(2026, 10, 1)):
+        on19 = RLS.on_date(T, F.CAL, A_, date(2026, 10, 19))
+        assert "Orientation" in _names(on19) and "English" not in _names(on19), on19
+        on26 = RLS.on_date(T, F.CAL, A_, date(2026, 10, 26))
+        assert on26 == RLS.on_date(T.main, F.CAL, A_, date(2026, 10, 26)) and "Orientation" not in _names(on26)   # Even Mon: none of hers
+        on2 = RLS.on_date(T, F.CAL, A_, date(2026, 11, 2))                 # the next Odd Mon: the main timetable's English
+        assert "English" in _names(on2) and "Orientation" not in _names(on2), on2
+        orient = next(x for x in on19 if x["subject"] == "Orientation")
+        assert RL.Links(T, F.CAL, []).stopped(orient) == ""
+        # a schedule holding 19 Oct makes Links read the dated model's rows (no IndexError, keys of the version's lessons)
+        s = json.loads(json.dumps(F.approved_exam(T.main)).replace("2026-10-05", "2026-10-19").replace("2026-10-06", "2026-10-20"))
+        L = RL.Links(T, F.CAL, [s]); day = L._day("2026-10-19")
+        assert orient["key"] in day["runs"] and day["day"] == "Odd Mon", day["runs"]
+        # free_then: a lesson on 19 Oct sees Ms Aisha Rahman busy at periods 14-15 (teaching), free at 12
+        S = dict(fat_role="", limits=dict(fat_per_day=3, other_per_day=None, never=[]), calendar=F.CAL)
+        need = lambda p, d: dict(date=d, day="Odd Mon", p=p, n=1, subject="Mathematics", classes=["4A"], key="k", level="Sec 4")
+        for pp, busy in ((14, True), (15, True), (12, False)):
+            got = FR.free_then(T, S, [], need(pp, date(2026, 10, 19)), "Mr Daniel Koh")
+            assert (A_ in got["teaching"]) == busy, (pp, got["teaching"])
+        got = FR.free_then(T, S, [], need(14, date(2026, 10, 26)), "Mr Daniel Koh")
+        assert A_ not in got["teaching"]
+
+@t
+def teaching_periods_across_the_edge():
+    T = book(("2026-10-22", "2026-10-23")); w = T.versions[0]["pub"]; mon = date(2026, 10, 19)
+    with school_today(date(2026, 10, 1)):
+        for n, _ in F.TEACHERS:
+            want = sum(sum(x["n"] for x in RLS.on_date(T.main, F.CAL, n, mon + timedelta(days=i))) for i in range(3)) \
+                 + sum(sum(x["n"] for x in RLS.on_date(w, F.CAL, n, mon + timedelta(days=i))) for i in (3, 4))
+            assert RLS.teaching_periods(T, F.CAL, n, mon) == want, n
+
+@t
+def changed_after_take_off():
+    A_ = "Ms Aisha Rahman"
+    with school_today(date(2026, 10, 1)):
+        T = book(("2026-10-19", "2026-10-23"))
+        key = next(x["key"] for x in RLS.on_date(T, F.CAL, A_, date(2026, 10, 19)) if x["subject"] == "Orientation")
+        stored = dict(date="2026-10-19", key=key)
+        assert RLS.still_there(T, F.CAL, A_, stored)
+        assert not RLS.still_there(book(("2026-10-12", "2026-10-18")), F.CAL, A_, stored)
+
+@t
+def ended_versions_still_read_their_days():
+    T = book(("2026-10-05", "2026-10-09"))
+    with school_today(date(2026, 10, 21)):
+        on5 = RLS.on_date(T, F.CAL, "Ms Aisha Rahman", date(2026, 10, 5))
+        assert "Orientation" in _names(on5) and "English" not in _names(on5), on5
+
+@t
+def absences_mark_changed_lessons():
+    import relief.absences as AB
+    A_ = "Ms Aisha Rahman"; today = date(2026, 10, 1)
+    with school_today(today):
+        T = book(("2026-10-19", "2026-10-23"))
+        x = next(x for x in RLS.on_date(T, F.CAL, A_, date(2026, 10, 19)) if x["subject"] == "Orientation")
+        rec = dict(teacher=A_, lessons=[dict(date="2026-10-19", key=x["key"])])
+        assert [y["changed"] for y in AB.matches_now(rec, T, F.CAL)["lessons"]] == [False]
+        assert [y["changed"] for y in AB.matches_now(rec, book(("2026-10-12", "2026-10-18")), F.CAL)["lessons"]] == [True]
 
 print(f"{COUNT} temp timetable checks passed")

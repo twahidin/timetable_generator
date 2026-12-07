@@ -3,6 +3,7 @@ import datetime
 import os
 from zoneinfo import ZoneInfo
 
+import store
 from exams.days import bounds, hhmm
 from relief.calendar import school_day, week_of
 
@@ -22,6 +23,7 @@ def _key(date, day, p, n, classes, subject, group):
 def on_date(pub, cal, teacher, date, periods=None):
     """the teacher's lessons that date in time order; periods = (from, to) 0-based inclusive, None for the whole day"""
     if not cal.get("terms"): raise ValueError(NO_CALENDAR)
+    pub = store.at(pub, date)       # the timetable in use that date (a temporary one for its dates)
     model = (pub or {}).get("model") or {}
     days = model.get("days") or []
     day = school_day(cal, days, date)

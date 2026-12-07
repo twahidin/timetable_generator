@@ -4,6 +4,8 @@ And the backups: the lessons of the people on an approved schedule's duties (or 
 to relief as planned absences (backups, sync, sync_all) and marked on the exams page (mark)."""
 import datetime, logging
 
+import store
+
 from exams import days as _days
 from exams import approval as _approval
 from exams import programme as _programme
@@ -93,12 +95,14 @@ class Links:
         out = dict(day=school_day(self.cal, self.model["days"], d), stopped={}, runs={}, wins=[], holds=[])
         if out["day"] is None:
             return out
-        view = _days.merged_view(self.pub, self.cal, self.scheds, iso)
-        out["wins"] = [(s, _days.spans(s, iso, self.model, self.bnds)) for s in self.scheds]
-        out["holds"] = [(s, _days.stop_spans(s, iso, self.model, self.bnds)) for s in self.scheds]
+        pub = store.at(self.pub, iso)       # the timetable in use that date: its rows index its own lessons
+        model = pub["model"]
+        view = _days.merged_view(pub, self.cal, self.scheds, iso)
+        out["wins"] = [(s, _days.spans(s, iso, model, self.bnds)) for s in self.scheds]
+        out["holds"] = [(s, _days.stop_spans(s, iso, model, self.bnds)) for s in self.scheds]
         for r in view["lessons"]:
-            L = self.model["lessons"][r["row"]]
-            key = key_of(self.model, r["row"], iso, out["day"])
+            L = model["lessons"][r["row"]]
+            key = key_of(model, r["row"], iso, out["day"])
             p0, n = int(L["p"]), int(L.get("n") or 1)
             periods = range(p0, min(p0 + n, len(self.bnds)))
             out["runs"][key] = {p for p in periods if not any(a <= self.bnds[p][0] and self.bnds[p][1] <= b for a, b in r["stopped"])}

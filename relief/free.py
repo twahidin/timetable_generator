@@ -1,6 +1,7 @@
 """Who is free for a lesson that needs relief, and how much relief each person already has. Pure: reads no files."""
 import datetime
 
+import store as _store
 from exams.days import rule_on_day
 from ttgen.spec import family, rules_with_staff
 from relief import cover as _cover        # cover imports this module too: neither reads the other's names at import
@@ -113,8 +114,9 @@ def free_then(pub, settings, records, lesson, absent, links=None):
     cal = settings.get("calendar") or {}
     lim = settings.get("limits") or {}
     fat_role = settings.get("fat_role") or ""
-    model = ((pub or {}).get("model") or {})
     date, p, n, subject = _date(lesson["date"]), int(lesson["p"]), int(lesson.get("n") or 1), lesson.get("subject") or ""
+    pub = _store.at(pub, date)      # the timetable in use on the lesson's date
+    model = ((pub or {}).get("model") or {})
     iso = date.isoformat()
     day = lesson.get("day") or school_day(cal, model.get("days") or [], date)
     rules = rules_with_staff(model.get("setup") or {})   # a teacher-only period is a marked Must block-out: busy, with its name, not dropped silently
