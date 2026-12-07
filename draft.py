@@ -332,7 +332,8 @@ def publish(temp=None, by=None, today=None):
     """make the draft the published timetable, with its fixes applied, checked against the setup as it is now.
     temp=dict(name, first, last): published for those dates only, as store.publish does it (timetables.Refused, before
     anything is written, when its rules turn it down). today: the school's date, an ISO string (relief.lessons.today() when
-    None), for store.publish's rules. Afterwards the draft as published is kept as a version (kind "published", by, named
+    None), for store.publish's rules. Afterwards a student saved while it was made is put on the timetable just published
+    (students.catch_up, never failing the publish), and the draft as published is kept as a version (kind "published", by, named
     "{name}, published {today}"), and the timetable just published notes its id (meta["version"]); neither ever fails the
     publish. -> info's answer (its timetable is still the timetable's title) with published=True and
     published_as=dict(id, name, first, last): the name and dates as published, id, first and last None for the main timetable"""
@@ -362,6 +363,11 @@ def publish(temp=None, by=None, today=None):
         else:
             vid = m["temp_id"]; book = store.published(); v = book.version(vid) if book else None
             made = dict(id=vid, name=v["name"], first=v["first"], last=v["last"]) if v else dict(id=vid, name=str(temp.get("name") or "").strip(), first=temp.get("first"), last=temp.get("last"))
+            try:                      # the same for the timetable just published, on it alone
+                import students
+                students.catch_up(vid=vid)
+            except Exception as e:    # the publish is made: this never fails or undoes it
+                print(f"students.catch_up failed: {type(e).__name__}", file=sys.stderr)
         store.write_json(_p("meta.json"), dict(store.read_json(_p("meta.json"), {}), published_fixes=len(fl)))
         try:                          # the draft as it was published, to open again on step 8; the timetable names it
             kept = versions.keep("published", by, name=f"{made['name']}, published {timetables.span_text(today, today)}", always=True)

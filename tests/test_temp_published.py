@@ -683,6 +683,186 @@ def ended_or_unknown_is_404():
         assert 'class="banner ttlines"' not in text and "Orientation" not in subjects_of(text)
     assert k.get("/me").status_code == 200                                 # the student is still signed in
 
+# --------------------------------------------------------------------------------------------------------- Task 8
+import students, time  # noqa: E402
+from accounts import people as AP  # noqa: E402
+from exams import fake as F  # noqa: E402
+
+students.FILES_WAIT = 3600   # no test here starts a remake by accident: files_now and _files_run make them when asked
+NEW = "Mr Ivan Lim"          # T2's new name on step 4
+
+def save(*ops):
+    """a save as the app makes it (students follow at once)"""
+    r = c.post("/api/setup/changes", json=dict(client="t8", since=store.setup_record()["v"], ops=list(ops)))
+    assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    return r.get_json()
+
+def row_of(sid):
+    return next(r["_id"] for r in store.setup_record()["spec"]["students"] if str(r.get("id")) == sid)
+
+def on(pub, sid):
+    return next((s for s in pub["model"]["students"] if s["id"] == sid), None)
+
+def student_lines():
+    return len(H.read(kinds=[students.KIND], limit=10 ** 6))
+
+def every_text(x):
+    """the whole model as text, its keys too (json.dumps refuses the tuple keys of model["planned"])"""
+    def keyed(v):
+        if isinstance(v, dict): return {str(k): keyed(w) for k, w in v.items()}
+        if isinstance(v, (list, tuple, set)): return [keyed(w) for w in v]
+        return v
+    return json.dumps(keyed(x), default=str)
+
+def renamed_spec(spec):
+    """the setup with T2 renamed NEW on step 4, as the page saves it: the row keeps the earlier name, the lessons follow"""
+    spec = copy.deepcopy(spec)
+    for x in spec["teachers"]:
+        if x["name"] == T2: x["name"] = NEW; x["earlier_names"] = [T2]
+    for x in spec["lessons"]: x["teachers"] = [NEW if n == T2 else n for n in x.get("teachers") or []]
+    return spec
+
+@t
+def student_follows_onto_a_week_without_their_group():
+    fresh(); set_students(PEOPLE); vid = publish_week()
+    assert "GB1" not in {L["group"] for L in store.published().version(vid)["pub"]["model"]["lessons"]}   # no GB1 lessons that week
+    n = student_lines()
+    o = save(["merge", "students", row_of("S003"), "groups", ["GB1"], []])["students"]["outcome"]
+    b = store.published()
+    assert on(b.main, "S003")["groups"] == ["GB1"] and on(b.version(vid)["pub"], "S003")["groups"] == ["GB1"]
+    assert o["updated"] == ["S003"] and o["text"] == "Published timetable updated for Chen Li (S003)." and student_lines() == n + 1
+    assert b.version(vid)["pub"]["meta"]["files_behind"] is True and b.version(vid)["pub"]["meta"]["temp"] == WEEK
+    o = save(["merge", "students", row_of("S003"), "groups", ["GZ"], []])["students"]["outcome"]   # a group neither timetable has
+    b = store.published()
+    assert o["left"] == [dict(id="S003", name="Chen Li", why="group GZ is not on the published timetable")], o
+    assert o["text"] == "Published timetable not changed for Chen Li (S003): group GZ is not on the published timetable."
+    assert on(b.main, "S003")["groups"] == ["GB1"] and on(b.version(vid)["pub"], "S003")["groups"] == ["GB1", "GZ"]   # only the main refuses
+    assert student_lines() == n + 2                                                   # one line a save, as before
+    set_students(PEOPLE)
+
+@t
+def student_change_reaches_live_not_ended():
+    fresh(); set_students(PEOPLE); week = publish_week(); day = publish_week(name="Sports day", first="2027-01-12", last="2027-01-12")
+    ended = tree(store.folder_of(week))
+    with today_is(date(2027, 1, 11)):                                     # the week has ended, Sports day has not
+        n = student_lines()
+        save(["set", "students", row_of("S002"), "name", "Ben K"])
+        b = store.published()
+        assert on(b.main, "S002")["name"] == "Ben K" and on(b.version(day)["pub"], "S002")["name"] == "Ben K"
+        assert on(b.version(week)["pub"], "S002")["name"] == "Ben Koh" and tree(store.folder_of(week)) == ended and student_lines() == n + 1
+        set_students(PEOPLE[:2])                                          # S003 off the list, S002 back to Ben Koh: Update the published timetable
+        r = c.post("/api/students/update", json=dict(expect=dict(change=1, add=0, remove=1)))
+        assert r.status_code == 200 and r.get_json()["outcome"]["removed"] == ["S003"], r.get_json()
+        b = store.published()
+        assert on(b.main, "S003") is None and on(b.version(day)["pub"], "S003") is None and on(b.version(day)["pub"], "S002")["name"] == "Ben Koh"
+        assert on(b.version(week)["pub"], "S003") and tree(store.folder_of(week)) == ended and student_lines() == n + 2
+        assert b["meta"]["files_behind"] is True and b.version(day)["pub"]["meta"]["files_behind"] is True
+        assert students._files["running"] and students._files["pending"]  # the save's files thread waits
+        students.FILES_WAIT = 0                                           # and now makes every stale folder that has not ended again
+        try:
+            deadline = time.time() + 120
+            while students._files["running"] and time.time() < deadline: time.sleep(0.2)
+        finally: students.FILES_WAIT = 3600
+        b = store.published()
+        assert b["meta"]["files_behind"] is False and b.version(day)["pub"]["meta"]["files_behind"] is False and not students._files["running"]
+        assert tree(store.folder_of(week)) == ended
+        assert students.catch_up(vid=week) is None and tree(store.folder_of(week)) == ended   # ended: frozen
+    set_students(PEOPLE)
+
+@t
+def catch_up_puts_a_late_save_on_that_timetable_only():
+    fresh(); set_students(PEOPLE); vid = publish_week()
+    m = copy.deepcopy(store.published().version(vid)["pub"]["model"]); m["students"] = [s for s in m["students"] if s["id"] != "S003"]
+    with store._publishing: store.swap_model(m, vid=vid)                  # as if the publish read the list before S003 was saved
+    main, n = tree(store.PUB), student_lines()
+    got = students.catch_up(vid=vid)
+    assert got["added"] == ["S003"] and on(store.published().version(vid)["pub"], "S003") == on(store.published().main, "S003")
+    assert tree(store.PUB) == main and student_lines() == n                 # the main is not touched; the save's own line told it
+    assert students.catch_up(vid=vid)["text"] == "" and students.catch_up(vid="0123456789ab") is None
+    upload(CLEAN_WEEK); calls, real = [], students.catch_up                  # a publish for some dates catches up the one just published
+    students.catch_up = lambda *a, **k: calls.append((a, k))
+    try:
+        with synced():
+            r = c.post("/api/draft/publish", json={"for": dict(name="Sports day", first="2027-01-12", last="2027-01-12")})
+    finally: students.catch_up = real
+    assert r.status_code == 200 and calls == [((), dict(vid=r.get_json()["published_as"]["id"]))], (r.get_json(), calls)
+
+@t
+def rename_reaches_every_name():
+    m = F.sample_pub()["model"]; before = json.dumps(m, default=str)
+    r = store.rename_teachers(m, [dict(old="Mr Ivan Lee", new="Mr Ivan Lim")])
+    s = json.dumps(r, default=str)
+    assert "Mr Ivan Lee" not in s and "Mr Ivan Lim" in s and json.dumps(m, default=str) == before   # the model given is not changed
+    assert "Mr Ivan Lim" in r["teacher_ix"] and "Mr Ivan Lee" not in r["teacher_ix"] and r["teacher_ix"]["Mr Ivan Lim"] is r["teachers"][-1]
+    assert r["teachers"][-1] == dict(name="Mr Ivan Lim", short="Mr Ivan Lim", dept="English", allowance="", other="")
+    assert [L["teachers"] for L in r["lessons"] if L["id"] == 9] == [["Mr Ivan Lim"]] and r["setup"]["rules"][0]["target"] == "Mr Ivan Lim"
+    assert [x for x in r["lessons"] if x["id"] != 9] == [x for x in m["lessons"] if x["id"] != 9] and r["students"] == m["students"]
+    pub = fresh(); m = pub["model"]; before = every_text(m)                 # a real published model
+    assert T2 in before and any(T2 in p for p in m["checks"]["problems"])
+    r = store.rename_teachers(m, [dict(old=T2, new=NEW)])
+    assert T2 not in every_text(r) and NEW in r["teacher_ix"] and T2 not in r["teacher_ix"] and every_text(m) == before
+    assert r["checks"]["problems"] == [p.replace(T2, NEW) for p in m["checks"]["problems"]] and r["checks"]["ok"] is False
+    assert all(r["class_ix"][x["name"]] is x for x in r["classes"]) and all(r["teacher_ix"][x["name"]] is x for x in r["teachers"])
+    assert every_text(store.rename_teachers(m, [])) == before                 # nothing to rename: an equal copy
+    spec = copy.deepcopy(store.setup_record()["spec"])                         # a setup that names T2 in every other place
+    spec["classes"][0]["parents"] = [T2]
+    spec["rules"].append(dict(scope="Teacher", target=T2, rule="Not available", week="Both", day="All", strength="Must", **{"from": 0, "to": 1}))
+    spec["staff_periods"] = [dict(name="Staff meeting", all=False, depts=[], teachers=[T1, T2], week="Both", days=["Wed"], times=["14:00", "15:00"], place="Hall")]
+    sp, tp = _files(ROWS, spec); m = model_from_files(sp, tp, spec=spec); before = every_text(m)
+    assert before.count(T2) > every_text(fresh()["model"]).count(T2)
+    r = store.rename_teachers(m, [dict(old=T2, new=NEW)])
+    assert T2 not in every_text(r) and every_text(m) == before
+    assert r["classes"][0]["parents"] == [NEW] and r["setup"]["staff_periods"][0]["teachers"] == [T1, NEW]
+    staff = [x for x in r["checked_setup"]["rules"] if "staff" in x]
+    assert [(x["target"], x["_id"]) for x in staff] == [(T1, f"tp.0.{T1}.Wed"), (NEW, f"tp.0.{NEW}.Wed")], staff
+
+@t
+def rename_at_a_publish_reaches_the_other():
+    fresh(); set_students(PEOPLE); spec0 = copy.deepcopy(store.setup_record()["spec"])
+    week = publish_week(); day = publish_week(name="Sports day", first="2027-01-12", last="2027-01-12")
+    b0 = store.published(); w0, ended = b0.version(day)["pub"], tree(store.folder_of(week))
+    try:
+        assert c.put("/api/setup", json=renamed_spec(spec0)).status_code == 200
+        upload(CLEAN)                                                           # the file still names T2: the publish reads it as NEW
+        with today_is(date(2027, 1, 11)), synced() as got:                     # the week has ended, Sports day has not
+            r = c.post("/api/draft/publish", json={})
+        assert r.status_code == 200 and "renamed" not in r.get_json(), r.get_json()   # T2 has no account or Telegram link: no lines
+        b = store.published(); v = b.version(day)["pub"]
+        assert T2 not in b.main["model"]["teacher_ix"] and T2 not in every_text(b.main["model"]["lessons"])   # (its setup row keeps T2 in earlier_names)
+        assert T2 not in every_text(v["model"]) and NEW in v["model"]["teacher_ix"]
+        assert [L["teachers"] for L in v["model"]["lessons"]] == [[NEW if n == T2 else n for n in L["teachers"]] for L in w0["model"]["lessons"]]
+        assert v["meta"]["files_behind"] is True and v["meta"]["temp"] == w0["meta"]["temp"] and v["meta"]["published_at"] == w0["meta"]["published_at"]
+        assert v["meta"]["problems"] == v["model"]["checks"]["problems"][:20] and any(NEW in p for p in v["meta"]["problems"])
+        assert tree(store.folder_of(week)) == ended                            # ended: it keeps the old name
+        assert len(got) == 1 and got[0].version(day)["pub"] is v                # relief syncs with the renamed timetables
+        assert students.files_now(day) is True and store.published().version(day)["pub"]["meta"]["files_behind"] is False
+        fresh(); week = publish_week(spec=spec0)                                # a publish for some dates renames the main one and the week
+        main0 = store.published()["meta"]; upload(CLEAN_WEEK)
+        with synced():
+            r = c.post("/api/draft/publish", json={"for": dict(name="Sports day", first="2027-01-12", last="2027-01-12")})
+        assert r.status_code == 200, r.get_json()
+        b = store.published()
+        assert T2 not in every_text(b.main["model"]) and T2 not in every_text(b.version(week)["pub"]["model"])
+        assert b["meta"]["published_at"] == main0["published_at"] and b["meta"]["files_behind"] is True
+    finally:
+        assert c.put("/api/setup", json=spec0).status_code == 200
+
+@t
+def rename_pairs_read_every_timetable_not_ended():
+    fresh(); set_students(PEOPLE); spec0 = copy.deepcopy(store.setup_record()["spec"]); week = publish_week()
+    try:
+        spec = renamed_spec(spec0); assert c.put("/api/setup", json=spec).status_code == 200
+        publish_main(spec=spec)                                                 # store.publish alone: only the main is renamed
+        assert T2 in every_text(store.published().version(week)["pub"]["model"]) and T2 not in A._pub_names(store.published())
+        def acc(d): r = AP.record(d, T2); r["note"] = "made-up"; d["people"][T2] = r
+        AP.update(acc)
+        with A.app.test_request_context():
+            assert [(p["old"], p["new"]) for p in A._rename_pairs()] == [(T2, NEW)]
+            with today_is(date(2027, 1, 11)): assert A._rename_pairs() == []   # the week has ended: its names are not read
+    finally:
+        AP.update(lambda d: d["people"].pop(T2, None))
+        assert c.put("/api/setup", json=spec0).status_code == 200
+
 if __name__ == "__main__":
     for f in TESTS: f()
     print(f"{len(TESTS)} checks passed")

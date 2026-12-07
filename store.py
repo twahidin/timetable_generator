@@ -1,9 +1,10 @@
 """Where things live: the committee's saved setup, its earlier copies and the published timetable, all under DATA_DIR
 (a Railway volume, so they survive redeploys)."""
 import collections, copy, csv, datetime, io, json, os, pickle, re, secrets, shutil, sys, threading, time
-from ttgen.export import model_from_files, export_all, LOOK
+from ttgen.export import model_from_files, export_all, check_model, LOOK
 import sync, timetables
 from ttgen import parents
+from ttgen.spec import renamed, rules_with_staff
 from access import personal_code, personal_codes_on, norm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -596,6 +597,70 @@ def swap_model(model, vid=None, **meta):
             with _lock:
                 _forget(vid)
                 _turns_of(vid)["swap"] += 1
+
+def _rename_setup(s, one, many):
+    """a setup (as a model carries it) with its teachers' names renamed in place: the teacher rows (name, and a short name
+    that is an old name), the lessons' teachers, the classes' parents, the teacher-only periods' teachers and the rules for
+    a Teacher (target); the teacher-only rows that derive adds to the rules are made again as it makes them"""
+    lists = lambda k: [x for x in s.get(k) or [] if isinstance(x, dict)] if isinstance(s.get(k), list) else []
+    for t in lists("teachers"):
+        if "name" in t: t["name"] = one(t["name"])
+        if "short" in t: t["short"] = one(t["short"])
+    for x in lists("lessons"):
+        if "teachers" in x: x["teachers"] = many(x["teachers"])
+    for x in lists("classes"):
+        if "parents" in x: x["parents"] = many(x["parents"])
+    for x in lists("staff_periods"):
+        if "teachers" in x: x["teachers"] = many(x["teachers"])
+    rules = lists("rules")
+    for r in rules:
+        if r.get("scope") == "Teacher" and "target" in r: r["target"] = one(r["target"])
+    if any("staff" in r for r in rules): s["rules"] = rules_with_staff(s)   # their target and _id name the teacher
+
+def rename_teachers(model, pairs):
+    """a new model (the one given is not changed) in which each old name of pairs ([dict(old, new)]) is the new name
+    wherever ttgen/export.py's _model, and the setups the model carries (model["setup"], model["checked_setup"]), hold a
+    teacher's name: the lessons' teachers; the teachers (name, and a short name that is an old name); the classes'
+    parents; in each setup the teacher rows, the lessons' teachers, the classes' parents, the teacher-only periods'
+    teachers, the rules for a Teacher and the teacher-only rows derived from those periods (_rename_setup). Then, as
+    _model makes them: class_ix, teacher_ix and room_ix, and the checks (only when the model has them, with its
+    choice_problems, as students._commit does). A list that would name one teacher twice keeps the first (ttgen.spec.renamed),
+    and so does the teachers list. Students, and free text (notes, the rule report, the fixes, a rule's note or words, a
+    row's note), are left as they are. A name is matched exactly; a pair that is not two different names is skipped"""
+    moves = {}
+    for p in pairs or ():
+        old, new = (p.get("old"), p.get("new")) if isinstance(p, dict) else (None, None)
+        if isinstance(old, str) and isinstance(new, str) and old.strip() and new.strip() and old != new: moves[old] = new
+    m = copy.deepcopy(model)                      # one deepcopy: a dict shared by two places (class_ix, setup and checked_setup) stays shared
+    if not moves: return m
+    one = lambda v: moves.get(v, v) if isinstance(v, str) else v
+    many = lambda v: renamed(v, moves) if isinstance(v, list) else v
+    for x in m.get("lessons") or []:
+        if isinstance(x, dict) and "teachers" in x: x["teachers"] = many(x["teachers"])
+    if isinstance(m.get("teachers"), list):
+        seen, ts = set(), []
+        for t in m["teachers"]:
+            if isinstance(t, dict) and "name" in t:
+                t["name"] = one(t["name"])
+                if "short" in t: t["short"] = one(t["short"])
+                if t["name"] in seen: continue    # a new name already there: one teacher
+                seen.add(t["name"])
+            ts.append(t)
+        m["teachers"] = ts
+    for c in m.get("classes") or []:
+        if isinstance(c, dict) and "parents" in c: c["parents"] = many(c["parents"])
+    done = set()
+    for k in ("setup", "checked_setup"):
+        s = m.get(k)
+        if isinstance(s, dict) and id(s) not in done: _rename_setup(s, one, many); done.add(id(s))
+    for k, key in (("class_ix", "classes"), ("teacher_ix", "teachers"), ("room_ix", "rooms")):
+        if isinstance(m.get(key), list): m[k] = {x["name"]: x for x in m[key] if isinstance(x, dict) and "name" in x}
+    if isinstance(m.get("checks"), dict):
+        checks = check_model(m)
+        if m.get("choice_problems"): checks["problems"] = list(checks["problems"]) + list(m["choice_problems"])
+        checks["ok"] = not checks["problems"]
+        m["checks"] = checks
+    return m
 
 def files_stale(meta):
     """true when the stored files are behind a student change or were made by an older look of the printouts"""

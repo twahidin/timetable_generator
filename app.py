@@ -12,7 +12,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
-from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules
+from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, renamed_teachers
 import access, checks, compare, draft, history, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
@@ -1498,7 +1498,8 @@ def draft_publish():
     main timetable's period times against those that have not ended, refuse with their sentence (409) before anything is
     written. Each renamed teacher with an account or a Telegram link (_rename_pairs) needs a choice in the body
     ({"renames": [{"old", "new", "choice": "same" | "different"}, ...]}, a choice for the pair as shown): without it, or
-    without an admin for an account, nothing is published (409). After the publish the accounts and links follow
+    without an admin for an account, nothing is published (409). After the publish every other timetable that has not
+    ended takes the teachers renamed on step 4 (_rename_on_others), the accounts and links follow
     (_apply_renames, once, against the timetable just published, which keeps the lines), then the exams-to-relief sync, as
     before. _PUBLISHING is held from working out the pairs until their lines are kept, so two publishes at once never apply
     one pair twice; the sync runs after it is let go (it takes the exams' own lock, and nothing here holds both). The answer
@@ -1527,6 +1528,7 @@ def draft_publish():
             app.logger.exception("publishing the draft"); return {"error": f"Could not publish the timetable: {e}"}, 500
         pub = store.published()
         just = ((pub.version(vid) or {}).get("pub") if pub else None) if vid else pub   # the timetable just published
+        if just and _rename_on_others(vid, just): pub = store.published()   # the sync below reads the new names
         lines = _apply_renames(pairs, choices, just) if pairs and just else []
         try: store.published_note("renamed", lines, vid=vid)   # an empty list too, so an older list never lingers
         except Exception as e: print(f"WARNING: what followed the renamed teachers could not be kept ({type(e).__name__})", file=sys.stderr, flush=True)
@@ -2830,9 +2832,14 @@ def _pub_names(pub):
     rows = (((pub or {}).get("model") or {}).get("setup") or {}).get("teachers") or []
     return {str(t.get("name") or "").strip() for t in rows if isinstance(t, dict)} - {""}
 
+def _live_pubs(pub):
+    """the published timetables that have not ended today, the main one first: [(None, main)] then (id, dict) of each
+    timetable for some dates (store.Timetables.live); a plain dict is the main one alone"""
+    return pub.live(relief_lessons.today().isoformat()) if isinstance(pub, store.Timetables) else [(None, pub)]
+
 def _rename_pairs():
-    """renames.pairs for the setup as it is now against the timetable published now, for the person signed in; [] when
-    nothing is published, accounts are off or the accounts file cannot be read"""
+    """renames.pairs for the setup as it is now against the names on every timetable published now that has not ended,
+    for the person signed in; [] when nothing is published, accounts are off or the accounts file cannot be read"""
     pub = store.published()
     if not pub or not accounts_on(): return []
     data, ok = people._read()
@@ -2842,7 +2849,49 @@ def _rename_pairs():
         print(f"WARNING: the Telegram links could not be read for a rename ({type(e).__name__})", file=sys.stderr, flush=True); linked = set()
     spec, _ = store.load_setup()
     p = who()
-    return renames.pairs(_pub_names(pub), spec, data, linked, me=p["name"] if p else None)
+    names = set().union(*(_pub_names(x) for _, x in _live_pubs(pub)))
+    return renames.pairs(names, spec, data, linked, me=p["name"] if p else None)
+
+def _model_names(pub):
+    """every teacher's name on a published timetable: its teachers (lessons' teachers too) and its setup's teacher rows"""
+    return {str(t.get("name")) for t in ((pub or {}).get("model") or {}).get("teachers") or [] if isinstance(t, dict) and t.get("name")} | _pub_names(pub)
+
+RENAME_OTHER_FAILED = "WARNING: a renamed teacher could not be renamed on another published timetable ({})"
+
+def _rename_on_others(vid, just):
+    """after a publish (vid: None for the main timetable, else the id of the one for some dates just published): each
+    teacher renamed on step 4 in the setup it was published with (ttgen.spec.renamed_teachers: a row's earlier_names, so
+    a teacher with no account or Telegram link too) whose new name is on it is renamed on every other published timetable
+    that has not ended and still holds the earlier name but not the new one: its model swapped for
+    store.rename_teachers' under store._publishing (one hold for all, read inside it), its checks in meta.json, its
+    files made again by the students' files thread. An ended timetable never changes. A failure is told on stderr by its
+    type and never fails the publish -> how many timetables were renamed"""
+    try:
+        moves = renamed_teachers((just.get("model") or {}).get("setup"))
+        here = _model_names(just)
+        moves = {o: n for o, n in moves.items() if n in here and o not in here}
+        if not moves: return 0
+        done = 0
+        with store._publishing:
+            book = store.published()
+            for v, p in (_live_pubs(book) if book else []):
+                if v == vid: continue
+                try:
+                    have = _model_names(p)
+                    pairs = [dict(old=o, new=n) for o, n in moves.items() if o in have and n not in have]
+                    if not pairs: continue
+                    m = store.rename_teachers(p["model"], pairs)
+                    ch = m.get("checks") if isinstance(m.get("checks"), dict) else None
+                    store.swap_model(m, vid=v, files_behind=True, **(dict(ok=ch["ok"], problems=ch["problems"][:20]) if ch else {}))
+                    done += 1
+                except Exception as e: print(RENAME_OTHER_FAILED.format(type(e).__name__), file=sys.stderr, flush=True)
+        if done:
+            try: students.schedule_files()
+            except Exception as e: print(RENAME_OTHER_FAILED.format(type(e).__name__), file=sys.stderr, flush=True)
+        return done
+    except Exception as e:
+        print(RENAME_OTHER_FAILED.format(type(e).__name__), file=sys.stderr, flush=True)
+        return 0
 
 def _renames_shown(pairs):
     """the pairs as the page gets them: an account's details (who is the last admin, whether the new name has a sign-in of their
