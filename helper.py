@@ -61,7 +61,7 @@ def _apply(lessons, fx, spec, days):
     for f in fx:
         try: _own(L, f); texts.append(fixes.apply_one(L, f, spec, days, new_id=nxt, touched=touched, was=was))
         except Exception as e: problems.append(f"A fix could not be applied: {e if isinstance(e, ValueError) else 'it is not complete.'}")
-        if isinstance(f, dict) and f.get("kind") == "add": nxt += 1
+        if isinstance(f, dict) and f.get("kind") in fixes.NUMBERED: nxt += 1   # as fixes.apply numbers them
     return dict(lessons=L, texts=texts, problems=problems, touched=touched, was=was)
 
 

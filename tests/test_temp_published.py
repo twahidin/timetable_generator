@@ -1025,6 +1025,133 @@ def purpose_route():
     r = c.post("/api/draft/purpose", json=dict(kind="temporary", name="")); assert r.status_code == 400 and r.get_json()["error"] == TT.NO_NAME
     r = c.post("/api/draft/purpose", json=dict(kind="main")); assert r.status_code == 200 and r.get_json()["purpose"] == dict(kind="main")
 
+# --------------------------------------------------------------------------------------------------------- Task 10
+import fixes, helper, refit_plan  # noqa: E402
+
+FREE = L1 + 1                    # DAYS[0] (4 Jan 2027): CA, CB, T1, T2, R1 and R2 are free from here for two periods on CLEAN (its id 1 is at L1)
+NOT_TEMP = "A new lesson can only be added to a draft for a temporary timetable."
+
+def new(name="Orientation", classes=(CA, CB), teachers=(T1,), room=R1, d=0, p=FREE, n=2, **kw):
+    return dict(kind="new", name=name, classes=list(classes), teachers=list(teachers), room=room, d=d, p=p, n=n, **kw)
+
+def news(m):
+    """the new lessons of a model: (id, d, p, n, level, block, classes, subject, group, teachers, room, rain)"""
+    return [(x["id"], x["d"], x["p"], x["n"], x["level"], x["block"], x["classes"], x["subject"], x["group"], x["teachers"], x["room"], x["rain"]) for x in m["lessons"] if x.get("new")]
+
+def top(): return max(x["id"] for x in draft.model_now()[0]["lessons"])
+
+@t
+def new_lesson_round_trip():
+    start(); nid = top() + 1
+    j = draft.fix(new())
+    assert j["fixes"][-1]["text"] == f"Added a new lesson, Orientation for {CA}, {CB}, on {DAYS[0]} period {FREE} (2 periods) in {R1}.", j["fixes"][-1]
+    assert j["fixes"][-1]["kind"] == "new" and j["fix_problems"] == [] and j["critical"] == 0
+    m = draft.model_now()[0]
+    assert news(m) == [(nid, 0, FREE, 2, LEVEL, "", [CA, CB], "Orientation", "Entire Class", [T1], R1, "")], news(m)
+    assert sum("new" in x for x in m["lessons"]) == 1 and next(x for x in m["lessons"] if x["id"] == nid)["new"] is True   # only new lessons carry new
+    b = draft.board(); card = next(x for x in b["cards"] if x["id"] == nid)                       # on the board, as any lesson
+    assert (card["d"], card["p"], card["n"], card["classes"], card["rows"][0]["subject"], card["rows"][0]["teachers"], card["rows"][0]["room"]) == (0, FREE, 2, [CA, CB], "Orientation", [T1], R1), card
+    assert "Orientation" in b["subjects"] and not set(card["marks"]) & {"noteacher", "break", "teacher", "class", "room"}, card["marks"]
+    assert draft.slots(nid)["id"] == nid and draft.lesson(nid)["id"] == nid                       # where it can go; who and which room could take it
+    draft._cache.clear(); assert news(draft.model_now()[0]) == news(m)                             # a reload replays it
+    assert c.get("/api/draft").get_json()["fixes"][-1]["kind"] == "new"
+    v = versions.save("With orientation", "Test")
+    upload(CLEAN); assert news(draft.model_now()[0]) == []                                         # another draft
+    versions.open_version(v["id"], "Test")
+    assert news(draft.model_now()[0]) == news(m) and draft.info()["purpose"]["kind"] == "temporary"
+    j = draft.fix(dict(kind="add", key=f"C:{CA}:{SUBJ}", d=3, p=L1, n=1, room=R2))                # a step 5 lesson after it takes the next id
+    assert {x["id"] for x in draft.model_now()[0]["lessons"] if x["subject"] == SUBJ and x["d"] == 3} == {nid + 1}
+    j = draft.fix(dict(kind="move", id=nid, d=0, p=FREE + 3))
+    assert j["fixes"][-1]["text"] == f"Moved Orientation for {CA}, {CB} from {DAYS[0]} period {FREE} to {DAYS[0]} period {FREE + 3}.", j["fixes"][-1]["text"]
+    j = draft.fix(dict(kind="room", id=nid, group="Entire Class", room=R2))
+    j = draft.fix(dict(kind="teacher", key=f"C:{CA}:Orientation", teachers=[T2]))
+    assert news(draft.model_now()[0]) == [(nid, 0, FREE + 3, 2, LEVEL, "", [CA, CB], "Orientation", "Entire Class", [T2], R2, "")]
+    j = draft.fix(drop(nid)); assert news(draft.model_now()[0]) == [] and j["fix_problems"] == []
+    j = draft.fix(dict(kind="move", id=nid + 1, d=3, p=L1 + 1))                                    # replayed, the add keeps its id with the new lesson gone
+    assert j["fix_problems"] == [] and {x["id"] for x in draft.model_now()[0]["lessons"] if x["subject"] == SUBJ and x["d"] == 3} == {nid + 1}
+    j = draft.fix(dict(new(p=L1, n=1), push=True))                                                 # pushing out as an add does
+    assert j["fixes"][-1]["text"] == f"Added a new lesson, Orientation for {CA}, {CB}, on {DAYS[0]} period {L1} (1 period) in {R1}. Pushed out: {SUBJ} for {CA}.", j["fixes"][-1]["text"]
+    assert j["unplaced"] and [x[0] for x in news(draft.model_now()[0])] == [nid + 2]
+
+@t
+def new_lesson_ids_never_shift_on_replay():
+    start(); m, rec, fx = draft.model_now(); spec, days, L = m["checked_setup"], m["days"], m["lessons"]; n0 = max(x["id"] for x in L)
+    fl = [new(classes=["9Z"]), new(), dict(kind="move", id=n0 + 2, d=0, p=FREE + 3), new(name="Assembly", p=L1 + 6, n=1)]   # the first cannot apply
+    r = fixes.apply(L, fl, spec, days)
+    assert len(r["problems"]) == 1 and "9Z is not a class of the setup." in r["problems"][0], r["problems"]
+    assert [(x[0], x[2], x[7]) for x in news(r)] == [(n0 + 2, FREE + 3, "Orientation"), (n0 + 3, L1 + 6, "Assembly")], news(r)
+    h = helper._apply(L, fl, spec, days)
+    assert news(h) == news(r) and h["problems"] == r["problems"]
+    got, nxt = refit_plan._make(L, fl[1:], spec, days, n0 + 2)
+    assert nxt == n0 + 4 and news(got) == news(r)
+    assert news(m) == [] and all("new" not in x for x in L)                                       # the model's rows are not touched
+
+@t
+def new_lesson_refusals():
+    start("main"); n = len(draft.info()["fixes"])
+    raises(ValueError, lambda: draft.fix(new()), NOT_TEMP)
+    raises(ValueError, lambda: draft.fix(dict(new(), force=True, why=NOT_TEMP)), NOT_TEMP)                # never forced
+    r = c.post("/api/draft/fix", json=new()); assert r.status_code == 400 and r.get_json()["error"] == NOT_TEMP, (r.status_code, r.get_json())
+    r = c.post("/api/draft/fixes", json=dict(fixes=[new()])); assert r.status_code == 400 and r.get_json()["error"] == NOT_TEMP, (r.status_code, r.get_json())
+    assert len(draft.info()["fixes"]) == n
+    draft.set_purpose("temporary", "Orientation week", by="Test")
+    for f, said in ((new(name="  "), "Give the lesson a name."), (new(name=None), "Give the lesson a name."),
+                    (new(name="x" * 61), "A lesson name can be at most 60 characters."),
+                    (new(classes=[]), "Pick at least one class."), (new(classes=[CA, "9Z"]), "9Z is not a class of the setup."),
+                    (new(teachers=[T1, "Mr Nobody Here"]), "Mr Nobody Here is not on the staff list."),
+                    (new(room="Moon Base"), "Moon Base is not on the setup's list of rooms."),
+                    (new(p=int(SPEC["school"]["periods_per_day"]) - 1), "That is outside the day."),
+                    (new(teachers=[T2], room=R2, p=L1, n=1), f"{CA} has {SUBJ} for {CA} then."),           # clashes as for an add
+                    (new(classes=[CB], room=R2, p=L1, n=1), f"{T1} is teaching {SUBJ} for {CA} then."),
+                    (new(classes=[CB], teachers=[T2], p=L1, n=1), f"{R1} is in use then.")):
+        raises(ValueError, lambda: draft.fix(f), said)
+    assert len(draft.info()["fixes"]) == n
+    j = draft.fix(new(name=" Orientation   day ", classes=[CB, CB], teachers=[]))                          # names cleaned, a class once, no teacher
+    assert j["fixes"][-1]["text"] == f"Added a new lesson, Orientation day for {CB}, on {DAYS[0]} period {FREE} (2 periods) in {R1}.", j["fixes"][-1]["text"]
+    r = c.post("/api/draft/fixes", json=dict(fixes=[new(name="x" * 60, p=FREE + 3, n=1, room="")])); assert r.status_code == 200, r.get_json()
+    assert r.get_json()["fixes"][-1]["text"] == f"Added a new lesson, {'x' * 60} for {CA}, {CB}, on {DAYS[0]} period {FREE + 3} (1 period) with no room."
+    raises(ValueError, lambda: draft.fix(dict(new(teachers=[T2], room=R2, p=L1, n=1), force=True, why=f"{CA} has {SUBJ} for {CA} then.")), f"{CA} has {SUBJ} for {CA} then.")   # never forced
+    assert len(draft.info()["fixes"]) == n + 2
+
+@t
+def a_new_lesson_without_a_teacher_publishes():
+    start(); nid = top() + 1
+    j = draft.fix(new(teachers=[], room="", n=1))
+    assert j["fixes"][-1]["text"] == f"Added a new lesson, Orientation for {CA}, {CB}, on {DAYS[0]} period {FREE} (1 period) with no room."
+    assert j["critical"] == 0, [w["key"] for w in j["warnings"] if w.get("crit")]
+    assert not any(w["key"].startswith("clash:noteacher:") for w in j["warnings"])
+    card = next(x for x in draft.board()["cards"] if x["id"] == nid); assert "noteacher" not in card["marks"], card["marks"]
+    got = draft.publish(temp=dict(WEEK), by="Test", today=TODAY.isoformat())
+    assert got["published"] and got["published_as"]["name"] == "Orientation week"
+    b = store.published(); v = b.version(got["published_as"]["id"])["pub"]
+    assert news(v["model"]) == [(nid, 0, FREE, 1, LEVEL, "", [CA, CB], "Orientation", "Entire Class", [], "", "")], news(v["model"])
+    for who in [x["name"] for x in SPEC["teachers"]]:                                                  # relief lists nothing for it
+        assert not [x for x in RLS.on_date(b, CAL_REAL, who, date(2027, 1, 4)) if x["subject"] == "Orientation"], who
+    upload(CLEAN); m = draft.model_now()[0]                                                            # a lesson with no teacher that is not new is still critical
+    spec, days = m["checked_setup"], m["days"]
+    r = fixes.apply(m["lessons"], [dict(kind="teacher", key=f"C:{CA}:{SUBJ}", teachers=[])], spec, days)
+    from ttgen import verify as V
+    assert [w["crit"] for w in V.clashes(dict(m, lessons=r["lessons"])) if w["key"].startswith("clash:noteacher:")] == ["noteacher"]
+
+@t
+def a_new_lesson_is_a_lesson_everywhere():
+    set_students(PEOPLE); start(); draft.fix(new())                                                    # S001 is a student of CA (an earlier test puts SPEC's students back)
+    got = draft.publish(temp=dict(WEEK), by="Test", today=TODAY.isoformat()); vid = got["published_as"]["id"]
+    b = store.published(); week = b.version(vid)["pub"]
+    mine = [(x["subject"], x["classes"], x["p"], x["n"], x["room"]) for x in RLS.on_date(b, CAL_REAL, T1, date(2027, 1, 4))]
+    assert ("Orientation", [CA, CB], FREE, 2, R1) in mine, mine                                         # relief lists it under its name
+    assert not [x for x in RLS.on_date(b, CAL_REAL, T1, date(2027, 1, 11)) if x["subject"] == "Orientation"]   # the main one after the week
+    k = student("S001")                                                                                # a student of CA
+    assert "Orientation" in subjects_of(k.get(f"/me?t={vid}").get_data(as_text=True))
+    assert "Orientation" not in subjects_of(k.get("/me?t=main").get_data(as_text=True))
+    for u, kk in ((f"/files/excel?t={vid}", c), (f"/files/zip?t={vid}", c), (f"/files/db?t={vid}", c), (f"/files/book/classes?t={vid}", c),
+                  (f"/pdf/me?t={vid}", k), (f"/pdf/classes/{CA}?t={vid}", c)):
+        r = kk.get(u); assert r.status_code == 200 and len(r.data) > 100, (u, r.status_code)
+    for f in week["meta"]["files"].values():                                                           # the files to download were made
+        for p in (f.values() if isinstance(f, dict) else [f]):
+            if isinstance(p, str): assert os.path.exists(os.path.join(store.folder_of(vid), p)), p
+    store.published()["views"].clear(); week["views"].clear()
+
 if __name__ == "__main__":
     for f in TESTS: f()
     print(f"{len(TESTS)} checks passed")

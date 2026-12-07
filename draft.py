@@ -447,9 +447,10 @@ def preview_page():
 # ------------------------------------------------------------------------------------------------ the grid and the fixes
 
 NOT_FOUND = "There is no class or teacher of that name on the timetable."
-FIELDS = dict(move=("id", "d", "p"), swap=("a", "b"), teacher=("key", "teachers"), trade=("a", "b", "x", "y"), room=("id", "group", "room"), rain=("id", "group", "rain"), add=("key", "d", "p", "n"), delete=("id",), lift=("id",), place=("id", "d", "p"))
-FORCED = ("move", "place", "add", "delete", "teacher", "room", "rain")   # the kinds a request from the board may force
-PUSHED = ("move", "place", "add")             # the kinds a request from the board may push other lessons out for
+FIELDS = dict(move=("id", "d", "p"), swap=("a", "b"), teacher=("key", "teachers"), trade=("a", "b", "x", "y"), room=("id", "group", "room"), rain=("id", "group", "rain"), add=("key", "d", "p", "n"), delete=("id",), lift=("id",), place=("id", "d", "p"),
+              new=("name", "classes", "teachers", "d", "p", "n"))   # new: a lesson step 5 does not have, on a draft for a temporary timetable only (room: optional, none is allowed)
+FORCED = ("move", "place", "add", "delete", "teacher", "room", "rain")   # the kinds a request from the board may force (never a new lesson)
+PUSHED = ("move", "place", "add", "new")      # the kinds a request from the board may push other lessons out for
 
 def _now(rec=None):
     if not exists(): raise NoDraft("There is no draft.")
@@ -600,12 +601,13 @@ def _length(n, m):
 def _whole(f, forcing=False):
     """a fix as the page posted it, cut to its kind's fields (the server adds at and text), or ValueError(sentence). forcing (the board's
     request only): force (only when exactly True) is kept on a move, place, add, delete, teacher, room and rain with why (the sentence the page showed for
-    the place, when it is text), push on a move, place and add, all on a room (a change of room for every lesson of the group, which is never forced: see _room_all).
+    the place, when it is text), push on a move, place, add and new lesson, all on a room (a change of room for every lesson of the group, which is never forced: see _room_all).
     A rain's rain (the row's wet-weather rooms, in class order; [] for none) is a list of names: each is checked against step 1 when it is applied"""
     if not isinstance(f, dict) or f.get("kind") not in FIELDS: raise ValueError("This kind of fix is not known.")
     k = f["kind"]; out = dict(kind=k, **{x: f[x] for x in FIELDS[k] if x in f})
     if len(out) != len(FIELDS[k]) + 1: raise ValueError("The fix is not complete.")
     if k == "add": out["room"] = f.get("room")
+    if k == "new": out["room"] = f.get("room") or ""   # no room is allowed: none is picked for it
     if k == "delete" and f.get("group") is not None: out["group"] = f["group"]
     if k == "teacher" and not (isinstance(out["teachers"], list) and all(isinstance(t, str) for t in out["teachers"])): raise ValueError("The fix is not complete.")
     if k == "trade" and not all(isinstance(out[v], str) for v in FIELDS[k]): raise ValueError("The fix is not complete.")
@@ -619,14 +621,16 @@ def _whole(f, forcing=False):
     return out
 
 def _pushed(m, spec, f, pool):
-    """the ids of the lessons a move, a place or an add with push would push out, from the draft as it is now, in ascending order: every lesson other
-    than the fix's own with a row that shares a class with the lesson's rows (an add: the classes of its step 5 row) and a period with the target"""
+    """the ids of the lessons a move, a place, an add or a new lesson with push would push out, from the draft as it is now, in ascending order: every lesson other
+    than the fix's own with a row that shares a class with the lesson's rows (an add: the classes of its step 5 row; a new lesson: its classes) and a period with the target"""
     d, p = f.get("d"), f.get("p")
     if not all(isinstance(v, int) and not isinstance(v, bool) for v in (d, p)): return []
     if f["kind"] == "add":
         try: e = verify.planned_rows(spec).get(fixes._key(f["key"]))
         except ValueError: return []
         own, classes, n = None, set((e or {}).get("classes") or ()), f["n"]
+    elif f["kind"] == "new":
+        own, classes, n = None, {c for c in f["classes"] if isinstance(c, str)} if isinstance(f["classes"], list) else set(), f["n"]
     else:
         rows = [x for x in (pool if f["kind"] == "place" else m["lessons"]) if x["id"] == f["id"]]
         own, classes, n = f["id"], {c for x in rows for c in x["classes"]}, rows[0]["n"] if rows else 0
@@ -645,6 +649,9 @@ def fix(move, stamp=None):
         if f["kind"] == "add":
             _length(f["n"], m)
             if not f["room"]: f["room"] = fixes.add_room(m, spec, f["key"], f["d"], f["p"], f["n"]) if isinstance(f["d"], int) and isinstance(f["p"], int) else ""
+        if f["kind"] == "new":
+            if not temporary(m.get("draft_meta")): raise ValueError(fixes.NEW_ONLY)   # never forced (judge says na too, for the other ways in)
+            _length(f["n"], m)
         if push and f["kind"] in PUSHED:
             out = _pushed(m, spec, f, pool)
             if out: f["out"] = out
@@ -862,6 +869,7 @@ def _fixes_of(moves, m, spec, days):
         if f["kind"] == "add":
             _length(f["n"], m)
             if not f["room"]: f["room"] = fixes.add_room(dict(m, lessons=helper.chain(m, spec, days, out)["lessons"]), spec, f["key"], f["d"], f["p"], f["n"]) if isinstance(f["d"], int) and isinstance(f["p"], int) else ""
+        if f["kind"] == "new": _length(f["n"], m)   # on a draft that is not for a temporary timetable the judge refuses it (fixes.NEW_ONLY)
         out.append(f)
     return out
 
@@ -917,6 +925,7 @@ def _one(m, spec, days, pool, f):
     if f["kind"] == "add":
         _length(f["n"], m)
         if not f["room"]: f["room"] = fixes.add_room(m, spec, f["key"], f["d"], f["p"], f["n"]) if isinstance(f["d"], int) and isinstance(f["p"], int) else ""
+    if f["kind"] == "new": _length(f["n"], m)
     j = fixes.judge(m, spec, days, f, pool=pool); L, was, touched = copy.deepcopy(m["lessons"]), [], set()
     if j["state"] == "na": return dict(state="na", why=j["why"], texts=[], lessons=L, was=was, touched=touched)
     text = fixes.apply_one(L, f, spec, days, touched=touched, was=was, pool=copy.deepcopy(pool))
