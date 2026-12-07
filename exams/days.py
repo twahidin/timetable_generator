@@ -76,19 +76,11 @@ def nice(iso) -> str:
     return "%s %d %s" % (_WEEK[d.weekday()], d.day, _MONTHS[d.month - 1])
 
 
-def stamp_date(stamp) -> str:
-    """the date (ISO) of the publish a stamp names: of a joined stamp (exams.make.published_at's " | ", the main timetable's and those for
-    some dates over a schedule's days) its last part that is not empty, the timetable that changed (ruling 31). A part as store.now
-    writes it ("30 Nov 2026, 10:00") or ISO; any other text comes back as it is, "" for none. nice(stamp_date(x)) is the date to write"""
-    part = next((p.strip() for p in reversed(str(stamp or "").split(" | ")) if p.strip()), "")
-    try:
-        return datetime.datetime.strptime(part, "%d %b %Y, %H:%M").date().isoformat()
-    except ValueError:
-        pass
-    try:
-        return datetime.date.fromisoformat(part[:10]).isoformat()
-    except ValueError:
-        return part
+def last_stamp(stamp) -> str:
+    """the publish stamp to name in a sentence: of a joined stamp (exams.make.published_at's " | ", the main timetable's and those
+    for some dates over a schedule's days) its last part that is not empty, the timetable that changed (ruling 31); a plain stamp
+    as it is (so with no timetable for some dates nothing changes); "" for none. nice(last_stamp(x)) writes it as nice writes a stamp"""
+    return next((p.strip() for p in reversed(str(stamp or "").split(" | ")) if p.strip()), "")
 
 
 def _date(s):

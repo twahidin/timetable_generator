@@ -448,21 +448,26 @@ def stamp_per_schedule():
     assert _retimed_row(s, lambda sc: MK.published_at(T, sc))
 
 @t
-def a_joined_stamp_says_the_date_of_its_last_part():   # ruling 31 (final review minor 12): the timetable that changed
+def a_joined_stamp_says_its_last_part():   # ruling 31 (final review minor 12): the timetable that changed; a plain stamp prints as before
     from exams import review as RV, approval as AP
-    assert D.stamp_date("30 Sep 2026, 10:00 | 1 Oct 2026, 09:00") == "2026-10-01"
-    assert D.stamp_date("30 Sep 2026, 10:00 | 1 Oct 2026, 09:00 | 2 Oct 2026, 11:30") == "2026-10-02"
-    assert D.stamp_date(" | 1 Oct 2026, 09:00") == "2026-10-01" and D.stamp_date("30 Sep 2026, 10:00 | ") == "2026-09-30"   # a part with no stamp
-    assert D.stamp_date("30 Sep 2026, 10:00") == "2026-09-30" and D.stamp_date("2026-10-02T09:30:00") == "2026-10-02"
-    assert D.stamp_date("") == "" and D.stamp_date(None) == "" and D.stamp_date("soon") == "soon"
+    assert D.last_stamp("30 Sep 2026, 10:00 | 1 Oct 2026, 09:00") == "1 Oct 2026, 09:00"
+    assert D.last_stamp("30 Sep 2026, 10:00 | 1 Oct 2026, 09:00 | 2 Oct 2026, 11:30") == "2 Oct 2026, 11:30"
+    assert D.last_stamp(" | 1 Oct 2026, 09:00") == "1 Oct 2026, 09:00" and D.last_stamp("30 Sep 2026, 10:00 | ") == "30 Sep 2026, 10:00"   # a part with no stamp
+    for plain in ("30 Sep 2026, 10:00", "2026-10-02T09:30:00", "soon"): assert D.last_stamp(plain) == plain
+    assert D.last_stamp("") == "" and D.last_stamp(None) == ""
     s = F.approved_exam(main_pub()); T = book(("2026-10-05", "2026-10-09"))
     assert RV._timetable_check(main_pub(), s)["ok"]
     assert MK.published_at(T, s) == "30 Sep 2026, 10:00 | 1 Oct 2026, 09:00"
-    assert RV._timetable_check(T, s)["lines"] == ["The timetable changed since this was made: a new timetable was published on Thu 1 Oct. "
+    assert RV._timetable_check(T, s)["lines"] == ["The timetable changed since this was made: a new timetable was published on 1 Oct 2026, 09:00. "
                                                   "Ask the exams committee to make it again."], RV._timetable_check(T, s)
+    again = main_pub(); again["meta"]["published_at"] = "2 Oct 2026, 08:15"                       # no timetable for some dates: as at a342165
+    assert RV._timetable_check(again, s)["lines"] == ["The timetable changed since this was made: a new timetable was published on 2 Oct 2026, 08:15. "
+                                                      "Ask the exams committee to make it again."], RV._timetable_check(again, s)
     s["made"]["published_at"] = MK.published_at(T, s)                                  # made again over the week
     got = [c["text"] for c in AP.changes(s, main_pub()["model"])]
-    assert "Made again for the timetable published on Thu 1 Oct." in got, got
-
+    assert "Made again for the timetable published on 1 Oct 2026, 09:00." in got, got
+    s["made"]["published_at"] = "2 Oct 2026, 08:15"                                    # made again with no week: as at a342165
+    got = [c["text"] for c in AP.changes(s, main_pub()["model"])]
+    assert "Made again for the timetable published on 2 Oct 2026, 08:15." in got, got
 
 print(f"{COUNT} temp timetable checks passed")
