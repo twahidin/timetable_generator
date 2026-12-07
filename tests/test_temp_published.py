@@ -1134,6 +1134,27 @@ def a_new_lesson_without_a_teacher_publishes():
     assert [w["crit"] for w in V.clashes(dict(m, lessons=r["lessons"])) if w["key"].startswith("clash:noteacher:")] == ["noteacher"]
 
 @t
+def step8_reads_answer_for_a_new_lesson():
+    start(); r = c.post("/api/draft/fixes", json=dict(fixes=[drop(1), new(p=L1, n=1)]))                # the second of a batch is judged on a temporary draft too
+    assert r.status_code == 200 and r.get_json()["fixes"][-1]["text"] == f"Added a new lesson, Orientation for {CA}, {CB}, on {DAYS[0]} period {L1} (1 period) in {R1}.", r.get_json()
+    start(); nid = top() + 1; draft.fix(new(teachers=[], room="", n=1))                                  # no teacher, no room: every read of step 8 answers for it
+    for q in ("here", "swaps", "moves", "teachers", "trades", "rooms", "free"):
+        a = draft.about(q, dict(kind="lesson", id=nid, group=None, teacher=None, by=None, name=None, d=None, p=None), T2 if q == "trades" else None)
+        assert a["subject"]["id"] == nid and isinstance(a["text"], str), (q, a)
+    assert draft.options(nid)["slots"] and draft.place(nid, 0, FREE + 3)["state"] in ("ok", "prefer")
+    assert draft.preview([dict(kind="move", id=nid, d=1, p=FREE + 3)])["state"] in ("ok", "prefer") and draft.preview([new(p=FREE + 3, n=1)])["texts"]
+    mine = [w for w in draft.info()["warnings"] if "Orientation" in w["text"] or w["key"] == f"room:none:{nid}:Entire Class"]
+    assert sorted(w["key"] for w in mine) == sorted([f"dep:C:{CA}:Orientation:extra", f"dep:C:{CB}:Orientation:extra", f"room:none:{nid}:Entire Class"]), [w["key"] for w in mine]
+    assert all(w.get("info") for w in mine if w["kind"] == "deployment")                                 # information on a temporary draft
+    for w in mine: assert set(draft.suggest(w["key"])) == {"suggestions", "none", "blocked"}
+    oc = next(x["class"] for x in SPEC["classes"] if x["level"] != LEVEL)                                # classes of two levels
+    start(); nid = top() + 1; j = draft.fix(new(classes=[CA, oc], p=FREE + 3, n=1))
+    assert j["fixes"][-1]["text"] == f"Added a new lesson, Orientation for {CA}, {oc}, on {DAYS[0]} period {FREE + 3} (1 period) in {R1}." and j["critical"] == 0
+    m = draft.model_now()[0]; assert news(m) == [(nid, 0, FREE + 3, 1, LEVEL, "", [CA, oc], "Orientation", "Entire Class", [T1], R1, "")]   # the first class's level
+    assert next(x for x in draft.board()["cards"] if x["id"] == nid)["classes"] == [CA, oc]
+    assert "Orientation" in {x["subject"] for x in draft._payload(m, "class", oc)["lessons"]}
+
+@t
 def a_new_lesson_is_a_lesson_everywhere():
     set_students(PEOPLE); start(); draft.fix(new())                                                    # S001 is a student of CA (an earlier test puts SPEC's students back)
     got = draft.publish(temp=dict(WEEK), by="Test", today=TODAY.isoformat()); vid = got["published_as"]["id"]
