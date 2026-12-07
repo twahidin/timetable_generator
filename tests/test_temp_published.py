@@ -927,6 +927,104 @@ def rename_pairs_read_every_timetable_not_ended():
         AP.update(lambda d: d["people"].pop(T2, None))
         assert c.put("/api/setup", json=spec0).status_code == 200
 
+# --------------------------------------------------------------------------------------------------------- Task 9
+def lesson_keys(model): return sorted((x["id"], x["d"], x["p"], x["n"], x["group"], x["subject"]) for x in model["lessons"])
+def drop(i): return dict(kind="delete", id=i)
+
+def start(kind="temporary", rows=CLEAN, **kw):
+    """the main timetable of rows published, the same rows on step 8, and the draft made for a temporary timetable (or left as main)"""
+    nothing_published(); publish_main(rows); upload(rows)
+    if kind == "temporary": draft.set_purpose("temporary", "Orientation week", by="Test", **kw)
+    return draft.info()
+
+def missing(j): return [w for w in j["warnings"] if w["key"].startswith("dep:") and ":missing" in w["key"]]
+
+@t
+def purpose_travels_with_versions():
+    start(); assert draft.info()["purpose"] == dict(kind="temporary", name="Orientation week")
+    v = versions.save("Mine", "Test")
+    upload(CLEAN); assert draft.info()["purpose"] == dict(kind="main")      # another draft: a fresh upload is a main draft
+    versions.open_version(v["id"], "Test")
+    assert draft.info()["purpose"] == dict(kind="temporary", name="Orientation week")
+    draft.set_purpose("main", by="Test"); assert draft.info()["purpose"] == dict(kind="main")
+    assert "purpose" not in store.read_json(draft._p("meta.json"))
+
+@t
+def from_main_starts_from_the_published():
+    nothing_published(); publish_main(CLEAN); upload(CLEAN_WEEK)              # the draft is another timetable first
+    j = draft.set_purpose("temporary", "Orientation week", by="Test", from_main=True)
+    assert j["purpose"]["kind"] == "temporary" and j["kept"]                  # the draft before is kept
+    assert draft.summary()["source"] == "Main timetable"
+    m = draft.model_now()[0]
+    assert lesson_keys(m) == lesson_keys(store.published()["model"]), "the lessons are the main timetable's"
+    assert draft.info()["purpose"] == dict(kind="temporary", name="Orientation week")
+    nothing_published()
+    raises(ValueError, lambda: draft.set_purpose("temporary", "Orientation week", from_main=True), "Publish the main timetable first.")
+
+@t
+def purpose_names_are_checked_as_a_publish_checks_them():
+    start("main")
+    raises(ValueError, lambda: draft.set_purpose("temporary", "  "), TT.NO_NAME)
+    raises(ValueError, lambda: draft.set_purpose("temporary", "x" * 61), "A name can be at most 60 characters.")
+    raises(ValueError, lambda: draft.set_purpose("other", "x"))
+    assert draft.info()["purpose"] == dict(kind="main")
+    draft.set_purpose("temporary", "  Orientation week "); assert draft.info()["purpose"]["name"] == "Orientation week"
+
+@t
+def no_step5_change_from_a_temporary_draft():
+    start(); v0 = store.setup_record()["v"]
+    j = draft.fix(drop(1))
+    w = missing(j); assert w, [x["key"] for x in j["warnings"]]
+    assert all(x["ops"] is None and x["info"] is True for x in j["warnings"] if x["kind"] == "deployment")
+    assert j["open"] == sum(1 for x in j["warnings"] if not x["decision"] and not x.get("info")) and j["critical"] == 0
+    raises(ValueError, lambda: draft.decide(w[0]["key"], "step5", by={"as": "Test"}), "This draft is for a temporary timetable, so step 5 is not changed.")
+    assert store.setup_record()["v"] == v0
+    r = c.post("/api/draft/decide", json=dict(key=w[0]["key"], answer="step5"))
+    assert r.status_code == 400 and r.get_json()["error"] == draft.STEP5_REFUSED and store.setup_record()["v"] == v0
+
+@t
+def deleting_on_a_temporary_draft_is_not_refused():
+    start("main"); why = raises(ValueError, lambda: draft.fix(drop(1)))        # a main draft: the period count against step 3
+    assert "step 3 plans" in why, why
+    j = draft.set_purpose("temporary", "Orientation week", by="Test"); j = draft.fix(drop(1))
+    assert len(j["fixes"]) == 1 and j["fixes"][0]["text"].startswith("Deleted ")
+    c2 = c.post("/api/draft/fixes", json=dict(fixes=[drop(3)]))                # fix_many too
+    assert c2.status_code == 200, c2.get_json()
+
+@t
+def a_week_with_lessons_dropped_publishes():
+    start(); j = draft.fix(drop(1)); j = draft.fix(drop(3))
+    assert j["critical"] == 0 and len(missing(j)) >= 1
+    got = draft.publish(temp=dict(WEEK), by="Test", today=TODAY.isoformat())
+    assert got["published"] and got["published_as"]["name"] == "Orientation week"
+    b = store.published(); v = b.version(got["published_as"]["id"])
+    assert {x["id"] for x in b.main["model"]["lessons"]} - {x["id"] for x in v["pub"]["model"]["lessons"]} >= {1, 3}
+    assert store.setup_record()["v"] == store.setup_record()["v"]
+
+@t
+def main_drafts_unchanged():
+    start("main"); j = draft.info()
+    assert j["purpose"] == dict(kind="main") and not any("info" in w for w in j["warnings"])
+    assert j["open"] == sum(1 for w in j["warnings"] if not w["decision"])
+    why = raises(ValueError, lambda: draft.fix(drop(1))); assert "step 3 plans" in why     # the period count is checked
+    upload(CLEAN_WEEK); j = draft.info()                                                   # lessons step 5 has are not on the timetable
+    dep = [x for x in j["warnings"] if x["kind"] == "deployment"]; w = [x for x in dep if x["ops"]]
+    assert w and not any("info" in x for x in dep), [x["key"] for x in dep]                # some are offered for step 5, as before
+    assert j["open"] == sum(1 for x in j["warnings"] if not x["decision"])
+    v0 = store.setup_record()["v"]; k = w[0]["key"]
+    j = draft.decide(k, "step5", by={"as": "Test"})                                                # and answered with "update step 5"
+    assert store.setup_record()["v"] > v0
+    c.put("/api/setup", json=SPEC)                                                         # put the setup back for the tests after
+
+@t
+def purpose_route():
+    start("main")
+    r = c.post("/api/draft/purpose", json=dict(kind="temporary", name="Orientation week", from_main=True)); assert r.status_code == 200, r.get_json()
+    b = r.get_json(); assert b["purpose"] == dict(kind="temporary", name="Orientation week") and b["info"]["purpose"] == b["purpose"] and b["kept"]
+    assert any(e["what"] == "purpose" and e["text"] == "The draft is for a temporary timetable: Orientation week" for e in drafts())
+    r = c.post("/api/draft/purpose", json=dict(kind="temporary", name="")); assert r.status_code == 400 and r.get_json()["error"] == TT.NO_NAME
+    r = c.post("/api/draft/purpose", json=dict(kind="main")); assert r.status_code == 200 and r.get_json()["purpose"] == dict(kind="main")
+
 if __name__ == "__main__":
     for f in TESTS: f()
     print(f"{len(TESTS)} checks passed")

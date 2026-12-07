@@ -69,6 +69,35 @@ def paths(folder=None):
 
 def model(spec): return model_from_files(*paths(), spec=spec)
 
+STEP5_REFUSED = "This draft is for a temporary timetable, so step 5 is not changed."
+def purpose_of(meta):
+    """what the draft is for, from its meta.json: dict(kind="main") or dict(kind="temporary", name)"""
+    p = (meta or {}).get("purpose")
+    return dict(kind="temporary", name=str(p.get("name") or "")) if isinstance(p, dict) and p.get("kind") == "temporary" else dict(kind="main")
+def temporary(meta): return purpose_of(meta)["kind"] == "temporary"
+
+def set_purpose(kind, name="", by=None, from_main=False):
+    """say what the draft is for: kind "main" (the purpose is removed) or "temporary" with a name (as a timetable for some dates is named: timetables.Refused,
+    a ValueError, with its sentence). The draft as it is now is kept as a version first (kind "open"). from_main: the draft becomes the main timetable as published
+    (its own database, fixes applied, read against the setup as now) before the purpose is written, as an upload would. -> dict(purpose, kept)"""
+    import timetables, versions
+    if kind not in ("main", "temporary"): raise ValueError("Say whether the draft is for the main timetable or a temporary one.")
+    name = timetables.clean_name(name) if kind == "temporary" else ""
+    with _lock:
+        if from_main:
+            book = store.published()
+            if not book: raise ValueError("Publish the main timetable first.")
+            db = os.path.join(store.PUB, book.main["meta"]["files"]["db"])
+            rec = store.setup_record()
+            if not rec["spec"]: raise LookupError("no setup")
+        elif not exists(): raise ValueError("There is no draft.")
+        kept = versions.keep("open", by)
+        if from_main: save(None, db, store.MAIN_NAME, rec["spec"], by=by)   # a fresh meta.json: the purpose is written after it
+        meta = store.read_json(_p("meta.json"), {}) or {}; meta.pop("purpose", None)
+        if kind == "temporary": meta["purpose"] = dict(kind="temporary", name=name)
+        store.write_json(_p("meta.json"), meta); _cache.clear()
+        return dict(purpose=purpose_of(meta), kept=kept)
+
 def save(setup_path, timetable_path, source, spec, replace=False, by="Committee", out=None):
     """replace the draft with these files, read against the setup spec first (so a file that cannot be read never replaces a
     good draft); returns the model, for info(model=). The draft it replaces is first kept as a version (kind upload; out["kept"] is that version, or None when the same draft
@@ -137,6 +166,7 @@ def _model_of(args, meta, rec=None):
     rec = rec or store.setup_record(); spec = rec["spec"]
     if not spec: raise LookupError("no setup")
     fx = {}; m = model_from_files(None, args[1], spec=spec, edit=fixes.editor(meta.get("fixes") or [], fx))   # no re-read of the setup workbook: the spec is given
+    if temporary(meta): m["temporary"] = True   # fixes.judge skips the period count against step 5
     if meta.get("config_id"): m["setup"].setdefault("school", {})["config_id"] = meta["config_id"]
     fx.setdefault("pool", []); fx.setdefault("rainable", set()); m["pool"] = fx["pool"]; m["draft_meta"] = meta
     return m, rec, fx
@@ -208,11 +238,17 @@ def _no_teacher(ws):
         if re.fullmatch(r"dep:.+:teachers(?:#\d+)?", w["key"]) and (w.get("sides") or {}).get("timetable") == "":
             w["text"] = w["text"].replace(" is taught by  on the timetable;", " has no teacher on the timetable;", 1)
 
+def _informed(ws):
+    """on a draft for a temporary timetable the differences from step 5 are expected: each is information (nothing to settle, nothing offered for step 5)"""
+    for w in ws:
+        if w["kind"] == "deployment": w["ops"] = None; w["info"] = True
+
 def _warned(m, fx):
     """verify.warnings of the model with the warnings of the draft's own laid on (what step 8 lists, before decisions)"""
     pool = fx.get("pool") or []
     ws = verify.warnings(m, touched=fx["touched"], was=fx.get("was") or ())
     ws["warnings"] = _setup_warnings(m["checked_setup"]) + ws["warnings"] + _own_warnings(m, pool); _withhold(ws["warnings"], pool); _no_teacher(ws["warnings"])
+    if temporary(m.get("draft_meta")): _informed(ws["warnings"])
     return ws
 
 def _live(warnings, decisions):
@@ -225,7 +261,7 @@ def tally(warnings, decisions):
     dropped, except the step5 ones, and one that says "left" is dropped (its warning is open again); "met" and "step5" settle a warning. Pure."""
     decisions = _live(warnings, decisions)
     ws = [dict(w, decision=decisions.get(w["key"])) for w in warnings]
-    return dict(decisions=decisions, warnings=ws, open=sum(1 for w in ws if not w["decision"]), critical=sum(1 for w in ws if w.get("crit")))
+    return dict(decisions=decisions, warnings=ws, open=sum(1 for w in ws if not w["decision"] and not w.get("info")), critical=sum(1 for w in ws if w.get("crit")))
 
 def listed(m, fx=None, decisions=None):
     """the model's warnings as step 8 lists them, with the decisions laid on: tally's dict(decisions, warnings, open, critical). Writes nothing."""
@@ -233,8 +269,8 @@ def listed(m, fx=None, decisions=None):
     return tally(_warned(m, fx)["warnings"], decisions or {})
 
 def counted(w):
-    """whether step 8 counts a warning of listed's among its warnings: open, and not critical"""
-    return not w["decision"] and not w.get("crit")
+    """whether step 8 counts a warning of listed's among its warnings: open, not critical, and not information (a difference on a temporary draft)"""
+    return not w["decision"] and not w.get("crit") and not w.get("info")
 
 def counts(m, rec, fx=None, decisions=None):
     """dict(critical, warnings) of the model as step 8 counts them: critical as the draft counts it, warnings = those with no decision that are not critical. Writes nothing."""
@@ -262,7 +298,7 @@ def _build(m=None, rec=None, fx=None, folder=None):
     state = ("unknown" if not cid else "unsaved" if cid.endswith("+") else "unknown" if not got else
              "same" if int(got[1]) == ver else "older" if int(got[1]) < ver else "newer")
     ours, theirs = str((spec.get("school") or {}).get("name") or "").strip(), meta.get("school") or ""
-    return dict(stamp=stamp(meta, rec), source=meta.get("source"), uploaded_at=meta.get("uploaded_at"), upload_id=meta.get("upload_id"), config_id=cid, setup_version=f"v{ver}", config_state=state,
+    return dict(stamp=stamp(meta, rec), purpose=purpose_of(meta), source=meta.get("source"), uploaded_at=meta.get("uploaded_at"), upload_id=meta.get("upload_id"), config_id=cid, setup_version=f"v{ver}", config_state=state,
                 school=m["school"]["name"], file_school=theirs, timetable=m["school"]["timetable"], lessons=ch["lessons"], classes=len(m["classes"]), teachers=len(m["teachers"]),
                 students=len(m["students"]), after=ch["after_school"][:30], notes=m["notes"][:12], rule_report=m.get("rule_report") or [],
                 choices_used=m.get("choices_used") or [], choices=len(spec.get("choices") or []) - len({i for i, _ in choices.problems(spec)}),
@@ -313,6 +349,7 @@ def decide(key, answer, by=None, upload_id=None):
     if answer == "met" and not key.endswith(":again"): raise ValueError("That answer is only for a rule to check again.")
     with _lock:   # from the build to the write: the draft the warning is found on is the draft written to, and a second step5 click waits, then finds the warning gone (so a row is never added twice)
         if not exists(): raise ValueError("There is no draft.")
+        if answer == "step5" and temporary(store.read_json(_p("meta.json"), {})): raise ValueError(STEP5_REFUSED)
         if upload_id is not None and upload_id != (store.read_json(_p("meta.json"), {}) or {}).get("upload_id"): raise ValueError(REPLACED)
         j = _build(); w = next((w for w in j["warnings"] if w["key"] == key), None)
         if answer == "open": return _finish(j, (key, None))
@@ -614,7 +651,7 @@ def fix(move, stamp=None):
         if f["kind"] == "room" and all_:
             return _room_all(m, spec, days, pool, f)   # never forced: force and why are not passed on
         if f["kind"] in ("room", "rain") and _has(next((y for y in m["lessons"] + pool if y["id"] == f["id"] and y["group"] == f["group"]), None), f): raise ValueError(NOTHING)
-        j = fixes.judge(m, spec, days, f, pool=pool)
+        j = fixes.judge(m, spec, days, f, pool=pool, temporary=temporary(m.get("draft_meta")))
         if j["state"] == "na" or (j["state"] == "no" and not (force and why == j["why"])): raise ValueError(j["why"])
         text = fixes.apply_one(copy.deepcopy(m["lessons"]), f, spec, days, pool=copy.deepcopy(pool))   # the sentence of the fix as it is made
         meta = store.read_json(_p("meta.json"), {})

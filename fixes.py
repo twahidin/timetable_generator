@@ -637,7 +637,7 @@ def _allowance(v):
     try: return float(str(v))
     except ValueError: return None
 
-def judge(m, spec, days, fix, ctx=None, pool=(), saved=None, out=()):
+def judge(m, spec, days, fix, ctx=None, pool=(), saved=None, out=(), temporary=False):
     """how a fix would leave the timetable -> dict(state, why, must, prefer): "na" it cannot go there, "no" a clash, a period
     count away from the plan or a Must rule broken anew, "prefer" only a Prefer rule or a teacher's allowance gives, else "ok".
     Broken anew: a rule warning about a subject (rule_subjects) that had none before.
@@ -648,7 +648,9 @@ def judge(m, spec, days, fix, ctx=None, pool=(), saved=None, out=()):
     A lift is "ok" when it can apply; a place is judged as a move of the lesson from nowhere (no "changes nothing", no count
     against the plan); the lessons a fix pushes out (out) are off the timetable before and after, so they neither clash with
     it nor count for a rule. For the periods against the plan and a teacher's load a lesson in the pool counts as timetabled,
-    pushed out by this fix or waiting already: only a delete takes periods away and only an add brings them"""
+    pushed out by this fix or waiting already: only a delete takes periods away and only an add brings them.
+    temporary (or m["temporary"], set for a draft that is for a temporary timetable): step 5 is not that timetable's plan, so the period count against it is not checked"""
+    temporary = temporary or bool(m.get("temporary"))
     c = _ctx(m, ctx); b = c["busy"]
     res = lambda state, why="", must=(), prefer=(): dict(state=state, why=why, must=list(must), prefer=list(prefer))
     if not isinstance(fix, dict): return res("na", "That fix is not complete.")
@@ -696,7 +698,7 @@ def judge(m, spec, days, fix, ctx=None, pool=(), saved=None, out=()):
             if not why and len(after) > 1: why = Busy(m, [y for j, r in after.items() if j != i for y in r], base=b).clash(cand, x["d"], x["p"], x["n"])
             if not why and kind == "room": why = _own_room(b, m, rows, before[i], i, changed, out)
             if why: return res("no", why)
-    if kind in ("add", "delete"):
+    if kind in ("add", "delete") and not temporary:
         ko, kn, kp = _keys(old + p0), _keys(new + p1), _keys(pool)   # a pooled lesson counts as timetabled, before and after
         for k in sorted(set(ko) | set(kn)):
             was = c["placed"].get(k, 0) + kp[k]; now, want = was - ko[k] + kn[k], m["planned"].get(k, 0)

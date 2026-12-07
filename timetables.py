@@ -53,12 +53,18 @@ def _before(iso, days=1):
     return (_d(iso) - datetime.timedelta(days=days)).isoformat()
 
 
-def plan_publish(versions, has_main, name, first, last, today):
+def clean_name(name):
+    """a timetable's name as kept (no space round it); Refused with the sentence when it is empty or longer than NAME_MAX"""
     name = str(name or "").strip()
     if not name:
         raise Refused(NO_NAME)
     if len(name) > NAME_MAX:
         raise Refused("A name can be at most 60 characters.")
+    return name
+
+
+def plan_publish(versions, has_main, name, first, last, today):
+    name = clean_name(name)
     a, b = _d(first), _d(last)
     if a is None or b is None:
         raise Refused("Pick a first and a last date.")

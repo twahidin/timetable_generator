@@ -1071,6 +1071,22 @@ def draft_decide():
     except ValueError as e: return {"error": str(e)}, 400
     except LookupError: return {"error": NO_SETUP}, 409
 
+@app.post("/api/draft/purpose")
+@need("committee")
+def draft_purpose():
+    """say what step 8's draft is for: {"kind": "main" | "temporary", "name", "from_main"}. "temporary" needs a name (as a timetable for some dates is named); from_main
+    starts the draft from the main timetable as published. The draft as it was is kept as a version first. Answers {info, purpose, kept} (400 with the sentence when refused)"""
+    body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
+    done = {}
+    def build():
+        done.update(draft.set_purpose(body.get("kind"), body.get("name") or "", by=by()["as"], from_main=body.get("from_main") is True))
+        return dict(info=draft.info() or {"draft": None}, purpose=done["purpose"], kept=done["kept"])
+    r = _checked(build, sentences=True)
+    if _worked(r):
+        p = done["purpose"]
+        _draft_entry("purpose", f"The draft is for a temporary timetable: {p['name']}" if p["kind"] == "temporary" else "The draft is for the main timetable")
+    return r
+
 @app.get("/api/draft/grid")
 @need("committee")
 def draft_grid():

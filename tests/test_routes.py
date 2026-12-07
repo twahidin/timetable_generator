@@ -213,6 +213,7 @@ GUARDS = {
     "draft_preview_page": ('committee',),
     "draft_printouts": ('committee',),
     "draft_publish": ('committee',),
+    "draft_purpose": ('committee',),
     "draft_slots": ('committee',),
     "draft_suggest": ('committee',),
     "draft_undo": ('committee',),
