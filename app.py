@@ -1843,10 +1843,67 @@ def _narrow():
 
 _ME = "__the viewer's own name__"   # in the cached staff page, in place of the teacher's name
 
-def _my_teacher():
-    """the signed-in person's name when it is a teacher on the published timetable, else None (an executive, a shared code)"""
-    p, pub = who(), store.published()
+def _my_teacher(pub=None):
+    """the signed-in person's name when it is a teacher on the published timetable (pub: the one a page shows), else None
+    (an executive, a shared code)"""
+    p, pub = who(), store.published() if pub is None else pub
     return p["name"] if p is not None and pub and p["name"] in pub["model"]["teacher_ix"] else None
+
+NOT_PUBLISHED = "That timetable is not published."
+
+def _shown(pub, today):
+    """the timetable a main-site request shows, by its ?t=: "main", or the id of a timetable for some dates that has not
+    ended on today (an ISO date); without it (or empty) the timetable in use today. (vid, its dict), vid None for the
+    main timetable; None when t names no such timetable. A plain dict pub (a sample) is the main timetable"""
+    t = request.args.get("t") or None
+    if t is None:
+        shown = store.at(pub, today)
+        return next((v["id"] for v in getattr(pub, "versions", []) if v["pub"] is shown), None), shown
+    if t == "main": return None, getattr(pub, "main", pub)
+    v = pub.version(t) if isinstance(pub, store.Timetables) else None
+    if v is None or v["last"] < today: return None
+    return v["id"], v["pub"]
+
+def _not_published():
+    """the answer to a ?t= that names no timetable shown on the main site: 404 with its sentence (a page, or JSON on the
+    /api/, /pdf/ and /files/ paths)"""
+    if _api(): return {"error": NOT_PUBLISHED}, 404
+    back = "/me" if request.path == "/me" else "/timetable"
+    return page("Timetable", f"<main class='login'><h1>{NOT_PUBLISHED}</h1><p><a href='{back}'>Back to today's timetable</a></p></main>"), 404
+
+def _with_t(href, t):
+    """href with the page's t added (?t= or &t=); href as it is when t is None"""
+    return href if not t else href + ("&" if "?" in href else "?") + "t=" + urllib.parse.quote(t, safe="")
+
+def _timetable_lines(pub, shown, today, base="/timetable"):
+    """the lines above a main-site page: "You are looking at …" when the page is not the timetable in use today, "Main
+    timetable back on …" when it is a timetable for some dates in use today, and "{name} timetable · {span} · See it" for
+    each other one that has not ended. shown: the page's ?t= ("main", a version id) or None (today's timetable); today:
+    an ISO date; base: the page the links open. "" when none has not ended and t is not given"""
+    vs = [v for v in getattr(pub, "versions", []) if v["last"] >= today]
+    if not vs and shown is None: return ""
+    now = store.at(pub, today)
+    if shown is None: page_pub = now
+    elif shown == "main": page_pub = getattr(pub, "main", pub)
+    else:
+        page_pub = next((v["pub"] for v in vs if v["id"] == shown), None)
+        if page_pub is None: return ""
+    mine = next((v for v in vs if v["pub"] is page_pub), None)   # the one for some dates the page shows; None: the main one
+    span = lambda v: timetables.span_text(v["first"], v["last"], year=False)
+    link = lambda t, text: f'<a href="{esc(_with_t(base, t))}">{text}</a>'
+    lines = []
+    if page_pub is not now:
+        what = f"{esc(mine['name'])} ({span(mine)})" if mine else "the main timetable"
+        lines.append(f"You are looking at {what}. · " + link(None, "Back to today's timetable"))
+    elif mine is not None:
+        lines.append(f"Main timetable back on {exams_days.nice(timetables.next_weekday(mine['last']))} · " + link("main", "See it"))
+    lines += [f"{esc(v['name'])} timetable · {span(v)} · " + link(v["id"], "See it") for v in vs if v is not mine]
+    return '<div class="banner ttlines">' + "".join(f"<div>{x}</div>" for x in lines) + "</div>" if lines else ""
+
+_PAGE_HEAD = '<header class="top">'   # the published page's own header: the lines go right above it, below the top bar
+
+def _with_lines(text, lines):
+    return text.replace(_PAGE_HEAD, lines + _PAGE_HEAD, 1) if lines and text.count(_PAGE_HEAD) == 1 else text
 
 @app.get("/timetable")
 @need("timetable")
@@ -1855,6 +1912,10 @@ def timetable():
     pub = store.published()
     if not pub:
         return page("Timetable", "<main class='login'><h1>Not published yet</h1><p class='muted'>The timetable committee has not published the timetable yet. Please check again later.</p><p><a href='/logout'>Sign out</a></p></main>")
+    today = relief_lessons.today().isoformat(); t = request.args.get("t") or None
+    got = _shown(pub, today)
+    if got is None: return _not_published()
+    book, pub = pub, got[1]   # pub: the page's timetable (its model, stamp and kept pages); book: every timetable, for the lines
     # the committee sees every tab; the shared student code what a student sees; everyone else what a teacher sees, a
     # person with the way back to their tiles (a relief stage 1 session: to Relief). Each kept apart, by mode and way back
     if has("committee"): r, home, label = "committee", "/", "Committee page"
@@ -1864,21 +1925,24 @@ def timetable():
     else: r, home, label = "teacher", "/home", "Home"
     me, tabs = None, TABS[r]
     if r == "teacher" and _narrow():   # staff codes off: a teacher's own timetable and the classes, the way back as a teacher's
-        r = "staff"; me = _my_teacher(); tabs = [x for x in TABS[r] if x != "teachers" or me]
-    # one staff page for each way back and whether it has a My timetable; the viewer's name is put in as it is served
+        r = "staff"; me = _my_teacher(pub); tabs = [x for x in TABS[r] if x != "teachers" or me]
+    # one staff page for each way back and whether it has a My timetable; the viewer's name is put in as it is served.
+    # A page asked for by ?t= is kept apart and carries t (its PDFs, files and dates follow it); today's has none
     key = ("view", r, home, me is not None) if r == "staff" else ("view", r, home)
+    if t: key += ("t", t)
     if key not in pub["views"]:
         view = {"student": "student", "staff": "staff"}.get(r, "full")
-        app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=files_for(r), dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
+        app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=[[a, _with_t(h, t)] for a, h in files_for(r)], dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
                        placeholder="Search a class" if r in ("student", "staff") else None, home=home, homeLabel=label, topbar=dict(area="timetable", page=""))   # the shared top bar: drawn per person by /static/topbar.js, so the kept page stays one per kind of viewer
         if r == "staff": app_cfg["me"] = _ME if me is not None else None
+        if t: app_cfg["t"] = t
         pub["views"][key] = render_html(pub["model"], view, app=app_cfg)
     text = pub["views"][key]
     if r == "staff" and me is not None:   # escaped as render_html escapes the page's data
         mark = '"me":' + json.dumps(_ME)
         if text.count(mark) != 1: abort(500)
         text = text.replace(mark, '"me":' + json.dumps(me, ensure_ascii=False).replace("</", "<\\/"))
-    return Response(text, mimetype="text/html")
+    return Response(_with_lines(text, _timetable_lines(book, t, today)), mimetype="text/html")
 
 @app.get("/draft/preview")
 @need("committee")
@@ -1895,23 +1959,36 @@ def draft_preview_page():
 def me():
     from ttgen.export import render_html
     pub = store.published(); sid = session.get("sid")
-    if not pub or sid not in {s["id"] for s in pub["model"]["students"]}:
+    if not pub or sid not in {s["id"] for s in pub["model"]["students"]}:   # the code is the main timetable's
         session.clear()
         return page("Timetable", "<main class='login'><h1>Code no longer valid</h1><p class='muted'>Your timetable is not in the published timetable. Ask your form teacher for a new code.</p><p><a href='/login'>Back</a></p></main>")
-    return Response(render_html(pub["model"], "personal", student_id=sid, app=dict(mode="personal", tabs=[], pdf=True, logout="/logout", exams=True, topbar=dict(area="timetable", page=""))), mimetype="text/html")
+    today = relief_lessons.today().isoformat(); t = request.args.get("t") or None
+    got = _shown(pub, today)
+    if got is None or sid not in {s["id"] for s in got[1]["model"]["students"]}: return _not_published()
+    app_cfg = dict(mode="personal", tabs=[], pdf=True, logout="/logout", exams=True, topbar=dict(area="timetable", page=""))
+    if t: app_cfg["t"] = t
+    return Response(_with_lines(render_html(got[1]["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, t, today, base="/me")), mimetype="text/html")
 
-def _pdf(v, name):
+def _pdf(m, v, name):
     from ttgen.export import pdf_bytes, safe_name
-    return send_file(io.BytesIO(pdf_bytes(store.published()["model"], v)), as_attachment=True, download_name=safe_name(name) + ".pdf", mimetype="application/pdf")
+    return send_file(io.BytesIO(pdf_bytes(m, v)), as_attachment=True, download_name=safe_name(name) + ".pdf", mimetype="application/pdf")
+
+def _shown_now(pub):
+    """_shown for today (None: the 404)"""
+    return _shown(pub, relief_lessons.today().isoformat())
 
 @app.get("/pdf/me")
 @need("own")
 def pdf_me():
     from ttgen.export import student_view
     pub = store.published(); sid = session.get("sid")
-    s = next((x for x in pub["model"]["students"] if x["id"] == sid), None) if pub else None
+    if not pub: abort(404)
+    got = _shown_now(pub)
+    if got is None: return _not_published()
+    m = got[1]["model"]
+    s = next((x for x in m["students"] if x["id"] == sid), None)
     if not s: abort(404)
-    return _pdf(student_view(pub["model"], s), f"{s['name']} timetable")
+    return _pdf(m, student_view(m, s), f"{s['name']} timetable")
 
 @app.get("/pdf/custom")
 @need("timetable")
@@ -1919,11 +1996,13 @@ def pdf_custom():
     from ttgen.export import custom_view, group_options
     pub = store.published()
     if not pub: abort(404)
-    m = pub["model"]; cls = request.args.get("cls", "")
+    got = _shown_now(pub)
+    if got is None: return _not_published()
+    m = got[1]["model"]; cls = request.args.get("cls", "")
     if cls not in m["class_ix"]: abort(404)
     allowed = {g for gs in group_options(m, cls).values() for g in gs}
     groups = [g for g in (request.args.get("groups") or "").split(",") if g in allowed]
-    return _pdf(custom_view(m, cls, groups), f"Class {cls} my timetable")
+    return _pdf(m, custom_view(m, cls, groups), f"Class {cls} my timetable")
 
 @app.get("/pdf/<kind>/<path:key>")
 @need("timetable")
@@ -1931,15 +2010,17 @@ def pdf_one(kind, key):
     from ttgen.export import class_view, teacher_view, room_view, student_view
     pub = store.published()
     if not pub: abort(404)
-    m = pub["model"]
+    got = _shown_now(pub)
+    if got is None: return _not_published()
+    m = got[1]["model"]
     if shared() == "student" and kind != "classes": abort(403)   # the shared student code: class timetables only
-    if _narrow() and kind != "classes" and not (kind == "teachers" and key == _my_teacher()): abort(403)   # a teacher: the classes and their own
-    if kind == "classes" and key in m["class_ix"]: return _pdf(class_view(m, key), f"Class {key}")
-    if kind == "teachers" and key in m["teacher_ix"]: return _pdf(teacher_view(m, key), key)
-    if kind == "rooms" and key in m["room_ix"]: return _pdf(room_view(m, key), f"Room {key}")
+    if _narrow() and kind != "classes" and not (kind == "teachers" and key == _my_teacher(got[1])): abort(403)   # a teacher: the classes and their own
+    if kind == "classes" and key in m["class_ix"]: return _pdf(m, class_view(m, key), f"Class {key}")
+    if kind == "teachers" and key in m["teacher_ix"]: return _pdf(m, teacher_view(m, key), key)
+    if kind == "rooms" and key in m["room_ix"]: return _pdf(m, room_view(m, key), f"Room {key}")
     if kind == "students":
         s = next((x for x in m["students"] if x["id"] == key), None)
-        if s: return _pdf(student_view(m, s), f"{s['id']} {s['name']}")
+        if s: return _pdf(m, student_view(m, s), f"{s['id']} {s['name']}")
     abort(404)
 
 @app.get("/files/<what>")
@@ -1948,14 +2029,18 @@ def pdf_one(kind, key):
 def files(what, kind=None):
     pub = store.published()
     if not pub: abort(404)
-    f = pub["meta"].get("files", {}); r = "committee" if has("committee") else "staff" if _narrow() else "teacher"
+    got = _shown_now(pub)
+    if got is None: return _not_published()
+    try: folder = store.folder_of(got[0])   # each timetable's own files, in its own folder
+    except ValueError: return _not_published()
+    f = got[1]["meta"].get("files", {}); r = "committee" if has("committee") else "staff" if _narrow() else "teacher"
     if what == "book":
         allowed = {"committee": ("classes", "teachers", "rooms", "students"), "teacher": ("classes", "teachers", "rooms"), "staff": ("classes",)}[r]
         if kind not in allowed or kind not in f.get("books", {}): abort(404)
-        return send_file(os.path.join(store.PUB, f["books"][kind]), as_attachment=True, download_name=os.path.basename(f["books"][kind]))
+        return send_file(os.path.join(folder, f["books"][kind]), as_attachment=True, download_name=os.path.basename(f["books"][kind]))
     if r != "committee": abort(403)
     if what in ("excel", "zip", "html", "db") and f.get(what):
-        return send_file(os.path.join(store.PUB, f[what]), as_attachment=True, download_name=f[what])
+        return send_file(os.path.join(folder, f[what]), as_attachment=True, download_name=f[what])
     abort(404)
 
 # ------------------------------------------------------------------------------------------------ staff: relief
@@ -3657,7 +3742,9 @@ def exams_print(id, what):
 def exams_day():
     pub = store.published()
     if not pub: return {"error": NO_EXAMS_PUB}, 409
-    stamp = exams_make.published_at(pub)
+    today = relief_lessons.today().isoformat(); got = _shown(pub, today)   # the asking page's own timetable (its t): the stamp and the rows are its
+    if got is None: return _not_published()
+    stamp = exams_make.published_at(got[1])
     seen = request.args.get("published_at")   # the publish the asking page was drawn from: another one would draw wrong cells
     if seen is not None and seen != (stamp or ""): return {"error": REPUBLISHED, "published_at": stamp}, 409
     raw = request.args.get("date") or ""
@@ -3666,8 +3753,15 @@ def exams_day():
     except ValueError: return {"error": BAD_DATE}, 400
     cal = _exam_cal(pub)
     if not cal.get("terms"): return {"error": NO_DAY_CAL}, 409
+    on, src = store.at(pub, raw), pub
+    if on is not got[1]:
+        v = next((v for v in getattr(pub, "versions", []) if v["pub"] is on), None)
+        if v is None or v["last"] >= today:   # another timetable that has not ended: the page goes there
+            oid = v["id"] if v else "main"
+            return jsonify(other=dict(id=oid, name=v["name"] if v else store.MAIN_NAME), href=f"/timetable?t={oid}&on={raw}")
+        src = got[1]   # a date of one that has ended (no page shows it): the page's own timetable, whose rows the page holds
     reader = _published_reader()
-    return jsonify(dict(exams_published.day(pub, cal, exams_schedules.on_site(), raw, reader == "full",
+    return jsonify(dict(exams_published.day(src, cal, exams_schedules.on_site(), raw, reader == "full",
                                                 only=who()["name"] if reader == "staff" and who() else None), published_at=stamp))
 
 @app.get("/api/today")
@@ -3677,7 +3771,9 @@ def api_today():
     pub = store.published()
     if not pub: return {"error": NO_EXAMS_PUB}, 409
     cal = _exam_cal(pub); today = _exams_today()
-    day = relief_calendar.school_day(cal, pub["model"]["days"], today) if cal.get("terms") else None
+    got = _shown(pub, today.isoformat())
+    if got is None: return _not_published()
+    day = relief_calendar.school_day(cal, got[1]["model"]["days"], today) if cal.get("terms") else None
     return jsonify(date=today.isoformat(), day=day, calendar=bool(cal.get("terms")))
 
 @app.get("/api/published/exams")
@@ -3721,7 +3817,9 @@ def timetable_my_periods():
     pub = store.published(); rights = _exams_rights(pub)
     if rights is None: return {"error": ONLY_OWN_PERIODS}, 403
     if not pub: return jsonify(staff=[], lines=[])
-    m = pub["model"]; me = rights[1]
+    got = _shown_now(pub)
+    if got is None: return _not_published()
+    m = got[1]["model"]; me = rights[1]
     return jsonify(staff=[[c["teacher"], c["d"], c["p"], c["n"], c["name"], c["place"], c["t0"], c["t1"], c["before"], c["after"], c["m0"], c["m1"]] for c in export.staff_cells(m, me)],
                    lines=export.staff_lines(m, me))
 
