@@ -101,7 +101,10 @@ Made-up names only in the tests and in these notes.
 ## Checks
 
 - **Suites:** every Python suite (45) and node suite (39), plus `node --check` on every page script, pass on the final
-  code. The `--full` runs are listed in the hand-over.
+  code.
+- **Slow `--full` runs:** test_fixes (77) and smoke (108) pass. test_typed and test_helper fail with `--full`, and they
+  fail the same way on main 77d9469, run alone on the same computer straight afterwards (the solver's 30-second limit,
+  and a "Swap …" suggestion the suite's own check rejects). So the failures are not this branch's.
 - **The school's real timetable** (published 30 Nov 2026; a scratch copy; counts and hashes only; deleted afterwards):
   - With no temporary timetable, every answer equals main 77d9469: relief for 98 teachers × 10 dates (equal hash),
     `/api/day`, `/api/today` and `/api/status`.
