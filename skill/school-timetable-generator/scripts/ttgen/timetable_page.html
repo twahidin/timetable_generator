@@ -92,6 +92,7 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .onday{margin:0 0 12px;padding:7px 10px;border-radius:8px;font-size:13px;background:color-mix(in srgb,#6b3fa0 12%,transparent);border-left:3px solid #6b3fa0}
 .myexams{margin-bottom:14px}.myexams h2{font-size:18px;margin:0 0 6px}.myexams h3,.exams h3{font-size:14px;margin:14px 0 6px}.exams h2{font-size:17px;margin:18px 0 2px}.exams h2 small{font-weight:400;font-size:12.5px;color:var(--muted);margin-left:8px}.exams .evl{margin:4px 0 6px;font-size:13px}
 .banner{background:#FFF4D6;color:#5C4400;padding:8px 20px;font-size:13px;font-weight:600;border-bottom:1px solid #E8D9A8}
+.ttlines a{color:inherit;text-decoration:underline}
 .lsw{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 12px}.lsw button{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:5px 12px;cursor:pointer;font-size:13px;color:var(--sub)}
 .lsw button.on{background:var(--accent);border-color:var(--accent);color:var(--panel)}.lsw .count{margin:0 0 0 6px}
 .llevel{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px}
@@ -196,6 +197,7 @@ const when = x => `${DAYS[x.d]} ${time(x.p)[0]}–${time(x.p + x.n - 1)[1]}`;
 /* exams: the date choice (dates) and the Exams tab and banner (exams) are for the signed-in site; personal mode asks only /api/me/exams */
 const DATES = !!(APP && APP.dates) && MODE !== "personal";
 const EXAMS = !!(APP && APP.exams) && MODE !== "personal";
+const withT = u => APP && APP.t ? `${u}${u.includes("?") ? "&" : "?"}t=${encodeURIComponent(APP.t)}` : u;   /* a page asked for by ?t= (a timetable for some dates, or the main one while another is in use): its PDFs, dates and own periods follow it; today's page has no t */
 const WKD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function niceDate(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); if (!m) return String(iso || ""); const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return `${WKD[t.getUTCDay()]} ${t.getUTCDate()} ${MON[t.getUTCMonth()]}`; }   /* "Mon 5 Oct", as the server writes dates */
 const mins = t => { const m = /^(\d{1,2})[.:](\d{2})$/.exec(String(t || "").trim()); return m ? +m[1] * 60 + +m[2] : null; };
@@ -422,7 +424,7 @@ function loadToday() {
   if (!APP || todayAsked || !NARROW.matches) return;
   todayAsked = true; askedOn = dateKey(); const mine = ++askNo;
   const done = a => { if (S.pdBy || mine !== askNo) return; const d = startDay(a, deviceDay()); if (d !== S.pd) { S.pd = d; redraw(true); } };
-  fetch("/api/today", { credentials: "same-origin", cache: "no-store" })
+  fetch(withT("/api/today"), { credentials: "same-origin", cache: "no-store" })
     .then(r => r.status === 200 ? r.json() : null)
     .then(a => done(a && typeof a === "object" && "calendar" in a ? a : null), () => done(null));
 }
@@ -448,7 +450,7 @@ function pdfLink(v) {
   if (MODE === "personal") href = "/pdf/me";
   else if (v.key === "custom") href = `/pdf/custom?cls=${enc(v.cls)}&groups=${(v.groups || []).map(enc).join(",")}`;
   else href = `/pdf/${{ class: "classes", teacher: "teachers", room: "rooms", student: "students" }[v.kind]}/${enc(v.key)}`;
-  return `<a class="btn primary" href="${href}" download>Download PDF</a>`;
+  return `<a class="btn primary" href="${withT(href)}" download>Download PDF</a>`;
 }
 
 // ------------------------------------------------------------------ state, tabs, lists
@@ -711,12 +713,13 @@ function pickDate(iso) {
   const stamp = APP && APP.published_at;   /* the timetable this page was drawn from: an answer for another publish would draw wrong cells */
   const done = j => {
     if (S.onWant !== iso) return;   /* a later choice is on its way */
+    if (j && !j.error && j.other && typeof j.href === "string" && j.href.startsWith("/timetable?")) { location.href = j.href + (location.hash || ""); return; }   /* the date is in another timetable: its page, on that date, on the same view */
     if (j && !j.error && j.exams && stamp && j.published_at !== stamp) j = { error: REPUB };
     if (j && !j.error && j.exams) S.on = j;
     else { S.on = null; onMsg((j && j.error) || DAYFAIL); }
     show(S.tab, S.key);
   };
-  fetch("/api/day?date=" + encodeURIComponent(iso) + (stamp ? "&published_at=" + encodeURIComponent(stamp) : ""), { credentials: "same-origin" }).then(r => r.json()).then(done, () => done(null));
+  fetch(withT("/api/day?date=" + encodeURIComponent(iso) + (stamp ? "&published_at=" + encodeURIComponent(stamp) : "")), { credentials: "same-origin" }).then(r => r.json()).then(done, () => done(null));
 }
 
 // ------------------------------------------------------------------ personal mode: my exam timetable (/api/me/exams only)
@@ -844,7 +847,7 @@ if (APP) {
     $("#onUsual").onclick = () => { $("#onDate").value = ""; pickDate(""); };
   }
   if (EXAMS) loadExams();
-  if (MODE === "staff") fetch("/api/timetable/my-periods", { credentials: "same-origin" }).then(r => r.json()).then(j => {   /* a teacher's own teacher-only periods; a failed answer leaves the page as it was */
+  if (MODE === "staff") fetch(withT("/api/timetable/my-periods"), { credentials: "same-origin" }).then(r => r.json()).then(j => {   /* a teacher's own teacher-only periods; a failed answer leaves the page as it was */
     if (!j || j.error || !Array.isArray(j.staff) || !j.staff.length) return;
     STAFF = j.staff; STAFF_LINES = { [APP.me]: Array.isArray(j.lines) ? j.lines : [] };
     if (S.tab === "teachers" && S.key) show("teachers", S.key);
@@ -855,6 +858,7 @@ if (!TABS.some(t => t[0] === "checks")) st.style.display = "none";
 window.addEventListener("hashchange", route);
 S.pd = startDay(null, deviceDay()); askedOn = dateKey();   /* the device's weekday until the app answers; a saved copy asks nothing */
 route();
+{ const on = /[?&]on=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(location.search || ""); if (on && DATES && $("#onDate")) { $("#onDate").value = on[1]; pickDate(on[1]); } }   /* a page opened on a date (another timetable's date box sent it here): that date */
 const NARROW = matchMedia("(max-width:700px)");
 if (NARROW.addEventListener) NARROW.addEventListener("change", loadToday);
 loadToday();

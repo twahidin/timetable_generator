@@ -172,7 +172,7 @@ def test_the_band_line_names_the_other_groups():
     t = line(None); assert "G2 (" in t and "G3 (" in t and "G1" not in t, t   # no group asked: the first row is the one asked about
 
 def test_the_anyway_kinds_are_the_forced_kinds_but_a_delete():
-    assert set(ask.ANYWAY) == set(draft.FORCED) - {"delete", "rain"}   # no look-up offers a wet-weather change (the Rooms list and the Lesson tab make them)
+    assert set(ask.ANYWAY) == set(draft.FORCED) - {"delete", "rain", "new"}   # no look-up offers a wet-weather change (the Rooms list and the Lesson tab make them) or a new lesson
 
 def test_swaps_text_counts_clean_and_problem_swaps():
     m, spec, days, pool = now(); P = (m, spec, days, pool)

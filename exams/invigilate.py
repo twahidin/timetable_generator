@@ -1,6 +1,7 @@
 """Invigilators: how many a room needs, who is free, and who is put on each duty. Reads the saved schedules only for minutes."""
 import math
 
+import store
 from accounts import people as _accounts
 from exams import days as _days
 from exams import schedules as _schedules
@@ -115,7 +116,7 @@ def candidates(pub, cal, sched, xset, date, start, end, duties, subjects=(), exc
     mine = duty_minutes(duties)
     other = _other if _other is not None else _other_minutes(sched, date[:4])
     subjects = set(subjects)
-    taught = _taught(model)
+    taught = _taught(store.at(pub, date)["model"])
     groups = dict(freed=[], free=[], backups=[], period=[], need_backup=[])
     for name in pool:
         if name in exclude:
@@ -265,13 +266,16 @@ def assign(pub, cal, sched, xset, seats_by_key, refill=None, fixed=(), elsewhere
     every = duties + list(fixed)
     if common:
         for sit, students, mine in by_sit:
-            _lesson_teachers(model, views[sit["key"]], sit, mine, ids_of, students, every, xset, elsewhere)
+            _lesson_teachers(store.at(pub, sit["date"])["model"], views[sit["key"]], sit, mine, ids_of, students, every, xset, elsewhere)
     duties.sort(key=lambda d: (d["date"], d["start"], d["room"]))
-    other, taught = {}, _taught(model)
+    other, taught_on = {}, {}
     for d in duties:
         year = d["date"][:4]
         if year not in other:
             other[year] = _other_minutes(sched, year)
+        if d["date"] not in taught_on:
+            taught_on[d["date"]] = _taught(store.at(pub, d["date"])["model"])
+        taught = taught_on[d["date"]]
         if not d["locked"] and prefer:
             for n in (prefer.get("%s|%s" % (d["key"], d["room"])) or []):
                 if len(d["names"]) >= d["need"] or n in d["names"] or n not in people:

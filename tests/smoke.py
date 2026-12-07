@@ -1006,7 +1006,7 @@ def test_a_name_used_twice_is_critical_on_step_9():
 
 def test_an_unexpected_publish_error_is_said():
     _clash_draft(); _settle_clash(); real = A.draft.publish
-    def boom(): raise RuntimeError("disk full")
+    def boom(*a, **k): raise RuntimeError("disk full")
     A.draft.publish = boom
     try: r = c.post("/api/draft/publish")
     finally: A.draft.publish = real
@@ -1014,7 +1014,7 @@ def test_an_unexpected_publish_error_is_said():
 
 def test_an_unexpected_key_error_on_publish_is_not_no_setup():
     _clash_draft(); _settle_clash(); real = A.draft.publish
-    def boom(): raise KeyError("x")
+    def boom(*a, **k): raise KeyError("x")
     A.draft.publish = boom
     try: r = c.post("/api/draft/publish")
     finally: A.draft.publish = real

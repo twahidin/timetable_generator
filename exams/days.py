@@ -6,6 +6,7 @@ Times are whole minutes after midnight. A schedule is a dict with levels, classe
 import datetime
 import re
 
+import store
 from relief.calendar import school_day
 from ttgen.spec import plain_rules as _plain_rules, staff_items as _staff_items
 
@@ -73,6 +74,13 @@ def nice(iso) -> str:
     except ValueError:
         return str(iso or "")
     return "%s %d %s" % (_WEEK[d.weekday()], d.day, _MONTHS[d.month - 1])
+
+
+def last_stamp(stamp) -> str:
+    """the publish stamp to name in a sentence: of a joined stamp (exams.make.published_at's " | ", the main timetable's and those
+    for some dates over a schedule's days) its last part that is not empty, the timetable that changed (ruling 31); a plain stamp
+    as it is (so with no timetable for some dates nothing changes); "" for none. nice(last_stamp(x)) writes it as nice writes a stamp"""
+    return next((p.strip() for p in reversed(str(stamp or "").split(" | ")) if p.strip()), "")
 
 
 def _date(s):
@@ -200,6 +208,7 @@ def stop_spans(sched, date, model, bnds):
 
 def merged_view(pub, cal, scheds, date):
     """the lessons of a date with the windows of every schedule in scheds together"""
+    pub = store.at(pub, date)
     model = pub["model"]
     bnds = bounds(model)
     day = school_day(cal, model["days"], _date(date))
@@ -211,6 +220,7 @@ def merged_view(pub, cal, scheds, date):
 
 
 def day_view(pub, cal, sched, date):
+    pub = store.at(pub, date)
     model = pub["model"]
     bnds = bounds(model)
     NP = len(bnds)

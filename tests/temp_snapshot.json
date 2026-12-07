@@ -1,0 +1,1461 @@
+{
+ "api": {
+  "day": {
+   "json": {
+    "date": "2026-10-05",
+    "day": "Odd Mon",
+    "exams": {
+     "banner": "Sec 3 End-of-Year Exam",
+     "classes": {
+      "3A": [
+       {
+        "end": "08:50",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 English Paper 1",
+        "n": 3.0,
+        "p": 0.5,
+        "room": "3-01",
+        "seat_note": "",
+        "start": "07:50"
+       },
+       {
+        "end": "11:00",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 3.0,
+        "p": 7.0,
+        "room": "3-01",
+        "seat_note": "",
+        "start": "10:00"
+       }
+      ],
+      "3B": [
+       {
+        "end": "11:00",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 3.0,
+        "p": 7.0,
+        "room": "3-02",
+        "seat_note": "",
+        "start": "10:00"
+       }
+      ]
+     },
+     "rooms": {
+      "3-01": [
+       {
+        "end": "09:00",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 English Paper 1",
+        "n": 4.0,
+        "p": 0.0,
+        "start": "07:35"
+       },
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "start": "09:45"
+       }
+      ],
+      "3-02": [
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "start": "09:45"
+       }
+      ]
+     },
+     "shortened": [],
+     "stopped": [
+      0,
+      1,
+      3,
+      4
+     ],
+     "teachers": {
+      "Mr Ben Ong": [
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "role": "Invigilate",
+        "room": "3-01",
+        "start": "09:45"
+       }
+      ],
+      "Mr Daniel Koh": [
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "role": "Invigilate",
+        "room": "3-01",
+        "start": "09:45"
+       }
+      ],
+      "Mr Hafiz Rahman": [
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "role": "Invigilate",
+        "room": "3-02",
+        "start": "09:45"
+       }
+      ],
+      "Mr Ivan Lee": [
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "role": "Invigilate",
+        "room": "3-02",
+        "start": "09:45"
+       }
+      ],
+      "Ms Aisha Rahman": [
+       {
+        "end": "09:00",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 English Paper 1",
+        "n": 4.0,
+        "p": 0.0,
+        "role": "Invigilate",
+        "room": "3-01",
+        "start": "07:35"
+       }
+      ],
+      "Ms Chloe Tan": [
+       {
+        "end": "09:00",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 English Paper 1",
+        "n": 4.0,
+        "p": 0.0,
+        "role": "Invigilate",
+        "room": "3-01",
+        "start": "07:35"
+       }
+      ]
+     }
+    },
+    "published_at": "30 Sep 2026, 10:00"
+   },
+   "status": 200
+  },
+  "today": {
+   "json": {
+    "calendar": true,
+    "date": "2026-10-01",
+    "day": "Even Thu"
+   },
+   "status": 200
+  }
+ },
+ "exams": {
+  "day_view": {
+   "2026-10-05": {
+    "blocked": {
+     "Mr Ivan Lee": [
+      [
+       460,
+       580
+      ]
+     ]
+    },
+    "date": "2026-10-05",
+    "day": "Odd Mon",
+    "lessons": [
+     {
+      "classes": [
+       "3A"
+      ],
+      "end": 500,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "3-01",
+      "row": 0,
+      "running": [],
+      "start": 460,
+      "stopped": [
+       [
+        460,
+        500
+       ]
+      ],
+      "subject": "English",
+      "teachers": [
+       "Ms Aisha Rahman"
+      ]
+     },
+     {
+      "classes": [
+       "3B"
+      ],
+      "end": 500,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "3-02",
+      "row": 1,
+      "running": [],
+      "start": 460,
+      "stopped": [
+       [
+        460,
+        500
+       ]
+      ],
+      "subject": "Mathematics",
+      "teachers": [
+       "Ms Chloe Tan"
+      ]
+     },
+     {
+      "classes": [
+       "4A"
+      ],
+      "end": 520,
+      "level": "Sec 4",
+      "rain": "",
+      "room": "4-01",
+      "row": 2,
+      "running": [
+       [
+        480,
+        520
+       ]
+      ],
+      "start": 480,
+      "stopped": [],
+      "subject": "Mathematics",
+      "teachers": [
+       "Mr Daniel Koh"
+      ]
+     },
+     {
+      "classes": [
+       "3A",
+       "3B"
+      ],
+      "end": 640,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "Lab 3-08",
+      "row": 3,
+      "running": [],
+      "start": 580,
+      "stopped": [
+       [
+        580,
+        640
+       ]
+      ],
+      "subject": "Pure Chemistry",
+      "teachers": [
+       "Mr Ben Ong"
+      ]
+     },
+     {
+      "classes": [
+       "3A",
+       "3B"
+      ],
+      "end": 640,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "3-01",
+      "row": 4,
+      "running": [],
+      "start": 580,
+      "stopped": [
+       [
+        580,
+        640
+       ]
+      ],
+      "subject": "Combined Science",
+      "teachers": [
+       "Ms Grace Yeo"
+      ]
+     },
+     {
+      "classes": [
+       "4A"
+      ],
+      "end": 580,
+      "level": "Sec 4",
+      "rain": "Hall",
+      "room": "Field",
+      "row": 5,
+      "running": [
+       [
+        540,
+        580
+       ]
+      ],
+      "start": 540,
+      "stopped": [],
+      "subject": "PE",
+      "teachers": [
+       "Mr Hafiz Rahman"
+      ]
+     },
+     {
+      "classes": [
+       "4A"
+      ],
+      "end": 680,
+      "level": "Sec 4",
+      "rain": "",
+      "room": "4-01",
+      "row": 6,
+      "running": [
+       [
+        640,
+        680
+       ]
+      ],
+      "start": 640,
+      "stopped": [],
+      "subject": "English",
+      "teachers": [
+       "Ms Grace Yeo"
+      ]
+     },
+     {
+      "classes": [
+       "4A"
+      ],
+      "end": 540,
+      "level": "Sec 4",
+      "rain": "",
+      "room": "LT1",
+      "row": 7,
+      "running": [
+       [
+        520,
+        540
+       ]
+      ],
+      "start": 520,
+      "stopped": [],
+      "subject": "Literature",
+      "teachers": [
+       "Ms Grace Yeo"
+      ]
+     },
+     {
+      "classes": [
+       "3A",
+       "4A"
+      ],
+      "end": 720,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "Hall",
+      "row": 8,
+      "running": [
+       [
+        700,
+        720
+       ]
+      ],
+      "start": 700,
+      "stopped": [],
+      "subject": "Assembly",
+      "teachers": [
+       "Mr Hafiz Rahman"
+      ]
+     }
+    ],
+    "periods": {},
+    "window": {
+     "3A": [
+      [
+       460,
+       980
+      ]
+     ],
+     "3B": [
+      [
+       460,
+       980
+      ]
+     ]
+    }
+   },
+   "2026-10-06": {
+    "blocked": {},
+    "date": "2026-10-06",
+    "day": "Odd Tue",
+    "lessons": [
+     {
+      "classes": [
+       "3A"
+      ],
+      "end": 500,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "3-01",
+      "row": 9,
+      "running": [],
+      "start": 460,
+      "stopped": [
+       [
+        460,
+        500
+       ]
+      ],
+      "subject": "English",
+      "teachers": [
+       "Mr Ivan Lee"
+      ]
+     }
+    ],
+    "periods": {},
+    "window": {
+     "3A": [
+      [
+       460,
+       980
+      ]
+     ],
+     "3B": [
+      [
+       460,
+       980
+      ]
+     ]
+    }
+   }
+  },
+  "lesson_lists": {
+   "backup": [],
+   "none": [
+    {
+     "classes": [
+      "3A"
+     ],
+     "date": "2026-10-05",
+     "end": "08:20",
+     "note": "",
+     "room": "3-01",
+     "start": "07:40",
+     "subject": "English",
+     "teachers": [
+      "Ms Aisha Rahman"
+     ]
+    },
+    {
+     "classes": [
+      "3B"
+     ],
+     "date": "2026-10-05",
+     "end": "08:20",
+     "note": "",
+     "room": "3-02",
+     "start": "07:40",
+     "subject": "Mathematics",
+     "teachers": [
+      "Ms Chloe Tan"
+     ]
+    },
+    {
+     "classes": [
+      "3A",
+      "3B"
+     ],
+     "date": "2026-10-05",
+     "end": "10:40",
+     "note": "",
+     "room": "Lab 3-08",
+     "start": "09:40",
+     "subject": "Pure Chemistry",
+     "teachers": [
+      "Mr Ben Ong"
+     ]
+    },
+    {
+     "classes": [
+      "3A",
+      "3B"
+     ],
+     "date": "2026-10-05",
+     "end": "10:40",
+     "note": "",
+     "room": "3-01",
+     "start": "09:40",
+     "subject": "Combined Science",
+     "teachers": [
+      "Ms Grace Yeo"
+     ]
+    },
+    {
+     "classes": [
+      "3A"
+     ],
+     "date": "2026-10-06",
+     "end": "08:20",
+     "note": "",
+     "room": "3-01",
+     "start": "07:40",
+     "subject": "English",
+     "teachers": [
+      "Mr Ivan Lee"
+     ]
+    }
+   ],
+   "runs": [
+    {
+     "classes": [
+      "4A"
+     ],
+     "date": "2026-10-05",
+     "end": "08:40",
+     "note": "",
+     "room": "4-01",
+     "start": "08:00",
+     "subject": "Mathematics",
+     "teachers": [
+      "Mr Daniel Koh"
+     ]
+    },
+    {
+     "classes": [
+      "4A"
+     ],
+     "date": "2026-10-05",
+     "end": "09:40",
+     "note": "",
+     "room": "Field",
+     "start": "09:00",
+     "subject": "PE",
+     "teachers": [
+      "Mr Hafiz Rahman"
+     ]
+    },
+    {
+     "classes": [
+      "4A"
+     ],
+     "date": "2026-10-05",
+     "end": "11:20",
+     "note": "",
+     "room": "4-01",
+     "start": "10:40",
+     "subject": "English",
+     "teachers": [
+      "Ms Grace Yeo"
+     ]
+    },
+    {
+     "classes": [
+      "4A"
+     ],
+     "date": "2026-10-05",
+     "end": "09:00",
+     "note": "",
+     "room": "LT1",
+     "start": "08:40",
+     "subject": "Literature",
+     "teachers": [
+      "Ms Grace Yeo"
+     ]
+    },
+    {
+     "classes": [
+      "3A",
+      "4A"
+     ],
+     "date": "2026-10-05",
+     "end": "12:00",
+     "note": "",
+     "room": "Hall",
+     "start": "11:40",
+     "subject": "Assembly",
+     "teachers": [
+      "Mr Hafiz Rahman"
+     ]
+    }
+   ]
+  },
+  "merged_view": {
+   "2026-10-05": {
+    "date": "2026-10-05",
+    "day": "Odd Mon",
+    "lessons": [
+     {
+      "classes": [
+       "3A"
+      ],
+      "end": 500,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "3-01",
+      "row": 0,
+      "running": [],
+      "start": 460,
+      "stopped": [
+       [
+        460,
+        500
+       ]
+      ],
+      "subject": "English",
+      "teachers": [
+       "Ms Aisha Rahman"
+      ]
+     },
+     {
+      "classes": [
+       "3B"
+      ],
+      "end": 500,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "3-02",
+      "row": 1,
+      "running": [],
+      "start": 460,
+      "stopped": [
+       [
+        460,
+        500
+       ]
+      ],
+      "subject": "Mathematics",
+      "teachers": [
+       "Ms Chloe Tan"
+      ]
+     },
+     {
+      "classes": [
+       "4A"
+      ],
+      "end": 520,
+      "level": "Sec 4",
+      "rain": "",
+      "room": "4-01",
+      "row": 2,
+      "running": [
+       [
+        480,
+        520
+       ]
+      ],
+      "start": 480,
+      "stopped": [],
+      "subject": "Mathematics",
+      "teachers": [
+       "Mr Daniel Koh"
+      ]
+     },
+     {
+      "classes": [
+       "3A",
+       "3B"
+      ],
+      "end": 640,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "Lab 3-08",
+      "row": 3,
+      "running": [],
+      "start": 580,
+      "stopped": [
+       [
+        580,
+        640
+       ]
+      ],
+      "subject": "Pure Chemistry",
+      "teachers": [
+       "Mr Ben Ong"
+      ]
+     },
+     {
+      "classes": [
+       "3A",
+       "3B"
+      ],
+      "end": 640,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "3-01",
+      "row": 4,
+      "running": [],
+      "start": 580,
+      "stopped": [
+       [
+        580,
+        640
+       ]
+      ],
+      "subject": "Combined Science",
+      "teachers": [
+       "Ms Grace Yeo"
+      ]
+     },
+     {
+      "classes": [
+       "4A"
+      ],
+      "end": 580,
+      "level": "Sec 4",
+      "rain": "Hall",
+      "room": "Field",
+      "row": 5,
+      "running": [
+       [
+        540,
+        580
+       ]
+      ],
+      "start": 540,
+      "stopped": [],
+      "subject": "PE",
+      "teachers": [
+       "Mr Hafiz Rahman"
+      ]
+     },
+     {
+      "classes": [
+       "4A"
+      ],
+      "end": 680,
+      "level": "Sec 4",
+      "rain": "",
+      "room": "4-01",
+      "row": 6,
+      "running": [
+       [
+        640,
+        680
+       ]
+      ],
+      "start": 640,
+      "stopped": [],
+      "subject": "English",
+      "teachers": [
+       "Ms Grace Yeo"
+      ]
+     },
+     {
+      "classes": [
+       "4A"
+      ],
+      "end": 540,
+      "level": "Sec 4",
+      "rain": "",
+      "room": "LT1",
+      "row": 7,
+      "running": [
+       [
+        520,
+        540
+       ]
+      ],
+      "start": 520,
+      "stopped": [],
+      "subject": "Literature",
+      "teachers": [
+       "Ms Grace Yeo"
+      ]
+     },
+     {
+      "classes": [
+       "3A",
+       "4A"
+      ],
+      "end": 720,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "Hall",
+      "row": 8,
+      "running": [
+       [
+        700,
+        720
+       ]
+      ],
+      "start": 700,
+      "stopped": [],
+      "subject": "Assembly",
+      "teachers": [
+       "Mr Hafiz Rahman"
+      ]
+     }
+    ]
+   },
+   "2026-10-06": {
+    "date": "2026-10-06",
+    "day": "Odd Tue",
+    "lessons": [
+     {
+      "classes": [
+       "3A"
+      ],
+      "end": 500,
+      "level": "Sec 3",
+      "rain": "",
+      "room": "3-01",
+      "row": 9,
+      "running": [],
+      "start": 460,
+      "stopped": [
+       [
+        460,
+        500
+       ]
+      ],
+      "subject": "English",
+      "teachers": [
+       "Mr Ivan Lee"
+      ]
+     }
+    ]
+   }
+  },
+  "published_day": {
+   "2026-10-05": {
+    "date": "2026-10-05",
+    "day": "Odd Mon",
+    "exams": {
+     "banner": "Sec 3 End-of-Year Exam",
+     "classes": {
+      "3A": [
+       {
+        "end": "08:50",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 English Paper 1",
+        "n": 3.0,
+        "p": 0.5,
+        "room": "3-01",
+        "seat_note": "",
+        "start": "07:50"
+       },
+       {
+        "end": "11:00",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 3.0,
+        "p": 7.0,
+        "room": "3-01",
+        "seat_note": "",
+        "start": "10:00"
+       }
+      ],
+      "3B": [
+       {
+        "end": "11:00",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 3.0,
+        "p": 7.0,
+        "room": "3-02",
+        "seat_note": "",
+        "start": "10:00"
+       }
+      ]
+     },
+     "rooms": {
+      "3-01": [
+       {
+        "end": "09:00",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 English Paper 1",
+        "n": 4.0,
+        "p": 0.0,
+        "start": "07:35"
+       },
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "start": "09:45"
+       }
+      ],
+      "3-02": [
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "start": "09:45"
+       }
+      ]
+     },
+     "shortened": [],
+     "stopped": [
+      0,
+      1,
+      3,
+      4
+     ],
+     "teachers": {
+      "Mr Ben Ong": [
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "role": "Invigilate",
+        "room": "3-01",
+        "start": "09:45"
+       }
+      ],
+      "Mr Daniel Koh": [
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "role": "Invigilate",
+        "room": "3-01",
+        "start": "09:45"
+       }
+      ],
+      "Mr Hafiz Rahman": [
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "role": "Invigilate",
+        "room": "3-02",
+        "start": "09:45"
+       }
+      ],
+      "Mr Ivan Lee": [
+       {
+        "end": "11:10",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 Pure Chemistry Paper 1",
+        "n": 4.25,
+        "p": 6.25,
+        "role": "Invigilate",
+        "room": "3-02",
+        "start": "09:45"
+       }
+      ],
+      "Ms Aisha Rahman": [
+       {
+        "end": "09:00",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 English Paper 1",
+        "n": 4.0,
+        "p": 0.0,
+        "role": "Invigilate",
+        "room": "3-01",
+        "start": "07:35"
+       }
+      ],
+      "Ms Chloe Tan": [
+       {
+        "end": "09:00",
+        "exam": "Sec 3 End-of-Year Exam",
+        "label": "Sec 3 English Paper 1",
+        "n": 4.0,
+        "p": 0.0,
+        "role": "Invigilate",
+        "room": "3-01",
+        "start": "07:35"
+       }
+      ]
+     }
+    }
+   },
+   "2026-10-06": {
+    "date": "2026-10-06",
+    "day": "Odd Tue",
+    "exams": {
+     "banner": "Sec 3 End-of-Year Exam",
+     "classes": {},
+     "rooms": {},
+     "shortened": [],
+     "stopped": [
+      9
+     ],
+     "teachers": {}
+    }
+   },
+   "2026-10-07": {
+    "date": "2026-10-07",
+    "day": "Odd Wed",
+    "exams": {
+     "banner": "",
+     "classes": {},
+     "rooms": {},
+     "shortened": [],
+     "stopped": [],
+     "teachers": {}
+    }
+   },
+   "2026-10-08": {
+    "date": "2026-10-08",
+    "day": "Odd Thu",
+    "exams": {
+     "banner": "",
+     "classes": {},
+     "rooms": {},
+     "shortened": [],
+     "stopped": [],
+     "teachers": {}
+    }
+   },
+   "2026-10-09": {
+    "date": "2026-10-09",
+    "day": "Odd Fri",
+    "exams": {
+     "banner": "",
+     "classes": {},
+     "rooms": {},
+     "shortened": [],
+     "stopped": [],
+     "teachers": {}
+    }
+   },
+   "2026-10-13": {
+    "date": "2026-10-13",
+    "day": "Even Tue",
+    "exams": {
+     "banner": "",
+     "classes": {},
+     "rooms": {},
+     "shortened": [],
+     "stopped": [],
+     "teachers": {}
+    }
+   },
+   "2026-10-14": {
+    "date": "2026-10-14",
+    "day": "Even Wed",
+    "exams": {
+     "banner": "",
+     "classes": {},
+     "rooms": {},
+     "shortened": [],
+     "stopped": [],
+     "teachers": {}
+    }
+   },
+   "2026-10-15": {
+    "date": "2026-10-15",
+    "day": "Even Thu",
+    "exams": {
+     "banner": "",
+     "classes": {},
+     "rooms": {},
+     "shortened": [],
+     "stopped": [],
+     "teachers": {}
+    }
+   },
+   "2026-10-16": {
+    "date": "2026-10-16",
+    "day": "Even Fri",
+    "exams": {
+     "banner": "",
+     "classes": {},
+     "rooms": {},
+     "shortened": [],
+     "stopped": [],
+     "teachers": {}
+    }
+   }
+  }
+ },
+ "links": {
+  "busy": {
+   "Mr Ben Ong": "Invigilating: Sec 3 End-of-Year Exam",
+   "Mr Daniel Koh": "Invigilating: Sec 3 End-of-Year Exam",
+   "Mr Hafiz Rahman": "Invigilating: Sec 3 End-of-Year Exam",
+   "Mr Ivan Lee": "Invigilating: Sec 3 End-of-Year Exam",
+   "Ms Aisha Rahman": "Invigilating: Sec 3 End-of-Year Exam",
+   "Ms Chloe Tan": "Invigilating: Sec 3 End-of-Year Exam",
+   "Ms Grace Yeo": ""
+  },
+  "stopped": {
+   "Mr Ben Ong": [
+    {
+     "key": "2026-10-05/Odd Mon/6/3/3A+3B/Pure Chemistry/3PC1",
+     "why": "3A, 3B are on Sec 3 End-of-Year Exam"
+    }
+   ],
+   "Mr Daniel Koh": [
+    {
+     "key": "2026-10-05/Odd Mon/1/2/4A/Mathematics/Entire Class",
+     "why": ""
+    }
+   ],
+   "Mr Hafiz Rahman": [
+    {
+     "key": "2026-10-05/Odd Mon/4/2/4A/PE/Entire Class",
+     "why": ""
+    },
+    {
+     "key": "2026-10-05/Odd Mon/12/1/3A+4A/Assembly/Entire Class",
+     "why": ""
+    }
+   ],
+   "Mr Ivan Lee": [],
+   "Ms Aisha Rahman": [
+    {
+     "key": "2026-10-05/Odd Mon/0/2/3A/English/Entire Class",
+     "why": "3A is on Sec 3 End-of-Year Exam"
+    }
+   ],
+   "Ms Chloe Tan": [
+    {
+     "key": "2026-10-05/Odd Mon/0/2/3B/Mathematics/Entire Class",
+     "why": "3B is on Sec 3 End-of-Year Exam"
+    }
+   ],
+   "Ms Grace Yeo": [
+    {
+     "key": "2026-10-05/Odd Mon/3/1/4A/Literature/Entire Class",
+     "why": ""
+    },
+    {
+     "key": "2026-10-05/Odd Mon/6/3/3A+3B/Combined Science/3CS1",
+     "why": "3A, 3B are on Sec 3 End-of-Year Exam"
+    },
+    {
+     "key": "2026-10-05/Odd Mon/9/2/4A/English/Entire Class",
+     "why": ""
+    }
+   ]
+  }
+ },
+ "on_date": {
+  "Mr Ben Ong": {
+   "2026-10-05": [
+    {
+     "classes": [
+      "3A",
+      "3B"
+     ],
+     "date": "2026-10-05",
+     "day": "Odd Mon",
+     "end": "10:40",
+     "group": "3PC1",
+     "key": "2026-10-05/Odd Mon/6/3/3A+3B/Pure Chemistry/3PC1",
+     "level": "Sec 3",
+     "n": 3,
+     "others": [],
+     "p": 6,
+     "room": "Lab 3-08",
+     "start": "09:40",
+     "subject": "Pure Chemistry"
+    }
+   ],
+   "2026-10-06": [],
+   "2026-10-07": [],
+   "2026-10-08": [],
+   "2026-10-09": [],
+   "2026-10-12": {
+    "error": "Mon 12 Oct is not a school day in the calendar."
+   },
+   "2026-10-13": [],
+   "2026-10-14": [],
+   "2026-10-15": [],
+   "2026-10-16": []
+  },
+  "Mr Daniel Koh": {
+   "2026-10-05": [
+    {
+     "classes": [
+      "4A"
+     ],
+     "date": "2026-10-05",
+     "day": "Odd Mon",
+     "end": "08:40",
+     "group": "Entire Class",
+     "key": "2026-10-05/Odd Mon/1/2/4A/Mathematics/Entire Class",
+     "level": "Sec 4",
+     "n": 2,
+     "others": [],
+     "p": 1,
+     "room": "4-01",
+     "start": "08:00",
+     "subject": "Mathematics"
+    }
+   ],
+   "2026-10-06": [],
+   "2026-10-07": [],
+   "2026-10-08": [],
+   "2026-10-09": [],
+   "2026-10-12": {
+    "error": "Mon 12 Oct is not a school day in the calendar."
+   },
+   "2026-10-13": [],
+   "2026-10-14": [],
+   "2026-10-15": [],
+   "2026-10-16": []
+  },
+  "Mr Hafiz Rahman": {
+   "2026-10-05": [
+    {
+     "classes": [
+      "4A"
+     ],
+     "date": "2026-10-05",
+     "day": "Odd Mon",
+     "end": "09:40",
+     "group": "Entire Class",
+     "key": "2026-10-05/Odd Mon/4/2/4A/PE/Entire Class",
+     "level": "Sec 4",
+     "n": 2,
+     "others": [],
+     "p": 4,
+     "room": "Field",
+     "start": "09:00",
+     "subject": "PE"
+    },
+    {
+     "classes": [
+      "3A",
+      "4A"
+     ],
+     "date": "2026-10-05",
+     "day": "Odd Mon",
+     "end": "12:00",
+     "group": "Entire Class",
+     "key": "2026-10-05/Odd Mon/12/1/3A+4A/Assembly/Entire Class",
+     "level": "Sec 3",
+     "n": 1,
+     "others": [],
+     "p": 12,
+     "room": "Hall",
+     "start": "11:40",
+     "subject": "Assembly"
+    }
+   ],
+   "2026-10-06": [],
+   "2026-10-07": [],
+   "2026-10-08": [],
+   "2026-10-09": [],
+   "2026-10-12": {
+    "error": "Mon 12 Oct is not a school day in the calendar."
+   },
+   "2026-10-13": [],
+   "2026-10-14": [],
+   "2026-10-15": [],
+   "2026-10-16": []
+  },
+  "Mr Ivan Lee": {
+   "2026-10-05": [],
+   "2026-10-06": [
+    {
+     "classes": [
+      "3A"
+     ],
+     "date": "2026-10-06",
+     "day": "Odd Tue",
+     "end": "08:20",
+     "group": "Entire Class",
+     "key": "2026-10-06/Odd Tue/0/2/3A/English/Entire Class",
+     "level": "Sec 3",
+     "n": 2,
+     "others": [],
+     "p": 0,
+     "room": "3-01",
+     "start": "07:40",
+     "subject": "English"
+    }
+   ],
+   "2026-10-07": [],
+   "2026-10-08": [],
+   "2026-10-09": [],
+   "2026-10-12": {
+    "error": "Mon 12 Oct is not a school day in the calendar."
+   },
+   "2026-10-13": [],
+   "2026-10-14": [],
+   "2026-10-15": [],
+   "2026-10-16": []
+  },
+  "Ms Aisha Rahman": {
+   "2026-10-05": [
+    {
+     "classes": [
+      "3A"
+     ],
+     "date": "2026-10-05",
+     "day": "Odd Mon",
+     "end": "08:20",
+     "group": "Entire Class",
+     "key": "2026-10-05/Odd Mon/0/2/3A/English/Entire Class",
+     "level": "Sec 3",
+     "n": 2,
+     "others": [],
+     "p": 0,
+     "room": "3-01",
+     "start": "07:40",
+     "subject": "English"
+    }
+   ],
+   "2026-10-06": [],
+   "2026-10-07": [],
+   "2026-10-08": [],
+   "2026-10-09": [],
+   "2026-10-12": {
+    "error": "Mon 12 Oct is not a school day in the calendar."
+   },
+   "2026-10-13": [],
+   "2026-10-14": [],
+   "2026-10-15": [],
+   "2026-10-16": []
+  },
+  "Ms Chloe Tan": {
+   "2026-10-05": [
+    {
+     "classes": [
+      "3B"
+     ],
+     "date": "2026-10-05",
+     "day": "Odd Mon",
+     "end": "08:20",
+     "group": "Entire Class",
+     "key": "2026-10-05/Odd Mon/0/2/3B/Mathematics/Entire Class",
+     "level": "Sec 3",
+     "n": 2,
+     "others": [],
+     "p": 0,
+     "room": "3-02",
+     "start": "07:40",
+     "subject": "Mathematics"
+    }
+   ],
+   "2026-10-06": [],
+   "2026-10-07": [],
+   "2026-10-08": [],
+   "2026-10-09": [],
+   "2026-10-12": {
+    "error": "Mon 12 Oct is not a school day in the calendar."
+   },
+   "2026-10-13": [],
+   "2026-10-14": [],
+   "2026-10-15": [],
+   "2026-10-16": []
+  },
+  "Ms Grace Yeo": {
+   "2026-10-05": [
+    {
+     "classes": [
+      "4A"
+     ],
+     "date": "2026-10-05",
+     "day": "Odd Mon",
+     "end": "09:00",
+     "group": "Entire Class",
+     "key": "2026-10-05/Odd Mon/3/1/4A/Literature/Entire Class",
+     "level": "Sec 4",
+     "n": 1,
+     "others": [],
+     "p": 3,
+     "room": "LT1",
+     "start": "08:40",
+     "subject": "Literature"
+    },
+    {
+     "classes": [
+      "3A",
+      "3B"
+     ],
+     "date": "2026-10-05",
+     "day": "Odd Mon",
+     "end": "10:40",
+     "group": "3CS1",
+     "key": "2026-10-05/Odd Mon/6/3/3A+3B/Combined Science/3CS1",
+     "level": "Sec 3",
+     "n": 3,
+     "others": [],
+     "p": 6,
+     "room": "3-01",
+     "start": "09:40",
+     "subject": "Combined Science"
+    },
+    {
+     "classes": [
+      "4A"
+     ],
+     "date": "2026-10-05",
+     "day": "Odd Mon",
+     "end": "11:20",
+     "group": "Entire Class",
+     "key": "2026-10-05/Odd Mon/9/2/4A/English/Entire Class",
+     "level": "Sec 4",
+     "n": 2,
+     "others": [],
+     "p": 9,
+     "room": "4-01",
+     "start": "10:40",
+     "subject": "English"
+    }
+   ],
+   "2026-10-06": [],
+   "2026-10-07": [],
+   "2026-10-08": [],
+   "2026-10-09": [],
+   "2026-10-12": {
+    "error": "Mon 12 Oct is not a school day in the calendar."
+   },
+   "2026-10-13": [],
+   "2026-10-14": [],
+   "2026-10-15": [],
+   "2026-10-16": []
+  }
+ },
+ "teaching_periods": {
+  "Mr Ben Ong": {
+   "2026-10-05": 3,
+   "2026-10-12": 0
+  },
+  "Mr Daniel Koh": {
+   "2026-10-05": 2,
+   "2026-10-12": 0
+  },
+  "Mr Hafiz Rahman": {
+   "2026-10-05": 3,
+   "2026-10-12": 0
+  },
+  "Mr Ivan Lee": {
+   "2026-10-05": 2,
+   "2026-10-12": 0
+  },
+  "Ms Aisha Rahman": {
+   "2026-10-05": 2,
+   "2026-10-12": 0
+  },
+  "Ms Chloe Tan": {
+   "2026-10-05": 2,
+   "2026-10-12": 0
+  },
+  "Ms Grace Yeo": {
+   "2026-10-05": 6,
+   "2026-10-12": 0
+  }
+ }
+}

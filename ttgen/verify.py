@@ -153,9 +153,9 @@ def clashes(m):
         if at: where = dict(at)
         out.append(warning("clash:" + text, "clash", text, group=at["cls"] if at else who.group(2) if who else "School", where=where, crit=crit_of(text)))
     seen = set()
-    for x in m["lessons"]:   # a lesson row nobody teaches
+    for x in m["lessons"]:   # a lesson row nobody teaches (a new lesson of a temporary timetable, made on step 8, may have no teacher)
         key = f"clash:noteacher:{x['id']}:{x['group']}"
-        if x["teachers"] or key in seen: continue
+        if x["teachers"] or x.get("new") or key in seen: continue
         seen.add(key); c = (x["classes"] or ["School"])[0]
         out.append(warning(key, "clash", f"No teacher: {_what(x)} on {m['days'][x['d']]} period {x['p']}.", group=c,
                            where=dict(cls=c, day=m["days"][x["d"]], period=x["p"], id=x["id"], row=x["group"]) if x["classes"] else None, crit="noteacher"))

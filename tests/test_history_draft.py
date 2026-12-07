@@ -102,7 +102,7 @@ def a_decision_is_recorded_and_threads_who_to_the_setup():
 
 @t
 def publishing_is_recorded():
-    real = draft.publish; draft.publish = lambda: dict(published=True)
+    real = draft.publish; draft.publish = lambda *a, **k: dict(published=True)
     try:
         n = len(entries("draft")); r = c.post("/api/draft/publish"); assert r.status_code == 200, r.get_json()
         assert len(entries("draft")) == n + 1
@@ -113,7 +113,7 @@ def publishing_is_recorded():
 @t
 def a_refused_publish_writes_nothing():
     real = draft.publish
-    def refuse(): raise draft.Critical(1)
+    def refuse(*a, **k): raise draft.Critical(1)
     draft.publish = refuse
     try:
         n = count(); r = c.post("/api/draft/publish"); assert r.status_code == 409, r.status_code; assert count() == n

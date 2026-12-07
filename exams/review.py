@@ -112,10 +112,10 @@ def _others_check(s, elsewhere, model) -> dict:
 
 
 def _timetable_check(pub, s) -> dict:
-    now = _make.published_at(pub)
+    now = _make.published_at(pub, s)
     if (s.get("made") or {}).get("published_at") == now:
         return dict(key="timetable", ok=True, lines=["Made from the timetable on the main site now."])
-    when = " on %s" % _days.nice(now) if now else ""
+    when = " on %s" % _days.nice(_days.last_stamp(now)) if now else ""   # a joined stamp: its last part, the timetable that changed (ruling 31)
     return dict(key="timetable", ok=False, lines=["The timetable changed since this was made: a new timetable was published%s. "
                                                    "Ask the exams committee to make it again." % when])
 

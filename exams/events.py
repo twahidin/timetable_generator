@@ -1,5 +1,6 @@
 """Events: who goes, the lessons an event stops, the rooms it frees and what it clashes with. Pure: reads no files except
 the accounts' staff list (as invigilate.candidates does)."""
+import store
 from accounts import people as _accounts
 from exams import approval as _approval
 from exams import days as _days
@@ -146,7 +147,7 @@ def lesson_lists(pub, cal, s) -> dict:
                 whos = list(notes)
                 for who in whos:
                     out["backup"].append(dict(item(sp, notes[who]), teacher=who,
-                                              key=_key_of(pub["model"], l["row"], e["date"], e["day"])))
+                                              key=_key_of(store.at(pub, e["date"])["model"], l["row"], e["date"], e["day"])))
                 if not whos:
                     out["runs"].append(item(sp, ""))
     return out
