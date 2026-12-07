@@ -90,6 +90,17 @@ def keep(kind, by, name=None, protect=None, always=False):
         if not always and i[0] and i in [v["identity"] for v in _all()]: return None   # a draft with no upload id (kept from before uploads had one) cannot be told from another, so it is always kept
         v = _make(kind, by, name); _trim(v["id"], protect); return v
 
+def keep_saved(name, by):
+    """the draft kept as a version of kind "saved" named name (never dropped by the trim): what starting a timetable for some dates keeps of
+    the draft before (ruling 32). None when there is no draft or a saved version of this very draft (same identity) exists; kept as an
+    automatic one (keep("open")) instead when MAX_SAVED are saved"""
+    with draft._lock:
+        if not draft.exists(): return None
+        vs, i = _all(), _identity_in(draft.DIR)
+        if i[0] and any(v["kind"] == "saved" and v["identity"] == i for v in vs): return None
+        if sum(1 for v in vs if v["kind"] == "saved") >= MAX_SAVED: return keep("open", by)
+        return _make("saved", by, name[:NAME_MAX])
+
 def save(name, by):
     """a version saved by hand"""
     name = " ".join(name.split()) if isinstance(name, str) else ""   # one line

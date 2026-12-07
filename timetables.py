@@ -53,6 +53,12 @@ def _before(iso, days=1):
     return (_d(iso) - datetime.timedelta(days=days)).isoformat()
 
 
+def _goes_on(last, first):
+    """whether dates that start on first go on from a timetable of one name that ends on last: first is on or before the
+    next weekday after last (a weekend between does not break it). plan_publish and _chains both ask it (ruling 29)"""
+    return first <= next_weekday(last)
+
+
 def clean_name(name):
     """a timetable's name as kept (no space round it); Refused with the sentence when it is empty or longer than NAME_MAX"""
     name = str(name or "").strip()
@@ -80,12 +86,15 @@ def plan_publish(versions, has_main, name, first, last, today):
         first = today
     live = [v for v in versions if not _ended(v, today)]
     same = [v for v in live if _key(v["name"]) == _key(name)]
-    end, remove = {}, []
+    end, remove, during = {}, [], ""
     for v in same:
         if v["first"] >= today:
             remove.append(v["id"])
-        else:
+        elif _goes_on(v["last"], first):   # the new dates start inside it or on its next weekday: it runs to the day before them
             end[v["id"]] = min(_before(first), v["last"])
+        else:                              # moved to later dates: from today the main timetable is in use until they start
+            end[v["id"]] = _before(today)
+            during = "From today the main timetable is in use. Days before today keep %s." % v["name"]
     gone = {v["id"] for v in same}
     for v in sorted((v for v in live if v["id"] not in gone), key=lambda v: (v["first"], v["last"])):
         if v["first"] <= last and first <= v["last"]:
@@ -93,16 +102,17 @@ def plan_publish(versions, has_main, name, first, last, today):
     replaces = ""
     if same:
         replaces = "This replaces %s (%s)." % (same[0]["name"], span_text(min(v["first"] for v in same), max(v["last"] for v in same)))
-    return dict(name=name, first=first, last=last, moved=moved, end=end, remove=remove, replaces=replaces)
+    return dict(name=name, first=first, last=last, moved=moved, end=end, remove=remove, replaces=replaces, replaces_today=during)
 
 
 def _chains(versions):
-    """the versions in runs of one name: each next one starts the day after the one before ends (a replace in the middle
-    of its dates); same-name versions that are not next to each other are runs of their own. Each run in date order"""
+    """the versions in runs of one name: each next one starts after the one before ends and no later than its next
+    weekday (a replace in the middle of its dates, or dates going on after a weekend: _goes_on); same-name versions that
+    are not next to each other are runs of their own. Each run in date order"""
     runs, last = [], {}
     for v in sorted(versions, key=lambda v: (v["first"], v["last"])):
         run = last.get(_key(v["name"]))
-        if run is not None and _before(v["first"]) == run[-1]["last"]:
+        if run is not None and run[-1]["last"] < v["first"] and _goes_on(run[-1]["last"], v["first"]):
             run.append(v)
         else:
             run = [v]

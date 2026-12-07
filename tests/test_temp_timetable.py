@@ -164,6 +164,41 @@ def plan_replaces_by_name():
     assert r["end"] == {} and r["remove"] == [] and r["replaces"] == ""
 
 @t
+def plan_replaces_a_running_one():   # ruling 29: a running one ends yesterday unless the new dates start inside it or on its next weekday
+    vs, today = [V("a", "Orientation week", "2027-01-04", "2027-01-08")], "2027-01-06"         # Mon 4 - Fri 8 Jan, today Wed 6 Jan
+    DURING, REP = "From today the main timetable is in use. Days before today keep Orientation week.", "This replaces Orientation week (Mon 4 – Fri 8 Jan 2027)."
+    r = TT.plan_publish(vs, True, "Orientation week", "2027-01-18", "2027-01-22", today)        # moved to a later week: it ends yesterday
+    assert r["end"] == {"a": "2027-01-05"} and r["remove"] == [] and r["replaces"] == REP and r["replaces_today"] == DURING, r
+    r = TT.plan_publish(vs, True, "Orientation week", "2027-01-12", "2027-01-15", today)        # Tue 12: a school day after its next weekday
+    assert r["end"] == {"a": "2027-01-05"} and r["replaces_today"] == DURING, r
+    r = TT.plan_publish(vs, True, "Orientation week", "2027-01-07", "2027-01-15", today)        # inside its dates: the day before the new first
+    assert r["end"] == {"a": "2027-01-06"} and r["replaces"] == REP and r["replaces_today"] == "", r
+    for first in ("2027-01-09", "2027-01-11"):                                                 # Mon 11 is Fri 8's next weekday (Sat 9 too): it runs to its own last
+        r = TT.plan_publish(vs, True, "Orientation week", first, "2027-01-15", today)
+        assert r["end"] == {"a": "2027-01-08"} and r["replaces"] == REP and r["replaces_today"] == "", r
+    r = TT.plan_publish(vs, True, "Orientation week", "2027-01-04", "2027-01-15", today)        # a first date moved to today: inside, as before
+    assert r["first"] == today and r["moved"] is True and r["end"] == {"a": "2027-01-05"} and r["replaces_today"] == "", r
+    ahead = vs + [V("b", "orientation week", "2027-01-11", "2027-01-15")]                       # its run goes on 11-15 Jan; moved past both
+    r = TT.plan_publish(ahead, True, "Orientation week", "2027-01-18", "2027-01-22", today)
+    assert r["end"] == {"a": "2027-01-05"} and r["remove"] == ["b"] and r["replaces_today"] == DURING, r
+    assert r["replaces"] == "This replaces Orientation week (Mon 4 – Fri 15 Jan 2027)."
+    r = TT.plan_publish(ahead, True, "Orientation week", "2027-01-13", "2027-01-22", today)     # inside the next one only: the running one is not continued
+    assert r["end"] == {"a": "2027-01-05"} and r["remove"] == ["b"] and r["replaces_today"] == DURING, r
+    r = TT.plan_publish(vs, True, "Orientation week", "2027-01-18", "2027-01-22", "2026-12-15")  # none running: removed, nothing to say
+    assert r["remove"] == ["a"] and r["end"] == {} and r["replaces_today"] == ""
+    assert TT.plan_publish([], True, "W", "2027-01-18", "2027-01-22", today)["replaces_today"] == ""
+
+@t
+def chains_go_on_over_a_weekend():   # ruling 29: a run of one name goes on with one that starts on its next weekday
+    fri_mon = [V("a", "W", "2027-01-04", "2027-01-08"), V("b", "w", "2027-01-11", "2027-01-15")]
+    assert TT.current(fri_mon, "2027-01-06") == [dict(name="W", first="2027-01-04", last="2027-01-15", ids=["a", "b"], ended=False)]
+    r = TT.plan_take_off(fri_mon, "W", "2027-01-06")
+    assert r["end"] == {"a": "2027-01-05"} and r["remove"] == ["b"] and r["text"].startswith("From today")
+    assert TT.plan_take_off(fri_mon, "W", "2027-01-11")["text"].startswith("From today")       # b starts today, its run began 4 Jan
+    tue = [V("a", "W", "2027-01-04", "2027-01-08"), V("b", "W", "2027-01-12", "2027-01-15")]    # Mon 11 between them: two rows
+    assert [r["ids"] for r in TT.current(tue, "2026-12-15")] == [["a"], ["b"]]
+
+@t
 def plan_overlap():
     vs = [V("s", "Sports week", "2026-10-12", "2026-10-16")]
     assert _refused(TT.plan_publish, vs, True, "W", "2026-10-14", "2026-10-20", T1) == "These dates overlap Sports week (Mon 12 – Fri 16 Oct 2026)."
@@ -411,6 +446,23 @@ def stamp_per_schedule():
     assert MK.published_at(two, s).count(" | ") == 2
     assert not _retimed_row(s, "30 Sep 2026, 10:00")
     assert _retimed_row(s, lambda sc: MK.published_at(T, sc))
+
+@t
+def a_joined_stamp_says_the_date_of_its_last_part():   # ruling 31 (final review minor 12): the timetable that changed
+    from exams import review as RV, approval as AP
+    assert D.stamp_date("30 Sep 2026, 10:00 | 1 Oct 2026, 09:00") == "2026-10-01"
+    assert D.stamp_date("30 Sep 2026, 10:00 | 1 Oct 2026, 09:00 | 2 Oct 2026, 11:30") == "2026-10-02"
+    assert D.stamp_date(" | 1 Oct 2026, 09:00") == "2026-10-01" and D.stamp_date("30 Sep 2026, 10:00 | ") == "2026-09-30"   # a part with no stamp
+    assert D.stamp_date("30 Sep 2026, 10:00") == "2026-09-30" and D.stamp_date("2026-10-02T09:30:00") == "2026-10-02"
+    assert D.stamp_date("") == "" and D.stamp_date(None) == "" and D.stamp_date("soon") == "soon"
+    s = F.approved_exam(main_pub()); T = book(("2026-10-05", "2026-10-09"))
+    assert RV._timetable_check(main_pub(), s)["ok"]
+    assert MK.published_at(T, s) == "30 Sep 2026, 10:00 | 1 Oct 2026, 09:00"
+    assert RV._timetable_check(T, s)["lines"] == ["The timetable changed since this was made: a new timetable was published on Thu 1 Oct. "
+                                                  "Ask the exams committee to make it again."], RV._timetable_check(T, s)
+    s["made"]["published_at"] = MK.published_at(T, s)                                  # made again over the week
+    got = [c["text"] for c in AP.changes(s, main_pub()["model"])]
+    assert "Made again for the timetable published on Thu 1 Oct." in got, got
 
 
 print(f"{COUNT} temp timetable checks passed")

@@ -201,6 +201,44 @@ def replace_keeps_days_gone():
     assert [x["take_off"] for x in store.timetable_list(TODAY.isoformat())[1:]] == ["Orientation week will be taken off. Its dates use the main timetable."]
 
 @t
+def a_running_week_moved_later_ends_yesterday():   # ruling 29: today Wed 6 Jan, the week of 4-8 Jan published again for later dates
+    DURING = "From today the main timetable is in use. Days before today keep Orientation week."
+    day = date(2027, 1, 6)
+    fresh(); a = publish_week(); b = publish_week(rows=ROWS, today=day, first="2027-01-18", last="2027-01-22")
+    T = store.published(); old, new = T.version(a), T.version(b)
+    assert (old["first"], old["last"]) == ("2027-01-04", "2027-01-05") and (new["first"], new["last"]) == ("2027-01-18", "2027-01-22")
+    for d in (4, 5): assert T.on(date(2027, 1, d)) is old["pub"]
+    for d in (6, 7, 8, 11, 15): assert T.on(date(2027, 1, d)) is T.main, d                    # from today the main timetable
+    for d in (18, 22): assert T.on(date(2027, 1, d)) is new["pub"]
+    rows = store.timetable_list(day.isoformat())   # two rows of the name: the live one, and the days gone under Ended
+    assert [(r["name"], r["first"], r["last"], r["ids"], r["ended"]) for r in rows[1:]] == [
+        ("Orientation week", "2027-01-18", "2027-01-22", [b], False), ("Orientation week", "2027-01-04", "2027-01-05", [a], True)], rows
+    assert [r["take_off"] for r in rows[1:]] == ["Orientation week will be taken off. Its dates use the main timetable.", ""]
+    with today_is(day):                                                                         # once more: the one ahead is replaced, none is running
+        ck = check(name="Orientation week", first="2027-01-18", last="2027-01-22")
+        assert ck["replaces"] == "This replaces Orientation week (Mon 18 – Fri 22 Jan 2027)." and ck["replaces_today"] == "", ck
+    plan = store.take_off("Orientation week", day.isoformat())                                   # Take it off: the live one only
+    assert plan["remove"] == [b] and plan["end"] == {} and plan["text"] == "Orientation week will be taken off. Its dates use the main timetable."
+    T = store.published(); assert T.version(b) is None and T.on("2027-01-05") is T.version(a)["pub"] and T.on("2027-01-18") is T.main
+    fresh(); a = publish_week()                                                                 # the check says it before the publish
+    with today_is(day):
+        ck = check(name="Orientation week", first="2027-01-18", last="2027-01-22")
+        assert ck["replaces"] == "This replaces Orientation week (Mon 4 – Fri 8 Jan 2027)." and ck["replaces_today"] == DURING, ck
+        ck = check(name="Orientation week", first="2027-01-11", last="2027-01-15")
+        assert ck["replaces"] == "This replaces Orientation week (Mon 4 – Fri 8 Jan 2027)." and ck["replaces_today"] == "", ck
+    b = publish_week(rows=ROWS, today=day, first="2027-01-11", last="2027-01-15")             # Mon 11, its next weekday: it runs to Fri 8, one row
+    T = store.published(); old, new = T.version(a), T.version(b)
+    assert (old["first"], old["last"]) == ("2027-01-04", "2027-01-08")
+    for d in (6, 8): assert T.on(date(2027, 1, d)) is old["pub"]
+    for d in (11, 15): assert T.on(date(2027, 1, d)) is new["pub"]
+    rows = store.timetable_list(day.isoformat())
+    assert [(r["name"], r["first"], r["last"], r["ids"], r["ended"], r["take_off"]) for r in rows[1:]] == [
+        ("Orientation week", "2027-01-04", "2027-01-15", [a, b], False, DURING)], rows
+    plan = store.take_off("Orientation week", day.isoformat())                                   # the whole run: yesterday for the one running, the next one goes
+    assert plan["end"] == {a: "2027-01-05"} and plan["remove"] == [b] and plan["text"] == DURING
+    T = store.published(); assert T.version(b) is None and T.on("2027-01-05") is T.version(a)["pub"] and T.on("2027-01-06") is T.main
+
+@t
 def refusals_from_the_store():
     pub = fresh(); other = copy.deepcopy(store.setup_record()["spec"]); other["school"]["start_time"] = "08:00"
     sp, tp = _files(ROWS, other)
@@ -345,7 +383,7 @@ def check(**q):
     r = c.get("/api/timetables/check", query_string=q); assert r.status_code == 200, r.get_data(as_text=True)[:300]
     return r.get_json()
 
-NO_CHECK = dict(error="", replaces="", moved="", gaps="", days="", periods="", stay="")
+NO_CHECK = dict(error="", replaces="", replaces_today="", moved="", gaps="", days="", periods="", stay="")
 
 class synced:
     """A._relief_sync as a recorder: the timetables it was given"""
@@ -993,13 +1031,13 @@ def deleting_on_a_temporary_draft_is_not_refused():
 
 @t
 def a_week_with_lessons_dropped_publishes():
-    start(); j = draft.fix(drop(1)); j = draft.fix(drop(3))
+    start(); v0 = store.setup_record()["v"]; j = draft.fix(drop(1)); j = draft.fix(drop(3))
     assert j["critical"] == 0 and len(missing(j)) >= 1
     got = draft.publish(temp=dict(WEEK), by="Test", today=TODAY.isoformat())
     assert got["published"] and got["published_as"]["name"] == "Orientation week"
     b = store.published(); v = b.version(got["published_as"]["id"])
     assert {x["id"] for x in b.main["model"]["lessons"]} - {x["id"] for x in v["pub"]["model"]["lessons"]} >= {1, 3}
-    assert store.setup_record()["v"] == store.setup_record()["v"]
+    assert store.setup_record()["v"] == v0                                               # step 5 is not changed by it
 
 @t
 def main_drafts_unchanged():
@@ -1024,6 +1062,27 @@ def purpose_route():
     assert any(e["what"] == "purpose" and e["text"] == "The draft is for a temporary timetable: Orientation week" for e in drafts())
     r = c.post("/api/draft/purpose", json=dict(kind="temporary", name="")); assert r.status_code == 400 and r.get_json()["error"] == TT.NO_NAME
     r = c.post("/api/draft/purpose", json=dict(kind="main")); assert r.status_code == 200 and r.get_json()["purpose"] == dict(kind="main")
+
+@t
+def starting_a_timetable_for_some_dates_saves_the_draft_before():   # ruling 32: saved by name, never trimmed
+    start("main"); before = lesson_keys(draft.model_now()[0])
+    j = draft.set_purpose("temporary", "Orientation week", by="Test")                    # the draft as it is
+    k = j["kept"]; assert k["kind"] == "saved" and k["name"] == "Step 8 before Orientation week" and k["by"] == "Test", k
+    saved = [v for v in versions.listing(counts=False) if v["kind"] == "saved"]; assert [v["id"] for v in saved] == [k["id"]], saved
+    upload(CLEAN_WEEK); w = lesson_keys(draft.model_now()[0]); assert w != before                          # another main draft, then from the main timetable
+    r = c.post("/api/draft/purpose", json=dict(kind="temporary", name="Camp week", from_main=True)); assert r.status_code == 200, r.get_json()
+    k2 = r.get_json()["kept"]; assert k2["kind"] == "saved" and k2["name"] == "Step 8 before Camp week", k2
+    for i in range(versions.AUTO_KEEP + 2): versions.keep("open", "Test", always=True)                     # the trim of ten never drops them
+    assert {k["id"], k2["id"]} <= {v["id"] for v in versions.listing(counts=False)}
+    versions.open_version(k2["id"], "Test"); assert lesson_keys(draft.model_now()[0]) == w and draft.info()["purpose"] == dict(kind="main")   # it is the main draft before
+    versions.open_version(k["id"], "Test"); assert lesson_keys(draft.model_now()[0]) == before
+    n = len(versions._all())
+    j = draft.set_purpose("temporary", "Orientation week", by="Test"); assert j["kept"] is None and len(versions._all()) == n   # a saved copy of this very draft is there: none more
+    real = versions.MAX_SAVED; versions.MAX_SAVED = sum(1 for v in versions._all() if v["kind"] == "saved")   # the saved ones are full: kept as an automatic one
+    try:
+        upload(CLEAN_WEEK); j = draft.set_purpose("temporary", "Sports day", by="Test")
+        assert j["kept"]["kind"] == "open" and j["purpose"] == dict(kind="temporary", name="Sports day"), j["kept"]
+    finally: versions.MAX_SAVED = real
 
 # --------------------------------------------------------------------------------------------------------- Task 10
 import fixes, helper, refit_plan  # noqa: E402
@@ -1254,13 +1313,37 @@ def a_main_publish_is_refused_while_new_lessons_are_there():
     assert check() == dict(NO_CHECK, error=NEW_MAIN)                                                       # step 9's main case says it, and nothing else
     assert check(name="Orientation week", first=WEEK["first"], last=WEEK["last"])["error"] == ""          # for some dates it may be published
     draft.fix(dict(kind="lift", id=nid)); assert draft.main_refusal() == NEW_MAIN and check()["error"] == NEW_MAIN   # waiting in Not placed: still there
-    draft.fix(drop(nid)); assert news(draft.model_now()[0]) == [] and draft.main_refusal() == "" and check() == NO_CHECK   # deleted
+    draft.fix(drop(nid)); assert news(draft.model_now()[0]) == [] and draft.main_refusal() == TEMP_MAIN and check() == dict(NO_CHECK, error=TEMP_MAIN)   # deleted: still for some dates (ruling 28)
+    draft.set_purpose("main", by="Test"); assert draft.main_refusal() == "" and check() == NO_CHECK          # used for the main timetable on step 8
     with synced():
         r = c.post("/api/draft/publish", json={})
     assert r.status_code == 200 and r.get_json()["published_as"]["id"] is None and publishes()[0] == "Published the timetable", r.get_json()
     start(); draft.fix(new())                                                                               # for some dates: published, new lesson and all
     got = draft.publish(temp=dict(WEEK), by="Test", today=today); assert got["published_as"]["name"] == "Orientation week"
     assert news(store.published().version(got["published_as"]["id"])["pub"]["model"])
+
+TEMP_MAIN = "This draft is for a timetable for some dates. On step 8, use it for the main timetable first."
+
+@t
+def a_temporary_draft_is_not_published_as_the_main_timetable():   # final review Important 1, ruling 28
+    start(); draft.fix(drop(1)); today = TODAY.isoformat()
+    assert fixes.TEMP_ON_MAIN_PUBLISH == TEMP_MAIN and draft.main_refusal() == TEMP_MAIN
+    main, week, n, vs, at = tree(store.PUB), tree(store.TEMP), len(drafts()), len(versions._all()), store.published()["meta"]["published_at"]
+    raises(TT.Refused, lambda: draft.publish(by="Test", today=today), TEMP_MAIN)                      # before anything is written
+    with synced() as got:
+        r = c.post("/api/draft/publish", json={})
+    assert r.status_code == 409 and r.get_json() == {"error": TEMP_MAIN}, (r.status_code, r.get_json())
+    assert tree(store.PUB) == main and tree(store.TEMP) == week and len(drafts()) == n and len(versions._all()) == vs and got == []
+    assert store.published()["meta"]["published_at"] == at and 1 in {x["id"] for x in store.published()["model"]["lessons"]}   # the main timetable keeps its lesson
+    assert check() == dict(NO_CHECK, error=TEMP_MAIN)                                                       # step 9's main case says it, and nothing else
+    assert check(name="Orientation week", first=WEEK["first"], last=WEEK["last"])["error"] == ""          # for some dates it may be published
+    nid = top() + 1; draft.fix(new()); assert draft.main_refusal() == NEW_MAIN and check()["error"] == NEW_MAIN   # a new lesson too: its sentence first
+    draft.fix(drop(nid)); assert draft.main_refusal() == TEMP_MAIN
+    draft.set_purpose("main", by="Test"); assert draft.main_refusal() == "" and check()["error"] == ""     # Use it for the main timetable: then it may be
+    with synced():
+        r = c.post("/api/draft/publish", json={})
+    assert r.status_code == 200 and r.get_json()["published_as"]["id"] is None and publishes()[0] == "Published the timetable", r.get_json()
+    assert 1 not in {x["id"] for x in store.published()["model"]["lessons"]}
 
 @t
 def the_main_row_names_its_version():

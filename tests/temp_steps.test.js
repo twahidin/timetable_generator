@@ -9,9 +9,9 @@ const Draft = require("../static/draft.js"), Board = require("../static/board.js
 const src = fs.readFileSync(path.join(__dirname, "../static/app.js"), "utf8");
 const one = name => { const m = src.match(new RegExp("^const " + name + " = .*$", "m")); assert.ok(m, name + " not found in static/app.js"); return m[0]; };
 const block = head => { const at = src.indexOf("\n" + head + "("); assert.ok(at >= 0, head + " not found in static/app.js"); return src.slice(at + 1, src.indexOf("\n}\n", at) + 2); };
-const NAMES = ["purposeBannerHTML", "tpStartHTML", "decideBtnsHTML", "nlLists", "newLessonHTML", "nlBoxHTML", "newLessonFix", "vsKeptBy", "vsDelHTML"];
-const body = [one("esc"), one("fxCan"), one("VS_NAMED")].concat(NAMES.map(n => block("function " + n))).join("\n");
-const P = new Function("Draft", body + "; return { esc, fxCan, VS_NAMED, " + NAMES.join(", ") + " };")(Draft);
+const NAMES = ["purposeBannerHTML", "tpStartHTML", "tpMainConfirm", "decideBtnsHTML", "nlLists", "newLessonHTML", "nlBoxHTML", "newLessonFix", "vsKeptBy", "vsDelHTML"];
+const body = [one("esc"), one("fxCan"), one("VS_NAMED"), one("vsKeptSay")].concat(NAMES.map(n => block("function " + n))).join("\n");
+const P = new Function("Draft", body + "; return { esc, fxCan, VS_NAMED, vsKeptSay, " + NAMES.join(", ") + " };")(Draft);
 let n = 0; const t = (name, f) => { try { f(); } catch (e) { console.error("FAILED: " + name); throw e; } n++; };
 const has = (html, s) => assert.ok(html.includes(s), `expected ${JSON.stringify(s)} in ${html}`);
 const esc0 = s => String(s).replace(/'/g, "&#39;");   // the page's esc on a sentence with no other special letter
@@ -42,6 +42,21 @@ t("Start a timetable for some dates: a button, then a small form; from the main 
   assert.match(P.tpStartHTML(open, false, true), /<input type="checkbox" id="tpMain" disabled>/);          // nothing published: the draft as it is
   assert.match(P.tpStartHTML(Object.assign({}, open, { main: false }), true, false), /<input type="checkbox" id="tpMain" checked disabled>/);   // no draft: only from the main one
   has(P.tpStartHTML({ open: true, name: "<x>", main: true }, true, true), `value="&lt;x&gt;"`);
+});
+
+t("Use it for the main timetable: the box never says new lessons stay; with new lessons it says they are deleted first (ruling 30)", () => {
+  const ask = "Use this draft for the main timetable? Its differences from step 5 become warnings to settle again.";
+  for (const f of [undefined, null, [], [{ kind: "move" }, { kind: "delete" }]]) assert.strictEqual(P.tpMainConfirm(f), ask);
+  const k = P.tpMainConfirm([{ kind: "new" }, { kind: "move" }, { kind: "new" }]);
+  assert.strictEqual(k, ask + " Only a timetable for some dates can have new lessons: delete them first, or this is refused.");
+  lacks(k, "stay");
+  has(block("async function tpAction"), "confirm(tpMainConfirm(");
+});
+t("starting a timetable for some dates: the draft before is saved as a version, and the toast says saved (ruling 32)", () => {
+  assert.strictEqual(P.vsKeptSay({ kind: "saved", name: "Step 8 before Orientation week" }), "The draft you had is saved as version “Step 8 before Orientation week”.");
+  assert.strictEqual(P.vsKeptSay({ kind: "open", name: "Draft · 7 Dec" }), "The draft you had is kept as version “Draft · 7 Dec”.");
+  assert.strictEqual(P.vsKeptSay({ name: "x" }), "The draft you had is kept as version “x”.");
+  has(P.tpStartHTML({ open: true, name: "", main: true }, true, true), "The draft you have now is saved as a version first.");
 });
 
 /* ---------------------------------------------------------------- a difference from step 5 on a temporary draft is information */
@@ -221,6 +236,22 @@ t("the confirm box: the main timetable's is today's sentence then stay; for some
   assert.strictEqual(Q.pbConfirmText({}, Object.assign({}, WEEK, { name: "  Camp week ", first: "2026-12-28", last: "2027-01-08" })),
     "Publish Camp week for Mon 28 Dec 2026 – Fri 8 Jan 2027? On those dates everyone sees it in place of the main timetable; on other dates nothing changes.");
   assert.strictEqual(Q.pbConfirmText({}, Object.assign({}, WEEK, { last: "2027-01-04" })), "Publish Orientation week for Mon 4 Jan 2027? On those dates everyone sees it in place of the main timetable; on other dates nothing changes.");
+});
+t("a draft for a temporary timetable as the main timetable: the check's refusal is said and Publish is off (ruling 28)", () => {
+  const tm = "This draft is for a timetable for some dates. On step 8, use it for the main timetable first.";
+  const h = Q.publishChoiceHTML({ kind: "main" }, { error: tm, replaces: "", replaces_today: "", moved: "", gaps: "", days: "", periods: "", stay: "" });
+  has(h, `<p class="issue crit" id="pbWhy">${tm}</p>`); has(btn(h), ` disabled title="${tm}"`);
+});
+t("the confirm box and the notes say when a running one ends today: after the replaces line (ruling 29)", () => {
+  const LATER = Object.assign({}, WEEK, { first: "2027-01-18", last: "2027-01-22" });
+  const rep = "This replaces Orientation week (Mon 4 – Fri 8 Jan 2027).", during = "From today the main timetable is in use. Days before today keep Orientation week.";
+  const c = { error: "", replaces: rep, replaces_today: during, moved: "", gaps: "", days: "", periods: "", stay: "" };
+  assert.strictEqual(Q.pbConfirmText(c, LATER), "Publish Orientation week for Mon 18 – Fri 22 Jan 2027? On those dates everyone sees it in place of the main timetable; on other dates nothing changes."
+    + "\n\n" + rep + "\n\n" + during);
+  assert.strictEqual(Q.pbConfirmText(c, { kind: "main" }), Q.PB_CONFIRM);                          // the main timetable: never
+  const h = Q.publishNotesHTML(c);
+  has(h, esc0(during)); assert.ok(h.indexOf(esc0(rep)) < h.indexOf(esc0(during)), h);
+  lacks(Q.publishNotesHTML(Object.assign({}, c, { replaces_today: "" })), "From today");
 });
 t("the choice: As the main timetable, or For some dates only with name, from and to; a draft for a temporary timetable starts on its name", () => {
   for (const p of [null, undefined, { kind: "main" }]) {

@@ -1034,7 +1034,7 @@ function tpStartHTML(T, published, hasDraft) {   // on a main draft: Start a tim
   const on = published && (T.main || !hasDraft), fixed = !published || !hasDraft;   // with no draft only the main timetable can be started from; with none published, only the draft
   return `<div class="tpform"><label class="f">Name of the timetable<input type="text" id="tpName" maxlength="60" value="${esc(T.name)}" placeholder="Orientation week"></label>
     <label class="tptick"><input type="checkbox" id="tpMain"${on ? " checked" : ""}${fixed ? " disabled" : ""}> Start from the main timetable</label>
-    <p class="muted small">Ticked, step 8 starts again from the main timetable as it is published; unticked, the draft on step 8 is used as it is. The draft you have now is kept as a version first. Its dates are chosen on step 9.</p>
+    <p class="muted small">Ticked, step 8 starts again from the main timetable as it is published; unticked, the draft on step 8 is used as it is. The draft you have now is saved as a version first. Its dates are chosen on step 9.</p>
     <div class="row"><button class="primary" data-tp="start"${T.busy ? " disabled" : ""}>Start</button><button data-tp="cancel">Cancel</button></div></div>`;
 }
 function tpTopHTML() {   // the box at the top of step 8: nothing while the draft is loading
@@ -1060,10 +1060,13 @@ async function tpAction(a) {   // the buttons of the box: open and shut the form
     await tpPurpose({ kind: "temporary", name: TP.name, from_main: pub && TP.main }); tpPaint(true); return;
   }
   if (a === "main") {
-    const k = ((S.draft && S.draft.fixes) || []).filter(f => f.kind === "new").length;
-    if (!confirm("Use this draft for the main timetable? Its differences from step 5 become warnings to settle again." + (k ? ` Its ${k === 1 ? "new lesson stays" : k + " new lessons stay"} on it.` : ""))) return;
-    await tpPurpose({ kind: "main" }); tpPaint(true);
+    if (!confirm(tpMainConfirm(S.draft && S.draft.fixes))) return;
+    await tpPurpose({ kind: "main" }); tpPaint(true);   // while a new lesson is on it the server refuses (fixes.NEW_ON_MAIN), and tpPurpose says so
   }
+}
+function tpMainConfirm(fixes) {   // the box before Use it for the main timetable; fixes: the draft's list (a "new" one may have had its lesson deleted since, so the server decides, ruling 30)
+  const k = (fixes || []).some(f => f.kind === "new");
+  return "Use this draft for the main timetable? Its differences from step 5 become warnings to settle again." + (k ? " Only a timetable for some dates can have new lessons: delete them first, or this is refused." : "");
 }
 async function tpPurpose(body) {   // POST /api/draft/purpose ({info, purpose, kept}): its draft is shown and the Start form shuts; a refusal is said and the form stays as filled in
   if (FX.busy) { toast(BDWHY.busy); return; }
@@ -3613,7 +3616,7 @@ function vsWhen(s) {   // "22 Nov 2026, 13:12" as the app writes it -> "22 Nov 2
   const m = /^(.+), (\d{1,2}):(\d{2})$/.exec(String(s || "")); if (!m) return String(s || "");
   const h = Number(m[2]); return `${m[1]}, ${h % 12 || 12}.${m[3]} ${h < 12 ? "am" : "pm"}`;
 }
-const vsKeptSay = v => "The draft you had is kept as version “" + v.name + "”.";
+const vsKeptSay = v => "The draft you had is " + (v.kind === "saved" ? "saved" : "kept") + " as version “" + v.name + "”.";   // saved: starting a timetable for some dates saves it (ruling 32)
 function vsDefaultName() {
   const d = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" }), src = S.draft && S.draft.source ? String(S.draft.source).replace(/\.[^.\/]*$/, "") : "";
   return ((src || "Draft") + " · " + (src ? "edited " : "") + d).slice(0, 80);
@@ -4130,10 +4133,10 @@ function publishBody(c, base) {   // POST /api/draft/publish's body: base (the r
   if (c && c.kind === "temporary") b.for = { name: c.name || "", first: c.first || "", last: c.last || "" };
   return b;
 }
-function pbConfirmText(check, choice) {   // the confirm box (ruling 26): the main timetable's is today's sentence, then those that stay in place; for some dates its own sentence (the name as kept, the dates as typed), then the timetable it replaces and the first date moved to today
+function pbConfirmText(check, choice) {   // the confirm box (ruling 26): the main timetable's is today's sentence, then those that stay in place; for some dates its own sentence (the name as kept, the dates as typed), then the timetable it replaces, that from today the main timetable is in use when a running one of the name ends yesterday (ruling 29), and the first date moved to today
   const c = check || {}, ch = choice || {};
   if (ch.kind !== "temporary") return [PB_CONFIRM, c.stay].filter(Boolean).join("\n\n");
-  return [`Publish ${String(ch.name || "").trim()} for ${spanText(ch.first, ch.last)}? On those dates everyone sees it in place of the main timetable; on other dates nothing changes.`, c.replaces, c.moved].filter(Boolean).join("\n\n");
+  return [`Publish ${String(ch.name || "").trim()} for ${spanText(ch.first, ch.last)}? On those dates everyone sees it in place of the main timetable; on other dates nothing changes.`, c.replaces, c.replaces_today, c.moved].filter(Boolean).join("\n\n");
 }
 function pbRefusal(check) { return (check && (check.error || check.periods)) || ""; }   // what the check refuses with: the rules' sentence (a new lesson on the main timetable too), else the period times (ruling 25): the publish answers 409 with it
 function pbOff(why, check) { return why || pbRefusal(check) || (check && check.pending ? PB_PENDING : ""); }   // why Publish is off: the critical mistakes' or renamed teachers' (why), the check's refusal, or the check still on its way
@@ -4145,7 +4148,7 @@ function publishNotesHTML(check) {   // the check's answers under the choice: wh
   const c = check || {}, note = k => c[k] ? `<p class="muted small">${esc(c[k])}</p>` : "", no = pbRefusal(c);
   if (c.pending) return `<p class="muted small">${esc(PB_PENDING)}</p>`;
   if (no) return `<p class="issue crit" id="pbWhy">${esc(no)}</p>`;
-  return note("replaces") + note("moved") + (c.gaps ? `<p class="issue soft">${esc(c.gaps)}</p>` : "") + note("days") + note("stay");
+  return note("replaces") + note("replaces_today") + note("moved") + (c.gaps ? `<p class="issue soft">${esc(c.gaps)}</p>` : "") + note("days") + note("stay");
 }
 function publishChoiceHTML(purpose, check, why) {   // step 9's choice: As the main timetable, or For some dates only with a name, a first and a last date (purpose: the choice, in the draft purpose's shape); the check's answers under it; Publish, off with its reason (pbOff: why, the critical mistakes' or the renamed teachers'; else the check's refusal, or the check on its way)
   const p = purpose || {}, tmp = p.kind === "temporary", off = pbOff(why, check), dis = tmp ? "" : " disabled";

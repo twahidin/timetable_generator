@@ -984,5 +984,13 @@ def a_programme_with_no_team_asks_for_the_team():
     assert "Add at least one person going with the classes." not in EV.send_errors(_PUB, _CAL, _prog(going=[]), [], [])
     assert EV.send_errors(_PUB, _CAL, _ev(going=[], duties=[]), [], []) == ["Add at least one person going with the classes."]
 
+@t
+def checked_again_names_the_last_part_of_a_joined_stamp():   # ruling 31: a timetable for some dates over the programme's days changed it
+    p = _prog_ok(published_at="30 Sep 2026, 10:00")
+    p["published_at"] = "30 Sep 2026, 10:00 | 1 Oct 2026, 09:00"
+    assert [c["text"] for c in AP.changes(p, _M)] == ["Checked again for the timetable published on Thu 1 Oct."], AP.changes(p, _M)
+    p["published_at"] = "2 Oct 2026, 08:15"
+    assert [c["text"] for c in AP.changes(p, _M)] == ["Checked again for the timetable published on Fri 2 Oct."], AP.changes(p, _M)
+
 
 print(f"{COUNT} programme tests passed")

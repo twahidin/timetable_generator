@@ -266,7 +266,7 @@ def changes(sched, model) -> list:
         if i not in pn:
             add("paper", "Removed %s." % _papers.label(q))
     if _prog.is_programme(new) and _prog.is_programme(old) and new.get("published_at") and new["published_at"] != old.get("published_at"):   # a copy approved as one block was never checked for a publish
-        add("timetable", "Checked again for the timetable published on %s." % _days.nice(new["published_at"][:10]))
+        add("timetable", "Checked again for the timetable published on %s." % _days.nice(_days.stamp_date(new["published_at"])))
     mo, mn = old["made"] or {}, new["made"]
     if mn is None:
         return out
@@ -296,7 +296,7 @@ def changes(sched, model) -> list:
         if n:
             add("seats", "%s %s: %s a new seat." % (_days.nice(k[:10]), k[11:], "1 student has" if n == 1 else "%d students have" % n))
     if mn.get("published_at") and mn.get("published_at") != mo.get("published_at"):
-        add("timetable", "Made again for the timetable published on %s." % _days.nice(mn["published_at"]))
+        add("timetable", "Made again for the timetable published on %s." % _days.nice(_days.stamp_date(mn["published_at"])))   # a joined stamp: its last part (ruling 31)
     return out
 
 

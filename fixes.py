@@ -13,6 +13,7 @@ NEW_NAME, NEW_NAME_LONG, NEW_NAME_MAX = "Give the lesson a name.", "A lesson nam
 NEW_CLASSES = "Pick at least one class."
 NEW_ON_MAIN = "This draft has new lessons, which only a timetable for some dates can have. Delete them first, then use it for the main timetable."
 NEW_ON_MAIN_PUBLISH = "This draft has new lessons, which only a timetable for some dates can have. Delete them first, then publish it as the main timetable."   # step 9: a main publish refused (draft.main_refusal)
+TEMP_ON_MAIN_PUBLISH = "This draft is for a timetable for some dates. On step 8, use it for the main timetable first."   # step 9: a main publish of a draft for a temporary timetable refused (draft.main_refusal, ruling 28)
 
 def what(x):
     """a lesson row in words: '{subject} for {class}' for an entire-class lesson, 'group {code}' otherwise"""

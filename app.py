@@ -1583,21 +1583,22 @@ def api_timetables():
 @app.get("/api/timetables/check")
 @need("committee")
 def api_timetables_check():
-    """what step 9 says before the draft is published -> {"error", "replaces", "moved", "gaps", "days", "periods", "stay"},
+    """what step 9 says before the draft is published -> {"error", "replaces", "replaces_today", "moved", "gaps", "days", "periods", "stay"},
     each "" when there is nothing to say. With name, first and last in the query (for some dates): the rules' refusal
-    (error, and nothing else), or the timetable of that name it replaces, the first date moved to today, the weekdays not
+    (error, and nothing else), or the timetable of that name it replaces (and, when one of that name is running and the new
+    dates do not go on from it, that from today the main timetable is in use: ruling 29), the first date moved to today, the weekdays not
     in any term of the school calendar, the timetable days its dates use (a main timetable of more than 5 days only) and
-    the draft's period times against the main timetable's. With no name (the main timetable): a new lesson on the draft
-    (draft.main_refusal, as error and nothing else), else the draft's period times against each timetable for some dates that
+    the draft's period times against the main timetable's. With no name (the main timetable): a new lesson on the draft, or a
+    draft for a temporary timetable (draft.main_refusal, as error and nothing else), else the draft's period times against each timetable for some dates that
     has not ended, and those that stay in place. The rules and the period
     sentences are timetables.plan_publish's and store.periods_refusal's: what publishing would say"""
-    out = dict(error="", replaces="", moved="", gaps="", days="", periods="", stay="")
+    out = dict(error="", replaces="", replaces_today="", moved="", gaps="", days="", periods="", stay="")
     pub, today = store.published(), relief_lessons.today().isoformat()
     try: m = draft.model_now()[0] if draft.exists() else None   # the draft's periods; none to compare without a draft or a setup
     except Exception: m = None
     name, plain = request.args.get("name"), store.plain_versions(pub)
     if name is None:
-        if m is not None:   # a new lesson refuses the main timetable (draft.main_refusal), said alone as the version case says a refusal
+        if m is not None:   # a new lesson, or a draft for a temporary timetable, refuses the main timetable (draft.main_refusal), said alone as the version case says a refusal
             try: why = draft.main_refusal()
             except Exception: why = ""
             if why: return jsonify(dict(out, error=why))
@@ -1609,7 +1610,7 @@ def api_timetables_check():
     try: plan = timetables.plan_publish(plain, pub is not None, name, request.args.get("first"), request.args.get("last"), today)
     except timetables.Refused as e: return jsonify(dict(out, error=str(e)))
     cal, days = _exam_cal(pub), pub["model"]["days"]
-    out.update(replaces=plan["replaces"], moved=TEMP_MOVED if plan["moved"] else "",
+    out.update(replaces=plan["replaces"], replaces_today=plan["replaces_today"], moved=TEMP_MOVED if plan["moved"] else "",
                gaps=timetables.gaps_warning(timetables.calendar_gaps(cal, plan["first"], plan["last"])))
     if len(days) > 5: out["days"] = timetables.days_sentence(plan["first"], plan["last"], _days_used(cal, days, plan["first"], plan["last"]))
     if m is not None: out["periods"] = store.periods_refusal(m, today, temp=True)
