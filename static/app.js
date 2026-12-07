@@ -6088,7 +6088,7 @@ document.addEventListener("change", e => {   // the page's lists: a list's choic
   if (ds.bdlt !== undefined) bdLessonTeacher(c, r, j, Number(ds.i), el.value); else if (ds.bdlrain !== undefined) bdLessonRain(c, r, j, Number(ds.i), el.value); else bdLessonRoom(c, r, j, el.value, !!L.all[g]);
 });
 document.addEventListener("change", e => { const el = e.target; if (el.dataset && el.dataset.nlf !== undefined && el.closest && el.closest("#nlForm")) nlTake(el); });   // Add a new lesson: each choice kept as it is made
-document.addEventListener("input", e => { if (e.target.id === "nlName" && NL.form) NL.form.name = e.target.value; });   // the name kept as it is typed, so a redraw of the panel keeps it
+document.addEventListener("input", e => { if (e.target.id === "nlName" && NL.form) NL.form.name = e.target.value; if (e.target.id === "tpName") TP.name = e.target.value; });   // the names kept as they are typed, so a redraw (of the panel, or of the whole step) keeps them
 document.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing && e.target.id === "tpName") { e.preventDefault(); tpAction("start"); } });   // Enter in the name of a timetable for some dates starts it (not in a new lesson's name: Enter there picks a subject from its list)
 document.addEventListener("keydown", e => {   // Escape clears the board's selection and withdraws its question; in a field, Escape is the field's
   const b0 = S.board; if (e.key === "Escape" && b0 && b0.drag !== null) bdLostDrag();
