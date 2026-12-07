@@ -328,8 +328,20 @@ def decide(key, answer, by=None, upload_id=None):
         except LookupError: raise ValueError("Save the school's setup first: the timetable is checked against it.")
         return _finish(_build(), (key, dict(answer="step5", at=store.now())))
 
-def publish():
-    """make the draft the published timetable, with its fixes applied, checked against the setup as it is now"""
+MAIN_NAME = "Main timetable"
+
+def publish(temp=None, by=None, today=None):
+    """make the draft the published timetable, with its fixes applied, checked against the setup as it is now.
+    temp=dict(name, first, last): published for those dates only, as store.publish does it (timetables.Refused, before
+    anything is written, when its rules turn it down). today: the school's date, an ISO string (relief.lessons.today() when
+    None), for store.publish's rules. Afterwards the draft as published is kept as a version (kind "published", by, named
+    "{name}, published {today}"), and the timetable just published notes its id (meta["version"]); neither ever fails the
+    publish. -> info's answer with published=True and timetable=dict(id, name, first, last): the name and dates as published,
+    id, first and last None for the main timetable"""
+    import timetables, versions
+    if today is None:
+        from relief import lessons as relief_lessons
+        today = relief_lessons.today().isoformat()
     with _lock:
         rec = store.setup_record(); j = info(rec=rec)   # one read of the setup: the one checked against is the one published with
         if j is None: raise FileNotFoundError("no draft")
@@ -339,15 +351,26 @@ def publish():
         fl = meta.get("fixes") or []; fx = model_now(rec)[2]; texts = fx["texts"]
         if fx["pool"]: raise NotPlaced(_count(fx["pool"]))   # a second guard: the critical count refuses first, but a lesson waiting is never published without
         sp, tp = paths()
-        store.publish(sp, tp, source=meta.get("source"), spec=rec["spec"], log=lambda *x: None, edit=fixes.editor(fl, {}),
-                      extra=dict(compared_v=j["setup_version"], open=j["open"], left=left, decisions={k: d["answer"] for k, d in decisions.items()}, fixes=list(texts)))
-        try:                          # a student save that landed after the setup was read above is put back on (nobody is removed)
-            import students
-            students.catch_up()
-        except Exception as e:        # the publish is made: this never fails or undoes it
-            print(f"students.catch_up failed: {type(e).__name__}", file=sys.stderr)
+        m = store.publish(sp, tp, source=meta.get("source"), spec=rec["spec"], log=lambda *x: None, edit=fixes.editor(fl, {}),
+                          extra=dict(compared_v=j["setup_version"], open=j["open"], left=left, decisions={k: d["answer"] for k, d in decisions.items()}, fixes=list(texts)),
+                          temp=temp, today=today)
+        if temp is None:
+            vid, made = None, dict(id=None, name=MAIN_NAME, first=None, last=None)
+            try:                      # a student save that landed after the setup was read above is put back on (nobody is removed)
+                import students
+                students.catch_up()
+            except Exception as e:    # the publish is made: this never fails or undoes it
+                print(f"students.catch_up failed: {type(e).__name__}", file=sys.stderr)
+        else:
+            vid = m["temp_id"]; book = store.published(); v = book.version(vid) if book else None
+            made = dict(id=vid, name=v["name"], first=v["first"], last=v["last"]) if v else dict(id=vid, name=str(temp.get("name") or "").strip(), first=temp.get("first"), last=temp.get("last"))
         store.write_json(_p("meta.json"), dict(store.read_json(_p("meta.json"), {}), published_fixes=len(fl)))
-        return dict(j, published=True)
+        try:                          # the draft as it was published, to open again on step 8; the timetable names it
+            kept = versions.keep("published", by, name=f"{made['name']}, published {timetables.span_text(today, today)}", always=True)
+            if kept: store.published_note("version", kept["id"], vid=vid)
+        except Exception as e:        # the publish is made: this never fails or undoes it
+            print(f"WARNING: the published draft could not be kept as a version ({type(e).__name__})", file=sys.stderr, flush=True)
+        return dict(j, published=True, timetable=made)
 
 def printouts(out_dir, individual):
     """the printouts of the draft with its fixes applied, checked against the setup as it is now, written under out_dir by

@@ -1,5 +1,6 @@
 """Saved versions of the step 8 draft: named copies of the draft folder in DATA_DIR/draft_versions/<id>/, each with a version.json.
-Saved by hand (kind "saved") or kept by the app before something replaces the draft ("upload", "open"; "refit" is for the re-fit).
+Saved by hand (kind "saved") or kept by the app before something replaces the draft ("upload", "open"; "refit" is for the re-fit),
+or kept as it was published ("published", one a publish, never dropped by the trim).
 Nothing here publishes anything. Every function takes draft._lock (an RLock), so a caller may already hold it."""
 import datetime, hashlib, json, os, re, secrets, shutil, sys, time
 import store, draft
@@ -8,7 +9,7 @@ VDIR = os.path.join(store.DATA, "draft_versions")
 AUTO_KEEP = 10      # versions of an automatic kind kept; the oldest is dropped when one more comes
 MAX_SAVED = 30      # versions saved by hand
 NAME_MAX = 80
-KINDS = ("saved", "upload", "open", "refit")
+KINDS = ("saved", "upload", "open", "refit", "published")
 _ID = re.compile(r"[0-9a-f]{12}\Z")
 _JSON = "version.json"
 CHECKS = max(os.stat(f).st_mtime_ns for f in (draft.__file__, draft.fixes.__file__, draft.helper.__file__, draft.verify.__file__, __file__))   # the newest of the modules the counts come from: a deploy that changes one has the counts worked out again
@@ -69,18 +70,20 @@ def _make(kind, by, name):
     return v
 
 def _trim(*protect):
-    """drop the oldest versions of an automatic kind beyond AUTO_KEEP (never one saved by hand, never one of protect: the one just kept, the one being opened)"""
-    auto = [v for v in _all() if v["kind"] != "saved"]
+    """drop the oldest versions of an automatic kind beyond AUTO_KEEP (never one saved by hand or kept by a publish, which do not count, never one of
+    protect: the one just kept, the one being opened)"""
+    auto = [v for v in _all() if v["kind"] not in ("saved", "published")]
     for v in [v for v in reversed(auto) if v["id"] not in protect][:max(0, len(auto) - AUTO_KEEP)]: shutil.rmtree(_dir(v["id"]), ignore_errors=True)
 
-def keep(kind, by, name=None, protect=None):
-    """copy the draft into a new version; None when there is no draft or a version of this very draft (same identity) exists.
-    protect: the id of a version the trim must leave alone (open_version is about to copy it)"""
+def keep(kind, by, name=None, protect=None, always=False):
+    """copy the draft into a new version (its version.json); None when there is no draft or a version of this very draft (same identity) exists.
+    protect: the id of a version the trim must leave alone (open_version is about to copy it); always: kept even when one of the same identity
+    exists (each publish keeps what it published)"""
     if kind not in KINDS: raise ValueError("There is no such kind of version.")
     with draft._lock:
         if not draft.exists(): return None
         i = _identity_in(draft.DIR)
-        if i[0] and i in [v["identity"] for v in _all()]: return None   # a draft with no upload id (kept from before uploads had one) cannot be told from another, so it is always kept
+        if not always and i[0] and i in [v["identity"] for v in _all()]: return None   # a draft with no upload id (kept from before uploads had one) cannot be told from another, so it is always kept
         v = _make(kind, by, name); _trim(v["id"], protect); return v
 
 def save(name, by):

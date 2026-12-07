@@ -8,7 +8,7 @@ os.environ.pop("HEADS_CODE", None)
 os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="", COMMITTEE_CODE=CODE, TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
 sys.path.insert(0, ROOT)
 import openpyxl  # noqa: E402
-import app as A, store, timetables as TT  # noqa: E402
+import app as A, draft, history as H, store, timetables as TT, versions  # noqa: E402
 from ttgen.export import model_from_files  # noqa: E402
 from ttgen.template import write_template  # noqa: E402
 from relief import calendar as RC, lessons as RLS, settings as RS  # noqa: E402
@@ -191,7 +191,7 @@ def replace_keeps_days_gone():
     r = rows[1]
     assert (r["first"], r["last"], r["ids"], r["id"], r["ended"]) == ("2027-01-04", "2027-01-08", [a, b], b, False)
     assert r["published_at"] == new["published_at"] and r["version"] is None
-    assert r["take_off"] == "Orientation week will be taken off. Its dates use the main timetable."   # the live version starts today
+    assert r["take_off"] == "From today the main timetable is in use. Days before today keep Orientation week."   # the live version starts today, its name started 4 Jan (Task 4)
     assert store.timetable_list("2027-01-07")[1]["take_off"] == "From today the main timetable is in use. Days before today keep Orientation week."
     ended = store.timetable_list("2027-01-09")[1]
     assert ended["ended"] is True and ended["take_off"] == ""
@@ -264,6 +264,168 @@ def a_broken_temp_folder_is_skipped():
     os.makedirs(os.path.join(store.TEMP, vid + ".new"))
     b = store.published()
     assert [v["id"] for v in b.versions] == [vid] and b.on("2027-02-02") is b.main and store.published() is b
+
+# --------------------------------------------------------------------------------------------------------- Task 4
+CLEAN = [r for r in ROWS if r["id"] != 4]             # GX (id 4) meets Band A with T2 and R2: two critical mistakes on step 8
+CLEAN_WEEK = [r for r in ROWS_WEEK if r["id"] != 4]
+TWO_WEEK = [f"{w} {d}" for w in ("Odd", "Even") for d in ("Mon", "Tue", "Wed", "Thu", "Fri")]
+GAP = "Mon 15 – Fri 19 Mar 2027 are not in any term in the school calendar. Add the term in Relief settings, or those days are not school days."
+
+def upload(rows):
+    """the rows become the draft on step 8, through the route; it has no critical mistake"""
+    spec = store.setup_record()["spec"]
+    r = c.post("/api/draft", data=dict(setup=(io.BytesIO(setup_bytes(spec)), "setup.xlsx"), timetable=(io.BytesIO(workbook(rows)), "timetable.xlsx")), content_type="multipart/form-data")
+    assert r.status_code == 200 and r.get_json()["critical"] == 0, (r.status_code, r.get_json().get("critical"))
+
+def nothing_published():
+    for f in (store.PUB, store.TEMP, versions.VDIR): shutil.rmtree(f, ignore_errors=True)
+    store._cache.update(stamp=None, value=None)
+
+def drafts(n=200):
+    """the step 8 and 9 History entries, newest first"""
+    return H.read(kinds=["draft"], limit=n)
+
+def publishes(): return [e["text"] for e in drafts() if e["what"] == "publish"]
+
+def kept(kind="published"): return [v for v in versions.listing(counts=False) if v["kind"] == kind]
+
+def check(**q):
+    r = c.get("/api/timetables/check", query_string=q); assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    return r.get_json()
+
+NO_CHECK = dict(error="", replaces="", moved="", gaps="", days="", periods="", stay="")
+
+class synced:
+    """A._relief_sync as a recorder: the timetables it was given"""
+    def __enter__(self):
+        self.real, self.got = A._relief_sync, []
+        A._relief_sync = lambda pub, s=None: self.got.append(pub)
+        return self.got
+    def __exit__(self, *a): A._relief_sync = self.real
+
+class published_as:
+    """store.published gives pub (a two-week main timetable for the days sentence)"""
+    def __init__(self, pub): self.pub = pub
+    def __enter__(self): self.real = store.published; store.published = lambda: self.pub
+    def __exit__(self, *a): store.published = self.real
+
+@t
+def publish_for_dates_round_trip():
+    nothing_published(); upload(CLEAN)
+    with synced() as got:
+        r = c.post("/api/draft/publish", json={}); j = r.get_json()
+    assert r.status_code == 200 and j["published"] is True and j["timetable"] == dict(id=None, name="Main timetable", first=None, last=None), j
+    main = store.published(); assert len(got) == 1 and got[0]["meta"]["published_at"] == main["meta"]["published_at"] and main.versions == []
+    upload(CLEAN_WEEK); n = len(drafts())
+    with synced() as got:
+        r = c.post("/api/draft/publish", json={"for": dict(name=" Orientation week ", first="2027-01-04", last="2027-01-08")}); j = r.get_json()
+    assert r.status_code == 200 and j["published"] is True and j["critical"] == 0, j
+    vid = j["timetable"]["id"]
+    assert j["timetable"] == dict(id=vid, name="Orientation week", first="2027-01-04", last="2027-01-08") and temp_names() == [vid]
+    b = store.published(); v = b.version(vid)
+    assert len(got) == 1 and isinstance(got[0], store.Timetables) and got[0].version(vid) and got[0].main is main.main   # all of them; the main folder is not read again
+    assert b.on("2027-01-04") is v["pub"] and "Orientation" in subjects(v["pub"]) and "Orientation" not in subjects(b.main)
+    assert b.main["meta"]["published_at"] == main["meta"]["published_at"]
+    lst = c.get("/api/timetables").get_json()
+    assert [(x["name"], x["id"]) for x in lst["timetables"]] == [("Main timetable", None), ("Orientation week", vid)] and lst["calendar"] == ""
+    assert (lst["timetables"][1]["first"], lst["timetables"][1]["last"]) == ("2027-01-04", "2027-01-08")
+    pv = kept()
+    assert [x["name"] for x in pv] == ["Orientation week, published Tue 15 Dec 2026", "Main timetable, published Tue 15 Dec 2026"], [x["name"] for x in pv]
+    assert v["pub"]["meta"]["version"] == pv[0]["id"] and b.main["meta"]["version"] == pv[1]["id"] and lst["timetables"][1]["version"] == pv[0]["id"]
+    assert v["pub"]["meta"]["renamed"] == [] and draft.model_in(versions.folder(pv[0]["id"]))[0]["lessons"] == draft.model_now()[0]["lessons"]
+    e = drafts()[0]
+    assert len(drafts()) == n + 1 and (e["what"], e["where"], e["text"]) == ("publish", "Step 9 · Publish", "Published Orientation week for Mon 4 – Fri 8 Jan 2027"), e
+    assert publishes()[:2] == ["Published Orientation week for Mon 4 – Fri 8 Jan 2027", "Published the timetable"]
+    r = c.post("/api/draft/publish", json={"for": "not a timetable"}); assert r.status_code == 200 and r.get_json()["timetable"]["id"] is None   # no dates: the main
+
+@t
+def publish_refusals_are_409():
+    nothing_published(); upload(CLEAN_WEEK); n, vs = len(drafts()), len(versions._all())
+    with synced() as got:
+        r = c.post("/api/draft/publish", json={"for": WEEK})
+    assert r.status_code == 409 and r.get_json() == {"error": "Publish the main timetable first."}, (r.status_code, r.get_json())
+    assert not os.path.exists(store.PUB) and temp_names() == [] and len(drafts()) == n and len(versions._all()) == vs and got == []
+    fresh(); publish_week(); upload(CLEAN_WEEK)
+    main, week, n, vs = tree(store.PUB), tree(store.TEMP), len(drafts()), len(versions._all())
+    for body, said in ((dict(name="Sports day", first="2027-01-08", last="2027-01-12"), "These dates overlap Orientation week (Mon 4 – Fri 8 Jan 2027)."),
+                       (dict(name="Sports day", first="soon", last="2027-01-12"), "Pick a first and a last date."),
+                       (dict(name="", first="2027-01-11", last="2027-01-12"), "Give the timetable a name."),
+                       (dict(name="Sports day", first="2026-12-01", last="2026-12-04"), "The last date is before today.")):
+        with synced() as got:
+            r = c.post("/api/draft/publish", json={"for": body})
+        assert r.status_code == 409 and r.get_json() == {"error": said}, (body, r.status_code, r.get_json())
+        assert tree(store.PUB) == main and tree(store.TEMP) == week and len(drafts()) == n and len(versions._all()) == vs and got == []
+
+@t
+def check_says_before_publishing():
+    nothing_published()
+    assert check(name="Orientation week", first=WEEK["first"], last=WEEK["last"]) == dict(NO_CHECK, error="Publish the main timetable first.")
+    assert check() == NO_CHECK
+    fresh(); publish_week(); upload(CLEAN_WEEK)
+    assert check(name="orientation week", first=WEEK["first"], last=WEEK["last"]) == dict(NO_CHECK, replaces="This replaces Orientation week (Mon 4 – Fri 8 Jan 2027).")
+    assert check(name="Sports week", first="2027-03-08", last="2027-03-19") == dict(NO_CHECK, gaps=GAP)
+    assert check(name="Sports week", first="2026-12-14", last="2026-12-18") == dict(NO_CHECK, moved="Days before today keep the timetable they had.",
+        gaps="Tue 15 – Fri 18 Dec 2026 are not in any term in the school calendar. Add the term in Relief settings, or those days are not school days.")
+    assert check(name="", first=WEEK["first"], last=WEEK["last"]) == dict(NO_CHECK, error="Give the timetable a name.")
+    assert check(name="Sports week", first="2027-01-08", last="soon") == dict(NO_CHECK, error="Pick a first and a last date.")
+    assert check(name="Sports week", first="2027-01-08", last="2027-01-11") == dict(NO_CHECK, error="These dates overlap Orientation week (Mon 4 – Fri 8 Jan 2027).")
+    assert check() == dict(NO_CHECK, stay="These stay in place: Orientation week (Mon 4 – Fri 8 Jan 2027).")
+    publish_week(name="Sports day", first="2027-01-11", last="2027-01-11")
+    assert check()["stay"] == "These stay in place: Orientation week (Mon 4 – Fri 8 Jan 2027), Sports day (Mon 11 Jan 2027)."
+    b = store.published()                                                   # a two-week main timetable: the days its dates use
+    two = store.Timetables(dict(b.main, model=dict(b.main["model"], days=TWO_WEEK)), b.versions)
+    with published_as(two):
+        got = check(name="Exam week", first="2027-01-14", last="2027-01-19")
+    assert got["days"] == "Thu 14 – Tue 19 Jan 2027 use these timetable days: Even Thu, Even Fri, Odd Mon, Odd Tue.", got
+    assert got["periods"] == store.VERSION_PERIODS and got["error"] == "" and got["gaps"] == ""   # the draft has the one-week days
+    other = copy.deepcopy(store.setup_record()["spec"]); other["school"]["start_time"] = "08:00"   # the setup's period times change
+    assert c.put("/api/setup", json=other).status_code == 200
+    try:
+        MAIN = "Orientation week (Mon 4 – Fri 8 Jan 2027) was made with other period times. Take it off first, or publish it again with these periods."
+        assert check() == dict(NO_CHECK, periods=MAIN, stay="These stay in place: Orientation week (Mon 4 – Fri 8 Jan 2027), Sports day (Mon 11 Jan 2027).")
+        assert check(name="Exam week", first="2027-01-18", last="2027-01-19")["periods"] == store.VERSION_PERIODS
+        before, n = tree(store.PUB), len(drafts())
+        r = c.post("/api/draft/publish", json={}); assert r.status_code == 409 and r.get_json() == {"error": MAIN}, (r.status_code, r.get_json())
+        assert tree(store.PUB) == before and len(drafts()) == n
+    finally:
+        spec = copy.deepcopy(other); spec["school"]["start_time"] = SPEC["school"]["start_time"]
+        assert c.put("/api/setup", json=spec).status_code == 200
+
+@t
+def take_off_route():
+    fresh(); publish_week(); n = len(drafts())
+    with synced() as got:
+        r = c.post("/api/timetables/take-off", json={"name": "orientation week"})
+    assert r.status_code == 200 and r.get_json() == {"done": "Orientation week will be taken off. Its dates use the main timetable."}, r.get_json()
+    assert [x["name"] for x in c.get("/api/timetables").get_json()["timetables"]] == ["Main timetable"] and temp_names() == []
+    assert len(got) == 1 and got[0] is store.published() and got[0].versions == [] and len(drafts()) == n + 1
+    e = drafts()[0]; assert (e["what"], e["where"], e["text"]) == ("take-off", "Step 9 · Publish", "Orientation week: taken off"), e
+    with synced() as got:
+        r = c.post("/api/timetables/take-off", json={"name": "Orientation week"})
+        assert r.status_code == 409 and r.get_json() == {"error": "Orientation week has ended, so there is nothing to take off."}, r.get_json()
+        r = c.post("/api/timetables/take-off", json={})
+        assert r.status_code == 400 and r.get_json() == {"error": "Give the timetable a name."}
+    assert got == [] and len(drafts()) == n + 1
+    vid = publish_week()                                                    # during its dates: it ends yesterday
+    RLS.today = lambda: date(2027, 1, 6)
+    try: r = c.post("/api/timetables/take-off", json={"name": "Orientation week"})
+    finally: RLS.today = lambda: TODAY
+    assert r.get_json() == {"done": "From today the main timetable is in use. Days before today keep Orientation week."}
+    assert store.published().version(vid)["last"] == "2027-01-05"
+
+@t
+def published_versions_are_never_trimmed():
+    assert "published" in versions.KINDS
+    nothing_published(); upload(CLEAN)
+    p = versions.keep("published", "Tester", name="Main timetable, published Tue 15 Dec 2026", always=True)
+    q = versions.keep("published", "Tester", name="again", always=True)
+    assert p and q and p["id"] != q["id"] and versions.keep("upload", "Tester") is None   # always=True: kept though the draft is the same one
+    meta = os.path.join(draft.DIR, "meta.json")
+    for i in range(12):                                                     # twelve other drafts kept by an upload
+        store.write_json(meta, dict(store.read_json(meta), upload_id=secrets.token_hex(8)))
+        assert versions.keep("upload", "Tester")
+    kinds = [v["kind"] for v in versions._all()]
+    assert kinds.count("upload") == versions.AUTO_KEEP and {p["id"], q["id"]} <= {v["id"] for v in versions._all()}, kinds
 
 if __name__ == "__main__":
     for f in TESTS: f()

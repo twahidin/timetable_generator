@@ -13,7 +13,7 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules
-import access, checks, compare, draft, history, putback, refit, refit_plan, store, students, sync, typed, versions
+import access, checks, compare, draft, history, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -1492,22 +1492,32 @@ _PUBLISHING = threading.Lock()   # one publish at a time from working out the re
 @app.post("/api/draft/publish")
 @need("committee")
 def draft_publish():
-    """publish the draft. Each renamed teacher with an account or a Telegram link (_rename_pairs) needs a choice in the body
+    """publish the draft: as the main timetable, or with "for": {"name", "first", "last"} in the body for those dates only (a
+    timetable for some dates beside the main one: draft.publish's temp). The rules of a timetable for some dates, and the
+    main timetable's period times against those that have not ended, refuse with their sentence (409) before anything is
+    written. Each renamed teacher with an account or a Telegram link (_rename_pairs) needs a choice in the body
     ({"renames": [{"old", "new", "choice": "same" | "different"}, ...]}, a choice for the pair as shown): without it, or
     without an admin for an account, nothing is published (409). After the publish the accounts and links follow
-    (_apply_renames), then the exams-to-relief sync, as before. _PUBLISHING is held from working out the pairs until their
-    lines are kept, so two publishes at once never apply one pair twice; the sync runs after it is let go (it takes the
-    exams' own lock, and nothing here holds both). The answer carries `renamed` only when there are lines"""
+    (_apply_renames, once, against the timetable just published, which keeps the lines), then the exams-to-relief sync, as
+    before. _PUBLISHING is held from working out the pairs until their lines are kept, so two publishes at once never apply
+    one pair twice; the sync runs after it is let go (it takes the exams' own lock, and nothing here holds both). The answer
+    is draft.publish's (with `timetable`, the one just published); it carries `renamed` only when there are lines.
+    The main timetable is published by draft.publish() with no arguments, as before (it works out today itself)"""
     body = request.get_json(force=True, silent=True)
     choices = renames.read_choices(body.get("renames") if isinstance(body, dict) else None)
+    temp = body.get("for") if isinstance(body, dict) else None
+    temp = dict(name=temp.get("name"), first=temp.get("first"), last=temp.get("last")) if isinstance(temp, dict) else None
     with _PUBLISHING:
         pairs = _rename_pairs()
         why = renames.refusal(pairs, choices, has("admin"))
         if why: return {"error": why, "renames": _renames_shown(pairs)}, 409
         try:
-            got = draft.publish()
-            _draft_entry("publish", "Published the timetable", "Step 9 · Publish")
+            got = draft.publish() if temp is None else draft.publish(temp=temp, by=by()["as"], today=relief_lessons.today().isoformat())
+            made = got.get("timetable") if isinstance(got, dict) else None
+            vid = made.get("id") if isinstance(made, dict) else None
+            _draft_entry("publish", f"Published {made['name']} for {timetables.span_text(made['first'], made['last'])}" if vid else "Published the timetable", "Step 9 · Publish")
         except FileNotFoundError: return {"error": "There is no draft to publish."}, 404
+        except timetables.Refused as e: return {"error": str(e)}, 409   # a ValueError, but a sentence of the rules, not a file that cannot be read
         except draft.Critical as e: return {"error": str(e), "critical": e.count}, 409
         except draft.NamesTwice as e: return {"error": str(e)}, 409
         except draft.NotPlaced as e: return {"error": str(e), "unplaced": e.count}, 409
@@ -1516,13 +1526,99 @@ def draft_publish():
             if type(e) is LookupError: return {"error": NO_SETUP}, 409   # no setup saved (a KeyError or IndexError is a fault, said below)
             app.logger.exception("publishing the draft"); return {"error": f"Could not publish the timetable: {e}"}, 500
         pub = store.published()
-        lines = _apply_renames(pairs, choices, pub) if pairs and pub else []
-        try: store.published_note("renamed", lines)   # an empty list too, so an older list never lingers
+        just = ((pub.version(vid) or {}).get("pub") if pub else None) if vid else pub   # the timetable just published
+        lines = _apply_renames(pairs, choices, just) if pairs and just else []
+        try: store.published_note("renamed", lines, vid=vid)   # an empty list too, so an older list never lingers
         except Exception as e: print(f"WARNING: what followed the renamed teachers could not be kept ({type(e).__name__})", file=sys.stderr, flush=True)
     if lines and isinstance(got, dict): got = dict(got, renamed=lines)   # no lines: the publish's own answer, as before renames
     if pub:      # a lesson that moved into (or out of) a duty or an event window goes to (or leaves) relief at once
         with exams_schedules.editing(): _relief_sync(pub)
     return jsonify(got)
+
+TEMP_MOVED = "Days before today keep the timetable they had."
+TEMP_NO_NAME = "Give the timetable a name."
+
+def _plain_versions(pub):
+    """the timetables for some dates as timetables.py takes them: [dict(id, name, first, last)], ended ones too"""
+    return [dict(id=v["id"], name=v["name"], first=v["first"], last=v["last"]) for v in pub.versions] if pub else []
+
+def _main_periods(m, pub, today):
+    """the sentence a main publish of model m is refused with when a timetable for some dates that has not ended has other
+    period times (store.publish's rule, said before publishing), "" when none has"""
+    live = [v for v in pub.versions if v["last"] >= today]
+    bad = next((v for v in live if not timetables.same_periods(m, v["pub"]["model"])), None)
+    if bad is None: return ""
+    key = lambda v: str(v["name"]).strip().casefold()
+    same = [v for v in live if key(v) == key(bad)]
+    return store.MAIN_PERIODS.format(name=bad["name"], span=timetables.span_text(min(v["first"] for v in same), max(v["last"] for v in same)))
+
+def _days_used(cal, days, first, last):
+    """the timetable days the school days first..last are, each once, in date order (relief.calendar.school_day)"""
+    names, d, end = [], datetime.date.fromisoformat(first), datetime.date.fromisoformat(last)
+    while d <= end:
+        n = relief_calendar.school_day(cal, days, d)
+        if n is not None and n not in names: names.append(n)
+        d += datetime.timedelta(days=1)
+    return names
+
+@app.get("/api/timetables")
+@need("committee")
+def api_timetables():
+    """what is published, for step 9: {"timetables": store.timetable_list (the main timetable, then each timetable for some
+    dates with its name and dates, live ones first, ended ones last), "calendar": the main timetable's school calendar
+    warning, "" when none}"""
+    pub, today = store.published(), relief_lessons.today().isoformat()
+    return jsonify(timetables=store.timetable_list(today), calendar=timetables.main_calendar_warning(_exam_cal(pub), today))
+
+@app.get("/api/timetables/check")
+@need("committee")
+def api_timetables_check():
+    """what step 9 says before the draft is published -> {"error", "replaces", "moved", "gaps", "days", "periods", "stay"},
+    each "" when there is nothing to say. With name, first and last in the query (for some dates): the rules' refusal
+    (error, and nothing else), or the timetable of that name it replaces, the first date moved to today, the weekdays not
+    in any term of the school calendar, the timetable days its dates use (a main timetable of more than 5 days only) and
+    the draft's period times against the main timetable's. With no name (the main timetable): the draft's period times
+    against each timetable for some dates that has not ended, and those that stay in place"""
+    out = dict(error="", replaces="", moved="", gaps="", days="", periods="", stay="")
+    pub, today = store.published(), relief_lessons.today().isoformat()
+    try: m = draft.model_now()[0] if draft.exists() else None   # the draft's periods; none to compare without a draft or a setup
+    except Exception: m = None
+    name, plain = request.args.get("name"), _plain_versions(pub)
+    if name is None:
+        if pub:
+            if m is not None: out["periods"] = _main_periods(m, pub, today)
+            stay = [r for r in timetables.current(plain, today) if not r["ended"]]
+            if stay: out["stay"] = "These stay in place: %s." % ", ".join(f"{r['name']} ({timetables.span_text(r['first'], r['last'])})" for r in stay)
+        return jsonify(out)
+    try: plan = timetables.plan_publish(plain, pub is not None, name, request.args.get("first"), request.args.get("last"), today)
+    except timetables.Refused as e: return jsonify(dict(out, error=str(e)))
+    cal, days = _exam_cal(pub), pub["model"]["days"]
+    out.update(replaces=plan["replaces"], moved=TEMP_MOVED if plan["moved"] else "",
+               gaps=timetables.gaps_warning(timetables.calendar_gaps(cal, plan["first"], plan["last"])))
+    if len(days) > 5: out["days"] = timetables.days_sentence(plan["first"], plan["last"], _days_used(cal, days, plan["first"], plan["last"]))
+    if m is not None and not timetables.same_periods(m, pub["model"]): out["periods"] = store.VERSION_PERIODS
+    return jsonify(out)
+
+@app.post("/api/timetables/take-off")
+@need("committee")
+def api_timetables_take_off():
+    """take the timetable for some dates of a name off ({"name"}): before its first date it is removed, during its dates it
+    ends yesterday (store.take_off) -> {"done": what that does, in words}; 409 {"error"} when nothing of that name is left to
+    take off, 400 without a name. A History line "{name}: taken off" (no Put back: publishing it again brings it back);
+    relief follows at once"""
+    body = request.get_json(force=True, silent=True)
+    name = body.get("name") if isinstance(body, dict) else None
+    if not isinstance(name, str) or not name.strip(): return {"error": TEMP_NO_NAME}, 400
+    pub, today = store.published(), relief_lessons.today().isoformat()
+    key = name.strip().casefold()
+    shown = next((v["name"] for v in (pub.versions if pub else []) if v["name"].strip().casefold() == key and v["last"] >= today), name.strip())
+    try: plan = store.take_off(name, today)
+    except timetables.Refused as e: return {"error": str(e)}, 409
+    _draft_entry("take-off", f"{shown}: taken off", "Step 9 · Publish")
+    pub = store.published()
+    if pub:      # the lessons of its days that are now the main timetable's go to (or leave) relief at once
+        with exams_schedules.editing(): _relief_sync(pub)
+    return jsonify(done=plan["text"])
 
 @app.post("/api/draft/printouts")
 @need("committee")

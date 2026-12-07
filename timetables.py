@@ -89,6 +89,21 @@ def plan_publish(versions, has_main, name, first, last, today):
     return dict(name=name, first=first, last=last, moved=moved, end=end, remove=remove, replaces=replaces)
 
 
+def _chains(versions):
+    """the versions in runs of one name: each next one starts the day after the one before ends (a replace in the middle
+    of its dates); same-name versions that are not next to each other are runs of their own. Each run in date order"""
+    runs, last = [], {}
+    for v in sorted(versions, key=lambda v: (v["first"], v["last"])):
+        run = last.get(_key(v["name"]))
+        if run is not None and _before(v["first"]) == run[-1]["last"]:
+            run.append(v)
+        else:
+            run = [v]
+            runs.append(run)
+        last[_key(v["name"])] = run
+    return runs
+
+
 def plan_take_off(versions, name, today):
     mine = [v for v in versions if _key(v["name"]) == _key(name) and not _ended(v, today)]
     if not mine:
@@ -97,7 +112,9 @@ def plan_take_off(versions, name, today):
     nm = mine[0]["name"]
     end = {v["id"]: min(_before(today), v["last"]) for v in mine if v["first"] < today}
     remove = [v["id"] for v in mine if v["first"] >= today]
-    text = ("From today the main timetable is in use. Days before today keep %s." % nm if end
+    ids = {v["id"] for v in mine}
+    started = any(v["first"] < today for run in _chains(versions) if ids & {x["id"] for x in run} for v in run)   # its run's days began before today
+    text = ("From today the main timetable is in use. Days before today keep %s." % nm if started
             else "%s will be taken off. Its dates use the main timetable." % nm)
     return dict(end=end, remove=remove, text=text)
 
@@ -151,11 +168,8 @@ def days_sentence(first, last, names):
 
 
 def current(versions, today):
-    by = {}
-    for v in sorted(versions, key=lambda v: (v["first"], v["last"])):
-        by.setdefault(_key(v["name"]), []).append(v)
     rows = []
-    for vs in by.values():
+    for vs in _chains(versions):
         rows.append(dict(name=vs[0]["name"], first=min(v["first"] for v in vs), last=max(v["last"] for v in vs),
                          ids=[v["id"] for v in vs], ended=all(_ended(v, today) for v in vs)))
     live = sorted((r for r in rows if not r["ended"]), key=lambda r: r["first"])

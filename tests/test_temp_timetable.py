@@ -221,6 +221,30 @@ def current_rows():
     rows = TT.current(vs, "2026-10-10")
     assert [r["name"] for r in rows] == ["Open day", "Orientation week", "Sports week"] and rows[1]["ended"]
 
+@t
+def take_off_the_day_after_a_mid_week_replace():   # Task 4: a name whose days have started gives the "during" sentence
+    vs = [V("a", "Orientation week", "2026-10-05", "2026-10-06"), V("b", "Orientation week", "2026-10-07", "2026-10-09")]
+    r = TT.plan_take_off(vs, "orientation week", "2026-10-07")     # a has ended, b starts today
+    assert r["remove"] == ["b"] and r["end"] == {} and r["text"] == "From today the main timetable is in use. Days before today keep Orientation week."
+    r = TT.plan_take_off(vs, "Orientation week", "2026-10-08")
+    assert r["end"] == {"b": "2026-10-07"} and r["remove"] == [] and r["text"].startswith("From today")
+    r = TT.plan_take_off(vs, "Orientation week", T1)                # neither has started
+    assert sorted(r["remove"]) == ["a", "b"] and r["text"] == "Orientation week will be taken off. Its dates use the main timetable."
+    years = [V("x", "Orientation week", "2026-01-05", "2026-01-09"), V("y", "Orientation week", "2027-01-04", "2027-01-08")]
+    r = TT.plan_take_off(years, "Orientation week", "2026-12-15")    # last year's has started, but it is another row
+    assert r["remove"] == ["y"] and r["end"] == {} and r["text"] == "Orientation week will be taken off. Its dates use the main timetable."
+
+@t
+def current_rows_are_chains():   # Task 4: one row per run of same-name versions, each starting the day after the one before
+    years = [V("x", "Orientation week", "2026-01-05", "2026-01-09"), V("y", "orientation week", "2027-01-04", "2027-01-08")]
+    assert TT.current(years, "2026-12-15") == [dict(name="orientation week", first="2027-01-04", last="2027-01-08", ids=["y"], ended=False),
+                                               dict(name="Orientation week", first="2026-01-05", last="2026-01-09", ids=["x"], ended=True)]
+    gap = [V("a", "W", "2026-10-05", "2026-10-06"), V("b", "w", "2026-10-08", "2026-10-09")]       # 7 Oct between them: two rows
+    assert [(r["ids"], r["first"], r["last"]) for r in TT.current(gap, T1)] == [(["a"], "2026-10-05", "2026-10-06"), (["b"], "2026-10-08", "2026-10-09")]
+    three = [V("c", "W", "2026-10-09", "2026-10-09"), V("a", "W", "2026-10-05", "2026-10-06"), V("b", "W", "2026-10-07", "2026-10-08")]
+    assert TT.current(three, "2026-10-09") == [dict(name="W", first="2026-10-05", last="2026-10-09", ids=["a", "b", "c"], ended=False)]
+    assert TT.current(three, "2026-10-10")[0]["ended"] is True and TT.current([], T1) == []
+
 # ------------------------------------------------------------------------------- Task 3: the store's Timetables
 def week_pub():
     """orientation week: 3A's Mon English (id 0) and Mr Ivan Lee's Tue English (id 9) are gone; a new lesson
