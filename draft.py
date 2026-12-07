@@ -79,7 +79,8 @@ def temporary(meta): return purpose_of(meta)["kind"] == "temporary"
 def set_purpose(kind, name="", by=None, from_main=False):
     """say what the draft is for: kind "main" (the purpose is removed) or "temporary" with a name (as a timetable for some dates is named: timetables.Refused,
     a ValueError, with its sentence). The draft as it is now is kept as a version first (kind "open"). from_main: the draft becomes the main timetable as published
-    (its own database, fixes applied, read against the setup as now) before the purpose is written, as an upload would. -> dict(purpose, kept)"""
+    (its own database, fixes applied, read against the setup as now) before the purpose is written, as an upload would. Kind "main" (not from_main) is refused
+    with fixes.NEW_ON_MAIN while the draft holds a new lesson, which only a timetable for some dates may have. -> dict(purpose, kept)"""
     import timetables, versions
     if kind not in ("main", "temporary"): raise ValueError("Say whether the draft is for the main timetable or a temporary one.")
     name = timetables.clean_name(name) if kind == "temporary" else ""
@@ -91,12 +92,17 @@ def set_purpose(kind, name="", by=None, from_main=False):
             rec = store.setup_record()
             if not rec["spec"]: raise LookupError("no setup")
         elif not exists(): raise ValueError("There is no draft.")
+        elif kind == "main" and _has_new(): raise ValueError(fixes.NEW_ON_MAIN)   # from_main replaces the draft, new lessons and all
         kept = versions.keep("open", by)
         if from_main: save(None, db, store.MAIN_NAME, rec["spec"], by=by)   # a fresh meta.json: the purpose is written after it
         meta = store.read_json(_p("meta.json"), {}) or {}; meta.pop("purpose", None)
         if kind == "temporary": meta["purpose"] = dict(kind="temporary", name=name)
         store.write_json(_p("meta.json"), meta); _cache.clear()
         return dict(purpose=purpose_of(meta), kept=kept)
+
+def _has_new():
+    """whether the draft as it is now holds a new lesson (fix kind "new"), on the timetable or waiting in Not placed"""
+    m, rec, fx = model_now(); return any(x.get("new") for x in m["lessons"] + fx["pool"])
 
 def save(setup_path, timetable_path, source, spec, replace=False, by="Committee", out=None):
     """replace the draft with these files, read against the setup spec first (so a file that cannot be read never replaces a
@@ -449,7 +455,7 @@ def preview_page():
 NOT_FOUND = "There is no class or teacher of that name on the timetable."
 FIELDS = dict(move=("id", "d", "p"), swap=("a", "b"), teacher=("key", "teachers"), trade=("a", "b", "x", "y"), room=("id", "group", "room"), rain=("id", "group", "rain"), add=("key", "d", "p", "n"), delete=("id",), lift=("id",), place=("id", "d", "p"),
               new=("name", "classes", "teachers", "d", "p", "n"))   # new: a lesson step 5 does not have, on a draft for a temporary timetable only (room: optional, none is allowed)
-FORCED = ("move", "place", "add", "delete", "teacher", "room", "rain")   # the kinds a request from the board may force (never a new lesson)
+FORCED = ("move", "place", "add", "delete", "teacher", "room", "rain", "new")   # the kinds a request from the board may force (a new lesson only on a temporary draft: NEW_ONLY is never forced)
 PUSHED = ("move", "place", "add", "new")      # the kinds a request from the board may push other lessons out for
 
 def _now(rec=None):
@@ -598,9 +604,18 @@ def _length(n, m):
     if not (isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= m["NP"]): raise ValueError("Say how many periods the lesson is.")
     return n
 
+def _new_first(moves, meta=None):
+    """fixes.NEW_ONLY when one of the fixes as posted (a list) is a new lesson and the draft is not for a temporary timetable, said before any other check
+    of them (a field missing, a length). meta: the draft's meta.json (read here when not given); nothing is said when there is no draft"""
+    if not (isinstance(moves, list) and any(isinstance(f, dict) and f.get("kind") == "new" for f in moves)): return
+    if meta is None:
+        with _lock: meta = store.read_json(_p("meta.json"), {}) if exists() else None
+        if meta is None: return
+    if not temporary(meta): raise ValueError(fixes.NEW_ONLY)
+
 def _whole(f, forcing=False):
     """a fix as the page posted it, cut to its kind's fields (the server adds at and text), or ValueError(sentence). forcing (the board's
-    request only): force (only when exactly True) is kept on a move, place, add, delete, teacher, room and rain with why (the sentence the page showed for
+    request only): force (only when exactly True) is kept on a move, place, add, new lesson, delete, teacher, room and rain with why (the sentence the page showed for
     the place, when it is text), push on a move, place, add and new lesson, all on a room (a change of room for every lesson of the group, which is never forced: see _room_all).
     A rain's rain (the row's wet-weather rooms, in class order; [] for none) is a list of names: each is checked against step 1 when it is applied"""
     if not isinstance(f, dict) or f.get("kind") not in FIELDS: raise ValueError("This kind of fix is not known.")
@@ -639,18 +654,18 @@ def _pushed(m, spec, f, pool):
 
 def fix(move, stamp=None):
     """make one fix: judged against the draft as it is now. na is refused with its sentence; no is refused with its sentence too, unless the request
-    has force (a move, place, add, delete, teacher, room or rain from the board; never a room for all the group's lessons) and why, the sentence the page showed for that place, is the judgement's sentence now
+    has force (a move, place, add, new lesson, delete, teacher, room or rain from the board; never a room for all the group's lessons) and why, the sentence the page showed for that place, is the judgement's sentence now
     (a place that went wrong for another reason since is refused, with the reason as it now is); with push the lessons of the same classes in the
     way are worked out here, under the lock, and kept on the fix as out (none of push, force and why is kept). A lift needs no force. stamp (the draft's, as the page last read it): when it is not the draft's now, ValueError(MOVED) before anything is judged;
     it is compared with the stamp of the setup record the timetable was built on, so a setup saved meanwhile is never judged on under an older stamp. Returns info()."""
-    f = _whole(move, forcing=True); force, push, why, all_ = f.pop("force", False), f.pop("push", False), f.pop("why", None), f.pop("all", False)
+    _new_first([move]); f = _whole(move, forcing=True); force, push, why, all_ = f.pop("force", False), f.pop("push", False), f.pop("why", None), f.pop("all", False)
     with _lock:   # from the judgement to the write: two clicks cannot both pass the judgement on the same state
         m, rec, fx = _now(); _moved(stamp, rec); spec, days, pool = m["checked_setup"], m["days"], fx["pool"]   # one setup record for the check and the judging
         if f["kind"] == "add":
             _length(f["n"], m)
             if not f["room"]: f["room"] = fixes.add_room(m, spec, f["key"], f["d"], f["p"], f["n"]) if isinstance(f["d"], int) and isinstance(f["p"], int) else ""
         if f["kind"] == "new":
-            if not temporary(m.get("draft_meta")): raise ValueError(fixes.NEW_ONLY)   # never forced (judge says na too, for the other ways in)
+            if not temporary(m.get("draft_meta")): raise ValueError(fixes.NEW_ONLY)   # again under the lock; never forced (judge says na too, for the other ways in)
             _length(f["n"], m)
         if push and f["kind"] in PUSHED:
             out = _pushed(m, spec, f, pool)
@@ -863,13 +878,13 @@ def rooms(changes, stamp=None, save=False):
 def _fixes_of(moves, m, spec, days):
     """a list of one or two fixes as the page posted them, each whole (an add with no room gets the one that fits on the timetable the earlier fixes leave), or ValueError(sentence)"""
     if not isinstance(moves, list) or not 1 <= len(moves) <= 2: raise ValueError("Send one or two fixes.")
-    out = []
+    _new_first(moves, m.get("draft_meta") or {}); out = []
     for f in map(_whole, moves):   # never forcing, and never a lesson that is not placed: a batch makes only clean changes
         if f["kind"] in ("lift", "place"): raise ValueError("This kind of fix is not known.")
         if f["kind"] == "add":
             _length(f["n"], m)
             if not f["room"]: f["room"] = fixes.add_room(dict(m, lessons=helper.chain(m, spec, days, out)["lessons"]), spec, f["key"], f["d"], f["p"], f["n"]) if isinstance(f["d"], int) and isinstance(f["p"], int) else ""
-        if f["kind"] == "new": _length(f["n"], m)   # on a draft that is not for a temporary timetable the judge refuses it (fixes.NEW_ONLY)
+        if f["kind"] == "new": _length(f["n"], m)
         out.append(f)
     return out
 
@@ -937,7 +952,7 @@ def preview(moves, many=False):
     kind the board makes (a place and a trade too) and is judged with the pool; when it is judged no the timetable still shows it made, and when na nothing is changed.
     Two fixes (never a place or a lift): a list that is refused shows the timetable up to the fix refused.
     many (a re-fit's list, which the server itself holds): a list of any length, each fix cut with _whole as it is (never forced, the rooms as listed) and judged with helper.chain."""
-    m, rec, fx = _now(); spec, days = m["checked_setup"], m["days"]
+    m, rec, fx = _now(); spec, days = m["checked_setup"], m["days"]; _new_first(moves, m.get("draft_meta") or {})
     if not many and isinstance(moves, list) and len(moves) == 1: c = _one(m, spec, days, fx["pool"], _whole(moves[0]))
     else:
         fl = [_whole(f) for f in moves] if many else _fixes_of(moves, m, spec, days); c = helper.chain(m, spec, days, fl)

@@ -11,6 +11,7 @@ NUMBERED = ("add", "new")   # the kinds that put a lesson on the timetable: each
 NEW_ONLY = "A new lesson can only be added to a draft for a temporary timetable."
 NEW_NAME, NEW_NAME_LONG, NEW_NAME_MAX = "Give the lesson a name.", "A lesson name can be at most 60 characters.", 60
 NEW_CLASSES = "Pick at least one class."
+NEW_ON_MAIN = "This draft has new lessons, which only a timetable for some dates can have. Delete them first, then use it for the main timetable."
 
 def what(x):
     """a lesson row in words: '{subject} for {class}' for an entire-class lesson, 'group {code}' otherwise"""
@@ -94,6 +95,12 @@ def _new_teachers(v, spec):
     for t in v:
         if not isinstance(t, str) or t not in known: raise ValueError(f"{t} is not on the staff list.")
     return list(dict.fromkeys(v))
+
+def new_words(fix, spec, days):
+    """the words of a new lesson fix after "Added " (its done text) or "Add " (helper.say): "a new lesson, {name} for {classes}, on {when} ({n} period[s])
+    {in room|with no room}", the name, classes and room as they are kept; ValueError(sentence) as apply_one checks them"""
+    name, classes, room, n = _new_name(fix.get("name")), _new_classes(fix.get("classes"), spec), _room(fix.get("room") or "", spec), fix["n"]
+    return f"a new lesson, {name} for {', '.join(classes)}, on {when(days, fix['d'], fix['p'])} ({n} period{'' if n == 1 else 's'}) {'in ' + room if room else 'with no room'}"
 
 def _rain(rain, spec):
     """a rain fix's wet-weather rooms (a list, in class order) as the setup names them, each through _room (TBC, no room kept for that class, stays
@@ -214,7 +221,7 @@ def apply_one(lessons, fix, spec, days, new_id=None, touched=None, was=None, poo
         x = dict(id=i, d=fix["d"], p=fix["p"], n=fix["n"], level=level, block="", classes=classes, subject=name, group=ENTIRE,
                  teachers=teachers, room=room, ext=False, rain="", new=True)   # only a new lesson carries new
         x["ext"] = _after(spec, days, [x], x["d"], x["p"], x["n"]); pushed = push(out, [x], x["d"], x["p"], x["n"]); lessons.append(x); touched.add(x["id"])
-        return f"Added a new lesson, {name} for {', '.join(classes)}, on {when(days, x['d'], x['p'])} ({x['n']} period{'' if x['n'] == 1 else 's'}) {'in ' + room if room else 'with no room'}." + pushed
+        return f"Added {new_words(fix, spec, days)}." + pushed
     if kind == "delete":
         side = pool if pooled(fix["id"]) else lessons
         rows = [x for x in _rows(side, fix["id"]) if fix.get("group") is None or x["group"] == fix["group"]]

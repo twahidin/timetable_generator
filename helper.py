@@ -78,6 +78,7 @@ def say(m, spec, days, fix):
         x = next(x for x in fixes._rows(L, fix["id"]) if x["group"] == fix["group"]); return f"Put {what(x)} in {fix['room'] or 'no room'}."
     if kind == "add":
         n = fix["n"]; return f"Add {verify._name(fixes._key(fix['key']))} on {when(days, fix['d'], fix['p'])} ({n} period{'' if n == 1 else 's'})."
+    if kind == "new": return f"Add {fixes.new_words(fix, spec, days)}."   # the words of its done text
     if kind == "delete":
         x = next(x for x in fixes._rows(L, fix["id"]) if fix.get("group") is None or x["group"] == fix["group"]); return f"Delete {what(x)} on {when(days, x['d'], x['p'])}."
     raise ValueError("This kind of fix is not known.")

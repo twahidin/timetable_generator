@@ -1093,6 +1093,12 @@ def new_lesson_refusals():
     raises(ValueError, lambda: draft.fix(dict(new(), force=True, why=NOT_TEMP)), NOT_TEMP)                # never forced
     r = c.post("/api/draft/fix", json=new()); assert r.status_code == 400 and r.get_json()["error"] == NOT_TEMP, (r.status_code, r.get_json())
     r = c.post("/api/draft/fixes", json=dict(fixes=[new()])); assert r.status_code == 400 and r.get_json()["error"] == NOT_TEMP, (r.status_code, r.get_json())
+    for bad in (dict(new(), n="two"), dict(new(), n=0), {k: v for k, v in new().items() if k != "classes"}):   # a bad length, a field missing: NEW_ONLY first
+        raises(ValueError, lambda: draft.fix(bad), NOT_TEMP); raises(ValueError, lambda: draft.fix(dict(bad, push=True, force=True, why=NOT_TEMP)), NOT_TEMP)
+        for u, body in (("/api/draft/fix", bad), ("/api/draft/fixes", dict(fixes=[bad])), ("/api/draft/fixes", dict(fixes=[drop(3), bad])),
+                        ("/api/draft/preview", dict(fixes=[bad])), ("/api/draft/preview", dict(fixes=[drop(3), bad]))):
+            r = c.post(u, json=body); assert r.status_code == 400 and r.get_json()["error"] == NOT_TEMP, (u, bad, r.status_code, r.get_json())
+        raises(ValueError, lambda: draft.preview([bad]), NOT_TEMP); raises(ValueError, lambda: draft.fix_many([bad]), NOT_TEMP)
     assert len(draft.info()["fixes"]) == n
     draft.set_purpose("temporary", "Orientation week", by="Test")
     for f, said in ((new(name="  "), "Give the lesson a name."), (new(name=None), "Give the lesson a name."),
@@ -1110,8 +1116,12 @@ def new_lesson_refusals():
     assert j["fixes"][-1]["text"] == f"Added a new lesson, Orientation day for {CB}, on {DAYS[0]} period {FREE} (2 periods) in {R1}.", j["fixes"][-1]["text"]
     r = c.post("/api/draft/fixes", json=dict(fixes=[new(name="x" * 60, p=FREE + 3, n=1, room="")])); assert r.status_code == 200, r.get_json()
     assert r.get_json()["fixes"][-1]["text"] == f"Added a new lesson, {'x' * 60} for {CA}, {CB}, on {DAYS[0]} period {FREE + 3} (1 period) with no room."
-    raises(ValueError, lambda: draft.fix(dict(new(teachers=[T2], room=R2, p=L1, n=1), force=True, why=f"{CA} has {SUBJ} for {CA} then.")), f"{CA} has {SUBJ} for {CA} then.")   # never forced
-    assert len(draft.info()["fixes"]) == n + 2
+    clash = f"{CA} has {SUBJ} for {CA} then."
+    raises(ValueError, lambda: draft.fix(dict(new(teachers=[T2], room=R2, p=L1, n=1), force=True, why="Another sentence.")), clash)   # forced only with the sentence shown
+    j = draft.fix(dict(new(teachers=[T2], room=R2, p=L1, n=1), force=True, why=clash))                      # Put it here anyway, as an add
+    assert len(j["fixes"]) == n + 3 and j["fixes"][-1]["kind"] == "new" and "force" not in store.read_json(draft._p("meta.json"))["fixes"][-1]
+    assert j["fixes"][-1]["text"] == f"Added a new lesson, Orientation for {CA}, {CB}, on {DAYS[0]} period {L1} (1 period) in {R2}."
+    assert j["critical"] > 0 and any(w.get("crit") == "class" and CA in w["text"] for w in j["warnings"]), [(w["key"], w.get("crit")) for w in j["warnings"] if w.get("crit")]   # the clash stays a critical mistake
 
 @t
 def a_new_lesson_without_a_teacher_publishes():
@@ -1172,6 +1182,31 @@ def a_new_lesson_is_a_lesson_everywhere():
         for p in (f.values() if isinstance(f, dict) else [f]):
             if isinstance(p, str): assert os.path.exists(os.path.join(store.folder_of(vid), p)), p
     store.published()["views"].clear(); week["views"].clear()
+
+# Task 10, fix round 1
+ON_MAIN = "This draft has new lessons, which only a timetable for some dates can have. Delete them first, then use it for the main timetable."
+
+@t
+def main_is_refused_while_new_lessons_are_there():
+    start(); nid = top() + 1; draft.fix(new(teachers=[])); n = len(drafts())
+    raises(ValueError, lambda: draft.set_purpose("main", by="Test"), ON_MAIN)
+    assert draft.info()["purpose"] == dict(kind="temporary", name="Orientation week") and news(draft.model_now()[0])
+    r = c.post("/api/draft/purpose", json=dict(kind="main")); assert r.status_code == 400 and r.get_json() == {"error": ON_MAIN}, (r.status_code, r.get_json())
+    assert draft.info()["purpose"]["kind"] == "temporary" and len(drafts()) == n                           # no History line
+    j = draft.fix(dict(kind="lift", id=nid)); assert j["unplaced"]                                         # waiting in Not placed: still there
+    raises(ValueError, lambda: draft.set_purpose("main", by="Test"), ON_MAIN)
+    draft.fix(drop(nid)); assert news(draft.model_now()[0]) == []                                          # deleted: the draft may be for the main timetable
+    assert draft.set_purpose("main", by="Test")["purpose"] == dict(kind="main") and draft.info()["purpose"] == dict(kind="main")
+    start(); draft.fix(new())                                                                              # from the main timetable: the draft is replaced
+    assert draft.set_purpose("main", by="Test", from_main=True)["purpose"] == dict(kind="main") and news(draft.model_now()[0]) == []
+
+@t
+def the_helper_words_a_new_lesson():
+    start(); m, rec, fx = draft.model_now(); spec, days = m["checked_setup"], m["days"]; n0 = max(x["id"] for x in m["lessons"])
+    assert helper.say(m, spec, days, new()) == f"Add a new lesson, Orientation for {CA}, {CB}, on {DAYS[0]} period {FREE} (2 periods) in {R1}."
+    assert helper.say(m, spec, days, new(name=" Orientation   day ", teachers=[], room="", n=1)) == f"Add a new lesson, Orientation day for {CA}, {CB}, on {DAYS[0]} period {FREE} (1 period) with no room."
+    assert helper.says(m, spec, days, [new(), dict(kind="move", id=n0 + 1, d=0, p=FREE + 3)]) == \
+        f"Add a new lesson, Orientation for {CA}, {CB}, on {DAYS[0]} period {FREE} (2 periods) in {R1}. Then Move Orientation for {CA}, {CB} from {DAYS[0]} period {FREE} to {DAYS[0]} period {FREE + 3}."
 
 # --------------------------------------------------------------------------------------------------------- Task 11
 NAMED = "This copy is what a published timetable opens on step 8, so it cannot be deleted."
