@@ -419,12 +419,13 @@ def _new_id():
         vid = secrets.token_hex(6)
         if not any(os.path.exists(os.path.join(TEMP, vid + x)) for x in ("", ".new", ".old", ".files")): return vid
 
-def _check_main_periods(m, today):
-    """a main timetable whose periods differ from a version that has not ended on today (every version when today is
-    None) is refused, naming that version"""
-    book = published()
-    live = [v for v in (book.versions if book else []) if today is None or v["last"] >= today]
-    bad = next((v for v in live if not timetables.same_periods(m, v["pub"]["model"])), None)
+def _check_main_periods(m, pairs, today):
+    """a main timetable whose periods differ from a version that has not ended on today is refused, naming that
+    version. pairs: the versions' [(id, dict)], read without the main folder (a main publish never reads the folder it
+    replaces); ended versions are never checked"""
+    live = sorted((dict(p["meta"]["temp"], id=vid, model=p["model"]) for vid, p in pairs if p["meta"]["temp"]["last"] >= today),
+                  key=lambda v: (v["first"], v["last"], v["id"]))
+    bad = next((v for v in live if not timetables.same_periods(m, v["model"])), None)
     if bad is None: return
     same = [v for v in live if _key(v["name"]) == _key(bad["name"])]
     raise timetables.Refused(MAIN_PERIODS.format(name=bad["name"], span=timetables.span_text(min(v["first"] for v in same), max(v["last"] for v in same))))
@@ -457,17 +458,22 @@ def publish(setup_xlsx, timetable_path, run_id=None, source=None, log=print, spe
     timetables.plan_publish, the main timetable's periods, its own folder TEMP/<new id> with meta.json["temp"] =
     dict(name, first, last) as the plan gives them, and the versions of its name ended or removed as the plan says, all
     swapped in under one hold of _lock; the model returned carries temp_id. The main folder is never touched by it.
-    A main publish is refused when a version that has not ended on today (every version when today is None) has other
-    periods. Refusals are timetables.Refused, raised before anything is written."""
+    A main publish reads only the versions' folders, never the main folder it replaces: with none kept it is today's
+    publish (today may be None); with versions kept, today is needed (a plain ValueError without it) and a version that
+    has not ended on today with other periods refuses it. Refusals are timetables.Refused, raised before anything is
+    written."""
     with _publishing:
-        plan = book = vid = None
+        plan = book = vid = None; pairs = []
         if temp is not None:
             if not today: raise ValueError("A timetable for some dates needs today's date.")
             today = _iso(today); book = published()
             plan = timetables.plan_publish(_versions(book), book is not None, temp.get("name"), temp.get("first"), temp.get("last"), today)
+        else:
+            with _lock: pairs = _temp_pubs()
+            if pairs and not today: raise ValueError("A main publish needs today's date while timetables for some dates are kept.")
         m = model_from_files(setup_xlsx, timetable_path, spec=spec, edit=edit); m["fixes"] = (extra or {}).get("fixes") or []
         if plan is None:
-            _check_main_periods(m, None if today is None else _iso(today))
+            if pairs: _check_main_periods(m, pairs, _iso(today))
             folder = PUB
         else:
             if not timetables.same_periods(m, book.main["model"]): raise timetables.Refused(VERSION_PERIODS)

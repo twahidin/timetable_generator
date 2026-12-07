@@ -212,7 +212,7 @@ def refusals_from_the_store():
     vid = publish_week(); week = tree(store.TEMP)
     MAIN = "Orientation week (Mon 4 – Fri 8 Jan 2027) was made with other period times. Take it off first, or publish it again with these periods."
     raises(TT.Refused, lambda: publish_main(spec=other), MAIN)
-    raises(TT.Refused, lambda: publish_main(spec=other, today=None), MAIN)   # no date given: every version counts
+    assert not_dated(lambda: publish_main(spec=other, today=None))      # no date given while versions are kept: a fault, not a sentence
     assert tree(store.PUB) == before and tree(store.TEMP) == week and store._turns == turns
     assert not os.path.exists(store.PUB + ".new") and store.published().version(vid)
     raises(TT.Refused, lambda: publish_week(name="Sports day", first="2027-01-08", last="2027-01-12"),
@@ -264,6 +264,58 @@ def a_broken_temp_folder_is_skipped():
     os.makedirs(os.path.join(store.TEMP, vid + ".new"))
     b = store.published()
     assert [v["id"] for v in b.versions] == [vid] and b.on("2027-02-02") is b.main and store.published() is b
+
+def not_dated(f):
+    """f raises a plain ValueError (a caller's fault), not a timetables.Refused sentence"""
+    try: f()
+    except ValueError as e:
+        assert type(e) is ValueError, repr(e)
+        return True
+    raise AssertionError("did not raise")
+
+def broken_main_model():
+    """the main timetable's model.pkl cut short, its cache dropped (as after a restart): published() cannot read it"""
+    p = os.path.join(store.PUB, "model.pkl")
+    with open(p, "rb") as f: head = f.read(40)
+    with open(p, "wb") as f: f.write(head)
+    store._cache.update(stamp=None, value=None)
+    raises(Exception, store.published)
+
+def main_reads(today):
+    """a main publish of ROWS (store.publish alone, nothing read after it): the folders store._read_pub read meanwhile"""
+    spec = store.setup_record()["spec"]; sp, tp = _files(ROWS, spec)
+    real, seen = store._read_pub, []
+    store._read_pub = lambda folder: (seen.append(folder), real(folder))[1]
+    try: store.publish(sp, tp, spec=spec, log=lambda *a: None, today=_iso(today))
+    finally: store._read_pub = real
+    return seen
+
+@t
+def a_main_publish_never_reads_the_main_it_replaces():
+    fresh(); broken_main_model()
+    assert main_reads(None) == []                                          # no version kept: no date needed, nothing read, as before
+    assert store.published()["model"]["lessons"]                          # the repair works: the new main reads
+    vid = publish_week(); broken_main_model()
+    assert store.PUB not in main_reads(TODAY)                              # a version kept: only the versions' folders are read
+    assert store.published().version(vid) and store.published()["model"]["lessons"]
+    shutil.rmtree(store.PUB); store._cache.update(stamp=None, value=None)  # no main folder at all, a version kept: still checked
+    other = copy.deepcopy(store.setup_record()["spec"]); other["school"]["start_time"] = "08:00"
+    raises(TT.Refused, lambda: publish_main(spec=other), "Orientation week (Mon 4 – Fri 8 Jan 2027) was made with other period times. Take it off first, or publish it again with these periods.")
+    assert not os.path.exists(store.PUB) and not os.path.exists(store.PUB + ".new")
+
+@t
+def an_ended_version_never_blocks_the_main():
+    pub = fresh(); other = copy.deepcopy(store.setup_record()["spec"]); other["school"]["start_time"] = "08:00"
+    vid = publish_week()
+    b = publish_main(spec=other, today=date(2027, 1, 11))                 # the version has ended: other times are fine
+    assert b["model"]["times"] != pub["model"]["times"] and b.version(vid)["last"] == "2027-01-08"
+    b = publish_main(today=date(2027, 1, 11))                             # and back to the first times: no dead end
+    assert b["model"]["times"] == pub["model"]["times"]
+    before = tree(store.PUB)
+    assert not_dated(lambda: publish_main(spec=other, today=None))        # versions kept and no date: a plain ValueError
+    assert not_dated(lambda: publish_main(today=None))
+    assert tree(store.PUB) == before and not os.path.exists(store.PUB + ".new")
+    raises(TT.Refused, lambda: store.take_off("Orientation week", "2027-01-11"), "Orientation week has ended, so there is nothing to take off.")
 
 # --------------------------------------------------------------------------------------------------------- Task 4
 CLEAN = [r for r in ROWS if r["id"] != 4]             # GX (id 4) meets Band A with T2 and R2: two critical mistakes on step 8
