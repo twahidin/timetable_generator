@@ -1854,17 +1854,25 @@ def _my_teacher(pub=None):
 NOT_PUBLISHED = "That timetable is not published."
 
 def _shown(pub, today):
-    """the timetable a main-site request shows, by its ?t=: "main", or the id of a timetable for some dates that has not
-    ended on today (an ISO date); without it (or empty) the timetable in use today. (vid, its dict), vid None for the
-    main timetable; None when t names no such timetable. A plain dict pub (a sample) is the main timetable"""
+    """the timetable a main-site request shows, by its ?t=: "main", or the id of a timetable for some dates (an ended one
+    too: it shows what ran on its dates); without it (or empty) the timetable in use today (an ISO date). (vid, its dict),
+    vid None for the main timetable; None when t names no published timetable. A plain dict pub (a sample) is the main
+    timetable"""
     t = request.args.get("t") or None
     if t is None:
         shown = store.at(pub, today)
         return next((v["id"] for v in getattr(pub, "versions", []) if v["pub"] is shown), None), shown
     if t == "main": return None, getattr(pub, "main", pub)
     v = pub.version(t) if isinstance(pub, store.Timetables) else None
-    if v is None or v["last"] < today: return None
-    return v["id"], v["pub"]
+    return None if v is None else (v["id"], v["pub"])
+
+def _own_t(pub, vid, today):
+    """the t a page carries in its links (PDFs, files, dates): the one asked for; else, while a timetable for some dates
+    has not ended, its own ("main" or vid), so a page left open across a first or last day keeps its own timetable; None
+    with none live and no t (today's page, as before)"""
+    t = request.args.get("t") or None
+    if t: return t
+    return (vid or "main") if any(v["last"] >= today for v in getattr(pub, "versions", [])) else None
 
 def _not_published():
     """the answer to a ?t= that names no timetable shown on the main site: 404 with its sentence (a page, or JSON on the
@@ -1880,17 +1888,19 @@ def _with_t(href, t):
 def _timetable_lines(pub, shown, today, base="/timetable"):
     """the lines above a main-site page: "You are looking at …" when the page is not the timetable in use today, "Main
     timetable back on …" when it is a timetable for some dates in use today, and "{name} timetable · {span} · See it" for
-    each other one that has not ended. shown: the page's ?t= ("main", a version id) or None (today's timetable); today:
-    an ISO date; base: the page the links open. "" when none has not ended and t is not given"""
-    vs = [v for v in getattr(pub, "versions", []) if v["last"] >= today]
+    each other one that has not ended (an ended one is never listed). shown: the page's ?t= ("main", a version id, an
+    ended one's too) or None (today's timetable); today: an ISO date; base: the page the links open. "" when none has not
+    ended and t is not given"""
+    every = list(getattr(pub, "versions", []))
+    vs = [v for v in every if v["last"] >= today]
     if not vs and shown is None: return ""
     now = store.at(pub, today)
     if shown is None: page_pub = now
     elif shown == "main": page_pub = getattr(pub, "main", pub)
     else:
-        page_pub = next((v["pub"] for v in vs if v["id"] == shown), None)
+        page_pub = next((v["pub"] for v in every if v["id"] == shown), None)
         if page_pub is None: return ""
-    mine = next((v for v in vs if v["pub"] is page_pub), None)   # the one for some dates the page shows; None: the main one
+    mine = next((v for v in every if v["pub"] is page_pub), None)   # the one for some dates the page shows; None: the main one
     span = lambda v: timetables.span_text(v["first"], v["last"], year=False)
     link = lambda t, text: f'<a href="{esc(_with_t(base, t))}">{text}</a>'
     lines = []
@@ -1929,15 +1939,17 @@ def timetable():
     if r == "teacher" and _narrow():   # staff codes off: a teacher's own timetable and the classes, the way back as a teacher's
         r = "staff"; me = _my_teacher(pub); tabs = [x for x in TABS[r] if x != "teachers" or me]
     # one staff page for each way back and whether it has a My timetable; the viewer's name is put in as it is served.
-    # A page asked for by ?t= is kept apart and carries t (its PDFs, files and dates follow it); today's has none
+    # A page that carries a t (asked for, or while a timetable for some dates is live) is kept apart by it: its PDFs,
+    # files and dates follow it. With none live and no t, today's page as before
+    own = _own_t(book, got[0], today)
     key = ("view", r, home, me is not None) if r == "staff" else ("view", r, home)
-    if t: key += ("t", t)
+    if own: key += ("t", own)
     if key not in pub["views"]:
         view = {"student": "student", "staff": "staff"}.get(r, "full")
-        app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=[[a, _with_t(h, t)] for a, h in files_for(r)], dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
+        app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=[[a, _with_t(h, own)] for a, h in files_for(r)], dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
                        placeholder="Search a class" if r in ("student", "staff") else None, home=home, homeLabel=label, topbar=dict(area="timetable", page=""))   # the shared top bar: drawn per person by /static/topbar.js, so the kept page stays one per kind of viewer
         if r == "staff": app_cfg["me"] = _ME if me is not None else None
-        if t: app_cfg["t"] = t
+        if own: app_cfg["t"] = own
         pub["views"][key] = render_html(pub["model"], view, app=app_cfg)
     text = pub["views"][key]
     if r == "staff" and me is not None:   # escaped as render_html escapes the page's data
@@ -1968,7 +1980,8 @@ def me():
     got = _shown(pub, today)
     if got is None or sid not in {s["id"] for s in got[1]["model"]["students"]}: return _not_published()
     app_cfg = dict(mode="personal", tabs=[], pdf=True, logout="/logout", exams=True, topbar=dict(area="timetable", page=""))
-    if t: app_cfg["t"] = t
+    own = _own_t(pub, got[0], today)
+    if own: app_cfg["t"] = own
     return Response(_with_lines(render_html(got[1]["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, t, today, base="/me")), mimetype="text/html")
 
 def _pdf(m, v, name):
@@ -2036,13 +2049,15 @@ def files(what, kind=None):
     try: folder = store.folder_of(got[0])   # each timetable's own files, in its own folder
     except ValueError: return _not_published()
     f = got[1]["meta"].get("files", {}); r = "committee" if has("committee") else "staff" if _narrow() else "teacher"
+    from ttgen.export import safe_name
+    named = (lambda n: n) if got[0] is None else (lambda n: f"{safe_name(pub.version(got[0])['name'])} - {n}")   # a version's files are named after it
     if what == "book":
         allowed = {"committee": ("classes", "teachers", "rooms", "students"), "teacher": ("classes", "teachers", "rooms"), "staff": ("classes",)}[r]
         if kind not in allowed or kind not in f.get("books", {}): abort(404)
-        return send_file(os.path.join(folder, f["books"][kind]), as_attachment=True, download_name=os.path.basename(f["books"][kind]))
+        return send_file(os.path.join(folder, f["books"][kind]), as_attachment=True, download_name=named(os.path.basename(f["books"][kind])))
     if r != "committee": abort(403)
     if what in ("excel", "zip", "html", "db") and f.get(what):
-        return send_file(os.path.join(folder, f[what]), as_attachment=True, download_name=f[what])
+        return send_file(os.path.join(folder, f[what]), as_attachment=True, download_name=named(f[what]))
     abort(404)
 
 # ------------------------------------------------------------------------------------------------ staff: relief
@@ -3802,15 +3817,13 @@ def exams_day():
     except ValueError: return {"error": BAD_DATE}, 400
     cal = _exam_cal(pub)
     if not cal.get("terms"): return {"error": NO_DAY_CAL}, 409
-    on, src = store.at(pub, raw), pub
-    if on is not got[1]:
+    on = store.at(pub, raw)
+    if on is not got[1]:   # another timetable (an ended one too: what ran that day): the page goes there
         v = next((v for v in getattr(pub, "versions", []) if v["pub"] is on), None)
-        if v is None or v["last"] >= today:   # another timetable that has not ended: the page goes there
-            oid = v["id"] if v else "main"
-            return jsonify(other=dict(id=oid, name=v["name"] if v else store.MAIN_NAME), href=f"/timetable?t={oid}&on={raw}")
-        src = got[1]   # a date of one that has ended (no page shows it): the page's own timetable, whose rows the page holds
+        oid = v["id"] if v else "main"
+        return jsonify(other=dict(id=oid, name=v["name"] if v else store.MAIN_NAME), href=f"/timetable?t={oid}&on={raw}")
     reader = _published_reader()
-    return jsonify(dict(exams_published.day(src, cal, exams_schedules.on_site(), raw, reader == "full",
+    return jsonify(dict(exams_published.day(pub, cal, exams_schedules.on_site(), raw, reader == "full",
                                                 only=who()["name"] if reader == "staff" and who() else None), published_at=stamp))
 
 @app.get("/api/today")

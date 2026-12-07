@@ -520,7 +520,7 @@ def check_and_publish_agree_on_periods():
         assert c.put("/api/setup", json=spec).status_code == 200
 
 # --------------------------------------------------------------------------------------------------------- Task 7
-import json, re, urllib.parse  # noqa: E402
+import json, re, time, urllib.parse  # noqa: E402
 from ttgen import export as E  # noqa: E402
 
 NOT_PUB = "That timetable is not published."
@@ -563,21 +563,28 @@ def site(k, stamp):
     return [c.get("/timetable").data, k.get("/me").data, c.get("/api/day?date=2027-01-04&published_at=" + q(stamp)).data,
             c.get("/api/day?date=2027-01-11").data, c.get("/api/today").data]
 
+def disk(folder, name):
+    with open(os.path.join(folder, name), "rb") as f: return f.read()
+
 @t
 def no_version_no_change():
     k = student()
     for ended in (False, True):                                             # no timetable for some dates; one that has ended
         book = fresh()
-        if ended: publish_week(); book = store.published(); assert len(book.versions) == 1
+        if ended: vid = publish_week(); book = store.published(); assert len(book.versions) == 1
         with today_is(date(2027, 1, 11) if ended else TODAY):
             main = book.main; stamp = main["meta"]["published_at"]
             got = site(k, stamp)
             assert got[0] == E.render_html(main["model"], "full", app=dict(OLD_APP, published_at=stamp)).encode(), ended   # the page as before, byte for byte
             assert got[1] == E.render_html(main["model"], "personal", student_id="S001", app=ME_APP).encode(), ended
             with published_as(main): plain = site(k, stamp)                  # the plain main dict, as before Task 3
-            assert got == plain, ended
             assert b'class="banner ttlines"' not in got[0] + got[1] and "t" not in data_of(got[0].decode())["app"]
-            j = json.loads(got[2]); assert j["day"] == "Mon" and j["published_at"] == stamp and "other" not in j, j   # the week's dates read the main one
+            if not ended:
+                assert got == plain
+                j = json.loads(got[2]); assert j["day"] == "Mon" and j["published_at"] == stamp and "other" not in j, j
+            else:                                                            # a date of the ended week goes to what ran that day
+                assert got[:2] + got[3:] == plain[:2] + plain[3:]
+                assert json.loads(got[2]) == {"other": {"id": vid, "name": "Orientation week"}, "href": f"/timetable?t={vid}&on=2027-01-04"}, got[2]
     store.published()["views"].clear()
 
 @t
@@ -585,10 +592,11 @@ def today_is_inside_the_week():
     fresh(); vid = publish_week(); book = store.published(); week = book.version(vid)["pub"]
     with today_is(date(2027, 1, 5)):
         text = c.get("/timetable").get_data(as_text=True); d = data_of(text)
-        assert "Orientation" in subjects_of(text) and d["app"]["published_at"] == week["meta"]["published_at"] and "t" not in d["app"]
+        assert "Orientation" in subjects_of(text) and d["app"]["published_at"] == week["meta"]["published_at"]
+        assert d["app"]["t"] == vid and d["app"]["files"] == [["Excel (all)", f"/files/excel?t={vid}"], ["PDFs (zip)", f"/files/zip?t={vid}"]], d["app"]   # its own t
         lines = '<div class="banner ttlines"><div>Main timetable back on Mon 11 Jan · <a href="/timetable?t=main">See it</a></div></div>'
         assert lines in text and text.index('id="topbar"') < text.index(lines) < text.index('<header class="top">'), text[:600]
-        assert ("view", "committee", "/") in week["views"] and ("view", "committee", "/") not in book.main["views"]   # kept in its own dict
+        assert set(week["views"]) == {("view", "committee", "/", "t", vid)} and book.main["views"] == {}   # kept in its own dict
         text = c.get("/timetable?t=main").get_data(as_text=True); d = data_of(text)
         assert "Orientation" not in subjects_of(text) and d["app"]["t"] == "main" and d["app"]["published_at"] == book.main["meta"]["published_at"]
         assert d["app"]["files"] == [["Excel (all)", "/files/excel?t=main"], ["PDFs (zip)", "/files/zip?t=main"]], d["app"]["files"]
@@ -597,7 +605,7 @@ def today_is_inside_the_week():
         text = c.get(f"/timetable?t={vid}").get_data(as_text=True)          # asked for by its id: today's, so no "You are looking at"
         assert "Orientation" in subjects_of(text) and data_of(text)["app"]["t"] == vid and lines in text
         text = student().get("/me").get_data(as_text=True)                  # a student's own page
-        assert "Orientation" in subjects_of(text) and 'Main timetable back on Mon 11 Jan · <a href="/me?t=main">See it</a>' in text
+        assert "Orientation" in subjects_of(text) and data_of(text)["app"]["t"] == vid and 'Main timetable back on Mon 11 Jan · <a href="/me?t=main">See it</a>' in text
         text = student().get("/me?t=main").get_data(as_text=True)
         assert "Orientation" not in subjects_of(text) and data_of(text)["app"]["t"] == "main" and '<a href="/me">Back to today\'s timetable</a>' in text
         assert c.get("/api/today").get_json()["day"] == "Tue"
@@ -605,14 +613,15 @@ def today_is_inside_the_week():
 @t
 def ahead_line_and_see_it():
     fresh(); vid = publish_week(); book = store.published(); week = book.version(vid)["pub"]
-    text = c.get("/timetable").get_data(as_text=True)
-    assert "Orientation" not in subjects_of(text) and "t" not in data_of(text)["app"]
+    text = c.get("/timetable").get_data(as_text=True); d = data_of(text)
+    assert "Orientation" not in subjects_of(text) and d["app"]["t"] == "main", d["app"]   # a version is live: the page carries its own t
+    assert d["app"]["files"] == [["Excel (all)", "/files/excel?t=main"], ["PDFs (zip)", "/files/zip?t=main"]]
     assert f'<div class="banner ttlines"><div>Orientation week timetable · Mon 4 – Fri 8 Jan · <a href="/timetable?t={vid}">See it</a></div></div>' in text
     text = c.get(f"/timetable?t={vid}").get_data(as_text=True); d = data_of(text)
     assert "Orientation" in subjects_of(text) and d["app"]["t"] == vid and d["app"]["published_at"] == week["meta"]["published_at"]
     assert d["app"]["files"] == [["Excel (all)", f"/files/excel?t={vid}"], ["PDFs (zip)", f"/files/zip?t={vid}"]]
     assert '<div class="banner ttlines"><div>You are looking at Orientation week (Mon 4 – Fri 8 Jan). · <a href="/timetable">Back to today\'s timetable</a></div></div>' in text, text[:700]
-    assert ("view", "committee", "/", "t", vid) in week["views"] and ("view", "committee", "/") in book.main["views"]
+    assert set(week["views"]) == {("view", "committee", "/", "t", vid)} and set(book.main["views"]) == {("view", "committee", "/", "t", "main")}
     text = student().get(f"/me?t={vid}").get_data(as_text=True)
     assert "Orientation" in subjects_of(text) and '<a href="/me">Back to today\'s timetable</a>' in text
     fresh(); publish_week(name="Camp <b>&</b>")                               # a name is written as text
@@ -623,11 +632,12 @@ def ahead_line_and_see_it():
 def day_box_switches():
     fresh(); vid = publish_week(); book = store.published(); week = book.version(vid)["pub"]
     ms, ws = book.main["meta"]["published_at"], week["meta"]["published_at"]
-    r = c.get(f"/api/day?date=2027-01-04&published_at={q(ms)}&t=")         # the main page: a date of the week is the week's page
+    r = c.get(f"/api/day?date=2027-01-04&published_at={q(ms)}&t=main")     # the main page: a date of the week is the week's page
     assert r.status_code == 200 and r.get_json() == {"other": {"id": vid, "name": "Orientation week"}, "href": f"/timetable?t={vid}&on=2027-01-04"}, r.get_json()
-    r = c.get("/api/day?date=2027-01-04&published_at=stale&t=")            # an older publish of the page's own timetable: as before
+    assert c.get(f"/api/day?date=2027-01-04&published_at={q(ms)}&t=").get_json() == r.get_json()   # no t: today's, the main one
+    r = c.get("/api/day?date=2027-01-04&published_at=stale&t=main")        # an older publish of the page's own timetable: as before
     assert r.status_code == 409 and r.get_json() == {"error": A.REPUBLISHED, "published_at": ms}, r.get_json()
-    j = c.get(f"/api/day?date=2027-01-11&published_at={q(ms)}").get_json()
+    j = c.get(f"/api/day?date=2027-01-11&published_at={q(ms)}&t=main").get_json()
     assert j["day"] == "Mon" and j["published_at"] == ms and "other" not in j, j
     r = c.get(f"/api/day?date=2027-01-11&published_at={q(ws)}&t={vid}")    # the week's page: a date after it is the main page
     assert r.get_json() == {"other": {"id": "main", "name": "Main timetable"}, "href": "/timetable?t=main&on=2027-01-11"}, r.get_json()
@@ -637,21 +647,45 @@ def day_box_switches():
         j = c.get(f"/api/day?date=2027-01-04&published_at={q(ws)}&t={vid}").get_json()
         assert j["day"] == "Mon" and j["published_at"] == ws and j["exams"]["stopped"], j
         assert [week["model"]["lessons"][i]["subject"] for i in j["exams"]["stopped"]] == ["Orientation"], j["exams"]["stopped"]
-        j = c.get(f"/api/day?date=2027-01-04&published_at={q(ms)}&t=main").get_json()
-        assert j["other"]["id"] == vid, j
-    with today_is(date(2027, 1, 11)), events(EVENT):                       # once it has ended its dates are no page's: the page's own rows
-        j = c.get(f"/api/day?date=2027-01-04&published_at={q(ms)}").get_json()
-        assert "other" not in j and j["published_at"] == ms and [book.main["model"]["lessons"][i]["subject"] for i in j["exams"]["stopped"]] == [SUBJ], j
+    with today_is(date(2027, 1, 5)):                                       # a tab of the main page left open into the week keeps the main one
+        r = c.get(f"/api/day?date=2027-01-11&published_at={q(ms)}&t=main"); assert r.status_code == 200 and r.get_json()["published_at"] == ms, r.get_json()
+        assert c.get("/api/day?date=2027-01-11").get_json()["other"] == {"id": "main", "name": "Main timetable"}   # no t: today's, the week
+
+@t
+def a_past_date_of_an_ended_week_shows_what_ran():
+    fresh(); vid = publish_week(); book = store.published(); week = book.version(vid)["pub"]
+    ms, ws = book.main["meta"]["published_at"], week["meta"]["published_at"]
+    with today_is(date(2027, 1, 11)), events(EVENT):                       # the week has ended
+        r = c.get(f"/api/day?date=2027-01-04&published_at={q(ms)}")        # the main page: 4 Jan is the ended week's
+        assert r.get_json() == {"other": {"id": vid, "name": "Orientation week"}, "href": f"/timetable?t={vid}&on=2027-01-04"}, r.get_json()
+        text = c.get(f"/timetable?t={vid}&on=2027-01-04").get_data(as_text=True); d = data_of(text)   # its page: what ran, never listed
+        assert "Orientation" in subjects_of(text) and d["app"]["t"] == vid and d["app"]["published_at"] == ws
+        assert '<div class="banner ttlines"><div>You are looking at Orientation week (Mon 4 – Fri 8 Jan). · <a href="/timetable">Back to today\'s timetable</a></div></div>' in text, text[:700]
+        j = c.get(f"/api/day?date=2027-01-04&published_at={q(ws)}&t={vid}").get_json()   # and the date on it: its own lessons
+        assert j["published_at"] == ws and [week["model"]["lessons"][i]["subject"] for i in j["exams"]["stopped"]] == ["Orientation"], j
+        assert c.get(f"/api/day?date=2027-01-11&published_at={q(ws)}&t={vid}").get_json()["other"]["id"] == "main"
+        assert c.get(f"/files/db?t={vid}").data == disk(store.folder_of(vid), week["meta"]["files"]["db"])
+        assert "Orientation" in subjects_of(student().get(f"/me?t={vid}").get_data(as_text=True))
+        text = c.get("/timetable").get_data(as_text=True)                  # today's page names no ended one and carries no t
+        assert 'class="banner ttlines"' not in text and "t" not in data_of(text)["app"] and "Orientation" not in subjects_of(text)
+        vid2 = publish_week(name="Camp", first="2027-01-18", last="2027-01-22", today=date(2027, 1, 11))   # a page of another (live) one
+        j = c.get(f"/api/day?date=2027-01-05&published_at={q(store.published().version(vid2)['pub']['meta']['published_at'])}&t={vid2}").get_json()
+        assert j == {"other": {"id": vid, "name": "Orientation week"}, "href": f"/timetable?t={vid}&on=2027-01-05"}, j
+        text = c.get(f"/timetable?t={vid}").get_data(as_text=True)          # the live one is listed, the ended one shown is not
+        assert ('<div class="banner ttlines"><div>You are looking at Orientation week (Mon 4 – Fri 8 Jan). · <a href="/timetable">Back to today\'s timetable</a></div>'
+                f'<div>Camp timetable · Mon 18 – Fri 22 Jan · <a href="/timetable?t={vid2}">See it</a></div></div>') in text, text[:800]
 
 @t
 def files_and_pdfs_follow_t():
     fresh(); vid = publish_week(); book = store.published(); week = book.version(vid)["pub"]
-    def disk(folder, name):
-        with open(os.path.join(folder, name), "rb") as f: return f.read()
     wf, mf = week["meta"]["files"], book.main["meta"]["files"]
     r = c.get(f"/files/db?t={vid}"); assert r.status_code == 200 and r.data == disk(store.folder_of(vid), wf["db"])
+    assert r.headers["Content-Disposition"] == f'attachment; filename="Orientation week - {wf["db"]}"', r.headers["Content-Disposition"]   # named after the timetable
     r = c.get("/files/db"); assert r.status_code == 200 and r.data == disk(store.PUB, mf["db"]) != disk(store.folder_of(vid), wf["db"])
+    assert r.headers["Content-Disposition"] == f'attachment; filename="{mf["db"]}"', r.headers["Content-Disposition"]          # the main one's as before
+    assert c.get("/files/db?t=main").headers["Content-Disposition"] == r.headers["Content-Disposition"]
     r = c.get(f"/files/book/classes?t={vid}"); assert r.status_code == 200 and r.data == disk(store.folder_of(vid), wf["books"]["classes"])
+    assert r.headers["Content-Disposition"] == f'attachment; filename="Orientation week - {os.path.basename(wf["books"]["classes"])}"', r.headers["Content-Disposition"]
     with today_is(date(2027, 1, 5)):                                       # with no t: the one in use today
         assert c.get("/files/db").data == disk(store.folder_of(vid), wf["db"])
     seen, real = [], E.pdf_bytes
@@ -665,11 +699,41 @@ def files_and_pdfs_follow_t():
     r = student().get(f"/pdf/me?t={vid}"); assert r.status_code == 200 and r.data.startswith(b"%PDF")
 
 @t
-def ended_or_unknown_is_404():
+def a_teachers_own_page_follows_t():
+    fresh(); vid = publish_week(); book = store.published(); week = book.version(vid)["pub"]
+    from accounts import people as PP, passwords as PW
+    PP.update(lambda d: (d["people"].setdefault(T1, {}).update(pw=PW.hash_pw("made-up-pw-7")), d["ways"].update(staff_off=time.time())))
+    k = A.app.test_client()
+    with k.session_transaction() as s: s.update(who=T1, via="password", n=0, exp=time.time() + 3600)
+    cells, real = [], (E.staff_cells, E.staff_lines)
+    try:
+        with today_is(date(2027, 1, 5)):
+            for u, own, held, other in (("/timetable", vid, week, book.main), ("/timetable?t=main", "main", book.main, week)):
+                text = k.get(u).get_data(as_text=True); d = data_of(text)
+                assert d["app"]["mode"] == "staff" and d["app"]["me"] == T1 and d["app"]["t"] == own, (u, d["app"])   # their own name, on that timetable
+                assert d["app"]["files"] == [["Class PDFs", f"/files/book/classes?t={own}"]] and ("Orientation" in subjects_of(text)) == (held is week), u
+                key = ("view", "staff", "/home", True, "t", own)
+                assert key in held["views"] and key not in other["views"] and '"me":' + json.dumps(T1) not in held["views"][key] and A._ME in held["views"][key], (u, list(held["views"]))   # kept with no one's name
+            E.staff_cells = lambda m, me: cells.append((m, me)) or []
+            E.staff_lines = lambda m, me: []
+            for u in ("/api/timetable/my-periods", f"/api/timetable/my-periods?t={vid}", "/api/timetable/my-periods?t=main"):
+                assert k.get(u).get_json() == {"staff": [], "lines": []}, u
+            assert [(m is week["model"], me) for m, me in cells] == [(True, T1), (True, T1), (False, T1)] and cells[2][0] is book.main["model"], cells
+            real_pdf = E.pdf_bytes; E.pdf_bytes = lambda m, v: b"%PDF-"
+            try:
+                assert k.get(f"/pdf/teachers/{T1}?t={vid}").status_code == 200 and k.get(f"/pdf/teachers/{T2}?t={vid}").status_code == 403   # their own only
+            finally: E.pdf_bytes = real_pdf
+    finally:
+        E.staff_cells, E.staff_lines = real
+        PP.update(lambda d: (d["people"].get(T1, {}).update(pw=None), d["ways"].update(staff_off=None)))
+        store.published()["views"].clear(); week["views"].clear()
+
+@t
+def unknown_is_404_ended_is_shown():
     fresh(); vid = publish_week(); k = student()
     def refused(bad):
         for u, kk in ((f"/api/day?date=2027-01-04&t={bad}", c), (f"/files/db?t={bad}", c), (f"/pdf/classes/{CA}?t={bad}", c), (f"/pdf/me?t={bad}", k),
-                      (f"/api/today?t={bad}", c), (f"/api/timetable/my-periods?t={bad}", c)):
+                      (f"/pdf/custom?cls={CA}&groups=&t={bad}", c), (f"/api/today?t={bad}", c), (f"/api/timetable/my-periods?t={bad}", c)):
             r = kk.get(u); assert r.status_code == 404 and r.get_json() == {"error": NOT_PUB}, (u, r.status_code, r.data[:200])
         for u, kk, back in ((f"/timetable?t={bad}", c, "/timetable"), (f"/me?t={bad}", k, "/me")):
             r = kk.get(u); text = r.get_data(as_text=True)
@@ -677,10 +741,10 @@ def ended_or_unknown_is_404():
     for bad in ("ffffffffffff", "..%2Fx", "MAIN", "0" * 13):
         refused(bad)
     assert c.get(f"/timetable?t={vid}").status_code == 200 and c.get("/timetable?t=main").status_code == 200
-    with today_is(date(2027, 1, 11)):                                      # it has ended
-        refused(vid)
-        text = c.get("/timetable").get_data(as_text=True)
-        assert 'class="banner ttlines"' not in text and "Orientation" not in subjects_of(text)
+    with today_is(date(2027, 1, 11)):                                      # it has ended: still shown when asked for, never 404
+        for u, kk in ((f"/timetable?t={vid}", c), (f"/me?t={vid}", k), (f"/files/db?t={vid}", c), (f"/pdf/classes/{CA}?t={vid}", c), (f"/api/today?t={vid}", c)):
+            assert kk.get(u).status_code == 200, u
+        refused("ffffffffffff")
     assert k.get("/me").status_code == 200                                 # the student is still signed in
 
 # --------------------------------------------------------------------------------------------------------- Task 8
