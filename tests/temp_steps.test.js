@@ -1,6 +1,8 @@
 // Step 8 for a temporary timetable (static/app.js): the banner and the Start form at the top of the step, a difference from step 5 shown as
 // information (no Update step 5, no Ways to settle this, not counted), the Add a new lesson form in the Not placed tab and the fix it posts,
-// the board's lists the form offers, and the Versions list's lines for a version a publish kept. The functions are cut out of app.js by name
+// the board's lists the form offers, and the Versions list's lines for a version a publish kept. Step 9: the choice before Publish (as the main
+// timetable, or for some dates with a name and dates) with the check's answers under it, the confirm box, the publish body, the Published list
+// with Ended folded, and t=main on the main timetable's own files. The functions are cut out of app.js by name
 // and run as written, with Draft and Board as the page has them. Made-up names only. Run with `node tests/temp_steps.test.js`.
 const assert = require("assert"), fs = require("fs"), path = require("path");
 const Draft = require("../static/draft.js"), Board = require("../static/board.js");
@@ -12,6 +14,7 @@ const body = [one("esc"), one("fxCan"), one("VS_NAMED")].concat(NAMES.map(n => b
 const P = new Function("Draft", body + "; return { esc, fxCan, VS_NAMED, " + NAMES.join(", ") + " };")(Draft);
 let n = 0; const t = (name, f) => { try { f(); } catch (e) { console.error("FAILED: " + name); throw e; } n++; };
 const has = (html, s) => assert.ok(html.includes(s), `expected ${JSON.stringify(s)} in ${html}`);
+const esc0 = s => String(s).replace(/'/g, "&#39;");   // the page's esc on a sentence with no other special letter
 const lacks = (html, s) => assert.ok(!html.includes(s), `did not expect ${JSON.stringify(s)} in ${html}`);
 
 /* ---------------------------------------------------------------- the top of step 8 */
@@ -174,4 +177,136 @@ t("a version a published timetable opens cannot be deleted from the list", () =>
   has(v, "vsKeptBy(v)"); has(v, "vsDelHTML(v, off)"); lacks(v, "The app keeps the newest 10 of the versions it saves itself");
 });
 
-console.log(`${n} temporary timetable step 8 checks passed`);
+/* ---------------------------------------------------------------- step 9: the choice before Publish, and the Published list */
+const line = name => { const m = src.match(new RegExp("^function " + name + "\\(.*\\}$", "m")); assert.ok(m, name + " not found in static/app.js"); return m[0]; };   // a function on one line
+const NAMES9 = ["spanText", "vsWhen", "pbCheckURL", "publishBody", "pbConfirmText", "publishNotesHTML", "publishChoiceHTML", "pbDownloadsHTML", "publishedListHTML", "publishedSay", "publishedMsg"];
+const body9 = [one("esc"), one("PB_CONFIRM"), one("renamedHTML"), line("draftHead")].concat(NAMES9.map(n => block("function " + n))).join("\n");
+const Q = new Function(body9 + "; return { PB_CONFIRM, " + NAMES9.join(", ") + " };")();
+const WEEK = { kind: "temporary", name: "Orientation week", first: "2027-01-04", last: "2027-01-08" };
+const btn = h => { const m = h.match(/<button class="primary" id="pbPublish"[^>]*>/); assert.ok(m, "no Publish button in " + h); return m[0]; };
+t("spanText is timetables.span_text: one day, one month, across months and years, without the year", () => {
+  assert.strictEqual(Q.spanText("2027-01-04", "2027-01-08"), "Mon 4 – Fri 8 Jan 2027");
+  assert.strictEqual(Q.spanText("2027-01-04", "2027-01-04"), "Mon 4 Jan 2027");
+  assert.strictEqual(Q.spanText("2026-12-28", "2027-01-08"), "Mon 28 Dec 2026 – Fri 8 Jan 2027");
+  assert.strictEqual(Q.spanText("2027-01-28", "2027-02-02"), "Thu 28 Jan 2027 – Tue 2 Feb 2027");
+  assert.strictEqual(Q.spanText("2027-01-04", "2027-01-08", false), "Mon 4 – Fri 8 Jan");
+  assert.strictEqual(Q.spanText("2026-11-02", "2026-11-06"), "Mon 2 – Fri 6 Nov 2026");
+});
+t("the check asks for the main timetable with no name at all, and for some dates always with a name, even an empty one", () => {
+  assert.strictEqual(Q.pbCheckURL({ kind: "main", name: "Orientation week", first: "2027-01-04", last: "2027-01-08" }), "/api/timetables/check");
+  assert.strictEqual(Q.pbCheckURL(WEEK), "/api/timetables/check?name=Orientation%20week&first=2027-01-04&last=2027-01-08");
+  assert.strictEqual(Q.pbCheckURL({ kind: "temporary", name: "", first: "", last: "" }), "/api/timetables/check?name=&first=&last=");
+  assert.strictEqual(Q.pbCheckURL({ kind: "temporary", name: "A&B", first: "2027-01-04" }), "/api/timetables/check?name=A%26B&first=2027-01-04&last=");
+});
+t("the publish body has \"for\" only for some dates, and always then, even with nothing typed", () => {
+  const rn = { renames: [{ old: "Mr A", new: "Mr B", choice: "same" }] };
+  const main = Q.publishBody({ kind: "main", name: "Orientation week", first: "2027-01-04", last: "2027-01-08" }, rn);
+  assert.deepStrictEqual(main, rn); assert.ok(!("for" in main));
+  assert.deepStrictEqual(Q.publishBody(WEEK, rn), { renames: rn.renames, for: { name: "Orientation week", first: "2027-01-04", last: "2027-01-08" } });
+  assert.deepStrictEqual(Q.publishBody({ kind: "temporary" }, { renames: [] }), { renames: [], for: { name: "", first: "", last: "" } });
+  assert.deepStrictEqual(rn, { renames: [{ old: "Mr A", new: "Mr B", choice: "same" }] });              // the renames' body is not changed
+});
+t("the confirm box: today's sentence, then replaces, moved and stay; never the notes that are not about what publishing does", () => {
+  assert.strictEqual(Q.PB_CONFIRM, "Publish this timetable? Teachers and students will see it straight away, in place of what they see now.");
+  assert.strictEqual(Q.pbConfirmText({}), Q.PB_CONFIRM); assert.strictEqual(Q.pbConfirmText(null), Q.PB_CONFIRM);
+  const rep = "This replaces Orientation week (Mon 4 – Fri 8 Jan 2027).", mv = "Days before today keep the timetable they had.";
+  assert.strictEqual(Q.pbConfirmText({ error: "", replaces: rep, moved: mv, gaps: "Mon 4 Jan 2027 is not in any term", days: "x use these timetable days: Odd Mon.", periods: "", stay: "" }), Q.PB_CONFIRM + "\n\n" + rep + "\n\n" + mv);
+  const stay = "These stay in place: Orientation week (Mon 4 – Fri 8 Jan 2027), Camp week (Mon 1 – Fri 5 Feb 2027).";
+  assert.strictEqual(Q.pbConfirmText({ stay }), Q.PB_CONFIRM + "\n\n" + stay);
+});
+t("the choice: As the main timetable, or For some dates only with name, from and to; a draft for a temporary timetable starts on its name", () => {
+  for (const p of [null, undefined, { kind: "main" }]) {
+    const h = Q.publishChoiceHTML(p, null);
+    assert.match(h, /<input type="radio" name="pbFor" value="main" checked>/); assert.match(h, /<input type="radio" name="pbFor" value="temporary">/);
+    has(h, "As the main timetable"); has(h, "For some dates only");
+    assert.match(h, /id="pbName"[^>]* disabled/); assert.match(h, /type="date" id="pbFirst"[^>]* disabled/); assert.match(h, /type="date" id="pbLast"[^>]* disabled/);
+    lacks(btn(h), "disabled");
+  }
+  const h = Q.publishChoiceHTML({ kind: "temporary", name: "Orientation week" }, null);
+  assert.match(h, /<input type="radio" name="pbFor" value="temporary" checked>/); assert.match(h, /<input type="radio" name="pbFor" value="main">/);
+  assert.match(h, /<input type="text" id="pbName" maxlength="60" value="Orientation week"[^>]*>/); assert.doesNotMatch(h, /id="pbName"[^>]* disabled/);
+  assert.match(Q.publishChoiceHTML(WEEK, null), /type="date" id="pbFirst" value="2027-01-04">/); assert.match(Q.publishChoiceHTML(WEEK, null), /type="date" id="pbLast" value="2027-01-08">/);
+  has(Q.publishChoiceHTML({ kind: "temporary", name: "Camp \"<x>\"" }, null), `value="Camp &quot;&lt;x&gt;&quot;"`);
+  has(h, `id="pbCheck"`); has(h, `id="pbMsg"`); has(h, `href="/draft/preview"`);
+});
+t("a refusal is said in the error style and Publish is off; the other answers are notes and Publish stays on", () => {
+  const no = "These dates overlap Camp week (Mon 4 – Fri 8 Jan 2027).";
+  const h = Q.publishChoiceHTML(WEEK, { error: no, replaces: "", moved: "", gaps: "", days: "", periods: "", stay: "" });
+  has(h, `<p class="issue crit" id="pbWhy">${no}</p>`); has(btn(h), ` disabled title="${no}"`);
+  const notes = { error: "", replaces: "This replaces Orientation week (Mon 4 – Fri 8 Jan 2027).", moved: "Days before today keep the timetable they had.",
+    gaps: "Mon 4 – Fri 8 Jan 2027 are not in any term in the school calendar. Add the term in Relief settings, or those days are not school days.",
+    days: "Mon 4 – Fri 8 Jan 2027 use these timetable days: Odd Mon, Odd Tue.", periods: "The main timetable has other period times. A timetable for some dates keeps the main timetable's periods.", stay: "" };
+  const g = Q.publishChoiceHTML(WEEK, notes);
+  for (const k of ["replaces", "moved", "gaps", "days", "periods"]) has(g, esc0(notes[k]));
+  lacks(g, "pbWhy"); lacks(btn(g), "disabled");
+  const m = Q.publishChoiceHTML({ kind: "main" }, { error: "", stay: "These stay in place: Orientation week (Mon 4 – Fri 8 Jan 2027).", gaps: "The school calendar has no terms. Add them in Relief settings, or no day is a school day." });
+  has(m, "These stay in place: Orientation week (Mon 4 – Fri 8 Jan 2027)."); has(m, "The school calendar has no terms."); lacks(btn(m), "disabled");
+  assert.strictEqual(Q.publishNotesHTML(null), ""); assert.strictEqual(Q.publishNotesHTML({ error: "", replaces: "", moved: "", gaps: "", days: "", periods: "", stay: "" }), "");
+});
+t("Publish is off too for the critical mistakes and the renamed teachers, with their reason", () => {
+  const why = "1 critical mistake to settle on step 8 first.";
+  has(btn(Q.publishChoiceHTML(WEEK, null, why)), ` disabled title="${why}"`);
+  has(btn(Q.publishChoiceHTML({ kind: "main" }, { error: "" }, why)), ` disabled title="${why}"`);
+});
+const MAIN_ROW = { id: null, name: "Main timetable", published_at: "30 Nov 2026, 10:00" };
+const LIVE = { id: "a1a1a1a1a1a1", name: "Orientation week", first: "2027-01-04", last: "2027-01-08", ids: ["a1a1a1a1a1a1"], ended: false, published_at: "18 Dec 2026, 09:00", version: "b2b2b2b2b2b2", take_off: "Orientation week will be taken off. Its dates use the main timetable." };
+const OLD = { id: "c3c3c3c3c3c3", name: "Camp week", first: "2026-11-02", last: "2026-11-06", ids: ["c3c3c3c3c3c3"], ended: true, published_at: "1 Oct 2026, 09:00", version: null, take_off: "" };
+t("the Published list: the main row, a live timetable for some dates with its buttons, and Ended folded", () => {
+  const h = Q.publishedListHTML([MAIN_ROW, LIVE, OLD], "2026-12-15");
+  has(h, "<h2>Published</h2>");
+  has(h, "<b>Main timetable</b> · published 30 Nov 2026, 10.00 am");
+  has(h, "<b>Orientation week</b> · Mon 4 – Fri 8 Jan 2027 · published 18 Dec 2026, 9.00 am");
+  has(h, `<button data-pbopen="b2b2b2b2b2b2">Open on step 8</button>`);
+  has(h, `<button data-pbtake="Orientation week">Take it off</button>`);
+  for (const f of ["excel", "zip", "db"]) { has(h, `href="/files/${f}?t=a1a1a1a1a1a1"`); has(h, `href="/files/${f}?t=c3c3c3c3c3c3"`); }
+  const main = h.slice(h.indexOf("<b>Main timetable</b>"), h.indexOf("</li>", h.indexOf("<b>Main timetable</b>")));
+  lacks(main, "<button"); lacks(main, "/files/");                                 // the main timetable's files are in Published now
+  const at = h.indexOf(`<details class="pbended" data-pbfold="ended">`); assert.ok(at > h.indexOf("Orientation week"), "Ended is not folded after the live ones: " + h);
+  has(h, `<summary>Ended (1)</summary>`);
+  const ended = h.slice(at);
+  has(ended, "<b>Camp week</b> · Mon 2 – Fri 6 Nov 2026 · published 1 Oct 2026, 9.00 am"); lacks(ended, "Take it off"); lacks(ended, "data-pbopen"); lacks(ended, "Orientation week");
+  assert.strictEqual((h.match(/data-pbtake=/g) || []).length, 1); assert.strictEqual((h.match(/data-pbopen=/g) || []).length, 1);
+});
+t("the Published list: Ended open when asked, a row past its last date is ended, an ended row with a version opens on step 8, buttons off while busy", () => {
+  has(Q.publishedListHTML([MAIN_ROW, OLD], "2026-12-15", { ended: true }), `<details class="pbended" data-pbfold="ended" open>`);
+  has(Q.publishedListHTML([MAIN_ROW, LIVE], "2026-12-15", { "dl:a1a1a1a1a1a1": true }), `data-pbfold="dl:a1a1a1a1a1a1" open>`);
+  const late = Q.publishedListHTML([MAIN_ROW, LIVE], "2027-01-09");                 // the page left open past its last date
+  has(late, `<summary>Ended (1)</summary>`); lacks(late, "Take it off");
+  has(Q.publishedListHTML([MAIN_ROW, Object.assign({}, OLD, { version: "d4d4d4d4d4d4" })], "2026-12-15"), `<button data-pbopen="d4d4d4d4d4d4">Open on step 8</button>`);
+  const busy = Q.publishedListHTML([MAIN_ROW, LIVE], "2026-12-15", {}, true);
+  has(busy, `<button data-pbopen="b2b2b2b2b2b2" disabled>`); has(busy, `<button data-pbtake="Orientation week" disabled>`);
+  lacks(Q.publishedListHTML([MAIN_ROW], "2026-12-15"), "Ended");
+  assert.strictEqual(Q.publishedListHTML([], "2026-12-15"), ""); assert.strictEqual(Q.publishedListHTML(null, "2026-12-15"), "");
+  has(Q.publishedListHTML([MAIN_ROW, Object.assign({}, LIVE, { name: "<i>x</i>" })], "2026-12-15"), `data-pbtake="&lt;i&gt;x&lt;/i&gt;"`);
+});
+t("once published: the main timetable as before; a timetable for some dates says its name and dates, and opens itself", () => {
+  const j = { school: "Sample School", timetable: "2027 Term 1", lessons: 3, classes: 2, teachers: 2, students: 0 };
+  assert.strictEqual(Q.publishedSay({ id: null, name: "Main timetable", first: null, last: null }), "Published. Teachers and students now see this timetable.");
+  assert.strictEqual(Q.publishedSay(undefined), "Published. Teachers and students now see this timetable.");
+  assert.strictEqual(Q.publishedSay({ id: "a1a1a1a1a1a1", name: "Orientation week", first: "2027-01-04", last: "2027-01-08" }), "Published Orientation week for Mon 4 – Fri 8 Jan 2027.");
+  const m = Q.publishedMsg(Object.assign({ published: true, published_as: { id: null, name: "Main timetable", first: null, last: null } }, j));
+  has(m, "Published. Teachers and students now see this timetable."); has(m, `<a href="/timetable" target="_blank">`);
+  const v = Q.publishedMsg(Object.assign({ published: true, published_as: { id: "a1a1a1a1a1a1", name: "Orientation week", first: "2027-01-04", last: "2027-01-08" } }, j));
+  has(v, "Published Orientation week for Mon 4 – Fri 8 Jan 2027."); has(v, `<a href="/timetable?t=a1a1a1a1a1a1" target="_blank">`); lacks(v, "now see this timetable");
+});
+t("step 9 is wired to them: no information in its warnings, the choice in place of the old button, the check before the confirm box", () => {
+  const p = block("function publishHTML");
+  has(p, "ws.filter(w => !w.crit && !w.info)"); has(p, "publishChoiceHTML("); lacks(p, `id="pbPublish"`);
+  lacks(src, `confirm("Publish this timetable?`);                                  // the confirm box is pbConfirmText's, after the check
+  const go = block("async function pbPublish");
+  assert.ok(go.indexOf("pbFetchCheck(") >= 0 && go.indexOf("pbFetchCheck(") < go.indexOf("confirm(pbConfirmText("), "the check is not asked for before the confirm box");
+  has(go, "publishDraft(c)");
+  has(block("async function publishDraft"), "publishBody(c, Renames.body(RNP.list, RN))");
+  const off = block("async function pbTakeOff");
+  has(off, `"/api/timetables/take-off"`); has(off, "confirm(r.take_off)");
+  const op = block("async function pbOpen");
+  has(op, "/api/draft/versions/${encodeURIComponent(vid)}/open"); has(op, `stepAt("edit")`);
+});
+t("the main timetable's own files say t=main: Published now, and a student's PDF on step 5", () => {
+  const pp = block("function paintPublished");
+  for (const f of ["excel", "zip", "db"]) { has(pp, `href="/files/${f}?t=main"`); lacks(pp, `href="/files/${f}"`); }
+  has(pp, "/files/book/${k}?t=main");
+  has(src, "/pdf/students/${encodeURIComponent(said.pdf)}?t=main");
+});
+
+console.log(`${n} temporary timetable step 8 and 9 checks passed`);
