@@ -296,7 +296,10 @@ t("step 9 is wired to them: no information in its warnings, the choice in place 
   const go = block("async function pbPublish");
   assert.ok(go.indexOf("pbFetchCheck(") >= 0 && go.indexOf("pbFetchCheck(") < go.indexOf("confirm(pbConfirmText("), "the check is not asked for before the confirm box");
   has(go, "publishDraft(c)");
-  has(block("async function publishDraft"), "publishBody(c, Renames.body(RNP.list, RN))");
+  has(go, "finally { PB.busy = false; pbPaintList(); }");                            // a step drawn while the check was out drew the list's buttons off: on again
+  const pd = block("async function publishDraft");
+  has(pd, "publishBody(c, Renames.body(RNP.list, RN))");
+  has(pd, "PB.busy = false; pbPaintList(); }");                                      // the same after a publish refused, or one that failed
   const off = block("async function pbTakeOff");
   has(off, `"/api/timetables/take-off"`); has(off, "confirm(r.take_off)");
   const op = block("async function pbOpen");

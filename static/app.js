@@ -3971,7 +3971,7 @@ async function publishDraft(c) {   // step 9: the choice c (PB.choice as it was 
     if (!r.ok) { again(); toast(j.error || "Could not publish the timetable."); pbLoadCheck(true); return; }   // a rule of the dates or the periods refused it: the check under the choice says it again
     S.draft = j; S.help = null; RN = {}; RNP.sig = null; RNP.gen++; PB.turn++; again(); toast(publishedSay(j.published_as)); poll(); pbLoadList(true);
   } catch (err) { again(); toast("Could not reach the server: " + err.message); }
-  finally { DR.hold = false; DR.seen = null; PB.busy = false; }   // the next status is taken as seen, so the same summary causes no fetch
+  finally { DR.hold = false; DR.seen = null; PB.busy = false; pbPaintList(); }   // the next status is taken as seen, so the same summary causes no fetch; the list's buttons on again (the step was drawn while they were off)
 }
 async function decide(answer, key) {   // answer is step5, open or met; the key is the warning's (it may hold a "|")
   const j = await post("/api/draft/decide", { key, answer, upload_id: S.draft ? S.draft.upload_id : null });   // the upload the warning was shown of
@@ -4225,7 +4225,7 @@ async function pbPublish() {   // Publish: the check asked again for the choice 
   const c = Object.assign({}, PB.choice), sig = pbCheckSig();
   PB.busy = true; pbPaintCheck();
   let x = null;
-  try { x = await pbFetchCheck(c); } finally { PB.busy = false; }
+  try { x = await pbFetchCheck(c); } finally { PB.busy = false; pbPaintList(); }   // a step drawn meanwhile drew the list's buttons off
   const same = pbKey(c) === pbKey(PB.choice);
   if (x && x.j && same) { PB.gen++; PB.check = x.j; PB.checkSig = sig; }   // a check still on its way is older than this one
   pbPaintCheck();
