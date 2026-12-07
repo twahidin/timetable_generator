@@ -51,9 +51,15 @@ DATES = [date(2026, 10, 5) + timedelta(days=i) for i in range(12) if (date(2026,
 SCHOOL = [d for d in DATES if d != date(2026, 10, 12)]
 D5, D6 = date(2026, 10, 5), date(2026, 10, 6)
 
+def _plain(o):
+    """dates ISO and sets sorted; anything else unexpected is a fault (a wrapper object must never be stringified in)"""
+    if isinstance(o, date): return o.isoformat()
+    if isinstance(o, (set, frozenset)): return sorted(o)
+    raise TypeError("not JSON: " + type(o).__name__)
+
 def _json(x):
     """tuples as lists, dates ISO, so the answers compare with what json.load gives"""
-    return json.loads(json.dumps(x, default=lambda o: o.isoformat() if isinstance(o, date) else sorted(o) if isinstance(o, (set, frozenset)) else str(o)))
+    return json.loads(json.dumps(x, default=_plain))
 
 def _try(f, *a):
     try: return f(*a)
@@ -214,5 +220,53 @@ def current_rows():
     assert [r["ended"] for r in rows] == [False, False, True]
     rows = TT.current(vs, "2026-10-10")
     assert [r["name"] for r in rows] == ["Open day", "Orientation week", "Sports week"] and rows[1]["ended"]
+
+# ------------------------------------------------------------------------------- Task 3: the store's Timetables
+def week_pub():
+    """orientation week: 3A's Mon English (id 0) and Mr Ivan Lee's Tue English (id 9) are gone; a new lesson
+    "Orientation" for 3A and 3B, Mon periods 14-15, Ms Aisha Rahman, Hall"""
+    p = main_pub()
+    m = p["model"]; m["lessons"] = [x for x in m["lessons"] if x["id"] not in (0, 9)]
+    m["lessons"].append(dict(id=10, d=0, p=14, n=2, level="Sec 3", block="", classes=["3A", "3B"], subject="Orientation",
+                             group="Entire Class", teachers=["Ms Aisha Rahman"], room="Hall", ext=False, rain=""))
+    p["meta"]["published_at"] = "1 Oct 2026, 09:00"; p["views"] = {}; return p
+
+def book(*versions):
+    """versions: (first, last) or (first, last, name, id)"""
+    return store.Timetables(main_pub(), [dict(id=v[3] if len(v) > 3 else "%012x" % i, name=v[2] if len(v) > 2 else "Orientation week",
+                                              first=v[0], last=v[1], published_at="1 Oct 2026, 09:00", pub=week_pub())
+                                         for i, v in enumerate(versions, 1)])
+
+@t
+def no_version_same_answers():
+    with open(SNAPSHOT) as f: want = json.load(f)
+    assert answers(store.Timetables(main_pub(), [])) == want
+    assert answers(book(("2026-10-19", "2026-10-23"))) == want
+
+@t
+def on_is_inclusive():
+    T = book(("2026-10-19", "2026-10-23")); w = T.versions[0]["pub"]
+    assert T.on("2026-10-19") is w and T.on(date(2026, 10, 23)) is w and T.on("2026-10-21") is w
+    assert T.on("2026-10-18") is T.main and T.on("2026-10-24") is T.main and T.on(date(2026, 10, 26)) is T.main
+    p = F.sample_pub()
+    assert store.at(p, "2026-10-19") is p and store.at(None, "2026-10-19") is None
+    assert store.at(T, "2026-10-20") is w and store.at(T, date(2026, 10, 5)) is T.main
+
+@t
+def timetables_holds_the_main_dict():
+    m = main_pub(); T = store.Timetables(m, [])
+    assert isinstance(T, dict) and T.main is m and set(T) == set(m) and T.versions == []
+    assert all(T[k] is m[k] for k in m)                    # the same meta, model, codes and views objects
+    assert json.loads(json.dumps(T, default=_plain)) == json.loads(json.dumps(m, default=_plain))
+    T["views"][("view", "x")] = "page"; assert m["views"][("view", "x")] == "page"
+
+@t
+def live_and_version():
+    T = book(("2026-10-19", "2026-10-23"), ("2026-10-05", "2026-10-09", "Sports week", "aaaaaaaaaaaa"))
+    assert [v["id"] for v in T.versions] == ["aaaaaaaaaaaa", "%012x" % 1]     # sorted by first date
+    assert T.live("2026-10-12") == [(None, T.main), ("%012x" % 1, T.versions[1]["pub"])]
+    assert T.live(date(2026, 10, 9)) == [(None, T.main), ("aaaaaaaaaaaa", T.versions[0]["pub"]), ("%012x" % 1, T.versions[1]["pub"])]
+    assert T.version("aaaaaaaaaaaa") is T.versions[0] and T.version("bbbbbbbbbbbb") is None and T.version(None) is None
+    assert T.on("2026-10-07") is T.versions[0]["pub"]                         # an ended one still reads its own days
 
 print(f"{COUNT} temp timetable checks passed")
