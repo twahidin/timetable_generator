@@ -251,6 +251,21 @@ def ids_and_names():
 
 
 @t
+def two_copies_leave_one_lesson():
+    """a Sec 3 and a Sec 4 special timetable the same day, each taking its class out of the 3A + 4A lesson: one made-way entry"""
+    i, x = pair(M)
+    a = sp(PUB, name="Sec 4 talk", who={"classes": ["4A"]}, start="main", id="bbbbbbbbbbbb")
+    b = sp(PUB, name="Sec 3 camp", who={"classes": ["3A"]}, start="main", id="aaaaaaaaaaaa")
+    R.set_cells(a, M, CAL, MON, "4A", [x["p"]], False)
+    R.set_cells(b, M, CAL, MON, "3A", [x["p"]], False)
+    L = lay(approved(a), approved(b))
+    assert not any(y["id"] == x["id"] for y in O.day_lessons(L, MON)), "nobody is left in it: it is gone"
+    e = made_way(L, MON, i)
+    assert e["whole"] is True and e["runs"] == [] and e["left"] == ["3A", "4A"] and e["special"] == "Sec 3 camp and Sec 4 talk", e
+    assert len(L["meta"]["made_way"][MON]) == 1
+
+
+@t
 def ids_skip_a_main_id():
     p = school()
     p["model"]["lessons"][-1]["id"] = O.ID_BASE   # a main lesson (another day) already holds ID_BASE
