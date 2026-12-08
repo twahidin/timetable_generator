@@ -257,9 +257,13 @@ def put_lesson(sp, model, cal, lesson, frees=None) -> int:
     if not name:
         raise ValueError(NO_NAME_LESSON)
     p, n = lesson["p"], lesson.get("n") or 1
-    classes = [c for c in sp["classes"] if c in (lesson.get("classes") or [])]
+    asked = list(dict.fromkeys(lesson.get("classes") or []))
+    for c in asked:
+        if c not in sp["classes"]:
+            raise ValueError(OUTSIDE.format(cls=c, date=nice(lesson["date"]), p=p + 1))
+    classes = [c for c in sp["classes"] if c in asked]
     if not classes:
-        raise ValueError(OUTSIDE.format(cls=", ".join(lesson.get("classes") or []) or "No class", date=nice(lesson["date"]), p=p + 1))
+        raise ValueError(OUTSIDE.format(cls="No class", date=nice(lesson["date"]), p=p + 1))
     cells = [(lesson["date"], c, q) for c in classes for q in range(p, p + n)]
     free = []
     if frees:

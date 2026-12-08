@@ -158,6 +158,18 @@ def combined_venue_clash():
 
 
 @t
+def lesson_with_a_class_outside():
+    s = sp(PUB, start="main")
+    R.put_lesson(s, M, CAL, lesson(D5, 0))
+    before = copy.deepcopy(s)
+    raises(R.OUTSIDE.format(cls="4A", date="Mon 5 Oct", p=3), lambda: R.put_lesson(s, M, CAL, lesson(D5, 2, 2, classes=("3A", "4A"))))
+    raises(R.OUTSIDE.format(cls="9Z", date="Mon 5 Oct", p=3), lambda: R.put_lesson(s, M, CAL, lesson(D5, 2, classes=("9Z", "3B", "4A"))))
+    assert s == before, "nothing written"
+    R.put_lesson(s, M, CAL, lesson(D5, 4, classes=("3B", "3A")))
+    assert s["lessons"][-1]["classes"] == ["3A", "3B"], "stored in the model's order"
+
+
+@t
 def move_frees_cells():
     s = sp(PUB, start="main")
     R.put_lesson(s, M, CAL, lesson(D5, 4, 2), frees=dict(date=D5, classes=["3A"], p=0, n=2))
