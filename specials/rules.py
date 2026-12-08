@@ -1,0 +1,471 @@
+"""Special timetables: the record and its rules. Pure: reads no files and no clock (callers pass now and today).
+
+A special timetable is made by a teacher for some classes, dates and periods, approved by the Exams and Events committee,
+and laid over the main timetable. Dates are ISO strings, periods are 0-based in the record and 1-based in sentences."""
+import copy
+import datetime
+import hashlib
+import json
+import secrets
+
+from exams.days import nice
+from relief.calendar import school_day
+from timetables import clean_name
+
+LABELS = dict(draft="Draft", waiting="Waiting for the Exams and Events committee", approved="Approved · laid on top",
+              changes="Approved · changes waiting", withdrawn="Withdrawn")
+CLASS_TWICE = "{cls} has two special lessons at once ({date}, period {p})."
+TEACHER_TWICE = "{teacher} is in two special lessons at once ({date}, period {p})."
+ROOM_TWICE = "{room} has two special lessons at once ({date}, period {p})."
+OVERLAP = "{cls} is already in {other} then ({date}, period {p})."
+OUTSIDE = "{cls} is not in this special timetable on {date}, period {p}."
+NOT_LESSON = "{cls} has no lesson time in period {p} on {date}."
+LESSON_THERE = "{name} is there: delete it first."
+NO_CLASSES = "Pick at least one level or class."
+NO_SCHOOL_DAY = "None of these dates is a school day."
+BAD_PERIODS = "Pick periods the day has."
+CHANGED_SINCE_SENT = "This special timetable changed after it was sent. Ask the teacher in charge to send it again."
+NEEDS_NOTE = "Say what to change."
+WITHDRAW_FIRST = "Withdraw it first."
+# not in the plan's Words, needed by the states and the lessons
+NOTHING_WAITING = "There is nothing waiting for approval."
+NOT_LAID = "It is not laid on top."
+NO_NAME_LESSON = "Give the lesson a name."
+NO_LESSON = "There is no such lesson."
+NO_IN_CHARGE = "Pick the teacher in charge."
+ENTIRE = "Entire Class"
+
+
+# ------------------------------------------------------------------------------------------------ who and when
+def _date(iso):
+    try:
+        return datetime.date.fromisoformat(str(iso))
+    except ValueError:
+        return None
+
+
+def _who(who) -> dict:
+    who = who if isinstance(who, dict) else {}
+    return dict(whole=bool(who.get("whole")), levels=[str(x) for x in who.get("levels") or []],
+                classes=[str(x) for x in who.get("classes") or []])
+
+
+def who_classes(model, who) -> list:
+    """the classes the form's who covers, in model order; ValueError(NO_CLASSES) when none"""
+    w = _who(who)
+    out = [c["name"] for c in model.get("classes") or []
+           if w["whole"] or c.get("level") in w["levels"] or c["name"] in w["classes"]]
+    if not out:
+        raise ValueError(NO_CLASSES)
+    return out
+
+
+def _level(model, cls):
+    c = (model.get("class_ix") or {}).get(cls)
+    if c is None:
+        c = next((x for x in model.get("classes") or [] if x["name"] == cls), None)
+    return c.get("level") if c else None
+
+
+def _dayix(model, cal, iso):
+    """the index in model["days"] of that date's timetable day, or None when it is not a school day"""
+    d = _date(iso)
+    name = school_day(cal, model["days"], d) if d else None
+    return model["days"].index(name) if name is not None else None
+
+
+def lesson_slots(model, cls, d) -> set:
+    """the periods of day index d that are lesson time for cls: its level's grid says L or A and its own grid does not say R;
+    every period when the level has no grid"""
+    NP = model["NP"]
+    row = (model.get("grid") or {}).get(_level(model, cls))
+    own = (model.get("cgrid") or {}).get(cls)
+    return {q for q in range(NP) if (row is None or row[d][q] in "LA") and not (own is not None and own[d][q] == "R")}
+
+
+def _school_dates(model, cal, first, last) -> list:
+    a, b = _date(first), _date(last)
+    if a is None or b is None:
+        return []
+    out = []
+    for i in range((b - a).days + 1):
+        iso = (a + datetime.timedelta(days=i)).isoformat()
+        if _dayix(model, cal, iso) is not None:
+            out.append(iso)
+    return out
+
+
+def _periods(model, periods) -> list:
+    NP = model["NP"]
+    if periods is None:
+        return [0, NP - 1]
+    ok = (isinstance(periods, (list, tuple)) and len(periods) == 2
+          and all(isinstance(x, int) and not isinstance(x, bool) for x in periods) and 0 <= periods[0] <= periods[1] <= NP - 1)
+    if not ok:
+        raise ValueError(BAD_PERIODS)
+    return [periods[0], periods[1]]
+
+
+def space(sp, model, cal, iso) -> dict:
+    """per class, the lesson-time periods of the space that date (empty when the date is not in the special timetable)"""
+    rng = (sp.get("days") or {}).get(iso)
+    d = _dayix(model, cal, iso) if rng else None
+    if d is None:
+        return {}
+    known = {c["name"] for c in model.get("classes") or []}   # a class the model no longer has is not in the space
+    return {c: {q for q in lesson_slots(model, c, d) if rng[0] <= q <= rng[1]} for c in sp["classes"] if c in known}
+
+
+def _cells(sp, model, cal) -> set:
+    return {(iso, c, q) for iso in sp.get("days") or {} for c, ps in space(sp, model, cal, iso).items() for q in ps}
+
+
+def _put_changed(sp, cells) -> None:
+    ch = sp.setdefault("changed", {})
+    for iso, c, q in cells:
+        row = ch.setdefault(iso, {}).setdefault(c, [])
+        if q not in row:
+            row.append(q)
+            row.sort()
+
+
+def _tidy(sp) -> None:
+    ch = sp.get("changed") or {}
+    for iso in list(ch):
+        for c in list(ch[iso]):
+            if not ch[iso][c]:
+                del ch[iso][c]
+        if not ch[iso]:
+            del ch[iso]
+
+
+# ------------------------------------------------------------------------------------------------ making and changing
+def new(name, who, first, last, periods, start, by, in_charge, model, cal, now) -> dict:
+    name = clean_name(name)
+    w = _who(who)
+    classes = who_classes(model, w)
+    rng = _periods(model, periods)
+    dates = _school_dates(model, cal, first, last)
+    if not dates:
+        raise ValueError(NO_SCHOOL_DAY)
+    sp = dict(id=secrets.token_hex(6), kind="special", name=name, in_charge=in_charge, created_by=by, created_at=now, who=w,
+              classes=classes, first=first, last=last, days={d: list(rng) for d in dates},
+              start="main" if start == "main" else "empty", changed={}, lessons=[], status="draft", approved=None, approved_at="",
+              approved_by="", sent_at="", sent_by="", sent_fp="", note="", log=[], checked={}, saved_at=None, saved_by=None, rev=0)
+    if sp["start"] == "empty":
+        _put_changed(sp, _cells(sp, model, cal))
+    return sp
+
+
+def _fit_lessons(sp, cells) -> int:
+    keep = [x for x in sp["lessons"] if all((x["date"], c, q) in cells for c in x["classes"] for q in range(x["p"], x["p"] + x["n"]))]
+    gone = len(sp["lessons"]) - len(keep)
+    sp["lessons"] = keep
+    return gone
+
+
+def _reshape(sp, model, cal, before) -> int:
+    """after the space changed (before: its cells then): cells that arrived join changed when the timetable started empty, cells
+    and lessons that fell outside are dropped; returns how many lessons went"""
+    now = _cells(sp, model, cal)
+    if sp.get("start") == "empty":
+        _put_changed(sp, now - before)
+    ch = sp.get("changed") or {}
+    for iso in list(ch):
+        for c in list(ch[iso]):
+            ch[iso][c] = [q for q in ch[iso][c] if (iso, c, q) in now]
+    _tidy(sp)
+    return _fit_lessons(sp, now)
+
+
+def set_space(sp, model, cal, name=None, who=None, first=None, last=None, periods=None) -> int:
+    """the form's fields again (None keeps a field). Dates that stay keep their periods unless periods is given (then every date
+    has them); a date taken out by set_day stays out; a date new to the range gets periods, or the whole day"""
+    before = _cells(sp, model, cal)
+    new_name = clean_name(name) if name is not None else sp["name"]
+    new_who = _who(who) if who is not None else sp["who"]
+    classes = who_classes(model, new_who)
+    rng = _periods(model, periods) if periods is not None else None
+    f, l = first or sp["first"], last or sp["last"]
+    days = {}
+    for iso in _school_dates(model, cal, f, l):
+        if rng is not None:
+            days[iso] = list(rng)
+        elif iso in sp["days"]:
+            days[iso] = list(sp["days"][iso])
+        elif not (sp["first"] <= iso <= sp["last"]):
+            days[iso] = [0, model["NP"] - 1]
+    if not days:
+        raise ValueError(NO_SCHOOL_DAY)
+    sp.update(name=new_name, who=new_who, classes=classes, first=f, last=l, days=days)
+    return _reshape(sp, model, cal, before)
+
+
+def set_day(sp, model, cal, iso, periods) -> int:
+    """one date's periods ([from, to]), or None for "not on this day"; returns how many lessons went"""
+    before = _cells(sp, model, cal)
+    if periods is None:
+        if iso not in sp["days"]:
+            return 0
+        if len(sp["days"]) == 1:
+            raise ValueError(NO_SCHOOL_DAY)
+        del sp["days"][iso]
+    else:
+        rng = _periods(model, periods)
+        if _dayix(model, cal, iso) is None or not (sp["first"] <= iso <= sp["last"]):
+            raise ValueError(NO_SCHOOL_DAY)
+        sp["days"][iso] = rng
+        sp["days"] = dict(sorted(sp["days"].items()))
+    return _reshape(sp, model, cal, before)
+
+
+def _check_cells(sp, model, cal, wanted) -> None:
+    """raise the refusal for the first of (iso, cls, p) that is not a lesson-time cell of the space"""
+    spaces = {}
+    for iso, c, q in wanted:
+        sc = spaces.get(iso)
+        if sc is None:
+            sc = spaces[iso] = space(sp, model, cal, iso)
+        if c in sc and q in sc[c]:
+            continue
+        rng = (sp.get("days") or {}).get(iso)
+        inside = c in sc and rng and rng[0] <= q <= rng[1]
+        raise ValueError((NOT_LESSON if inside else OUTSIDE).format(cls=c, date=nice(iso), p=q + 1))
+
+
+def set_cells(sp, model, cal, iso, cls, periods, kept) -> None:
+    """make cells of a class kept (the main timetable's lesson stays) or changed; a cell a special lesson holds cannot be kept"""
+    periods = sorted(set(periods))
+    _check_cells(sp, model, cal, [(iso, cls, q) for q in periods])
+    if kept:
+        for x in sp["lessons"]:
+            if x["date"] == iso and cls in x["classes"] and any(x["p"] <= q < x["p"] + x["n"] for q in periods):
+                raise ValueError(LESSON_THERE.format(name=x["name"]))
+        row = sp["changed"].get(iso, {}).get(cls, [])
+        if row:
+            sp["changed"][iso][cls] = [q for q in row if q not in periods]
+    else:
+        _put_changed(sp, [(iso, cls, q) for q in periods])
+    _tidy(sp)
+
+
+def put_lesson(sp, model, cal, lesson, frees=None) -> int:
+    """add (no id) or replace (with id) a special lesson; its cells become changed, and so do the cells frees names (a main
+    lesson moved here). Returns the lesson's id"""
+    name = str(lesson.get("name") or "").strip()
+    if not name:
+        raise ValueError(NO_NAME_LESSON)
+    p, n = lesson["p"], lesson.get("n") or 1
+    classes = [c for c in sp["classes"] if c in (lesson.get("classes") or [])]
+    if not classes:
+        raise ValueError(OUTSIDE.format(cls=", ".join(lesson.get("classes") or []) or "No class", date=nice(lesson["date"]), p=p + 1))
+    cells = [(lesson["date"], c, q) for c in classes for q in range(p, p + n)]
+    free = []
+    if frees:
+        free = [(frees["date"], c, q) for c in frees["classes"] for q in range(frees["p"], frees["p"] + frees["n"])]
+    _check_cells(sp, model, cal, cells + free)
+    lid = lesson.get("id")
+    if lid is not None and not any(x["id"] == lid for x in sp["lessons"]):
+        raise ValueError(NO_LESSON)
+    if lid is None:
+        lid = 1 + max([x["id"] for x in sp["lessons"]] or [0])
+    row = dict(id=lid, date=lesson["date"], p=p, n=n, name=name, classes=classes,
+               teachers=list(dict.fromkeys(str(x) for x in lesson.get("teachers") or [] if str(x).strip())),
+               room=str(lesson.get("room") or "").strip(), group=lesson.get("group") or ENTIRE)
+    if lesson.get("id") is None:
+        sp["lessons"].append(row)
+    else:
+        sp["lessons"] = [row if x["id"] == lid else x for x in sp["lessons"]]
+    _put_changed(sp, cells + free)
+    return lid
+
+
+def drop_lesson(sp, lesson_id) -> None:
+    """its cells stay changed, now empty"""
+    sp["lessons"] = [x for x in sp["lessons"] if x["id"] != lesson_id]
+
+
+def copy_day(sp, model, cal, src, dests) -> None:
+    """each destination date gets the source's changed cells and lessons (new ids); what it had is replaced. Refused, with
+    nothing changed, when a lesson does not fit the destination's space"""
+    if src not in sp["days"]:
+        raise ValueError(NO_SCHOOL_DAY)
+    dests = [d for d in dict.fromkeys(dests) if d != src]
+    for d in dests:
+        if d not in sp["days"]:
+            raise ValueError(NO_SCHOOL_DAY)
+    mine = [x for x in sp["lessons"] if x["date"] == src]
+    for d in dests:
+        _check_cells(sp, model, cal, [(d, c, q) for x in mine for c in x["classes"] for q in range(x["p"], x["p"] + x["n"])])
+    for d in dests:
+        sc = space(sp, model, cal, d)
+        sp["lessons"] = [x for x in sp["lessons"] if x["date"] != d]
+        sp["changed"][d] = {c: [q for q in qs if q in sc.get(c, ())] for c, qs in (sp["changed"].get(src) or {}).items()}
+        for x in mine:
+            sp["lessons"].append(dict(copy.deepcopy(x), id=1 + max([y["id"] for y in sp["lessons"]] or [0]), date=d))
+    _tidy(sp)
+
+
+# ------------------------------------------------------------------------------------------------ what is refused
+def _lesson_cells(x):
+    return [(x["date"], q) for q in range(x["p"], x["p"] + x["n"])]
+
+
+def refusals(sp, model, cal, others) -> list:
+    """the sentences that stop it being sent or approved, by date then period; others: each other special timetable's approved
+    copy (or its record while waiting)"""
+    out = []   # (date, period, order, text)
+
+    def add(order, iso, q, text):
+        out.append((iso, q, order, text))
+
+    by = {}
+    for x in sp["lessons"]:
+        for iso, q in _lesson_cells(x):
+            for c in x["classes"]:
+                by.setdefault(("c", iso, q, c), []).append(x)
+            for tname in x["teachers"]:
+                by.setdefault(("t", iso, q, tname), []).append(x)
+            if x["room"]:
+                by.setdefault(("r", iso, q, x["room"]), []).append(x)
+    for (kind, iso, q, who), xs in by.items():
+        if len(xs) > 1:
+            if kind == "c":
+                add(0, iso, q, CLASS_TWICE.format(cls=who, date=nice(iso), p=q + 1))
+            elif kind == "t":
+                add(1, iso, q, TEACHER_TWICE.format(teacher=who, date=nice(iso), p=q + 1))
+            else:
+                add(2, iso, q, ROOM_TWICE.format(room=who, date=nice(iso), p=q + 1))
+    for o in others or []:
+        if o.get("id") == sp.get("id"):
+            continue
+        for iso, row in (sp.get("changed") or {}).items():
+            for c, qs in row.items():
+                for q in set(qs) & set(((o.get("changed") or {}).get(iso) or {}).get(c) or []):
+                    add(3, iso, q, OVERLAP.format(cls=c, other=o.get("name"), date=nice(iso), p=q + 1))
+        for x in sp["lessons"]:
+            for y in o.get("lessons") or []:
+                if x["date"] != y["date"]:
+                    continue
+                for q in sorted(set(range(x["p"], x["p"] + x["n"])) & set(range(y["p"], y["p"] + y["n"]))):
+                    for tname in x["teachers"]:
+                        if tname in y["teachers"]:
+                            add(1, x["date"], q, TEACHER_TWICE.format(teacher=tname, date=nice(x["date"]), p=q + 1))
+                    if x["room"] and x["room"] == y["room"]:
+                        add(2, x["date"], q, ROOM_TWICE.format(room=x["room"], date=nice(x["date"]), p=q + 1))
+    for x in sp["lessons"]:
+        sc = space(sp, model, cal, x["date"])
+        rng = (sp.get("days") or {}).get(x["date"])
+        for c in x["classes"]:
+            for q in range(x["p"], x["p"] + x["n"]):
+                if c in sc and q in sc[c]:
+                    continue
+                inside = c in sc and rng and rng[0] <= q <= rng[1]
+                add(4, x["date"], q, (NOT_LESSON if inside else OUTSIDE).format(cls=c, date=nice(x["date"]), p=q + 1))
+    seen, got = set(), []
+    for _, _, _, text in sorted(out, key=lambda r: r[:3]):
+        if text not in seen:
+            seen.add(text)
+            got.append(text)
+    return got
+
+
+# ------------------------------------------------------------------------------------------------ the copy laid on top
+PUBLIC = ("name", "who", "classes", "first", "last", "days", "start", "changed", "lessons")
+
+
+def public(sp) -> dict:
+    """what is approved and laid on top: a deep copy of PUBLIC (not in_charge: handing over needs no new approval)"""
+    return {k: copy.deepcopy(sp.get(k)) for k in PUBLIC}
+
+
+def fp(sp) -> str:
+    return hashlib.sha256(json.dumps(public(sp), sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def as_laid(sp) -> dict:
+    """the current record shaped like an approved copy (what a review lays to see the effect of the changes waiting)"""
+    return dict(public(sp), id=sp["id"], kind="special", approved_at="", in_charge=sp["in_charge"])
+
+
+def as_approved(sp):
+    """the approved copy with its id, kind, when it was approved and the teacher in charge now; None when there is none"""
+    ap = sp.get("approved")
+    if not ap:
+        return None
+    return dict(copy.deepcopy(ap), id=sp["id"], kind="special", approved_at=sp.get("approved_at") or "", in_charge=sp["in_charge"])
+
+
+def last_date(ap) -> str:
+    return max(list((ap.get("days") or {}).keys()) or [ap.get("last") or ""])
+
+
+# ------------------------------------------------------------------------------------------------ states
+def log(sp, by, what, detail, now) -> None:
+    sp.setdefault("log", []).append(dict(at=now, by=by, what=what, detail=detail))
+
+
+def label(sp, today) -> str:
+    st = sp.get("status") or "draft"
+    ap = sp.get("approved")
+    if st in ("approved", "changes") and ap and str(today)[:10] > last_date(ap):
+        return "Ended"
+    if st == "draft" and sp.get("note"):
+        return "Sent back"
+    return LABELS.get(st, LABELS["draft"])
+
+
+def send(sp, by, now, refused) -> None:
+    if refused:
+        raise ValueError(refused[0])
+    st = sp.get("status") or "draft"
+    if sp.get("approved") and st in ("approved", "changes"):
+        sp["status"] = "changes"
+        log(sp, by, "changes sent", "", now)
+    else:
+        sp["status"] = "waiting"
+        log(sp, by, "sent again" if st == "waiting" else "sent", "", now)
+    sp["sent_at"], sp["sent_by"], sp["sent_fp"], sp["note"] = now, by, fp(sp), ""
+
+
+def approve(sp, by, now, refused) -> None:
+    st = sp.get("status")
+    if st not in ("waiting", "changes"):
+        raise ValueError(NOTHING_WAITING)
+    if refused:
+        raise ValueError(refused[0])
+    if fp(sp) != sp.get("sent_fp"):
+        raise ValueError(CHANGED_SINCE_SENT)
+    sp["approved"] = public(sp)
+    sp["approved_at"], sp["approved_by"], sp["note"] = now, by, ""
+    sp["status"] = "approved"
+    log(sp, by, "approved" if st == "waiting" else "changes approved", "", now)
+
+
+def send_back(sp, note, by, now) -> None:
+    note = str(note or "").strip()
+    if not note:
+        raise ValueError(NEEDS_NOTE)
+    st = sp.get("status")
+    if st not in ("waiting", "changes"):
+        raise ValueError(NOTHING_WAITING)
+    sp["status"] = "approved" if sp.get("approved") else "draft"
+    sp["note"] = note
+    log(sp, by, "changes sent back" if st == "changes" else "sent back", note, now)
+
+
+def withdraw(sp, by, now) -> None:
+    if not sp.get("approved"):
+        raise ValueError(NOT_LAID)
+    sp["approved"] = None
+    sp["status"] = "withdrawn"
+    log(sp, by, "withdrawn", "", now)
+
+
+def set_in_charge(sp, name, by, now) -> None:
+    """hand it over: no new approval is needed (in_charge is not in public)"""
+    name = str(name or "").strip()
+    if not name:
+        raise ValueError(NO_IN_CHARGE)
+    log(sp, by, "handed over", "%s → %s" % (sp.get("in_charge") or "no one", name), now)
+    sp["in_charge"] = name
