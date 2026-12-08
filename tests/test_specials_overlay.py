@@ -202,6 +202,32 @@ def band_rows_with_one_id_share_their_new_ids():
 
 
 @t
+def band_rows_cut_differently_keep_one_span_per_id():
+    """R12: one band placement (one id), 3PC1 for 3A + 3B and 3CS1 for 3B only; 3A leaves period 6. Each span of the id that day
+    gets one id: the earliest and longest (3CS1, untouched, periods 6 to 8) keeps it; 3PC1's two runs take new ids"""
+    p = school()
+    rows = [i for i, x in enumerate(p["model"]["lessons"]) if len(x["classes"]) == 2 and x["n"] == 3]
+    for i in rows:
+        p["model"]["lessons"][i]["id"] = 3
+    cs = next(i for i in rows if p["model"]["lessons"][i]["group"] == "3CS1")
+    p["model"]["lessons"][cs]["classes"] = ["3B"]
+    s = sp(p, who={"classes": ["3A"]}, start="main")
+    R.set_cells(s, p["model"], CAL, MON, "3A", [6], False)
+    L = O.lay_on(p, [approved(s)], CAL, D5)
+    mon = O.day_lessons(L, MON)
+    spans = {}
+    for y in mon:
+        spans.setdefault(y["id"], set()).add((y["p"], y["n"]))
+    assert all(len(v) == 1 for v in spans.values()), spans
+    got = sorted((y["group"], y["p"], y["n"], y["classes"], y["id"]) for y in mon if y["group"] in ("3PC1", "3CS1"))
+    assert got == [("3CS1", 6, 3, ["3B"], 3), ("3PC1", 6, 1, ["3B"], O.ID_BASE), ("3PC1", 7, 2, ["3A", "3B"], O.ID_BASE + 1)], got
+    assert next(y for y in mon if y["group"] == "3CS1") is p["model"]["lessons"][cs], "the untouched row is kept as it is"
+    view = E.class_view(page(L["model"]), "3B")
+    cells = [(c["p"], c["n"], c["id"]) for c in view["cells"] if c["d"] == 0 and "3CS1" in c["lines"]]
+    assert cells == [(6, 3, 3)], cells
+
+
+@t
 def kept_cells_change_nothing():
     s = sp(PUB, who={"classes": ["3A"]}, start="main")
     teacher = F.TEACHERS[0][0]

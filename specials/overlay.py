@@ -10,7 +10,7 @@ from relief.calendar import school_day
 from specials import rules
 from ttgen.export import PALETTE, abbrev, check_model, untagged
 
-ID_BASE = 1_000_000   # laid ids (a split lesson's later runs, then the special lessons) start here: main ids are far below
+ID_BASE = 1_000_000   # laid ids (the new spans of split lessons, then the special lessons) start here: main ids are far below
 
 
 def _date(d):
@@ -81,17 +81,19 @@ def _make_way(model, laid, names, ids, copies):
                     took.setdefault((dix, cls, q), c)
     on = {dix: iso for iso, dix, _ in laid}
     made = {iso: [] for iso, _, _ in laid}
-    later = {}   # (main id, cycle day, p, n) -> the id of a later run, so the rows of one band cut alike share it
-    out = []
+    rows = []    # per main row: (row, lesson, iso, still, runs); runs None when it is kept as it is
+    spans = {}   # (main id, cycle day) -> the spans (p, n) of all its rows that day, cut or not (a band's rows share one id)
     for row, x in enumerate(model["lessons"]):
         iso = on.get(x["d"])
         if iso is None:
-            out.append(x)
+            rows.append((row, x, None, None, None))
             continue
         span = range(x["p"], x["p"] + x["n"])
         still = [[c for c in x["classes"] if (x["d"], c, q) not in took] for q in span]   # per period, the classes still in it
+        got = spans.setdefault((x["id"], x["d"]), [])
         if all(len(s) == len(x["classes"]) for s in still):
-            out.append(x)
+            got.append((x["p"], x["n"]))
+            rows.append((row, x, iso, None, None))
             continue
         runs = []   # consecutive periods with the same classes still in it
         for q, s in zip(span, still):
@@ -101,18 +103,30 @@ def _make_way(model, laid, names, ids, copies):
                 runs[-1]["n"] += 1
             else:
                 runs.append(dict(p=q, n=1, classes=s))
-        for k, r in enumerate(runs):
+        got.extend((r["p"], r["n"]) for r in runs)
+        rows.append((row, x, iso, still, runs))
+    # each span of one id that day gets one id (a class view draws an id as one cell): the earliest, then longest, keeps the main
+    # id; every other span takes a new one, shared by the rows that have it, in the main lessons' order then run order
+    keeps = {k: min(v, key=lambda sp: (sp[0], -sp[1])) for k, v in spans.items() if v}
+    new_ids = {}   # (main id, cycle day, p, n) -> its new id
+    out = []
+    for row, x, iso, still, runs in rows:
+        if runs is None:
+            out.append(x)
+            continue
+        for r in runs:
             y = dict(x, p=r["p"], n=r["n"], classes=r["classes"])
             y.pop("left", None)
             gone = [c for c in x["classes"] if c not in r["classes"]]
             if gone:
                 y["left"] = gone   # keeps those classes' students off it (ttgen.export.student_rows)
-            if k:
+            if (r["p"], r["n"]) != keeps[(x["id"], x["d"])]:
                 key = (x["id"], x["d"], r["p"], r["n"])
-                if key not in later:
-                    later[key] = ids.take()
-                y["id"] = later[key]
+                if key not in new_ids:
+                    new_ids[key] = ids.take()
+                y["id"] = new_ids[key]
             out.append(y)
+        span = range(x["p"], x["p"] + x["n"])
         by = {took[(x["d"], c, q)]["id"] for c in x["classes"] for q in span if (x["d"], c, q) in took}
         made[iso].append(dict(key=key_of(model, row, iso, names[iso]), p=x["p"], n=x["n"], classes=list(x["classes"]),
                               subject=x["subject"], group=x["group"], teachers=list(x["teachers"]),
