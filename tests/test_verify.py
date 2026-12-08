@@ -718,5 +718,13 @@ def a_lesson_during_a_teacher_only_period_is_one_must_warning():
     m3 = model_for(sp, [(0, 4, 2, [cls], subj, "Entire Class", [who], "")])
     assert not [w for w in verify.rules(m3, m3["checked_setup"])[0] if "staff" in w]
 
+@t
+def a_new_lesson_with_no_teacher_is_no_clash():   # a lesson made outside step 5 (new=True, as special lessons are) may have no teacher
+    sp = primary(); cls = sp["classes"][0]["class"]
+    m = model_for(sp, [(0, 0, 1, [cls], "Welcome assembly", "Entire Class", [], "")])
+    assert [w["crit"] for w in verify.clashes(m) if w["key"].startswith("clash:noteacher:")] == ["noteacher"]
+    m["lessons"][0]["new"] = True
+    assert not [w for w in verify.clashes(m) if w["key"].startswith("clash:noteacher:")]
+
 
 print(f"{n} checks passed")

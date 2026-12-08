@@ -61,7 +61,7 @@ def _apply(lessons, fx, spec, days):
     for f in fx:
         try: _own(L, f); texts.append(fixes.apply_one(L, f, spec, days, new_id=nxt, touched=touched, was=was))
         except Exception as e: problems.append(f"A fix could not be applied: {e if isinstance(e, ValueError) else 'it is not complete.'}")
-        if isinstance(f, dict) and f.get("kind") in fixes.NUMBERED: nxt += 1   # as fixes.apply numbers them
+        if isinstance(f, dict) and f.get("kind") == "add": nxt += 1
     return dict(lessons=L, texts=texts, problems=problems, touched=touched, was=was)
 
 
@@ -78,7 +78,6 @@ def say(m, spec, days, fix):
         x = next(x for x in fixes._rows(L, fix["id"]) if x["group"] == fix["group"]); return f"Put {what(x)} in {fix['room'] or 'no room'}."
     if kind == "add":
         n = fix["n"]; return f"Add {verify._name(fixes._key(fix['key']))} on {when(days, fix['d'], fix['p'])} ({n} period{'' if n == 1 else 's'})."
-    if kind == "new": return f"Add {fixes.new_words(fix, spec, days)}."   # the words of its done text
     if kind == "delete":
         x = next(x for x in fixes._rows(L, fix["id"]) if fix.get("group") is None or x["group"] == fix["group"]); return f"Delete {what(x)} on {when(days, x['d'], x['p'])}."
     raise ValueError("This kind of fix is not known.")

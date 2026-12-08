@@ -1,6 +1,5 @@
 """Saved versions of the step 8 draft: named copies of the draft folder in DATA_DIR/draft_versions/<id>/, each with a version.json.
-Saved by hand (kind "saved") or kept by the app before something replaces the draft ("upload", "open"; "refit" is for the re-fit),
-or kept as it was published ("published", one a publish; the one a published timetable names is never dropped by the trim).
+Saved by hand (kind "saved") or kept by the app before something replaces the draft ("upload", "open"; "refit" is for the re-fit).
 Nothing here publishes anything. Every function takes draft._lock (an RLock), so a caller may already hold it."""
 import datetime, hashlib, json, os, re, secrets, shutil, sys, time
 import store, draft
@@ -9,7 +8,7 @@ VDIR = os.path.join(store.DATA, "draft_versions")
 AUTO_KEEP = 10      # versions of an automatic kind kept; the oldest is dropped when one more comes
 MAX_SAVED = 30      # versions saved by hand
 NAME_MAX = 80
-KINDS = ("saved", "upload", "open", "refit", "published")
+KINDS = ("saved", "upload", "open", "refit")
 _ID = re.compile(r"[0-9a-f]{12}\Z")
 _JSON = "version.json"
 CHECKS = max(os.stat(f).st_mtime_ns for f in (draft.__file__, draft.fixes.__file__, draft.helper.__file__, draft.verify.__file__, __file__))   # the newest of the modules the counts come from: a deploy that changes one has the counts worked out again
@@ -70,36 +69,19 @@ def _make(kind, by, name):
     return v
 
 def _trim(*protect):
-    """drop the oldest versions beyond AUTO_KEEP of each pool: the other automatic kinds together, and those kept by a publish. Never one saved by
-    hand, never one of protect (the one just kept, the one being opened), and never one a published timetable names (store.version_ids: the main
-    one's and every timetable for some dates kept, ended ones too), which does not count either"""
-    vs, named = _all(), store.version_ids()
-    auto = [v for v in vs if v["kind"] not in ("saved", "published")]
-    kept = [v for v in vs if v["kind"] == "published" and v["id"] not in named]
-    for pool in (auto, kept):
-        for v in [v for v in reversed(pool) if v["id"] not in protect][:max(0, len(pool) - AUTO_KEEP)]: shutil.rmtree(_dir(v["id"]), ignore_errors=True)
+    """drop the oldest versions of an automatic kind beyond AUTO_KEEP (never one saved by hand, never one of protect: the one just kept, the one being opened)"""
+    auto = [v for v in _all() if v["kind"] != "saved"]
+    for v in [v for v in reversed(auto) if v["id"] not in protect][:max(0, len(auto) - AUTO_KEEP)]: shutil.rmtree(_dir(v["id"]), ignore_errors=True)
 
-def keep(kind, by, name=None, protect=None, always=False):
-    """copy the draft into a new version (its version.json); None when there is no draft or a version of this very draft (same identity) exists.
-    protect: the id of a version the trim must leave alone (open_version is about to copy it); always: kept even when one of the same identity
-    exists (each publish keeps what it published)"""
+def keep(kind, by, name=None, protect=None):
+    """copy the draft into a new version; None when there is no draft or a version of this very draft (same identity) exists.
+    protect: the id of a version the trim must leave alone (open_version is about to copy it)"""
     if kind not in KINDS: raise ValueError("There is no such kind of version.")
     with draft._lock:
         if not draft.exists(): return None
         i = _identity_in(draft.DIR)
-        if not always and i[0] and i in [v["identity"] for v in _all()]: return None   # a draft with no upload id (kept from before uploads had one) cannot be told from another, so it is always kept
+        if i[0] and i in [v["identity"] for v in _all()]: return None   # a draft with no upload id (kept from before uploads had one) cannot be told from another, so it is always kept
         v = _make(kind, by, name); _trim(v["id"], protect); return v
-
-def keep_saved(name, by):
-    """the draft kept as a version of kind "saved" named name (never dropped by the trim): what starting a timetable for some dates keeps of
-    the draft before (ruling 32). None when there is no draft or a saved version of this very draft (same identity) exists; kept as an
-    automatic one (keep("open")) instead when MAX_SAVED are saved"""
-    with draft._lock:
-        if not draft.exists(): return None
-        vs, i = _all(), _identity_in(draft.DIR)
-        if i[0] and any(v["kind"] == "saved" and v["identity"] == i for v in vs): return None
-        if sum(1 for v in vs if v["kind"] == "saved") >= MAX_SAVED: return keep("open", by)
-        return _make("saved", by, name[:NAME_MAX])
 
 def save(name, by):
     """a version saved by hand"""

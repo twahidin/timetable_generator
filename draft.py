@@ -42,6 +42,12 @@ def not_placed_text(n):
 class NotPlaced(Exception):
     """lessons wait in Not placed, so nothing can be printed or downloaded; count: how many lessons"""
     def __init__(self, count): super().__init__(not_placed_text(count)); self.count = count
+TEMP_DRAFT = "This draft was started for some dates. Make it again as a special timetable, or open a saved version."
+class TempDraft(Exception):
+    """the draft was started for some dates (its meta.json has purpose kind "temporary", as an older step 8 wrote it), so it is never published as the main timetable"""
+def started_for_some_dates(meta):
+    """whether the draft's meta.json says it was started for some dates: purpose {"kind": "temporary", ...}"""
+    p = (meta or {}).get("purpose"); return isinstance(p, dict) and p.get("kind") == "temporary"
 MOVED = "The timetable changed. Ask again."
 def stamp(meta=None, rec=None):
     """12 hex characters that name the draft as it is now: its upload, its fixes (when made and what they said) and the setup version it is checked against.
@@ -68,50 +74,6 @@ def paths(folder=None):
     return (sp if os.path.exists(sp) else None), tp
 
 def model(spec): return model_from_files(*paths(), spec=spec)
-
-STEP5_REFUSED = "This draft is for a temporary timetable, so step 5 is not changed."
-def purpose_of(meta):
-    """what the draft is for, from its meta.json: dict(kind="main") or dict(kind="temporary", name)"""
-    p = (meta or {}).get("purpose")
-    return dict(kind="temporary", name=str(p.get("name") or "")) if isinstance(p, dict) and p.get("kind") == "temporary" else dict(kind="main")
-def temporary(meta): return purpose_of(meta)["kind"] == "temporary"
-
-def set_purpose(kind, name="", by=None, from_main=False):
-    """say what the draft is for: kind "main" (the purpose is removed) or "temporary" with a name (as a timetable for some dates is named: timetables.Refused,
-    a ValueError, with its sentence). The draft as it is now is kept as a version first: for kind "temporary" saved by name, "Step 8 before {name}"
-    (versions.keep_saved, ruling 32: never trimmed; an automatic one when the saved ones are full), else kind "open". from_main: the draft becomes the main timetable as published
-    (its own database, fixes applied, read against the setup as now) before the purpose is written, as an upload would. Kind "main" (not from_main) is refused
-    with fixes.NEW_ON_MAIN while the draft holds a new lesson, which only a timetable for some dates may have. -> dict(purpose, kept)"""
-    import timetables, versions
-    if kind not in ("main", "temporary"): raise ValueError("Say whether the draft is for the main timetable or a temporary one.")
-    name = timetables.clean_name(name) if kind == "temporary" else ""
-    with _lock:
-        if from_main:
-            book = store.published()
-            if not book: raise ValueError("Publish the main timetable first.")
-            db = os.path.join(store.PUB, book.main["meta"]["files"]["db"])
-            rec = store.setup_record()
-            if not rec["spec"]: raise LookupError("no setup")
-        elif not exists(): raise ValueError("There is no draft.")
-        elif kind == "main" and _has_new(): raise ValueError(fixes.NEW_ON_MAIN)   # from_main replaces the draft, new lessons and all
-        kept = versions.keep_saved(f"Step 8 before {name}", by) if kind == "temporary" else versions.keep("open", by)
-        if from_main: save(None, db, store.MAIN_NAME, rec["spec"], by=by)   # a fresh meta.json: the purpose is written after it
-        meta = store.read_json(_p("meta.json"), {}) or {}; meta.pop("purpose", None)
-        if kind == "temporary": meta["purpose"] = dict(kind="temporary", name=name)
-        store.write_json(_p("meta.json"), meta); _cache.clear()
-        return dict(purpose=purpose_of(meta), kept=kept)
-
-def _has_new(rec=None):
-    """whether the draft as it is now (read against rec, default the setup as now) holds a new lesson (fix kind "new"), on the timetable or waiting in Not placed"""
-    m, rec, fx = model_now(rec); return any(x.get("new") for x in m["lessons"] + fx["pool"])
-
-def main_refusal(rec=None):
-    """why the draft cannot be published as the main timetable, before anything is written: fixes.NEW_ON_MAIN_PUBLISH while it holds a new lesson
-    (only a timetable for some dates may have one), else fixes.TEMP_ON_MAIN_PUBLISH while it is for a temporary timetable (ruling 28: its differences
-    from step 5 are only information, so step 8's Use it for the main timetable comes first); "" otherwise. publish and step 9's check
-    (GET /api/timetables/check, the main case) both say it"""
-    if _has_new(rec): return fixes.NEW_ON_MAIN_PUBLISH
-    return fixes.TEMP_ON_MAIN_PUBLISH if temporary(store.read_json(_p("meta.json"), {})) else ""
 
 def save(setup_path, timetable_path, source, spec, replace=False, by="Committee", out=None):
     """replace the draft with these files, read against the setup spec first (so a file that cannot be read never replaces a
@@ -181,7 +143,6 @@ def _model_of(args, meta, rec=None):
     rec = rec or store.setup_record(); spec = rec["spec"]
     if not spec: raise LookupError("no setup")
     fx = {}; m = model_from_files(None, args[1], spec=spec, edit=fixes.editor(meta.get("fixes") or [], fx))   # no re-read of the setup workbook: the spec is given
-    if temporary(meta): m["temporary"] = True   # fixes.judge skips the period count against step 5
     if meta.get("config_id"): m["setup"].setdefault("school", {})["config_id"] = meta["config_id"]
     fx.setdefault("pool", []); fx.setdefault("rainable", set()); m["pool"] = fx["pool"]; m["draft_meta"] = meta
     return m, rec, fx
@@ -253,17 +214,11 @@ def _no_teacher(ws):
         if re.fullmatch(r"dep:.+:teachers(?:#\d+)?", w["key"]) and (w.get("sides") or {}).get("timetable") == "":
             w["text"] = w["text"].replace(" is taught by  on the timetable;", " has no teacher on the timetable;", 1)
 
-def _informed(ws):
-    """on a draft for a temporary timetable the differences from step 5 are expected: each is information (nothing to settle, nothing offered for step 5)"""
-    for w in ws:
-        if w["kind"] == "deployment": w["ops"] = None; w["info"] = True
-
 def _warned(m, fx):
     """verify.warnings of the model with the warnings of the draft's own laid on (what step 8 lists, before decisions)"""
     pool = fx.get("pool") or []
     ws = verify.warnings(m, touched=fx["touched"], was=fx.get("was") or ())
     ws["warnings"] = _setup_warnings(m["checked_setup"]) + ws["warnings"] + _own_warnings(m, pool); _withhold(ws["warnings"], pool); _no_teacher(ws["warnings"])
-    if temporary(m.get("draft_meta")): _informed(ws["warnings"])
     return ws
 
 def _live(warnings, decisions):
@@ -276,7 +231,7 @@ def tally(warnings, decisions):
     dropped, except the step5 ones, and one that says "left" is dropped (its warning is open again); "met" and "step5" settle a warning. Pure."""
     decisions = _live(warnings, decisions)
     ws = [dict(w, decision=decisions.get(w["key"])) for w in warnings]
-    return dict(decisions=decisions, warnings=ws, open=sum(1 for w in ws if not w["decision"] and not w.get("info")), critical=sum(1 for w in ws if w.get("crit")))
+    return dict(decisions=decisions, warnings=ws, open=sum(1 for w in ws if not w["decision"]), critical=sum(1 for w in ws if w.get("crit")))
 
 def listed(m, fx=None, decisions=None):
     """the model's warnings as step 8 lists them, with the decisions laid on: tally's dict(decisions, warnings, open, critical). Writes nothing."""
@@ -284,8 +239,8 @@ def listed(m, fx=None, decisions=None):
     return tally(_warned(m, fx)["warnings"], decisions or {})
 
 def counted(w):
-    """whether step 8 counts a warning of listed's among its warnings: open, not critical, and not information (a difference on a temporary draft)"""
-    return not w["decision"] and not w.get("crit") and not w.get("info")
+    """whether step 8 counts a warning of listed's among its warnings: open, and not critical"""
+    return not w["decision"] and not w.get("crit")
 
 def counts(m, rec, fx=None, decisions=None):
     """dict(critical, warnings) of the model as step 8 counts them: critical as the draft counts it, warnings = those with no decision that are not critical. Writes nothing."""
@@ -313,7 +268,7 @@ def _build(m=None, rec=None, fx=None, folder=None):
     state = ("unknown" if not cid else "unsaved" if cid.endswith("+") else "unknown" if not got else
              "same" if int(got[1]) == ver else "older" if int(got[1]) < ver else "newer")
     ours, theirs = str((spec.get("school") or {}).get("name") or "").strip(), meta.get("school") or ""
-    return dict(stamp=stamp(meta, rec), purpose=purpose_of(meta), source=meta.get("source"), uploaded_at=meta.get("uploaded_at"), upload_id=meta.get("upload_id"), config_id=cid, setup_version=f"v{ver}", config_state=state,
+    return dict(stamp=stamp(meta, rec), source=meta.get("source"), uploaded_at=meta.get("uploaded_at"), upload_id=meta.get("upload_id"), config_id=cid, setup_version=f"v{ver}", config_state=state,
                 school=m["school"]["name"], file_school=theirs, timetable=m["school"]["timetable"], lessons=ch["lessons"], classes=len(m["classes"]), teachers=len(m["teachers"]),
                 students=len(m["students"]), after=ch["after_school"][:30], notes=m["notes"][:12], rule_report=m.get("rule_report") or [],
                 choices_used=m.get("choices_used") or [], choices=len(spec.get("choices") or []) - len({i for i, _ in choices.problems(spec)}),
@@ -364,7 +319,6 @@ def decide(key, answer, by=None, upload_id=None):
     if answer == "met" and not key.endswith(":again"): raise ValueError("That answer is only for a rule to check again.")
     with _lock:   # from the build to the write: the draft the warning is found on is the draft written to, and a second step5 click waits, then finds the warning gone (so a row is never added twice)
         if not exists(): raise ValueError("There is no draft.")
-        if answer == "step5" and temporary(store.read_json(_p("meta.json"), {})): raise ValueError(STEP5_REFUSED)
         if upload_id is not None and upload_id != (store.read_json(_p("meta.json"), {}) or {}).get("upload_id"): raise ValueError(REPLACED)
         j = _build(); w = next((w for w in j["warnings"] if w["key"] == key), None)
         if answer == "open": return _finish(j, (key, None))
@@ -380,57 +334,28 @@ def decide(key, answer, by=None, upload_id=None):
         except LookupError: raise ValueError("Save the school's setup first: the timetable is checked against it.")
         return _finish(_build(), (key, dict(answer="step5", at=store.now())))
 
-def publish(temp=None, by=None, today=None):
-    """make the draft the published timetable, with its fixes applied, checked against the setup as it is now.
-    temp=dict(name, first, last): published for those dates only, as store.publish does it (timetables.Refused, before
-    anything is written, when its rules turn it down). As the main timetable (temp None) it is refused, before anything is
-    written, while the draft holds a new lesson or is for a temporary timetable (main_refusal: timetables.Refused). today: the school's date, an ISO string (relief.lessons.today() when
-    None), for store.publish's rules. Afterwards a student saved while it was made is put on the timetable just published
-    (students.catch_up, never failing the publish), and the draft as published is kept as a version (kind "published", by, named
-    "{name}, published {today}"), and the timetable just published notes its id (meta["version"]); neither ever fails the
-    publish. -> info's answer (its timetable is still the timetable's title) with published=True and
-    published_as=dict(id, name, first, last): the name and dates as published, id, first and last None for the main timetable"""
-    import timetables, versions
-    if today is None:
-        from relief import lessons as relief_lessons
-        today = relief_lessons.today().isoformat()
+def publish():
+    """make the draft the published timetable, with its fixes applied, checked against the setup as it is now; TempDraft,
+    before anything is written, for a draft that was started for some dates"""
     with _lock:
         rec = store.setup_record(); j = info(rec=rec)   # one read of the setup: the one checked against is the one published with
         if j is None: raise FileNotFoundError("no draft")
         meta = store.read_json(_p("meta.json"), {}); decisions = store.read_json(_p("decisions.json"), {}) or {}
+        if started_for_some_dates(meta): raise TempDraft(TEMP_DRAFT)   # read from the draft on disk, before anything is written
         if j["critical"]: raise Critical(j["critical"], names_refusal(rec["spec"]) or None)   # judged and written under this one lock: none can arrive in between
-        if temp is None:
-            why = main_refusal(rec)   # a new lesson (ruling 24), or a draft for a temporary timetable (ruling 28), is never published as the main timetable; the model is the one info built
-            if why: raise timetables.Refused(why)
         left = [w["text"] for w in j["warnings"] if not w["decision"]]   # the warnings open at publishing
         fl = meta.get("fixes") or []; fx = model_now(rec)[2]; texts = fx["texts"]
         if fx["pool"]: raise NotPlaced(_count(fx["pool"]))   # a second guard: the critical count refuses first, but a lesson waiting is never published without
         sp, tp = paths()
-        m = store.publish(sp, tp, source=meta.get("source"), spec=rec["spec"], log=lambda *x: None, edit=fixes.editor(fl, {}),
-                          extra=dict(compared_v=j["setup_version"], open=j["open"], left=left, decisions={k: d["answer"] for k, d in decisions.items()}, fixes=list(texts)),
-                          temp=temp, today=today)
-        if temp is None:
-            vid, made = None, dict(id=None, name=store.MAIN_NAME, first=None, last=None)
-            try:                      # a student save that landed after the setup was read above is put back on (nobody is removed)
-                import students
-                students.catch_up()
-            except Exception as e:    # the publish is made: this never fails or undoes it
-                print(f"students.catch_up failed: {type(e).__name__}", file=sys.stderr)
-        else:
-            vid = m["temp_id"]; book = store.published(); v = book.version(vid) if book else None
-            made = dict(id=vid, name=v["name"], first=v["first"], last=v["last"]) if v else dict(id=vid, name=str(temp.get("name") or "").strip(), first=temp.get("first"), last=temp.get("last"))
-            try:                      # the same for the timetable just published, on it alone
-                import students
-                students.catch_up(vid=vid)
-            except Exception as e:    # the publish is made: this never fails or undoes it
-                print(f"students.catch_up failed: {type(e).__name__}", file=sys.stderr)
-        store.write_json(_p("meta.json"), dict(store.read_json(_p("meta.json"), {}), published_fixes=len(fl)))
-        try:                          # the draft as it was published, to open again on step 8; the timetable names it
-            kept = versions.keep("published", by, name=f"{made['name']}, published {timetables.span_text(today, today)}", always=True)
-            if kept: store.published_note("version", kept["id"], vid=vid)
+        store.publish(sp, tp, source=meta.get("source"), spec=rec["spec"], log=lambda *x: None, edit=fixes.editor(fl, {}),
+                      extra=dict(compared_v=j["setup_version"], open=j["open"], left=left, decisions={k: d["answer"] for k, d in decisions.items()}, fixes=list(texts)))
+        try:                          # a student save that landed after the setup was read above is put back on (nobody is removed)
+            import students
+            students.catch_up()
         except Exception as e:        # the publish is made: this never fails or undoes it
-            print(f"WARNING: the published draft could not be kept as a version ({type(e).__name__})", file=sys.stderr, flush=True)
-        return dict(j, published=True, published_as=made)
+            print(f"students.catch_up failed: {type(e).__name__}", file=sys.stderr)
+        store.write_json(_p("meta.json"), dict(store.read_json(_p("meta.json"), {}), published_fixes=len(fl)))
+        return dict(j, published=True)
 
 def printouts(out_dir, individual):
     """the printouts of the draft with its fixes applied, checked against the setup as it is now, written under out_dir by
@@ -466,10 +391,9 @@ def preview_page():
 # ------------------------------------------------------------------------------------------------ the grid and the fixes
 
 NOT_FOUND = "There is no class or teacher of that name on the timetable."
-FIELDS = dict(move=("id", "d", "p"), swap=("a", "b"), teacher=("key", "teachers"), trade=("a", "b", "x", "y"), room=("id", "group", "room"), rain=("id", "group", "rain"), add=("key", "d", "p", "n"), delete=("id",), lift=("id",), place=("id", "d", "p"),
-              new=("name", "classes", "teachers", "d", "p", "n"))   # new: a lesson step 5 does not have, on a draft for a temporary timetable only (room: optional, none is allowed)
-FORCED = ("move", "place", "add", "delete", "teacher", "room", "rain", "new")   # the kinds a request from the board may force (a new lesson only on a temporary draft: NEW_ONLY is never forced)
-PUSHED = ("move", "place", "add", "new")      # the kinds a request from the board may push other lessons out for
+FIELDS = dict(move=("id", "d", "p"), swap=("a", "b"), teacher=("key", "teachers"), trade=("a", "b", "x", "y"), room=("id", "group", "room"), rain=("id", "group", "rain"), add=("key", "d", "p", "n"), delete=("id",), lift=("id",), place=("id", "d", "p"))
+FORCED = ("move", "place", "add", "delete", "teacher", "room", "rain")   # the kinds a request from the board may force
+PUSHED = ("move", "place", "add")             # the kinds a request from the board may push other lessons out for
 
 def _now(rec=None):
     if not exists(): raise NoDraft("There is no draft.")
@@ -617,25 +541,15 @@ def _length(n, m):
     if not (isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= m["NP"]): raise ValueError("Say how many periods the lesson is.")
     return n
 
-def _new_first(moves, meta=None):
-    """fixes.NEW_ONLY when one of the fixes as posted (a list) is a new lesson and the draft is not for a temporary timetable, said before any other check
-    of them (a field missing, a length). meta: the draft's meta.json (read here when not given); nothing is said when there is no draft"""
-    if not (isinstance(moves, list) and any(isinstance(f, dict) and f.get("kind") == "new" for f in moves)): return
-    if meta is None:
-        with _lock: meta = store.read_json(_p("meta.json"), {}) if exists() else None
-        if meta is None: return
-    if not temporary(meta): raise ValueError(fixes.NEW_ONLY)
-
 def _whole(f, forcing=False):
     """a fix as the page posted it, cut to its kind's fields (the server adds at and text), or ValueError(sentence). forcing (the board's
-    request only): force (only when exactly True) is kept on a move, place, add, new lesson, delete, teacher, room and rain with why (the sentence the page showed for
-    the place, when it is text), push on a move, place, add and new lesson, all on a room (a change of room for every lesson of the group, which is never forced: see _room_all).
+    request only): force (only when exactly True) is kept on a move, place, add, delete, teacher, room and rain with why (the sentence the page showed for
+    the place, when it is text), push on a move, place and add, all on a room (a change of room for every lesson of the group, which is never forced: see _room_all).
     A rain's rain (the row's wet-weather rooms, in class order; [] for none) is a list of names: each is checked against step 1 when it is applied"""
     if not isinstance(f, dict) or f.get("kind") not in FIELDS: raise ValueError("This kind of fix is not known.")
     k = f["kind"]; out = dict(kind=k, **{x: f[x] for x in FIELDS[k] if x in f})
     if len(out) != len(FIELDS[k]) + 1: raise ValueError("The fix is not complete.")
     if k == "add": out["room"] = f.get("room")
-    if k == "new": out["room"] = f.get("room") or ""   # no room is allowed: none is picked for it
     if k == "delete" and f.get("group") is not None: out["group"] = f["group"]
     if k == "teacher" and not (isinstance(out["teachers"], list) and all(isinstance(t, str) for t in out["teachers"])): raise ValueError("The fix is not complete.")
     if k == "trade" and not all(isinstance(out[v], str) for v in FIELDS[k]): raise ValueError("The fix is not complete.")
@@ -649,16 +563,14 @@ def _whole(f, forcing=False):
     return out
 
 def _pushed(m, spec, f, pool):
-    """the ids of the lessons a move, a place, an add or a new lesson with push would push out, from the draft as it is now, in ascending order: every lesson other
-    than the fix's own with a row that shares a class with the lesson's rows (an add: the classes of its step 5 row; a new lesson: its classes) and a period with the target"""
+    """the ids of the lessons a move, a place or an add with push would push out, from the draft as it is now, in ascending order: every lesson other
+    than the fix's own with a row that shares a class with the lesson's rows (an add: the classes of its step 5 row) and a period with the target"""
     d, p = f.get("d"), f.get("p")
     if not all(isinstance(v, int) and not isinstance(v, bool) for v in (d, p)): return []
     if f["kind"] == "add":
         try: e = verify.planned_rows(spec).get(fixes._key(f["key"]))
         except ValueError: return []
         own, classes, n = None, set((e or {}).get("classes") or ()), f["n"]
-    elif f["kind"] == "new":
-        own, classes, n = None, {c for c in f["classes"] if isinstance(c, str)} if isinstance(f["classes"], list) else set(), f["n"]
     else:
         rows = [x for x in (pool if f["kind"] == "place" else m["lessons"]) if x["id"] == f["id"]]
         own, classes, n = f["id"], {c for x in rows for c in x["classes"]}, rows[0]["n"] if rows else 0
@@ -667,26 +579,23 @@ def _pushed(m, spec, f, pool):
 
 def fix(move, stamp=None):
     """make one fix: judged against the draft as it is now. na is refused with its sentence; no is refused with its sentence too, unless the request
-    has force (a move, place, add, new lesson, delete, teacher, room or rain from the board; never a room for all the group's lessons) and why, the sentence the page showed for that place, is the judgement's sentence now
+    has force (a move, place, add, delete, teacher, room or rain from the board; never a room for all the group's lessons) and why, the sentence the page showed for that place, is the judgement's sentence now
     (a place that went wrong for another reason since is refused, with the reason as it now is); with push the lessons of the same classes in the
     way are worked out here, under the lock, and kept on the fix as out (none of push, force and why is kept). A lift needs no force. stamp (the draft's, as the page last read it): when it is not the draft's now, ValueError(MOVED) before anything is judged;
     it is compared with the stamp of the setup record the timetable was built on, so a setup saved meanwhile is never judged on under an older stamp. Returns info()."""
-    _new_first([move]); f = _whole(move, forcing=True); force, push, why, all_ = f.pop("force", False), f.pop("push", False), f.pop("why", None), f.pop("all", False)
+    f = _whole(move, forcing=True); force, push, why, all_ = f.pop("force", False), f.pop("push", False), f.pop("why", None), f.pop("all", False)
     with _lock:   # from the judgement to the write: two clicks cannot both pass the judgement on the same state
         m, rec, fx = _now(); _moved(stamp, rec); spec, days, pool = m["checked_setup"], m["days"], fx["pool"]   # one setup record for the check and the judging
         if f["kind"] == "add":
             _length(f["n"], m)
             if not f["room"]: f["room"] = fixes.add_room(m, spec, f["key"], f["d"], f["p"], f["n"]) if isinstance(f["d"], int) and isinstance(f["p"], int) else ""
-        if f["kind"] == "new":
-            if not temporary(m.get("draft_meta")): raise ValueError(fixes.NEW_ONLY)   # again under the lock; never forced (judge says na too, for the other ways in)
-            _length(f["n"], m)
         if push and f["kind"] in PUSHED:
             out = _pushed(m, spec, f, pool)
             if out: f["out"] = out
         if f["kind"] == "room" and all_:
             return _room_all(m, spec, days, pool, f)   # never forced: force and why are not passed on
         if f["kind"] in ("room", "rain") and _has(next((y for y in m["lessons"] + pool if y["id"] == f["id"] and y["group"] == f["group"]), None), f): raise ValueError(NOTHING)
-        j = fixes.judge(m, spec, days, f, pool=pool, temporary=temporary(m.get("draft_meta")))
+        j = fixes.judge(m, spec, days, f, pool=pool)
         if j["state"] == "na" or (j["state"] == "no" and not (force and why == j["why"])): raise ValueError(j["why"])
         text = fixes.apply_one(copy.deepcopy(m["lessons"]), f, spec, days, pool=copy.deepcopy(pool))   # the sentence of the fix as it is made
         meta = store.read_json(_p("meta.json"), {})
@@ -891,13 +800,12 @@ def rooms(changes, stamp=None, save=False):
 def _fixes_of(moves, m, spec, days):
     """a list of one or two fixes as the page posted them, each whole (an add with no room gets the one that fits on the timetable the earlier fixes leave), or ValueError(sentence)"""
     if not isinstance(moves, list) or not 1 <= len(moves) <= 2: raise ValueError("Send one or two fixes.")
-    _new_first(moves, m.get("draft_meta") or {}); out = []
+    out = []
     for f in map(_whole, moves):   # never forcing, and never a lesson that is not placed: a batch makes only clean changes
         if f["kind"] in ("lift", "place"): raise ValueError("This kind of fix is not known.")
         if f["kind"] == "add":
             _length(f["n"], m)
             if not f["room"]: f["room"] = fixes.add_room(dict(m, lessons=helper.chain(m, spec, days, out)["lessons"]), spec, f["key"], f["d"], f["p"], f["n"]) if isinstance(f["d"], int) and isinstance(f["p"], int) else ""
-        if f["kind"] == "new": _length(f["n"], m)
         out.append(f)
     return out
 
@@ -953,7 +861,6 @@ def _one(m, spec, days, pool, f):
     if f["kind"] == "add":
         _length(f["n"], m)
         if not f["room"]: f["room"] = fixes.add_room(m, spec, f["key"], f["d"], f["p"], f["n"]) if isinstance(f["d"], int) and isinstance(f["p"], int) else ""
-    if f["kind"] == "new": _length(f["n"], m)
     j = fixes.judge(m, spec, days, f, pool=pool); L, was, touched = copy.deepcopy(m["lessons"]), [], set()
     if j["state"] == "na": return dict(state="na", why=j["why"], texts=[], lessons=L, was=was, touched=touched)
     text = fixes.apply_one(L, f, spec, days, touched=touched, was=was, pool=copy.deepcopy(pool))
@@ -965,7 +872,7 @@ def preview(moves, many=False):
     kind the board makes (a place and a trade too) and is judged with the pool; when it is judged no the timetable still shows it made, and when na nothing is changed.
     Two fixes (never a place or a lift): a list that is refused shows the timetable up to the fix refused.
     many (a re-fit's list, which the server itself holds): a list of any length, each fix cut with _whole as it is (never forced, the rooms as listed) and judged with helper.chain."""
-    m, rec, fx = _now(); spec, days = m["checked_setup"], m["days"]; _new_first(moves, m.get("draft_meta") or {})
+    m, rec, fx = _now(); spec, days = m["checked_setup"], m["days"]
     if not many and isinstance(moves, list) and len(moves) == 1: c = _one(m, spec, days, fx["pool"], _whole(moves[0]))
     else:
         fl = [_whole(f) for f in moves] if many else _fixes_of(moves, m, spec, days); c = helper.chain(m, spec, days, fl)
