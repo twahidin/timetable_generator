@@ -1505,7 +1505,7 @@ def draft_publish():
         why = renames.refusal(pairs, choices, has("admin"))
         if why: return {"error": why, "renames": _renames_shown(pairs)}, 409
         try:
-            got = draft.publish()
+            got = draft.publish(by=by()["as"])
             _draft_entry("publish", "Published the timetable", "Step 9 · Publish")
         except FileNotFoundError: return {"error": "There is no draft to publish."}, 404
         except draft.Critical as e: return {"error": str(e), "critical": e.count}, 409

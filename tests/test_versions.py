@@ -623,6 +623,32 @@ def test_the_history_names_the_version_kept():
     assert newest_entry()["text"].endswith(f"; the draft before is kept as version “{k['name']}”"), newest_entry()
     wipe_versions()
 
+def test_a_publish_keeps_what_it_published():
+    from datetime import date
+    from relief import lessons as relief_lessons
+    save_draft([dict(ROWS[0], p=SPEC["day_structure"][LEVEL][DAYS[0]].index("L"))]); wipe_versions()   # one lesson in lesson time: nothing critical
+    with patched(relief_lessons, "today", lambda: date(2026, 12, 15)):   # the school's date names it
+        for i in range(2):
+            r = c.post("/api/draft/publish", json={}); assert r.status_code == 200 and r.get_json()["published"] is True, r.get_json()
+    kept = [x for x in versions.listing(counts=False) if x["kind"] == "published"]
+    assert [x["name"] for x in kept] == ["Main timetable, published Tue 15 Dec 2026"] * 2, kept   # the same draft published twice is kept twice
+    assert all(x["by"] == A.SHARED_AS["committee"] for x in kept) and len(versions.listing(counts=False)) == 2
+    assert versions.keep("upload", "T") is None                             # the draft as it is now is already kept
+    assert "version" not in store.published()["meta"]                       # no published timetable names a version
+    wipe_versions()
+
+def test_publishes_keep_a_pool_of_their_own():
+    save_draft(ROWS); wipe_versions(); hand = versions.save("Mine", "T"); ups = []
+    meta = os.path.join(draft.DIR, "meta.json")
+    for i in range(11):                                                     # eleven other drafts kept by an upload
+        store.write_json(meta, dict(store.read_json(meta), upload_id=secrets.token_hex(8)))
+        ups.append(versions.keep("upload", "T")["id"])
+    pubs = [versions.keep("published", "T", name=f"Main timetable, published {i}", always=True)["id"] for i in range(11)]
+    vs = versions.listing(counts=False); ids = {x["id"] for x in vs}; kinds = [x["kind"] for x in vs]
+    assert kinds.count("upload") == kinds.count("published") == versions.AUTO_KEEP == 10 and kinds.count("saved") == 1, kinds
+    assert ups[0] not in ids and pubs[0] not in ids and ids == set(ups[1:] + pubs[1:] + [hand["id"]])   # the oldest of each pool went, never the saved one
+    wipe_versions()
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for f in tests: f()

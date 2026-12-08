@@ -334,9 +334,15 @@ def decide(key, answer, by=None, upload_id=None):
         except LookupError: raise ValueError("Save the school's setup first: the timetable is checked against it.")
         return _finish(_build(), (key, dict(answer="step5", at=store.now())))
 
-def publish():
+def publish(by=None, today=None):
     """make the draft the published timetable, with its fixes applied, checked against the setup as it is now; TempDraft,
-    before anything is written, for a draft that was started for some dates"""
+    before anything is written, for a draft that was started for some dates. Afterwards the draft as published is kept as a
+    version (kind "published", by, named "Main timetable, published {today}"; today: the school's date, an ISO string,
+    relief.lessons.today() when None), which never fails the publish"""
+    import timetables, versions
+    if today is None:
+        from relief import lessons as relief_lessons
+        today = relief_lessons.today().isoformat()
     with _lock:
         rec = store.setup_record(); j = info(rec=rec)   # one read of the setup: the one checked against is the one published with
         if j is None: raise FileNotFoundError("no draft")
@@ -355,6 +361,10 @@ def publish():
         except Exception as e:        # the publish is made: this never fails or undoes it
             print(f"students.catch_up failed: {type(e).__name__}", file=sys.stderr)
         store.write_json(_p("meta.json"), dict(store.read_json(_p("meta.json"), {}), published_fixes=len(fl)))
+        try:                          # the draft as it was published, to open again on step 8
+            versions.keep("published", by, name=f"Main timetable, published {timetables.span_text(today, today)}", always=True)
+        except Exception as e:        # the publish is made: this never fails or undoes it
+            print(f"WARNING: the published draft could not be kept as a version ({type(e).__name__})", file=sys.stderr, flush=True)
         return dict(j, published=True)
 
 def printouts(out_dir, individual):
