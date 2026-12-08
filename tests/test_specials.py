@@ -126,6 +126,38 @@ def refusals_check_lessons_against_the_current_model():
 
 
 @t
+def ids_never_reused():
+    s = sp(PUB, start="main")
+    assert s["next_id"] == 1 and "next_id" not in R.public(s)
+    fp0 = R.fp(s)
+    assert R.put_lesson(s, M, CAL, lesson(D5, 0)) == 1 and R.put_lesson(s, M, CAL, lesson(D5, 2)) == 2
+    R.drop_lesson(s, 2)
+    assert R.put_lesson(s, M, CAL, lesson(D5, 4)) == 3 and s["next_id"] == 4
+    R.copy_day(s, M, CAL, D5, [D6])
+    assert sorted(x["id"] for x in s["lessons"]) == [1, 3, 4, 5] and s["next_id"] == 6
+    old = sp(PUB, start="main"); del old["next_id"]
+    old["lessons"] = [dict(id=7, date=D5, p=0, n=1, name="x", classes=["3A"], teachers=[], room="", group="Entire Class")]
+    old["approved"] = dict(R.public(old), lessons=[dict(old["lessons"][0], id=9)])
+    assert R.put_lesson(old, M, CAL, lesson(D5, 3)) == 10 and old["next_id"] == 11
+    assert fp0 != R.fp(s)
+
+
+@t
+def combined_venue_clash():
+    s = sp(PUB, start="main")
+    R.put_lesson(s, M, CAL, lesson(D5, 2, classes=("3A",), room="LT1&2"))
+    R.put_lesson(s, M, CAL, lesson(D5, 2, classes=("3B",), room="LT1"))
+    assert R.refusals(s, M, CAL, []) == [R.ROOM_TWICE.format(room="LT1", date="Mon 5 Oct", p=3)]
+    t2 = sp(PUB, start="main")
+    R.put_lesson(t2, M, CAL, lesson(D5, 2, classes=("3A",), room="LT1&2"))
+    R.put_lesson(t2, M, CAL, lesson(D5, 2, classes=("3B",), room="LT3"))
+    assert R.refusals(t2, M, CAL, []) == []
+    both = sp(PUB, start="main", name="Other")
+    R.put_lesson(both, M, CAL, lesson(D5, 2, classes=("3B",), room="LT2"))
+    got = R.refusals(both, M, CAL, [dict(R.as_laid(s), id="z")]); assert R.ROOM_TWICE.format(room="LT2", date="Mon 5 Oct", p=3) in got and not any("LT1 has" in x for x in got), got
+
+
+@t
 def move_frees_cells():
     s = sp(PUB, start="main")
     R.put_lesson(s, M, CAL, lesson(D5, 4, 2), frees=dict(date=D5, classes=["3A"], p=0, n=2))

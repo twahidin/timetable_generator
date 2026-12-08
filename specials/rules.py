@@ -10,6 +10,7 @@ import secrets
 
 from exams.days import nice
 from relief.calendar import school_day
+from ttgen.spec import single_rooms
 from timetables import clean_name
 
 LABELS = dict(draft="Draft", waiting="Waiting for the Exams and Events committee", approved="Approved · laid on top",
@@ -150,7 +151,7 @@ def new(name, who, first, last, periods, start, by, in_charge, model, cal, now) 
         raise ValueError(NO_SCHOOL_DAY)
     sp = dict(id=secrets.token_hex(6), kind="special", name=name, in_charge=in_charge, created_by=by, created_at=now, who=w,
               classes=classes, first=first, last=last, days={d: list(rng) for d in dates},
-              start="main" if start == "main" else "empty", changed={}, lessons=[], status="draft", approved=None, approved_at="",
+              start="main" if start == "main" else "empty", changed={}, lessons=[], next_id=1, status="draft", approved=None, approved_at="",
               approved_by="", sent_at="", sent_by="", sent_fp="", note="", log=[], checked={}, saved_at=None, saved_by=None, rev=0)
     if sp["start"] == "empty":
         _put_changed(sp, _cells(sp, model, cal))
@@ -268,7 +269,7 @@ def put_lesson(sp, model, cal, lesson, frees=None) -> int:
     if lid is not None and not any(x["id"] == lid for x in sp["lessons"]):
         raise ValueError(NO_LESSON)
     if lid is None:
-        lid = 1 + max([x["id"] for x in sp["lessons"]] or [0])
+        lid = _take_id(sp)
     row = dict(id=lid, date=lesson["date"], p=p, n=n, name=name, classes=classes,
                teachers=list(dict.fromkeys(str(x) for x in lesson.get("teachers") or [] if str(x).strip())),
                room=str(lesson.get("room") or "").strip(), group=lesson.get("group") or ENTIRE)
@@ -278,6 +279,17 @@ def put_lesson(sp, model, cal, lesson, frees=None) -> int:
         sp["lessons"] = [row if x["id"] == lid else x for x in sp["lessons"]]
     _put_changed(sp, cells + free)
     return lid
+
+
+def _take_id(sp) -> int:
+    """the next lesson id: only goes up, so an id is never reused (approved copies and relief key lessons by it). A record without
+    next_id starts above every id in its lessons and its approved copy"""
+    n = sp.get("next_id")
+    if not isinstance(n, int) or isinstance(n, bool):
+        ids = [x["id"] for x in sp["lessons"]] + [x["id"] for x in (sp.get("approved") or {}).get("lessons") or []]
+        n = 1 + max(ids or [0])
+    sp["next_id"] = n + 1
+    return n
 
 
 def drop_lesson(sp, lesson_id) -> None:
@@ -302,13 +314,18 @@ def copy_day(sp, model, cal, src, dests) -> None:
         sp["lessons"] = [x for x in sp["lessons"] if x["date"] != d]
         sp["changed"][d] = {c: [q for q in qs if q in sc.get(c, ())] for c, qs in (sp["changed"].get(src) or {}).items()}
         for x in mine:
-            sp["lessons"].append(dict(copy.deepcopy(x), id=1 + max([y["id"] for y in sp["lessons"]] or [0]), date=d))
+            sp["lessons"].append(dict(copy.deepcopy(x), id=_take_id(sp), date=d))
     _tidy(sp)
 
 
 # ------------------------------------------------------------------------------------------------ what is refused
 def _lesson_cells(x):
     return [(x["date"], q) for q in range(x["p"], x["p"] + x["n"])]
+
+
+def _rooms(model, room) -> list:
+    """the single rooms a lesson's room stands for (a combined venue is each of its rooms); none when it has no room"""
+    return single_rooms(room, model.get("room_parts") or {}) if room else []
 
 
 def refusals(sp, model, cal, others) -> list:
@@ -326,8 +343,8 @@ def refusals(sp, model, cal, others) -> list:
                 by.setdefault(("c", iso, q, c), []).append(x)
             for tname in x["teachers"]:
                 by.setdefault(("t", iso, q, tname), []).append(x)
-            if x["room"]:
-                by.setdefault(("r", iso, q, x["room"]), []).append(x)
+            for r in _rooms(model, x["room"]):
+                by.setdefault(("r", iso, q, r), []).append(x)
     for (kind, iso, q, who), xs in by.items():
         if len(xs) > 1:
             if kind == "c":
@@ -351,8 +368,9 @@ def refusals(sp, model, cal, others) -> list:
                     for tname in x["teachers"]:
                         if tname in y["teachers"]:
                             add(1, x["date"], q, TEACHER_TWICE.format(teacher=tname, date=nice(x["date"]), p=q + 1))
-                    if x["room"] and x["room"] == y["room"]:
-                        add(2, x["date"], q, ROOM_TWICE.format(room=x["room"], date=nice(x["date"]), p=q + 1))
+                    for r in _rooms(model, x["room"]):
+                        if r in _rooms(model, y["room"]):
+                            add(2, x["date"], q, ROOM_TWICE.format(room=r, date=nice(x["date"]), p=q + 1))
     for x in sp["lessons"]:
         sc = space(sp, model, cal, x["date"])
         rng = (sp.get("days") or {}).get(x["date"])
