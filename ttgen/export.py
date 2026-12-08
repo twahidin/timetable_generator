@@ -586,8 +586,9 @@ def room_view(m, r):
                 stats=stats, codes=codes, cells=cells, legend=legend, legend_title="Used by", group=info["kind"]), plain + made)
 
 def student_rows(m, cls, groups):
+    """a student's lessons: their class's whole-class lessons and their groups' lessons, but not a group lesson their class left (a special timetable's 'left')"""
     gs = set(groups)
-    return [x for x in m["lessons"] if (x["group"] == ENTIRE and cls in x["classes"]) or (x["group"] != ENTIRE and x["group"] in gs)]
+    return [x for x in m["lessons"] if (x["group"] == ENTIRE and cls in x["classes"]) or (x["group"] != ENTIRE and x["group"] in gs and cls not in x.get("left", ()))]
 
 def student_view(m, s):
     rows = student_rows(m, s["cls"], s["groups"]); cells, ent, used = [], collections.OrderedDict(), set()
@@ -1150,7 +1151,7 @@ def html_data(m, view="full", student_id=None, app=None):
         d["students"] = []
     if view == "personal":
         s = next(x for x in m["students"] if x["id"] == student_id); gs = set(s["groups"])
-        d["lessons"] = [x for x in d["lessons"] if (x[8] == ENTIRE and s["cls"] in x[6]) or (x[8] != ENTIRE and x[8] in gs)]
+        d["lessons"] = [x for x, L in zip(d["lessons"], m["lessons"]) if (x[8] == ENTIRE and s["cls"] in x[6]) or (x[8] != ENTIRE and x[8] in gs and s["cls"] not in L.get("left", ()))]   # as student_rows: d["lessons"] is m["lessons"] row for row
         d["classes"] = [c for c in d["classes"] if c[0] == s["cls"]]
         d["cgrid"] = {k: v for k, v in d["cgrid"].items() if k == s["cls"]}
         names = {t for x in d["lessons"] for t in x[9]}
