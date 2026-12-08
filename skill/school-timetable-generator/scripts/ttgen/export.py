@@ -305,6 +305,11 @@ def model_from_files(setup_path, timetable_path, spec=None, edit=None):
 
 
 # ----------------------------------------------------------------------------------------------- independent checks
+def _for_student(x, cls):
+    """is lesson x for a student of class cls who has its group: not when the class left it (a special timetable's 'left'), nor
+    when it is a special lesson for other classes. Main lessons have neither: always yes for them"""
+    return cls not in x.get("left", ()) and (not x.get("special") or cls in x["classes"])
+
 def check_model(m):
     NP, L = m["NP"], m["lessons"]; days = m["days"]; probs = []; place = {}   # place: a lesson-time or room line -> its places in order (the row's first class, its day, period, id and row; one per line of that text), for the Fix the timetable button
     where = lambda d, q: f"{days[d]} period {q} ({m['times'][q][0]})"
@@ -380,18 +385,20 @@ def check_model(m):
         if placed.get(k, 0) != want:
             what = f"{k[2]} for {k[1]}" if k[0] == "C" else f"group {k[1]}"
             probs.append(f"{what}: {placed.get(k, 0)} periods timetabled, {want} planned.")
-    by_group = collections.defaultdict(set); whole_pos = collections.defaultdict(set)
+    by_group = collections.defaultdict(set); whole_pos = collections.defaultdict(set); narrow = collections.defaultdict(list)   # narrow: group lessons not for every class's students (_for_student); only a special timetable's week has them
     for x in L:
         pos = {(x["d"], q) for q in range(x["p"], x["p"] + x["n"])}
         if x["group"] == ENTIRE:
             for c in x["classes"]: whole_pos[c] |= pos
+        elif x.get("left") or x.get("special"): narrow[x["group"]].append((x, pos))
         else: by_group[x["group"]] |= pos
     sclash, unknown = [], collections.Counter()
     for s in m["students"]:
         seen_q = collections.Counter(whole_pos.get(s["cls"], ()))
         for gc in s["groups"]:
-            if gc not in by_group: unknown[gc] += 1; continue
-            seen_q.update(by_group[gc])
+            if gc in narrow: seen_q.update(by_group.get(gc, set()).union(*(pos for x, pos in narrow[gc] if _for_student(x, s["cls"]))))
+            elif gc in by_group: seen_q.update(by_group[gc])
+            else: unknown[gc] += 1
         if any(v > 1 for v in seen_q.values()): sclash.append(s)
     if sclash: probs.append(f"{len(sclash)} students have two lessons at the same time, e.g. {', '.join(s['id'] + ' ' + s['name'] for s in sclash[:5])}.")
     if unknown: probs.append(f"Students list group codes that have no lessons: {', '.join(sorted(unknown)[:12])}.")
@@ -586,9 +593,9 @@ def room_view(m, r):
                 stats=stats, codes=codes, cells=cells, legend=legend, legend_title="Used by", group=info["kind"]), plain + made)
 
 def student_rows(m, cls, groups):
-    """a student's lessons: their class's whole-class lessons and their groups' lessons, but not a group lesson their class left (a special timetable's 'left')"""
+    """a student's lessons: their class's whole-class lessons and their groups' lessons, each only when it is for their class (_for_student)"""
     gs = set(groups)
-    return [x for x in m["lessons"] if (x["group"] == ENTIRE and cls in x["classes"]) or (x["group"] != ENTIRE and x["group"] in gs and cls not in x.get("left", ()))]
+    return [x for x in m["lessons"] if ((x["group"] == ENTIRE and cls in x["classes"]) or (x["group"] != ENTIRE and x["group"] in gs)) and _for_student(x, cls)]
 
 def student_view(m, s):
     rows = student_rows(m, s["cls"], s["groups"]); cells, ent, used = [], collections.OrderedDict(), set()
@@ -1151,7 +1158,7 @@ def html_data(m, view="full", student_id=None, app=None):
         d["students"] = []
     if view == "personal":
         s = next(x for x in m["students"] if x["id"] == student_id); gs = set(s["groups"])
-        d["lessons"] = [x for x, L in zip(d["lessons"], m["lessons"]) if (x[8] == ENTIRE and s["cls"] in x[6]) or (x[8] != ENTIRE and x[8] in gs and s["cls"] not in L.get("left", ()))]   # as student_rows: d["lessons"] is m["lessons"] row for row
+        d["lessons"] = [x for x, L in zip(d["lessons"], m["lessons"]) if ((x[8] == ENTIRE and s["cls"] in x[6]) or (x[8] != ENTIRE and x[8] in gs)) and _for_student(L, s["cls"])]   # as student_rows: d["lessons"] is m["lessons"] row for row
         d["classes"] = [c for c in d["classes"] if c[0] == s["cls"]]
         d["cgrid"] = {k: v for k, v in d["cgrid"].items() if k == s["cls"]}
         names = {t for x in d["lessons"] for t in x[9]}

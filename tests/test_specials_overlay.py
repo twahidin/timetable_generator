@@ -327,6 +327,42 @@ def checks_made_again():
 
 
 @t
+def special_lesson_keeps_to_its_classes():
+    """a lesson moved from a band keeps its group so the group's students follow it: those of its own classes only (R10)"""
+    s = sp(PUB, who={"classes": ["3A"]}, start="main")
+    R.put_lesson(s, M, CAL, dict(talk(MON, 2, name="Chemistry catch-up", teachers=["Mr Ben Ong"], room="Lab 3-08"), group="3PC1"))
+    LM = lay(approved(s))["model"]
+    a3 = next(x for x in M["students"] if x["cls"] == "3A" and x["groups"] == ["3PC1"])
+    b3 = next(x for x in M["students"] if x["cls"] == "3B" and x["groups"] == ["3PC1"])
+    hit = lambda rows: [x for x in rows if x["subject"] == "Chemistry catch-up"]
+    assert len(hit(E.student_rows(LM, "3A", ["3PC1"]))) == 1, "a 3A student in 3PC1 has it"
+    assert hit(E.student_rows(LM, "3B", ["3PC1"])) == [], "a 3B student in 3PC1 does not"
+    assert hit(E.student_rows(LM, "3A", ["3CS1"])) == [], "nor a 3A student in another group"
+    in_page = lambda sid: [r for r in personal(LM, sid) if r[7] == "Chemistry catch-up"]
+    assert len(in_page(a3["id"])) == 1 and in_page(b3["id"]) == []
+
+
+@t
+def laid_checks_have_no_false_clash():
+    """3A leaves the bands at periods 6 to 8 for a special lesson: its students in 3PC1 and 3CS1 are not in two lessons (R10)"""
+    p = school()
+    m = p["model"]
+    m.update(planned={("G", "3PC1"): 3, ("G", "3CS1"): 3}, room_cap={})
+    m["checks"] = E.check_model(m)
+    main_checks = copy.deepcopy(m["checks"])
+    assert m["checks"]["ok"], m["checks"]["problems"]
+    s = sp(p, who={"classes": ["3A"]}, start="main")
+    R.put_lesson(s, m, CAL, talk(MON, 6, 3, teachers=[OTHER], room="Hall"))
+    LM = O.lay_on(p, [approved(s)], CAL, D5)["model"]
+    assert not any("two lessons at the same time" in x for x in LM["checks"]["problems"]), LM["checks"]["problems"]
+    assert m["checks"] == main_checks, "the main's checks are unchanged"
+    extra = dict(id=999, d=0, p=0, n=1, level="Sec 3", block="", classes=["3B"], subject="Extra", group="3PC1", teachers=[], room="",
+                 ext=False, rain="", left=["3A"])   # a real clash for 3B's students in 3PC1 (3B has Mathematics then), none for 3A's
+    got = [x for x in E.check_model(dict(LM, lessons=LM["lessons"] + [extra]))["problems"] if "two lessons at the same time" in x]
+    assert len(got) == 1 and got[0].startswith("10 students have two lessons at the same time, e.g. 3B-01 ") and "3A-" not in got[0], got
+
+
+@t
 def pure():
     src = open(O.__file__).read()
     assert "open(" not in src and "import os" not in src and "today(" not in src and "now(" not in src
