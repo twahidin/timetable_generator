@@ -338,6 +338,38 @@ def a_fault_after_a_good_publish_is_logged_never_a_500():
     assert not any(x in w for w in lines for x in (good["id"], unchecked["id"], "Cannot be", WHO)), lines
 
 
+@t
+def a_fault_reading_the_special_timetables_still_syncs_relief():
+    """R37/R43: when the block that reads the special timetables after a publish faults (here special_files.all_saved), the
+    publish still answers 200, the fault is one WARNING line, and the fresh read and the relief sync still run (saved = [])"""
+    import contextlib, io
+    _fresh()
+    good = sp(PUB, who={"classes": ["3A"]}, first=ISO, last=ISO)
+    R.put_lesson(good, M, CAL, dict(date=ISO, p=2, n=1, name="Welcome talk", classes=["3A"], teachers=[WHO], room="Hall"))
+    approve_now(good); SF.save(good, MAKER)
+    synced = []
+    real = (A.draft.publish, A._rename_pairs, A._relief_sync, A.special_files.all_saved)
+    A.draft.publish = lambda by=None: publish_main(stamp="2 Oct 2026, 10:00") or dict(ok=True)
+    A._rename_pairs = lambda: []
+    A._relief_sync = lambda pub, s=None: synced.append((pub["meta"].get("published_at"), s))
+    def broken():     # only the read inside _after_publish's block faults: store.published() reads the same files to lay them
+        if sys._getframe(1).f_code.co_name == "_after_publish": raise RuntimeError("made up")
+        return real[3]()
+    A.special_files.all_saved = broken
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            r = committee.post("/api/draft/publish", json=dict(renames=[]))
+    finally:
+        A.draft.publish, A._rename_pairs, A._relief_sync, A.special_files.all_saved = real
+        publish_main()
+    assert r.status_code == 200, (r.status_code, r.get_data(as_text=True)[:300])
+    assert synced == [("2 Oct 2026, 10:00", None)], ("the sync ran once, on the fresh read", synced)
+    lines = [x for x in err.getvalue().splitlines() if x.startswith("WARNING: ")]
+    assert any("could not be read" in x and "RuntimeError" in x for x in lines), err.getvalue()
+    assert SF.load(good["id"]).get("checked") in ({}, None), "nothing was checked: nothing could be read"
+
+
 _fresh()
 @t
 def free_periods_in_a_row_are_one_line():

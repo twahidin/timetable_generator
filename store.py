@@ -282,6 +282,12 @@ def past_setups():
 
 _cache = dict(stamp=None, value=None)
 
+def _frames(e) -> str:
+    """where an exception came from, for a log line: each frame of its traceback as "file:line function" (the file's name only,
+    never its folder), joined with " < " from the call that raised outward. Never the exception's message, which may hold a name"""
+    import traceback
+    return " < ".join("%s:%d %s" % (os.path.basename(f.filename), f.lineno, f.name) for f in reversed(traceback.extract_tb(e.__traceback__)))
+
 class Timetables(dict):
     """the published timetables. It is the main timetable's dict (its keys hold the very meta, model, codes and views
     objects, so a reader of the main timetable reads it as before) and answers .on(date): the main timetable with the
@@ -304,7 +310,7 @@ class Timetables(dict):
             try: laid = overlay.lay_on(self.main, self.copies, self.cal, date)
             except Exception as e:
                 if key not in self._unlaid:
-                    print(f"WARNING: a special timetable could not be laid on a week, which shows the main timetable ({type(e).__name__})", file=sys.stderr, flush=True)
+                    print(f"WARNING: a special timetable could not be laid on a week, which shows the main timetable ({type(e).__name__} at {_frames(e)})", file=sys.stderr, flush=True)
                 self._unlaid.add(key)     # marked before it is kept: no reader sees the week kept as main and not marked
                 laid = self.main
             got = self._weeks.setdefault(key, laid)    # two requests laying one week at once keep the same object

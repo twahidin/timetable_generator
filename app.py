@@ -1564,7 +1564,9 @@ def _after_publish(pairs, choices):
             special_files.rename_teachers(_same_pairs(pairs, choices, on))   # one record at a time: one that fails is logged there
             cal, stamp = _exam_cal(pub), (pub.get("meta") or {}).get("published_at")
             saved = special_files.all_saved()
-        except Exception as e: return warn("the special timetables could not be read", e)
+        except Exception as e:    # nothing to check again, but relief is still brought in step below (R37)
+            warn("the special timetables could not be read", e)
+            saved = []
         for sp in saved:
             if not sp.get("approved"): continue
             try: special_files.save(dict(sp, checked=dict(published_at=stamp, lines=special_review.checked_again(sp, pub, cal))), "app")

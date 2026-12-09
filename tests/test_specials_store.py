@@ -149,4 +149,30 @@ def a_week_that_cannot_be_laid_keeps_the_main_timetable():
     q = store.published()
     assert q.copies == [] and not q.unlaid(D5) and q._weeks == {}, "nothing approved: nothing laid, nothing marked"
 
+@t
+def the_lay_fault_line_names_where_it_failed_and_never_the_message():
+    """R37/R43: the lay fault's one WARNING line carries the exception type and the traceback's frames (file:line and function, the
+    file's name only) and never the exception's message, which may hold a name; still once per week"""
+    import contextlib, io, shutil
+    from specials import overlay
+    shutil.rmtree(SF.DIR, ignore_errors=True)
+    s = special(); SF.save(s, MAKER)
+    real = overlay._special_lessons
+    def broken(*a, **k): raise ValueError("Mr Private Person cannot be laid")
+    overlay._special_lessons = broken
+    err = io.StringIO()
+    try:
+        p = store.published()
+        with contextlib.redirect_stderr(err):
+            assert p.on(D5) is p.main and p.on(FRI) is p.main and p.unlaid(D5), "the main timetable that week, marked"
+    finally:
+        overlay._special_lessons = real
+    lines = err.getvalue().splitlines()
+    assert len(lines) == 1 and lines[0].startswith("WARNING: ") and "ValueError" in lines[0], lines
+    assert "Mr Private Person" not in lines[0] and "cannot be laid" not in lines[0], "never the message: " + lines[0]
+    assert "store.py:" in lines[0] and " on" in lines[0] and "overlay.py:" in lines[0] and "lay_on" in lines[0], "the frames, file:line and function: " + lines[0]
+    assert "broken" in lines[0], "down to the frame that raised: " + lines[0]
+    assert os.path.sep + "Users" not in lines[0] and ROOT not in lines[0], "a file's name only, never its folder: " + lines[0]
+    shutil.rmtree(SF.DIR, ignore_errors=True)
+
 print(f"{COUNT} special timetable store checks passed")
