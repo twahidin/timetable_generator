@@ -8,6 +8,7 @@ os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="
                   TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
 sys.path.insert(0, ROOT)
 import app as A, store  # noqa: E402
+import old_events; old_events.install(A)   # a new event is a special timetable now: the old event tests put back the route that made one
 from exams import fake as F, days as D, schedules as SC, approval as AP  # noqa: E402
 from exams import events as EV, relief_links as RL  # noqa: E402
 import exams.published as PB  # noqa: E402

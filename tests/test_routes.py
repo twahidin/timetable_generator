@@ -364,6 +364,22 @@ GUARDS = {
     "relief_tg.disconnect": ('relief.save',),
     "relief_tg.unlink": ('relief.save',),
     "restore_setup": ('committee',),
+    "specials_approve": ('committee', 'timetable'),
+    "specials_cells": ('committee', 'timetable'),
+    "specials_copy_day": ('committee', 'timetable'),
+    "specials_create": ('committee', 'timetable'),
+    "specials_delete": ('committee', 'timetable'),
+    "specials_day": ('committee', 'timetable'),
+    "specials_get": ('committee', 'timetable'),
+    "specials_in_charge": ('committee', 'timetable'),
+    "specials_lesson_delete": ('committee', 'timetable'),
+    "specials_lessons_add": ('committee', 'timetable'),
+    "specials_list": ('committee', 'timetable'),
+    "specials_put": ('committee', 'timetable'),
+    "specials_school_days": ('committee', 'timetable'),
+    "specials_send": ('committee', 'timetable'),
+    "specials_send_back": ('committee', 'timetable'),
+    "specials_withdraw": ('committee', 'timetable'),
     "status": ('setup',),
     "staff_reset_do": ('staff.reset',),
     "staff_reset_page": ('staff.reset',),
@@ -442,6 +458,11 @@ EVENTS_ENDPOINTS = ("events_one_page", "events_list", "events_create", "events_g
                     "events_stand_in_off", "events_print",   # the event programme: a stand-in taken off, the printouts
                     "events_in_charge")   # the timetable committee's alone, inside the route (_exams_can_approve)
 
+# every special timetables API route (specials stage 1): the timetable committee and anyone signed in by name; inside, the teacher in
+# charge and the exams right change one, the committee right reads every one, anyone else gets a 404; approving, sending back,
+# withdrawing and handing over need the exams right and a password or Google sign-in (inside the route, before the record is read)
+SPECIALS_ENDPOINTS = ("specials_approve", "specials_cells", "specials_copy_day", "specials_create", "specials_delete", "specials_day", "specials_get", "specials_in_charge", "specials_lesson_delete", "specials_lessons_add", "specials_list", "specials_put", "specials_school_days", "specials_send", "specials_send_back", "specials_withdraw")
+
 # Plan with AI (plan/web.py): the page and every /api/plan route, for whoever may change exams (the same right again inside, at
 # every step of a talk: the real Env's may())
 PLAN_ENDPOINTS = ("plan_web.page", "plan_web.start", "plan_web.talks", "plan_web.talk", "plan_web.say", "plan_web.paste",
@@ -461,7 +482,7 @@ def the_guards_are_the_brief_s_table():
                            ("relief_settings_page", ("relief.settings",)), ("relief_settings_get", ("relief.settings",)), ("relief_settings_put", ("relief.save",)),
                            ("relief_codes_csv", ("codes",)), ("relief_code_slips", ("codes",)), ("home", ("timetable",)), ("draft_preview_page", ("committee",))) + tuple(
                                (e, ("exams", "committee")) for e in EXAMS_ENDPOINTS + PLAN_ENDPOINTS) + tuple((e, ("exams", "committee", "timetable")) for e in EXAMS_DUTIES_PAGE) + EXAMS_SITE + tuple(
-                               (e, ("committee", "timetable")) for e in EVENTS_ENDPOINTS) + tuple(
+                               (e, ("committee", "timetable")) for e in EVENTS_ENDPOINTS + SPECIALS_ENDPOINTS) + tuple(
                                (e, ("admin",)) for e in ADMIN_ENDPOINTS) + (("admin_first", ("committee",)), ("admin_page", ("admin", "committee"))):
         assert need(endpoint) == want, (endpoint, need(endpoint))
     admin = {r.endpoint for r in A.app.url_map.iter_rules() if r.rule.startswith(("/admin", "/api/admin"))}
@@ -476,6 +497,8 @@ def the_guards_are_the_brief_s_table():
     assert exams == every, sorted(exams ^ every)
     events = {r.endpoint for r in A.app.url_map.iter_rules() if "/events" in r.rule}
     assert events == set(EVENTS_ENDPOINTS), sorted(events ^ set(EVENTS_ENDPOINTS))
+    specials = {r.endpoint for r in A.app.url_map.iter_rules() if r.rule.startswith("/api/specials")}
+    assert specials == set(SPECIALS_ENDPOINTS), sorted(specials ^ set(SPECIALS_ENDPOINTS))
     plan = {r.endpoint for r in A.app.url_map.iter_rules() if r.rule == "/plan" or r.rule.startswith("/api/plan/")}
     assert plan == set(PLAN_ENDPOINTS), sorted(plan ^ set(PLAN_ENDPOINTS))
 

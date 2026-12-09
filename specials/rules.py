@@ -35,6 +35,8 @@ NO_NAME_LESSON = "Give the lesson a name."
 NO_LESSON = "There is no such lesson."
 NO_IN_CHARGE = "Pick the teacher in charge."
 ENTIRE = "Entire Class"
+SCHOOL_DAYS = "{n} school days"
+SCHOOL_DAY = "1 school day"
 
 
 # ------------------------------------------------------------------------------------------------ who and when
@@ -75,6 +77,11 @@ def _dayix(model, cal, iso):
     return model["days"].index(name) if name is not None else None
 
 
+def day_index(model, cal, iso):
+    """the index in model["days"] of that date's timetable day, or None when it is not a school day"""
+    return _dayix(model, cal, iso)
+
+
 def lesson_slots(model, cls, d) -> set:
     """the periods of day index d that are lesson time for cls: its level's grid says L or A and its own grid does not say R;
     every period when the level has no grid"""
@@ -94,6 +101,32 @@ def _school_dates(model, cal, first, last) -> list:
         if _dayix(model, cal, iso) is not None:
             out.append(iso)
     return out
+
+
+def school_dates(model, cal, first, last) -> list:
+    """the school days from first to last (ISO), in order; none when a date cannot be read"""
+    return _school_dates(model, cal, first, last)
+
+
+def school_days_text(n) -> str:
+    return SCHOOL_DAY if n == 1 else SCHOOL_DAYS.format(n=n)
+
+
+def who_text(who) -> str:
+    """"Whole school", "Sec 3" / "Sec 3, Sec 4", or "3A, 3B": the levels when it has any, else the classes"""
+    w = _who(who)
+    if w["whole"]:
+        return "Whole school"
+    return ", ".join(w["levels"] + w["classes"])
+
+
+def periods_text(sp, NP) -> str:
+    """"whole days" or "periods 1 to 6" (1-based); "periods differ by day" when the dates differ"""
+    rngs = {tuple(v) for v in (sp.get("days") or {}).values()}
+    if len(rngs) > 1:
+        return "periods differ by day"
+    a, b = next(iter(rngs), (0, NP - 1))
+    return "whole days" if (a, b) == (0, NP - 1) else "periods %d to %d" % (a + 1, b + 1)
 
 
 def _periods(model, periods) -> list:

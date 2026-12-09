@@ -197,7 +197,7 @@ def answer_for_each_kind():
     assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Create Exams and Events Timetable"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a
     for kind in KINDS:
         if kind == "nobody": continue
-        want = 0 if kind in ("shared committee", "committee by password", "admin by password") else None
+        want = 0 if kind in ("shared committee", "committee by password", "admin by password", "teacher on exams until tomorrow") else None   # the Exams and events right counts the special timetables waiting
         assert answer(kind)["waiting"] == want, (kind, answer(kind)["waiting"])
         assert answer(kind)["school"], kind
 

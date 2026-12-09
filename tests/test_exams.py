@@ -7,6 +7,7 @@ os.environ.pop("HEADS_CODE", None)
 os.environ.update(DATA_DIR=DATA, SECRET_KEY=KEY, AI_PROVIDER="anthropic", AI_API_KEY="", COMMITTEE_CODE=secrets.token_hex(4), TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
 sys.path.insert(0, ROOT)
 import app as A, access, store  # noqa: E402
+import old_events; old_events.install(A)   # a new event is a special timetable now: the old event tests put back the route that made one
 from relief import calendar as C  # noqa: E402
 from exams import settings as ES, fake as F, days as D, schedules as SC, papers as P  # noqa: E402
 from exams import seating as SE, invigilate as IV, make as MK, approval as AP, printouts as PR  # noqa: E402
