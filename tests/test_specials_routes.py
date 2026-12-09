@@ -545,4 +545,28 @@ def one_special_timetable_page_opens_for_the_teacher_in_charge_and_the_committee
         assert r.status_code == 302 and r.headers["Location"].endswith("/") and s["id"] not in r.headers["Location"], (r.status_code, r.headers.get("Location"))
 
 
+@t
+def a_review_that_fails_answers_null_and_the_page_still_opens():
+    """I2/R31: a fault in the review (a lesson no page could make: its teachers are not a list, written straight to the file) answers
+    review null, and the special's GET still answers with its rev, as a draft and when approved"""
+    import contextlib, io
+    fresh()
+    s = lesson(maker, make())
+    for approve_it in (False, True):
+        if approve_it:
+            send(maker, SF.load(s["id"]))
+            assert approver.post(f"/api/specials/{s['id']}/approve", json=dict(rev=cur(s))).status_code == 200
+        bad = SF.load(s["id"]); bad["lessons"][0]["teachers"] = 5
+        SF.save(bad, MAKER)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            r = maker.get(f"/api/specials/{s['id']}?date={D5}")
+        assert r.status_code == 200, (approve_it, r.status_code)
+        j = r.get_json()
+        assert j["review"] is None and j["rev"] == cur(s) and j["grid"]["date"] == D5, (approve_it, j.get("review"), j.get("rev"))
+        assert err.getvalue().startswith("WARNING: ") and "TypeError" in err.getvalue() and s["id"] not in err.getvalue(), err.getvalue()
+        good = SF.load(s["id"]); good["lessons"][0]["teachers"] = [WHO4A]
+        SF.save(good, MAKER)
+
+
 print(f"ok: {COUNT} tests")

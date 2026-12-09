@@ -290,21 +290,41 @@ class Timetables(dict):
         super().__init__(main)
         self.main, self.copies, self.cal = main, list(copies), cal
         self._weeks = {}     # a week's Monday (ISO) -> the timetable laid on it, made the first time it is asked for
+        self._unlaid = set()   # the Mondays of the weeks that could not be laid: they show the main timetable (unlaid)
 
     def on(self, date):
         """the timetable in use on date (a datetime.date or an ISO string): the main one, or its week with the special
-        timetables laid on (one object per week, laid once)"""
+        timetables laid on (one object per week, laid once). A fault while laying a week gives that week the main timetable,
+        with one WARNING line (no data in it) and the week marked (unlaid): a page never fails because of a special timetable"""
         if not self.copies or not (self.cal or {}).get("terms"): return self.main
         from specials import overlay     # here, not at the top: specials.overlay reaches this module through specials.rules
         key = overlay.week_of(date)[0].isoformat()
         got = self._weeks.get(key)
         if got is None:
-            got = self._weeks[key] = overlay.lay_on(self.main, self.copies, self.cal, date)
+            try: laid = overlay.lay_on(self.main, self.copies, self.cal, date)
+            except Exception as e:
+                if key not in self._unlaid:
+                    print(f"WARNING: a special timetable could not be laid on a week, which shows the main timetable ({type(e).__name__})", file=sys.stderr, flush=True)
+                self._unlaid.add(key)     # marked before it is kept: no reader sees the week kept as main and not marked
+                laid = self.main
+            got = self._weeks.setdefault(key, laid)    # two requests laying one week at once keep the same object
         return got
+
+    def unlaid(self, date) -> bool:
+        """True when date's week could not be laid (on() gave it the main timetable after a fault); False with nothing approved"""
+        if not self.copies or not (self.cal or {}).get("terms"): return False
+        from specials import overlay
+        self.on(date)
+        return overlay.week_of(date)[0].isoformat() in self._unlaid
 
 def at(pub, date):
     """the timetable in use on date: pub.on(date) for a Timetables; anything else (a plain dict, None) as it is"""
     return pub.on(date) if isinstance(pub, Timetables) else pub
+
+def unlaid(pub, date) -> bool:
+    """True when the special timetables could not be laid on date's week, so it shows the main timetable (Timetables.unlaid);
+    False for anything else (a plain dict, None)"""
+    return isinstance(pub, Timetables) and pub.unlaid(date)
 
 def _mtime(path):
     try: return os.stat(path).st_mtime_ns

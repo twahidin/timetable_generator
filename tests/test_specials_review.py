@@ -287,5 +287,56 @@ def different_person_keeps_the_name():
     assert got["lessons"][0]["teachers"] == ["Mr Other New"] and got["in_charge"] == "Mr Other New"
 
 
+@t
+def a_fault_after_a_good_publish_is_logged_never_a_500():
+    """I6: one record whose rename raises (a lesson that is not a lesson) and one whose check raises (a period that is not a number),
+    both written straight to their files: the publish answers 200, the others are renamed and checked, and a fault in the sync
+    after it is a WARNING too"""
+    import contextlib, io
+    _fresh()
+    NEW = WHO + " Jr"
+    good = sp(PUB, who={"classes": ["3A"]}, first=ISO, last=ISO, in_charge=WHO)
+    R.put_lesson(good, M, CAL, dict(date=ISO, p=2, n=1, name="Welcome talk", classes=["3A"], teachers=[WHO], room="Hall"))
+    approve_now(good); SF.save(good, MAKER)
+    unchecked = sp(PUB, name="Cannot be checked", who={"classes": ["3B"]}, first=ISO, last=ISO)
+    R.put_lesson(unchecked, M, CAL, dict(date=ISO, p=2, n=1, name="Quiz", classes=["3B"], teachers=[OTHER], room="Hall"))
+    approve_now(unchecked); unchecked["approved"]["lessons"][0]["p"] = "2"; SF.save(unchecked, MAKER)
+    unrenamed = sp(PUB, name="Cannot be renamed", first=ISO, last=ISO, in_charge=WHO)
+    unrenamed["lessons"] = ["not a lesson"]; SF.save(unrenamed, MAKER)
+    m2 = copy.deepcopy(M)
+    for x in m2["lessons"]:
+        x["teachers"] = [NEW if n == WHO else n for n in x["teachers"]]
+    for x in m2["teachers"]:
+        if x["name"] == WHO: x["name"] = NEW
+    m2["teacher_ix"] = {x["name"]: x for x in m2["teachers"]}
+    for x in (m2.get("setup") or {}).get("teachers") or []:
+        if x.get("name") == WHO: x["name"] = NEW
+    real = (A.draft.publish, A._rename_pairs, A.renames.refusal, A._apply_renames, A._relief_sync)
+    A.draft.publish = lambda by=None: publish_main(m2, stamp="2 Oct 2026, 10:00") or dict(ok=True)
+    A._rename_pairs = lambda: [dict(old=WHO, new=NEW)]
+    A.renames.refusal = lambda *a, **k: None
+    A._apply_renames = lambda *a, **k: []
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            r = committee.post("/api/draft/publish", json=dict(renames=[dict(old=WHO, new=NEW, choice="same")]))
+            assert r.status_code == 200, (r.status_code, r.get_data(as_text=True)[:300])
+            got = SF.load(good["id"])
+            assert got["checked"] == dict(published_at="2 Oct 2026, 10:00", lines=[]), got["checked"]
+            assert got["in_charge"] == NEW and got["lessons"][0]["teachers"] == [NEW], ("renamed though another record could not be", got["in_charge"], got["lessons"])
+            assert SF.load(unchecked["id"]).get("checked") in ({}, None), "its check raised: nothing saved for it"
+            assert SF.load(unrenamed["id"])["in_charge"] == WHO
+            def broken(*a, **k): raise RuntimeError("made up")
+            A._relief_sync = broken
+            r = committee.post("/api/draft/publish", json=dict(renames=[dict(old=WHO, new=NEW, choice="same")]))
+            assert r.status_code == 200, (r.status_code, r.get_data(as_text=True)[:300])
+    finally:
+        A.draft.publish, A._rename_pairs, A.renames.refusal, A._apply_renames, A._relief_sync = real
+        publish_main()
+    lines = [x for x in err.getvalue().splitlines() if x.startswith("WARNING: ")]
+    assert any("RuntimeError" in x for x in lines) and any("TypeError" in x for x in lines), err.getvalue()
+    assert not any(x in w for w in lines for x in (good["id"], unchecked["id"], "Cannot be", WHO)), lines
+
+
 _fresh()
 print(f"{COUNT} special timetable review tests passed")

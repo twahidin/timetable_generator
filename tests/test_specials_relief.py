@@ -260,5 +260,37 @@ def special_lesson_left_out_sends_nothing():
         publish_main()
 
 
+@t
+def a_week_that_cannot_be_laid_keeps_relief_as_it_is():
+    """I2/R31: the week of an approved special timetable can no longer be laid (its approved copy changed on disk to something no
+    page makes): the site shows the main timetable that week, and a sync leaves the special's planned absence and a made-way
+    request as they are (no "changed" cancel); relief says the date is not known"""
+    import contextlib, io
+    _fresh()
+    r = ask(FIRST_3A)
+    who = teacher(MATHS_4A)
+    s = sp(PUB, who={"classes": ["3A"]}, first=ISO, last=ISO, in_charge=OTHER)
+    R.put_lesson(s, M, CAL, dict(date=ISO, p=2, n=1, name="Welcome talk", classes=["3A"], teachers=[who], room="Hall"))
+    RL.sync_all(laid(s), CAL, TODAY)
+    b = AB.exams_records(s["id"])
+    assert len(b) == 1 and [y["key"] for y in b[0]["lessons"]] == [key(MATHS_4A)], b
+    asked = AB.load(r["id"])
+    bad = SF.load(s["id"]); bad["approved"]["lessons"][0]["p"] = "2"
+    SF.save(bad, MAKER)
+    with contextlib.redirect_stderr(io.StringIO()):
+        pub = store.published()
+        assert pub.on(D5) is pub.main and store.unlaid(pub, ISO), "the main timetable that week, marked"
+        RL.sync_all(pub, CAL, TODAY)
+        RL.sync(SF.load(s["id"]), pub, CAL, TODAY)
+        RL.sync_all(pub, CAL, TODAY, first=SF.load(s["id"]))
+        got = AB.load(b[0]["id"])
+        assert got["cancelled"] is None and [y["key"] for y in got["lessons"]] == [key(MATHS_4A)], got
+        assert not got.get("gone"), got.get("gone")
+        assert AB.load(r["id"]) == asked, "the made-way request is as it was"
+        links = RL.Links.load(pub, CAL)
+        assert links.unread(ISO) and not links.unread("2026-10-12"), "relief: that date is not known; the next week is"
+    nothing_under_schedules()
+
+
 _fresh()
 print(f"{COUNT} special timetable relief tests passed")

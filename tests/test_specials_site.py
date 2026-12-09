@@ -1,7 +1,7 @@
 """Plain-assert tests for the main site showing the laid-on week (?on=, the special lines, the marks on the page data, the
 day API, the PDFs): .venv/bin/python tests/test_specials_site.py
 `--golden` prints what today's pages give with nothing laid (the digests GOLDEN holds were taken from main 91fff98)."""
-import datetime, hashlib, json, os, pickle, secrets, shutil, sys, tempfile
+import datetime, hashlib, json, os, pickle, re, secrets, shutil, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
 for k in ("ADMIN_RECOVERY_CODE", "ANTHROPIC_API_KEY", "AI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "TELEGRAM_BOT_TOKEN", "HEADS_CODE"): os.environ.pop(k, None)
@@ -252,6 +252,55 @@ def on_does_not_widen_who_sees_what():
         assert r.status_code == 200 and data_of(r)["app"]["mode"] == "staff", "still the staff view"
     finally:
         A._staff_codes_off = real
+
+
+def same_pdf(a, b):
+    """two PDFs equal but for their ID and dates (made fresh each time)"""
+    norm = lambda x: re.sub(rb"/(CreationDate|ModDate) \(D:[^)]*\)", b"", re.sub(rb"/ID\s*\[<[0-9a-f]+>\s*<[0-9a-f]+>\]", b"", x))
+    return a[:4] == b"%PDF" and norm(a) == norm(b)
+
+
+def unlayable():
+    """an approved special timetable whose approved copy cannot be laid (a lesson's period is not a number): written straight to
+    its file, as no page could"""
+    s = with_talk()
+    bad = SF.load(s["id"]); bad["approved"]["lessons"][0]["p"] = "2"
+    SF.save(bad, MAKER)
+    store._cache.update(stamp=None, value=None)
+    return bad
+
+
+@t
+def a_week_that_cannot_be_laid_shows_the_main_timetable():
+    """I2: today inside the week of an approved copy that cannot be laid: every page and answer is the main timetable's, no 500"""
+    fresh()
+    want = {u: committee.get(u).data for u in ("/pdf/classes/3A", "/pdf/classes/4A")}
+    want_data = data_of(committee.get("/timetable"))
+    want_on = LS.on_date(store.published(), CAL, OTHER, datetime.date(2026, 10, 5))
+    unlayable()
+    TODAY[0] = datetime.date(2026, 10, 5)
+    import contextlib, io
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            pub = store.published()
+            for u in ("/timetable", "/timetable?on=" + NEXT_MON, "/timetable?on=" + TUE, "/api/today", "/api/day?date=" + MON, "/pdf/classes/3A", "/pdf/classes/4A"):
+                r = committee.get(u)
+                assert r.status_code == 200, (u, r.status_code)
+            d = data_of(committee.get("/timetable"))
+            assert d == want_data, "the main timetable's page, as with nothing approved"
+            text = committee.get("/timetable").get_data(as_text=True)
+            assert "Special timetable:" not in text and "You are looking at" not in text, "nothing laid: no special line"
+            assert committee.get("/api/today").get_json() == dict(date=MON, day="Odd Mon", calendar=True), "today's answer as with nothing laid"
+            j = committee.get("/api/day?date=" + MON).get_json()
+            assert j.get("published_at") == "30 Sep 2026, 10:00" and "href" not in j, j
+            for u, b in want.items():
+                assert same_pdf(committee.get(u).data, b), (u, "the main timetable's PDF")
+            r = student_client("3A").get("/me")
+            assert r.status_code == 200 and "special" not in data_of(r), "a student's own page: the main timetable"
+            assert LS.on_date(pub, CAL, OTHER, datetime.date(2026, 10, 5)) == want_on, "relief: the main timetable's lessons"
+            assert store.unlaid(pub, MON) and not store.unlaid(pub, NEXT_MON)
+    finally:
+        TODAY[0] = datetime.date(2026, 10, 1)
 
 
 print("%d site tests passed" % COUNT)

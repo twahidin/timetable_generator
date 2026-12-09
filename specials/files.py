@@ -3,6 +3,7 @@ import copy
 import datetime
 import logging
 import os
+import sys
 import threading
 from zoneinfo import ZoneInfo
 
@@ -88,29 +89,38 @@ def _renamed(names, m, hit):
 def rename_teachers(pairs) -> int:
     """pairs: (old name, new name). In every record's lessons, its approved copy's lessons and in_charge, an old name becomes the
     new one; each record that changed is saved (by "app", with a line in its log; a renamed name needs no new approval, so one
-    sent and waiting stays the one that was sent). Returns how many records changed"""
+    sent and waiting stays the one that was sent). Returns how many records changed. A record that cannot be worked through is
+    left as it is (one WARNING line) and the others still follow"""
     m = {str(o): str(n) for o, n in pairs or [] if o != n}
     if not m:
         return 0
     done = 0
     with _LOCK:
         for sp in all_saved():
-            out, hit = copy.deepcopy(sp), set()
-            for x in list(out.get("lessons") or []) + list((out.get("approved") or {}).get("lessons") or []):
-                x["teachers"] = _renamed(x.get("teachers"), m, hit)
-            if out.get("in_charge") in m:
-                hit.add(out["in_charge"])
-                out["in_charge"] = m[out["in_charge"]]
-            if not hit:
-                continue
-            if out.get("sent_fp") and out["sent_fp"] == rules.fp(sp):
-                out["sent_fp"] = rules.fp(out)
-            now = _now()
-            for o in sorted(hit):
-                rules.log(out, "app", "teacher renamed", "%s → %s" % (o, m[o]), now)
-            save(out, "app")
-            done += 1
+            try:
+                done += _rename_one(sp, m)
+            except Exception as e:
+                print(f"WARNING: a renamed teacher could not be followed into a special timetable ({type(e).__name__})", file=sys.stderr, flush=True)
     return done
+
+
+def _rename_one(sp, m) -> int:
+    """rename_teachers for one record: 1 when it changed and was saved, else 0"""
+    out, hit = copy.deepcopy(sp), set()
+    for x in list(out.get("lessons") or []) + list((out.get("approved") or {}).get("lessons") or []):
+        x["teachers"] = _renamed(x.get("teachers"), m, hit)
+    if out.get("in_charge") in m:
+        hit.add(out["in_charge"])
+        out["in_charge"] = m[out["in_charge"]]
+    if not hit:
+        return 0
+    if out.get("sent_fp") and out["sent_fp"] == rules.fp(sp):
+        out["sent_fp"] = rules.fp(out)
+    now = _now()
+    for o in sorted(hit):
+        rules.log(out, "app", "teacher renamed", "%s → %s" % (o, m[o]), now)
+    save(out, "app")
+    return 1
 
 
 def approved_copies() -> list:

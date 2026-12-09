@@ -1553,22 +1553,27 @@ def _after_publish(pairs, choices):
     timetable (its `checked`: the new stamp and what no longer fits). Then a fresh read of the published timetables (one read
     before the saves would lay the old names) and, holding the specials' lock and then the exams' (the order the special routes
     take them in; the reverse would deadlock), the exams-and-specials-to-relief sync, so a lesson that moved into (or out of) a
-    duty, an event window or a special lesson goes to (or leaves) relief at once. A failure of the renames or the check is
-    logged, never a failed publish; the sync logs its own"""
+    duty, an event window or a special lesson goes to (or leaves) relief at once. The publish has happened: a fault here (a record
+    that cannot be renamed or checked, each tried on its own; the fresh read; the sync) is a WARNING line, never a failed publish"""
+    warn = lambda what, e: print(f"WARNING: {what} after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
     with special_files.editing():
         try:
             pub = store.published()
             if not pub: return
             on = {x["name"] for x in relief_people.people(pub, [])}      # as _apply_renames: a pair counts only when the new name is on the timetable just published and the old one is not
-            special_files.rename_teachers(_same_pairs(pairs, choices, on))
+            special_files.rename_teachers(_same_pairs(pairs, choices, on))   # one record at a time: one that fails is logged there
             cal, stamp = _exam_cal(pub), (pub.get("meta") or {}).get("published_at")
-            for sp in special_files.all_saved():
-                if sp.get("approved"):
-                    special_files.save(dict(sp, checked=dict(published_at=stamp, lines=special_review.checked_again(sp, pub, cal))), "app")
-        except Exception: app.logger.exception("special timetables after a publish")
-        fresh = store.published()
-        if fresh:
-            with exams_schedules.editing(): _relief_sync(fresh)
+            saved = special_files.all_saved()
+        except Exception as e: return warn("the special timetables could not be read", e)
+        for sp in saved:
+            if not sp.get("approved"): continue
+            try: special_files.save(dict(sp, checked=dict(published_at=stamp, lines=special_review.checked_again(sp, pub, cal))), "app")
+            except Exception as e: warn("a special timetable could not be checked again", e)
+        try:
+            fresh = store.published()
+            if fresh:
+                with exams_schedules.editing(): _relief_sync(fresh)
+        except Exception as e: warn("relief could not be brought in step", e)
 
 @app.post("/api/draft/printouts")
 @need("committee")
@@ -4266,8 +4271,11 @@ def _special_grid(pub, sp, iso):
 
 def _special_review(pub, sp):
     """what approving it would do to the main timetable (specials.review): laid with the other special timetables as they are laid
-    (or waiting). Writes nothing"""
-    return special_review.review(sp, pub, _exam_cal(pub), _special_others(sp))
+    (or waiting). Writes nothing. A fault gives None (one WARNING line): the page still opens, with its rev, to change or withdraw it"""
+    try: return special_review.review(sp, pub, _exam_cal(pub), _special_others(sp))
+    except Exception as e:
+        print(f"WARNING: what a special timetable changes could not be worked out ({type(e).__name__})", file=sys.stderr, flush=True)
+        return None
 
 @app.get("/api/specials/<id>")
 @need("committee", "timetable")

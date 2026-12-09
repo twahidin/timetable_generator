@@ -104,6 +104,8 @@ class Links:
         d = self._date(date)
         if d is None or not self.bnds or not self.model.get("days"):
             return self._days[iso]
+        if store.unlaid(self.pub, iso):
+            self._dates.add(iso)    # its week could not be laid (the site shows the main timetable then): what stops then is not known
         held = bool(self.scheds) and (any(str(s.get("start") or "") <= iso <= str(s.get("end") or "") for s in self.scheds)
                                       or iso in self._by_name())
         try:
@@ -598,8 +600,12 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
     others = [s for s in (_schedules.on_site() if copies is None else copies) if s.get("id") != sid]
     links = Links(pub, cal, others if special else others + [ap])
     want = backups(pub, cal, sched, links, records, today)
-    if any(d in links._dates for d in {d for _, d, _, _ in _windows_of(ap, model)} | {k.split("/", 1)[0] for r in live for k in _ahead(r, iso)}):
-        logger.error("exams: relief sync of %s left as it is: a date could not be read", sid)     # what stops then is not known
+    # what stops then is not known: a date that could not be read, or one whose week the special timetables could not be laid on
+    # (the site shows the main timetable that week, so a special's lessons look gone and made-way lessons look back): the
+    # backups stay as they are until a sync can read it
+    held = {d for _, d, _, _ in _windows_of(ap, model)} | {k.split("/", 1)[0] for r in live for k in _ahead(r, iso)}
+    if any(d in links._dates or (d >= iso and store.unlaid(pub, d)) for d in held):
+        logger.error("exams: relief sync of %s left as it is: a date could not be read", sid)
         return out
     event = ap.get("kind") == _schedules.EVENT
     if special:

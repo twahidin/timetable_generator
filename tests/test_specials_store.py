@@ -127,4 +127,26 @@ def an_unreadable_file_is_skipped():
     p = store.published()
     assert len(p.copies) >= 1 and "Welcome talk" in subjects(p.on(D5))
 
+@t
+def a_week_that_cannot_be_laid_keeps_the_main_timetable():
+    """I2: a fault while laying a week (an approved copy no page could make: its period is not a number) gives that week the main
+    timetable, logged once to stderr as a WARNING with no data in it, and the week is marked as not laid"""
+    import contextlib, io, shutil
+    shutil.rmtree(SF.DIR, ignore_errors=True)
+    s = special(); s["approved"]["lessons"][0]["p"] = "6"
+    SF.save(s, MAKER)
+    p = store.published()
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        assert p.on(D5) is p.main and p.on(FRI) is p.main and store.at(p, "2026-10-07") is p.main, "the main timetable that week"
+        assert p.unlaid(D5) and p.unlaid(FRI) and store.unlaid(p, "2026-10-06"), "marked as not laid"
+        assert not p.unlaid(date(2026, 10, 12)) and p.on(date(2026, 10, 12)) is p.main, "another week: laid as usual (nothing on it)"
+    lines = err.getvalue().splitlines()
+    assert len(lines) == 1 and lines[0].startswith("WARNING: ") and "TypeError" in lines[0], lines
+    assert not any(x in lines[0] for x in (s["name"], s["id"], "2026", "Oct", "Mr Test Other")), lines[0]
+    assert not store.unlaid(PUB, D5) and not store.unlaid(None, D5), "a plain dict or nothing: never marked"
+    shutil.rmtree(SF.DIR, ignore_errors=True)
+    q = store.published()
+    assert q.copies == [] and not q.unlaid(D5) and q._weeks == {}, "nothing approved: nothing laid, nothing marked"
+
 print(f"{COUNT} special timetable store checks passed")
