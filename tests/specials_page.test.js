@@ -365,6 +365,9 @@ t("I7: the body sends only what changed, with periods as asked (null: whole days
   assert.deepStrictEqual(whole, { periods: null }); assert("periods" in whole && JSON.stringify(whole) === '{"periods":null}', "R7: a present null");
   assert.deepStrictEqual(E.editRequest(sp, v({ periods: "some", from: 1, to: 2 })), { periods: [1, 2] });
   assert.deepStrictEqual(E.editRequest(sp, v({ periods: "keep", from: 1, to: 2 })), {}, "keep: from and to are not sent");
+  const q = H.saveRequest("ab12cd34ef56", 7, "PUT", "", E.editRequest(sp, v({ name: "Camp week", periods: "whole" })));
+  assert.deepStrictEqual(q, { method: "PUT", url: "/api/specials/ab12cd34ef56", body: { name: "Camp week", periods: null, rev: 7 } });
+  assert.strictEqual(JSON.stringify(q.body), '{"name":"Camp week","periods":null,"rev":7}', "what goes on the wire: rev, and a present null");
   assert(/sp-edit-save/.test(SRC) && E.SAVING.includes("sp-edit-save") && !E.SAVING.includes("sp-edit"), "its Save is guarded against a double click; opening is not a save");
   const at = SRC.indexOf('act === "sp-edit-save"'), body = SRC.slice(at, SRC.indexOf("else if", at + 30));
   assert(at > 0 && /editRequest\(SP\.d\.special, readEdit\(\)\)/.test(body) && /save\("PUT", "", /.test(body) && /droppedText\(j\.dropped\)/.test(body), "PUT /api/specials/<id> (save adds rev), then the dropped sentence: " + body);

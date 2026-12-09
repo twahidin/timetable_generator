@@ -327,8 +327,9 @@ def files_round_trip():
 
 @t
 def send_with_nothing_changed_since_approval_is_refused():
-    """M8: an approved one whose public part is what was approved has nothing to send (approved, or changes sent then undone);
-    one change and it can be sent; a draft, a withdrawn or a waiting one is sent as before"""
+    """M8: an approved one (nothing waiting) whose public part is what was approved has nothing to send; one change and it can be
+    sent; one with changes waiting is sent again even when they were undone (only a new send clears its stale sent_fp, else
+    Approve answers CHANGED_SINCE_SENT and Send would answer NOTHING_CHANGED: a dead end); a draft, withdrawn or waiting one as before"""
     s = sp(PUB, start="main")
     R.put_lesson(s, M, CAL, lesson(D5, 2))
     approve_now(s)
@@ -340,8 +341,13 @@ def send_with_nothing_changed_since_approval_is_refused():
     R.put_lesson(s, M, CAL, lesson(D5, 6))
     R.send(s, MAKER, NOW, [])
     assert s["status"] == "changes"
-    R.drop_lesson(s, 2); s["changed"] = copy.deepcopy(s["approved"]["changed"])   # the change undone: what is laid again
-    assert R.fp(s) == R.fp(s["approved"])
+    R.drop_lesson(s, 2); s["changed"] = copy.deepcopy(s["approved"]["changed"])   # the change undone after it was sent: what is laid again
+    assert R.fp(s) == R.fp(s["approved"]) != s["sent_fp"]
+    raises(R.CHANGED_SINCE_SENT, lambda: R.approve(copy.deepcopy(s), APPROVER, NOW, []))
+    R.send(s, MAKER, NOW, [])
+    assert s["status"] == "changes" and s["sent_fp"] == R.fp(s), "sent again: no dead end"
+    R.approve(s, APPROVER, NOW, [])
+    assert s["status"] == "approved" and s["approved"] == R.public(s)
     raises(R.NOTHING_CHANGED, lambda: R.send(s, MAKER, NOW, []))
     assert R.NOTHING_CHANGED == "Nothing has changed since it was approved."
     w = sp(PUB); R.send(w, MAKER, NOW, []); R.send(w, MAKER, NOW, [])

@@ -278,7 +278,7 @@ def today_says_when_its_week_is_laid():
             assert data_of(student_client("4A").get("/me"))["app"]["laid"] == stamp, "a laid week, though not 4A's: its page was drawn from it"
         TODAY[0] = datetime.date(2026, 10, 1)
         assert today(datetime.date(2026, 10, 1)).get_data() == plain[datetime.date(2026, 10, 1)], "another week: the answer as before"
-        assert "published_at" not in today(datetime.date(2026, 10, 12)).get_json(), today(datetime.date(2026, 10, 12)).get_json()
+        assert today(datetime.date(2026, 10, 12)).get_json() == dict(date="2026-10-12", day=None, calendar=True), "the next week: not laid (and no school day in the test calendar)"
         assert "laid" not in data_of(committee.get("/timetable"))["app"] and "laid" not in data_of(student_client("3A").get("/me"))["app"]
         TODAY[0] = datetime.date(2026, 10, 1)
         assert "published_at" not in committee.get("/api/today?on=" + MON).get_json(), "today's week, whatever on asks"

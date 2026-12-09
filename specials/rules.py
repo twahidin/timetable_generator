@@ -31,7 +31,7 @@ WITHDRAW_FIRST = "Withdraw it first."
 # not in the plan's Words, needed by the states and the lessons
 NOTHING_WAITING = "There is nothing waiting for approval."
 NOT_LAID = "It is not laid on top."
-NOTHING_CHANGED = "Nothing has changed since it was approved."      # M8: Send on an approved one that is what was approved
+NOTHING_CHANGED = "Nothing has changed since it was approved."      # M8: Send on an approved one (nothing waiting) that is what was approved
 NO_NAME_LESSON = "Give the lesson a name."
 NO_LESSON = "There is no such lesson."
 NO_IN_CHARGE = "Pick the teacher in charge."
@@ -513,12 +513,13 @@ def label(sp, today) -> str:
 
 
 def send(sp, by, now, refused) -> None:
-    """send it for approval; an approved one (or one with changes waiting) whose public part is what was approved has nothing to
-    send (NOTHING_CHANGED), and nothing is written"""
+    """send it for approval; an approved one (laid, nothing waiting) whose public part is what was approved has nothing to send
+    (NOTHING_CHANGED), and nothing is written. One with changes waiting is sent again whatever it holds: changes undone after
+    they were sent leave a stale sent_fp, which only a new send clears (Approve answers CHANGED_SINCE_SENT until then)"""
     if refused:
         raise ValueError(refused[0])
     st = sp.get("status") or "draft"
-    if sp.get("approved") and st in ("approved", "changes") and fp(sp) == fp(sp["approved"]):
+    if sp.get("approved") and st == "approved" and fp(sp) == fp(sp["approved"]):
         raise ValueError(NOTHING_CHANGED)
     if sp.get("approved") and st in ("approved", "changes"):
         sp["status"] = "changes"
