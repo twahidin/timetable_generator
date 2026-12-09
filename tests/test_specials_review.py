@@ -1,6 +1,6 @@
 """Plain-assert tests for the special timetable review (what it does to the main timetable), the check after a main publish and
 renamed teachers: .venv/bin/python tests/test_specials_review.py"""
-import copy, os, pickle, secrets, shutil, sys, tempfile
+import copy, os, pickle, re, secrets, shutil, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
 for k in ("ADMIN_RECOVERY_CODE", "ANTHROPIC_API_KEY", "AI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "TELEGRAM_BOT_TOKEN", "HEADS_CODE"): os.environ.pop(k, None)
@@ -95,7 +95,7 @@ def review_counts():
     free = sorted({n for x in mains for n in x["teachers"] if x["classes"] != ["3A", "4A"]})
     assert r["freed"][ISO] == free and M["lessons"][8]["teachers"][0] not in free, (r["freed"], free)
     assert told[0].endswith("Free then: %s." % RV._names(free)), told[0]
-    order = [int(l.split("period ")[1].split(",")[0].split(":")[0].split(".")[0].split(" ")[0]) for l in told[1:]]
+    order = [int(re.search(r"periods? (\d+)", l).group(1)) for l in told[1:]]      # a line's first period ("period 4", "periods 6 to 11")
     assert order == sorted(order) and len(order) == len(told) - 1, order
     assert r["refused"] == R.refusals(s, M, CAL, []) == [], r["refused"]
 
@@ -339,4 +339,19 @@ def a_fault_after_a_good_publish_is_logged_never_a_500():
 
 
 _fresh()
+@t
+def free_periods_in_a_row_are_one_line():
+    """M5: a class's free periods in a row are one line ("periods {a} to {b}"); one alone keeps FREE. 3A holds the Welcome talk in
+    period 3 and the Quiz in period 5; period 12 is not lesson time; 3B holds House games in periods 4 and 5"""
+    _fresh()
+    told = pending(three_lessons())["told"][ISO]
+    free = lambda cls: [l for l in told if l.startswith(cls + " has nothing")]
+    assert free("3A") == ["3A has nothing in periods 1 to 2: the class is free then.", "3A has nothing in period 4: the class is free then.",
+                          "3A has nothing in periods 6 to 11: the class is free then.", "3A has nothing in periods 13 to 26: the class is free then."], free("3A")
+    assert free("3B") == ["3B has nothing in periods 1 to 3: the class is free then.", "3B has nothing in periods 6 to 11: the class is free then.",
+                          "3B has nothing in periods 13 to 26: the class is free then."], free("3B")
+    assert RV.FREE_SPAN == "{cls} has nothing in periods {a} to {b}: the class is free then." and RV.FREE == "{cls} has nothing in period {p}: the class is free then."
+    assert told.index(free("3A")[0]) < told.index(free("3B")[0]) < told.index(free("3A")[1]), "in period order, by each line's first period"
+
+
 print(f"{COUNT} special timetable review tests passed")

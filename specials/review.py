@@ -8,6 +8,7 @@ from ttgen.spec import single_rooms
 RELIEF_NEEDED = "{teacher}: {name} with {classes} in period {p}, and {main} on the main timetable then: relief needed."
 ROOM_USED = "{room}: {name} in period {p}, and {main} uses it on the main timetable then."
 FREE = "{cls} has nothing in period {p}: the class is free then."
+FREE_SPAN = "{cls} has nothing in periods {a} to {b}: the class is free then."      # M5: free periods in a row, one line
 CUT = "{cls} {subject}, periods {a} to {b}: only {runs} {verb}."
 MADE_WAY = "{n} main lessons make way."
 MADE_WAY_ONE = "1 main lesson makes way."
@@ -24,6 +25,17 @@ def _names(items) -> str:
 def _main(y) -> str:
     """a main lesson as the sentences name it: its classes then its subject ("3B Maths")"""
     return "%s %s" % (_names(list(y["classes"])), y["subject"])
+
+
+def _runs(qs) -> list:
+    """sorted periods as (first, last) of each run in a row: [0, 1, 3] -> [(0, 1), (3, 3)]"""
+    out = []
+    for q in qs:
+        if out and q == out[-1][1] + 1:
+            out[-1][1] = q
+        else:
+            out.append([q, q])
+    return [tuple(r) for r in out]
 
 
 def made_way_line(n, freed) -> str:
@@ -104,9 +116,9 @@ def review(sp, pub, cal, others) -> dict:
         for cls in sp.get("classes") or []:
             if cls not in known:
                 continue
-            for q in sorted(changed.get(cls) or []):
-                if not any(cls in y["classes"] and q in _span(y) for y in day):
-                    lines.append((q, 3, FREE.format(cls=cls, p=q + 1)))
+            free = [q for q in sorted(changed.get(cls) or []) if not any(cls in y["classes"] and q in _span(y) for y in day)]
+            for a, b in _runs(free):      # periods in a row are one line, at its first period
+                lines.append((a, 3, FREE.format(cls=cls, p=a + 1) if a == b else FREE_SPAN.format(cls=cls, a=a + 1, b=b + 1)))
         for e in way:
             span = list(range(e["p"], e["p"] + e["n"]))
             if e["whole"] or e["runs"] == span:

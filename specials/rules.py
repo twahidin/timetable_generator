@@ -31,6 +31,7 @@ WITHDRAW_FIRST = "Withdraw it first."
 # not in the plan's Words, needed by the states and the lessons
 NOTHING_WAITING = "There is nothing waiting for approval."
 NOT_LAID = "It is not laid on top."
+NOTHING_CHANGED = "Nothing has changed since it was approved."      # M8: Send on an approved one that is what was approved
 NO_NAME_LESSON = "Give the lesson a name."
 NO_LESSON = "There is no such lesson."
 NO_IN_CHARGE = "Pick the teacher in charge."
@@ -512,9 +513,13 @@ def label(sp, today) -> str:
 
 
 def send(sp, by, now, refused) -> None:
+    """send it for approval; an approved one (or one with changes waiting) whose public part is what was approved has nothing to
+    send (NOTHING_CHANGED), and nothing is written"""
     if refused:
         raise ValueError(refused[0])
     st = sp.get("status") or "draft"
+    if sp.get("approved") and st in ("approved", "changes") and fp(sp) == fp(sp["approved"]):
+        raise ValueError(NOTHING_CHANGED)
     if sp.get("approved") and st in ("approved", "changes"):
         sp["status"] = "changes"
         log(sp, by, "changes sent", "", now)

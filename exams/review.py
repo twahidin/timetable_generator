@@ -115,7 +115,7 @@ def _timetable_check(pub, s) -> dict:
     now = _make.published_at(pub)
     if (s.get("made") or {}).get("published_at") == now:
         return dict(key="timetable", ok=True, lines=["Made from the timetable on the main site now."])
-    when = " on %s" % _days.nice(_days.last_stamp(now)) if now else ""   # a stamp with more than one part (the main timetable's, then a special timetable's): its last part, the timetable that changed
+    when = " on %s" % _days.nice(_days.last_stamp(now)) if now else ""   # now is the main timetable's stamp (exams are made from the main one, never from a special timetable laid on it); last_stamp still reads a stamp joined with " | " that an older made may hold (91b2599's timetables for some dates)
     return dict(key="timetable", ok=False, lines=["The timetable changed since this was made: a new timetable was published%s. "
                                                    "Ask the exams committee to make it again." % when])
 

@@ -4142,7 +4142,7 @@ def _special_open(id, may="read"):
 
 def _rev_given(b):
     got = b.get("rev", request.args.get("rev"))
-    if isinstance(got, str) and got.isdigit(): got = int(got)
+    if isinstance(got, str) and got.isdecimal(): got = int(got)     # M7: isdigit() takes "²", which int() refuses
     return got
 
 def _special_sync(saved):
@@ -4398,6 +4398,7 @@ def specials_delete(id):
         if sp.get("approved"): return {"error": special_rules.WITHDRAW_FIRST}, 409
         if not every and sp.get("status") not in ("draft", "withdrawn"): return {"error": WITH_COMMITTEE}, 403   # a sent one is the committee's until it is sent back
         special_files.delete(id)
+    _exams_entry("delete", f"{sp['name']}: deleted", sp["id"], "/specials")   # M3: as an exam's or event's; it is gone, so the entry links to the list
     return {"ok": True}
 
 @app.get("/api/events/<id>")

@@ -325,6 +325,31 @@ def files_round_trip():
     assert "open(" not in open(rr.__file__).read() and "import os" not in open(rr.__file__).read()
 
 
+@t
+def send_with_nothing_changed_since_approval_is_refused():
+    """M8: an approved one whose public part is what was approved has nothing to send (approved, or changes sent then undone);
+    one change and it can be sent; a draft, a withdrawn or a waiting one is sent as before"""
+    s = sp(PUB, start="main")
+    R.put_lesson(s, M, CAL, lesson(D5, 2))
+    approve_now(s)
+    before = copy.deepcopy(s)
+    raises(R.NOTHING_CHANGED, lambda: R.send(s, MAKER, NOW, []))
+    assert s == before, "nothing was written"
+    R.set_in_charge(s, "Mr Test Other", APPROVER, NOW)                      # not in what is approved
+    raises(R.NOTHING_CHANGED, lambda: R.send(s, MAKER, NOW, []))
+    R.put_lesson(s, M, CAL, lesson(D5, 6))
+    R.send(s, MAKER, NOW, [])
+    assert s["status"] == "changes"
+    R.drop_lesson(s, 2); s["changed"] = copy.deepcopy(s["approved"]["changed"])   # the change undone: what is laid again
+    assert R.fp(s) == R.fp(s["approved"])
+    raises(R.NOTHING_CHANGED, lambda: R.send(s, MAKER, NOW, []))
+    assert R.NOTHING_CHANGED == "Nothing has changed since it was approved."
+    w = sp(PUB); R.send(w, MAKER, NOW, []); R.send(w, MAKER, NOW, [])
+    assert w["status"] == "waiting", "a waiting one is sent again as before"
+    R.approve(w, APPROVER, NOW, []); R.withdraw(w, APPROVER, NOW); R.send(w, MAKER, NOW, [])
+    assert w["status"] == "waiting", "a withdrawn one, the same as it was approved, is sent again"
+
+
 def wrong(f):
     """a request no page sends: a TypeError, which the route answers with its SPECIAL_WRONG sentence"""
     try: f()

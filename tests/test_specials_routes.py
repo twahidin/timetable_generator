@@ -423,6 +423,58 @@ def tick_lapsed():
 
 
 @t
+def send_on_an_approved_one_with_nothing_changed_is_refused():
+    """M8: a 400 with the sentence, nothing saved, no history line; one change later it is sent as changes"""
+    fresh()
+    s = make()
+    u = f"/api/specials/{s['id']}"
+    assert maker.post(f"{u}/lessons", json=dict(rev=cur(s), lesson=talk())).status_code == 200
+    send(maker, s)
+    assert approver.post(f"{u}/approve", json=dict(rev=cur(s))).status_code == 200
+    was, n = cur(s), len(H.read(kinds=["exams"], limit=200))
+    r = maker.post(f"{u}/send", json=dict(rev=was))
+    assert r.status_code == 400 and r.get_json() == {"error": "Nothing has changed since it was approved."}, r.get_json()
+    assert cur(s) == was and SF.load(s["id"])["status"] == "approved" and len(H.read(kinds=["exams"], limit=200)) == n
+    assert maker.post(f"{u}/lessons", json=dict(rev=cur(s), lesson=talk(p=5))).status_code == 200
+    assert send(maker, s)["special"]["status"] == "changes"
+
+
+@t
+def a_rev_that_is_a_digit_but_not_a_number_is_a_conflict():
+    """M7: "²" is a digit to str.isdigit but not a number to int(): a 409, never a 500, and nothing changes"""
+    fresh()
+    s = make()
+    u = f"/api/specials/{s['id']}"
+    r = maker.post(f"{u}/lessons", json=dict(rev=cur(s), lesson=talk()))
+    assert r.status_code == 200, r.get_json()
+    lid, was = r.get_json()["special"]["lessons"][0]["id"], cur(s)
+    for rev in ("²", "1²", "³"):
+        r = maker.delete(f"{u}/lessons/{lid}?rev={rev}")
+        assert r.status_code == 409 and r.get_json() == {"error": A.REV_CONFLICT}, (rev, r.status_code)
+        r = maker.post(f"{u}/send", json=dict(rev=rev))
+        assert r.status_code == 409 and r.get_json() == {"error": A.REV_CONFLICT}, (rev, r.status_code)
+    assert cur(s) == was and SF.load(s["id"])["lessons"] and SF.load(s["id"])["status"] == "draft"
+    assert maker.delete(f"{u}/lessons/{lid}?rev={was}").status_code == 200, "its own rev, as text: still read"
+
+
+@t
+def a_delete_writes_a_history_line_as_exams_and_events_do():
+    """M3: "<name>: deleted", by who deleted it, its id, linking to the list (it is gone); a refused delete writes none"""
+    fresh()
+    d = make(name="Sec 3 camp days")
+    lines = lambda: [e for e in H.read(kinds=["exams"], limit=200) if e.get("exam") == d["id"] and e.get("what") == "delete"]
+    assert committee.delete(f"/api/specials/{d['id']}?rev={cur(d)}").status_code == 403
+    assert maker.delete(f"/api/specials/{d['id']}?rev={cur(d) + 1}").status_code == 409
+    assert lines() == [], "refused: no line"
+    assert maker.delete(f"/api/specials/{d['id']}?rev={cur(d)}").status_code == 200
+    got = lines()
+    assert len(got) == 1, got
+    e = got[0]
+    assert e["text"] == "Sec 3 camp days: deleted" and e["link"] == "/specials" and e["who"] == MAKER and e["where"] == "Exams and events", e
+    assert maker.delete(f"/api/specials/{d['id']}?rev=1").status_code == 404 and len(lines()) == 1, "nothing there: no second line"
+
+
+@t
 def delete_rules():
     fresh()
     d = make()
