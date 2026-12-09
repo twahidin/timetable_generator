@@ -58,8 +58,9 @@ Made-up names only, in the tests and in these notes.
 
 ## How it was checked
 
-- **Suites.** The controller ran every Python file, smoke and node suite on the final head: no FAIL. The three ttgen copies
-  are cmp-equal. `tests/temp_snapshot.json` and the golden page digests are unchanged against 91b2599.
+- **Suites.** The controller ran every Python file, smoke and node suite on the final head: no FAIL. The two copies of
+  `ttgen/verify.py`, `ttgen/export.py` and `ttgen/timetable_page.html` are cmp-equal. `tests/temp_snapshot.json` and
+  the golden page digests are unchanged against 91b2599.
 - **The real timetable** (a copy, counts and hashes only, deleted afterwards):
   - **With nothing approved,** every answer equals 91b2599 by hash (98 teachers × 10 dates of relief, the day, today,
     status and page data). Relief over a term took 0.345 s and the day view 1.15 ms, on both versions.
