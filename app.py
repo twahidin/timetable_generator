@@ -4300,7 +4300,8 @@ def specials_get(id):
     return jsonify(special=sp, rev=sp.get("rev"), label=special_rules.label(sp, _exams_today().isoformat()), review=_special_review(pub, sp),
                    grid=_special_grid(pub, sp, iso), readonly=not st["can_change"],
                    teachers=[p["name"] for p in relief_staff(pub)], rooms=[r["name"] for r in pub["model"].get("rooms") or []],
-                   times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(pub["model"])], **st)
+                   times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(pub["model"])],
+                   levels=pub["model"].get("levels") or [], classes=[[c["name"], c["level"]] for c in pub["model"].get("classes") or []], **st)   # levels, classes: the Change form's ticks (as the list's)
 
 def _sp_put(pub, sp, name, now, b):
     for k in ("name", "first", "last"):

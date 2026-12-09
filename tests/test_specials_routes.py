@@ -527,6 +527,7 @@ def the_special_get_answers_teachers_rooms_and_times_for_the_lesson_form():
         assert j["teachers"] == lst["teachers"] and j["teachers"], j.get("teachers")
         assert j["times"] == lst["times"] and len(j["times"]) == M["NP"]
         assert j["rooms"] == [r if isinstance(r, str) else r["name"] for r in M["rooms"]] and j["rooms"], j["rooms"]
+        assert j["levels"] == lst["levels"] and j["classes"] == lst["classes"] and j["classes"], "I7: the Change name, who or dates form's ticks"
 
 
 @t

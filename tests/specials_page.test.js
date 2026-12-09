@@ -320,4 +320,76 @@ t("a refused copy keeps its box: it closes only on success", () => {
   assert(!/SP\.copy = false;\s*await save/.test(body), body);
   assert(/save\("POST", "\/copy-day"[^\n]*SP\.copy = false/.test(body), "closed by the success callback");
 });
+
+/* I7, M4, M6: the Change name, who or dates form, the checked-again box and the withdraw question */
+const E = load(["WEEK", "MONTHS", "SAVING"], ["esc", "fmtDate", "periodOptions", "whoHTML", "sendShown", "editHTML", "editRequest", "droppedText", "withdrawAsk", "stateHTML"],
+  ["whoHTML", "periodOptions", "editHTML", "editRequest", "droppedText", "withdrawAsk", "stateHTML", "SAVING"]);
+const got = (o) => Object.assign({ can_change: true, readonly: false, levels: ["Sec 3", "Sec 4"], classes: [["3A", "Sec 3"], ["3B", "Sec 3"], ["4A", "Sec 4"]],
+  times: [["07:30", "08:10"], ["08:10", "08:50"], ["08:50", "09:30"]],
+  special: { id: "ab12cd34ef56", name: "Orientation <week>", who: { whole: false, levels: ["Sec 3"], classes: [] }, first: "2026-10-05", last: "2026-10-09", status: "draft" } }, o);
+t("I7: the Change name, who or dates button and form are there only for one who can change it", () => {
+  assert.strictEqual(E.editHTML(got({ can_change: false, readonly: true }), false), "");
+  assert.strictEqual(E.editHTML(got({ can_change: false, readonly: true }), true), "", "open or not");
+  assert.strictEqual(E.editHTML(got({ readonly: true }), true), "");
+  const b = E.editHTML(got(), false);
+  assert(/<button type="button" data-act="sp-edit">Change name, who or dates<\/button>/.test(b) && !b.includes('id="spEdit"'), b);
+  const h = E.editHTML(got(), true);
+  assert(h.includes('id="spEdit"') && h.includes("Change name, who or dates") && !h.includes('data-act="sp-edit"'), h);
+  assert(h.includes('data-f="name"') && h.includes('value="Orientation &lt;week&gt;"') && h.includes('maxlength="120"'), "the name, escaped: " + h);
+  assert(h.includes('data-f="first"') && h.includes('value="2026-10-05"') && h.includes('data-f="last"') && h.includes('value="2026-10-09"'), "the dates");
+  assert(h.includes('id="spDays"'), "the school days sentence goes under the dates");
+  assert(h.includes(E.whoHTML(got(), got().special.who)), "the who ticks are whoHTML's");
+  assert(/<input type="checkbox" data-level="Sec 3" checked>/.test(h) && /<input type="checkbox" data-level="Sec 4">/.test(h), "its levels ticked: " + h);
+  assert(/id="spClasses" hidden/.test(h), "no classes picked: the class ticks are folded");
+  assert(h.includes(`<select data-f="from" aria-label="From period" disabled>${E.periodOptions(got().times, 0)}</select>`) && h.includes(E.periodOptions(got().times, 2)), "periodOptions");
+  assert(/name="periods" value="keep" checked/.test(h) && /name="periods" value="whole"/.test(h) && /name="periods" value="some"/.test(h), "keep each date's periods unless asked");
+  assert(h.includes("Keep each date's periods") && h.includes("Whole days"), h);
+  assert(/data-act="sp-edit-save"/.test(h) && /data-act="sp-edit-cancel"/.test(h) && h.includes('id="spEditMsg"'), h);
+  const c = E.editHTML(got({ special: Object.assign(got().special, { who: { whole: false, levels: [], classes: ["3B", "4A"] } }) }), true);
+  assert(/data-some checked/.test(c) && /data-class="3B" checked/.test(c) && /data-class="4A" checked/.test(c) && /data-class="3A">/.test(c) && !/id="spClasses" hidden/.test(c), "some classes: open and ticked: " + c);
+  const w = E.editHTML(got({ special: Object.assign(got().special, { who: { whole: true, levels: [], classes: [] } }) }), true);
+  assert(/data-whole checked/.test(w) && !/data-level="Sec 3" checked/.test(w), w);
+  assert.strictEqual(E.whoHTML(got()), E.whoHTML(got(), undefined), "the new form's ticks start empty, as before");
+  assert(!/ checked/.test(E.whoHTML(got())), "nothing ticked without a who");
+});
+t("I7: the body sends only what changed, with periods as asked (null: whole days)", () => {
+  const sp = got().special, v = o => Object.assign({ name: sp.name, who: { whole: false, levels: ["Sec 3"], classes: [] }, first: sp.first, last: sp.last, periods: "keep", from: 0, to: 2 }, o);
+  assert.deepStrictEqual(E.editRequest(sp, v()), {}, "nothing changed");
+  assert.deepStrictEqual(E.editRequest(sp, v({ name: "  Orientation <week> " })), {}, "spaces round the name are no change");
+  assert.deepStrictEqual(E.editRequest(sp, v({ name: "Camp week" })), { name: "Camp week" });
+  assert.deepStrictEqual(E.editRequest(sp, v({ who: { whole: false, levels: ["Sec 3", "Sec 4"], classes: [] } })), { who: { whole: false, levels: ["Sec 3", "Sec 4"], classes: [] } });
+  assert.deepStrictEqual(E.editRequest(Object.assign({}, sp, { who: { whole: false, levels: ["Sec 4", "Sec 3"], classes: [] } }), v({ who: { whole: false, levels: ["Sec 3", "Sec 4"], classes: [] } })), {}, "the same levels in another order");
+  assert.deepStrictEqual(E.editRequest(sp, v({ first: "2026-10-06", last: "2026-10-08" })), { first: "2026-10-06", last: "2026-10-08" });
+  assert.deepStrictEqual(E.editRequest(sp, v({ last: "2026-10-16" })), { last: "2026-10-16" });
+  const whole = E.editRequest(sp, v({ periods: "whole" }));
+  assert.deepStrictEqual(whole, { periods: null }); assert("periods" in whole && JSON.stringify(whole) === '{"periods":null}', "R7: a present null");
+  assert.deepStrictEqual(E.editRequest(sp, v({ periods: "some", from: 1, to: 2 })), { periods: [1, 2] });
+  assert.deepStrictEqual(E.editRequest(sp, v({ periods: "keep", from: 1, to: 2 })), {}, "keep: from and to are not sent");
+  assert(/sp-edit-save/.test(SRC) && E.SAVING.includes("sp-edit-save") && !E.SAVING.includes("sp-edit"), "its Save is guarded against a double click; opening is not a save");
+  const at = SRC.indexOf('act === "sp-edit-save"'), body = SRC.slice(at, SRC.indexOf("else if", at + 30));
+  assert(at > 0 && /editRequest\(SP\.d\.special, readEdit\(\)\)/.test(body) && /save\("PUT", "", /.test(body) && /droppedText\(j\.dropped\)/.test(body), "PUT /api/specials/<id> (save adds rev), then the dropped sentence: " + body);
+});
+t("I7: what was taken out is said in a short plain sentence, after a change of dates and after a change of one day", () => {
+  assert.strictEqual(E.droppedText(0), ""); assert.strictEqual(E.droppedText(undefined), "");
+  assert.strictEqual(E.droppedText(1), "1 special lesson was taken out: it no longer fits.");
+  assert.strictEqual(E.droppedText(3), "3 special lessons were taken out: they no longer fit.");
+  const day = SRC.slice(SRC.indexOf("async function onOneChange"), SRC.indexOf("function startOne"));
+  assert.strictEqual((day.match(/await save\("POST", "\/day"[^\n]*\n?[^\n]*droppedText\(j\.dropped\)/g) || []).length, 2, "both /day saves say it: " + day);
+});
+t("M6: Withdraw asks first, naming the timetable and saying it comes off the main timetable at once", () => {
+  assert.strictEqual(E.withdrawAsk("Orientation week"), 'Withdraw the special timetable "Orientation week"? It comes off the main timetable at once.');
+  const at = SRC.indexOf('act === "withdraw"'), body = SRC.slice(at, SRC.indexOf("else if", at + 20));
+  assert(/if \(!confirm\(withdrawAsk\(SP\.d\.special\.name\)\)\) return;\s*await save\("POST", "\/withdraw"/.test(body), body);
+});
+t("M4: the checked-again box draws its lines once: the first is its heading", () => {
+  const lines = ["Checked again for the timetable published on Wed 30 Sep:", "Welcome talk on Mon 5 Oct, period 3: 3C is no longer on the timetable.", "Quiz on Tue 6 Oct, period 12: no longer lesson time for 3A."];
+  const h = E.stateHTML({ special: { checked: { published_at: "30 Sep 2026, 10:00", lines } } });
+  assert.strictEqual((h.match(/Checked again for the timetable published on/g) || []).length, 1, h);
+  assert(h.includes("<b>Checked again for the timetable published on Wed 30 Sep:</b>") && !h.includes("10:00"), h);
+  assert.strictEqual((h.match(/<li class="warn">/g) || []).length, 2, h);
+  assert(h.includes("3C is no longer on the timetable.") && h.includes("no longer lesson time for 3A."), h);
+  assert.strictEqual(E.stateHTML({ special: { checked: { published_at: "x", lines: [] } } }), "");
+  assert.strictEqual(E.stateHTML({ special: {} }), "");
+  assert(E.stateHTML({ special: { note: "<b>Fix it</b>" } }).includes("&lt;b&gt;Fix it"), "the sent-back note still shows");
+});
 console.log(`${n} specials page tests passed`);
