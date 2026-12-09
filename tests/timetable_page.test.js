@@ -88,7 +88,7 @@ function boot(answers, app, tweak, narrow, opt = {}) {   /* opt.day: the device 
     querySelector: sel => sel === "header.top" ? header : sel === ".search" ? el("") : /^\[data-p[dwv]="[^"]*"\]$/.test(sel) ? opt.noFocus ? null : { focus(o) { focused.push(sel + JSON.stringify(o || null)); } } : (/^#([\w-]+)$/.exec(sel) ? reg.get(sel.slice(1)) || null : null),
     querySelectorAll: () => [], createElement: t => { const e = el("", t); made.push(e); return e; }, addEventListener: (t, f) => { (on[t] = on[t] || []).push(f); }, activeElement: { tagName: "BODY" }, visibilityState: "visible"
   };
-  const loc = { hash: "", href: "http://x/timetable", search: opt.search || "" };   /* opt.search: the page's query (?t=…&on=…) */
+  const loc = { hash: "", href: "http://x/timetable", search: opt.search || "", reloads: 0, reload() { this.reloads++; } };   /* opt.search: the page's query (?t=…&on=…); reloads: how often the page asked to be drawn again */
   const ctx = {
     document, location: loc, history: { replaceState: (a, b, h) => { loc.hash = h; } }, window: { addEventListener(t, f) { (wins[t] = wins[t] || []).push(f); }, print() {} },
     localStorage: { getItem: () => null, setItem() {} }, matchMedia: q => q === "(max-width:700px)" ? mq : { matches: false }, CSS: { escape: s => s }, navigator: {},
@@ -110,7 +110,7 @@ function boot(answers, app, tweak, narrow, opt = {}) {   /* opt.day: the device 
   vm.runInContext(SCRIPT, ctx);
   const tick = () => new Promise(r => setImmediate(r)).then(() => new Promise(r => setImmediate(r))).then(() => new Promise(r => setImmediate(r)));
   const pick = async iso => { reg.get("onDate").listeners.change[0]({ target: { value: iso } }); await tick(); };
-  return { run: c => vm.runInContext(c, ctx), view: () => reg.get("view")._html, el: id => reg.get(id), fetched, tick, pick, on, wins, opt, document, focused, made, setNarrow: m => { mq.matches = m; mq.ls.forEach(f => f({ matches: m })); } };
+  return { run: c => vm.runInContext(c, ctx), view: () => reg.get("view")._html, el: id => reg.get(id), fetched, tick, pick, on, wins, opt, document, focused, made, loc, answers, setNarrow: m => { mq.matches = m; mq.ls.forEach(f => f({ matches: m })); } };
 }
 
 const APP = { mode: "teacher", tabs: ["classes", "teachers", "rooms", "students", "lessons", "free", "exams"], pdf: true, logout: "/logout", files: [], dates: true, exams: true, published_at: STAMP };
@@ -994,5 +994,45 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     assert.strictEqual(P.run('personalView("3B", ["3CS1"], { key: "custom" }).cells.map(c => c.id).join(",")'), "903", "the builder follows the same rule");
     const N = boot({ "/api/published/exams": LIST }, APP, d => { tweak(d); delete d.special; delete d.left; }); await N.tick();
     assert.strictEqual(N.run('studentView("3B-01").cells.map(c => c.id).sort((a, b) => a - b).join(",")'), "2,901,902,903", "with no marks every group lesson is the group's, as before");
+  });
+
+  await t("I4: a page left open into another week is drawn again when today's week is laid differently from the page's", async () => {
+    const LAID = "30 Sep 2026, 10:00 + Orientation week, approved 2026-10-01T09:00:00", OTHER = "30 Sep 2026, 10:00 + Sec 4 days, approved 2026-10-02T09:00:00";
+    const DAY0 = Date.UTC(2026, 9, 8, 12), MAIN = [200, { date: "2026-10-09", day: "Odd Fri", calendar: true }];
+    const at = laid => [200, Object.assign({ date: "2026-10-12", day: "Even Mon", calendar: true }, laid ? { published_at: laid } : {})];
+    /* the decision alone */
+    const P = boot({ "/api/published/exams": LIST }, APP); await P.tick();
+    const moved = (app, a) => P.run(`weekMoved(${JSON.stringify(app)}, ${JSON.stringify(a)})`);
+    assert.strictEqual(moved({ laid: LAID }, at(null)[1]), true, "drawn laid, today's week is the main one");
+    assert.strictEqual(moved({}, at(LAID)[1]), true, "drawn main, today's week is laid");
+    assert.strictEqual(moved({ laid: LAID }, at(OTHER)[1]), true, "both laid, another stamp");
+    assert.strictEqual(moved({ laid: LAID }, at(LAID)[1]), false, "the same laid week");
+    assert.strictEqual(moved({}, at(null)[1]), false, "main both times");
+    assert.strictEqual(moved({ on: "2026-10-05", laid: LAID }, at(null)[1]), false, "a page for another week (on) stays");
+    assert.strictEqual(moved(null, at(LAID)[1]), false, "a saved copy stays");
+    for (const a of [null, {}, { error: "x" }, "x", 7]) assert.strictEqual(moved({ laid: LAID }, a), false, "no answer: nothing is known");
+    /* the page: only when the date changes, on every screen width, never at its first answer */
+    for (const narrow of [true, false]) {
+      for (const [app, now, want] of [[{ laid: LAID }, at(null), 1], [{}, at(LAID), 1], [{ laid: LAID }, at(OTHER), 1], [{ laid: LAID }, at(LAID), 0], [{}, at(null), 0],
+                                      [{ laid: LAID, on: "2026-10-05" }, at(null), 0]]) {
+        const X = boot({ "/api/published/exams": LIST, "/api/today": app.laid ? [200, { date: "2026-10-09", day: "Odd Fri", calendar: true, published_at: app.laid }] : MAIN }, Object.assign({}, APP, app), null, narrow, { day: 5, t: DAY0 });
+        await X.tick();
+        assert.strictEqual(X.loc.reloads, 0, "the first answer never reloads");
+        X.answers["/api/today"] = now;
+        X.wins.pageshow.forEach(f => f({})); await X.tick();
+        assert.strictEqual(X.loc.reloads, 0, "same date: nothing");
+        X.opt.t = DAY0 + 3 * 24 * 3600e3; X.opt.day = 1; X.wins.pageshow.forEach(f => f({})); await X.tick();
+        assert(X.fetched.some(u => u.startsWith("/api/today")), `asked on a new date (narrow ${narrow})`);
+        assert.strictEqual(X.loc.reloads, want, `${JSON.stringify(app)} -> ${JSON.stringify(now[1])} (narrow ${narrow})`);
+      }
+    }
+    /* a wide page still never asks at its first load, and narrowing it asks without reloading */
+    const W = boot({ "/api/published/exams": LIST, "/api/today": at(LAID) }, APP, null, false, { day: 5, t: DAY0 }); await W.tick();
+    assert(!W.fetched.includes("/api/today")); W.setNarrow(true); await W.tick();
+    assert(W.fetched.includes("/api/today") && W.loc.reloads === 0, "the narrow change is no date change");
+    /* the personal page (/me) does the same */
+    const R = boot({ "/api/today": [200, { date: "2026-10-09", day: "Odd Fri", calendar: true, published_at: LAID }] }, Object.assign({}, APP, { mode: "personal", tabs: [], exams: false, dates: false, laid: LAID }), null, false, { day: 5, t: DAY0 });
+    await R.tick(); R.answers["/api/today"] = at(null); R.opt.t = DAY0 + 3 * 24 * 3600e3; R.wins.pageshow.forEach(f => f({})); await R.tick();
+    assert.strictEqual(R.loc.reloads, 1, "a student's page left open into a main week");
   });
 })().then(() => console.log(`${n} published page tests passed`), e => { console.error(e); process.exit(1); });

@@ -254,6 +254,38 @@ def on_does_not_widen_who_sees_what():
         A._staff_codes_off = real
 
 
+@t
+def today_says_when_its_week_is_laid():
+    """I4: /api/today gains published_at (the laid stamp) only when today's week (a weekend's: the coming one) is laid, and the
+    pages drawn for it carry the same stamp as app.laid; with nothing approved the answer is as before, byte for byte"""
+    def today(d):
+        TODAY[0] = d
+        return committee.get("/api/today")
+    try:
+        fresh()
+        plain = {d: today(d).get_data() for d in (datetime.date(2026, 10, 5), datetime.date(2026, 10, 3), datetime.date(2026, 10, 1))}
+        for d, b in plain.items():
+            assert json.loads(b) == dict(date=d.isoformat(), day=json.loads(b)["day"], calendar=True), b
+        assert b'"published_at"' not in b"".join(plain.values())
+        approved()
+        stamp = store.at(store.published(), MON)["meta"]["published_at"]
+        assert stamp.startswith("30 Sep 2026, 10:00 + Orientation week"), stamp
+        for d in (datetime.date(2026, 10, 5), datetime.date(2026, 10, 9), datetime.date(2026, 10, 3), datetime.date(2026, 10, 4)):   # in the week; Sat and Sun: the coming one
+            j = today(d).get_json()
+            assert j == dict(date=d.isoformat(), day=j["day"], calendar=True, published_at=stamp), (d, j)
+            assert data_of(committee.get("/timetable"))["app"]["laid"] == stamp, d
+            assert data_of(student_client("3A").get("/me"))["app"]["laid"] == stamp, d
+            assert data_of(student_client("4A").get("/me"))["app"]["laid"] == stamp, "a laid week, though not 4A's: its page was drawn from it"
+        TODAY[0] = datetime.date(2026, 10, 1)
+        assert today(datetime.date(2026, 10, 1)).get_data() == plain[datetime.date(2026, 10, 1)], "another week: the answer as before"
+        assert "published_at" not in today(datetime.date(2026, 10, 12)).get_json(), today(datetime.date(2026, 10, 12)).get_json()
+        assert "laid" not in data_of(committee.get("/timetable"))["app"] and "laid" not in data_of(student_client("3A").get("/me"))["app"]
+        TODAY[0] = datetime.date(2026, 10, 1)
+        assert "published_at" not in committee.get("/api/today?on=" + MON).get_json(), "today's week, whatever on asks"
+    finally:
+        TODAY[0] = datetime.date(2026, 10, 1)
+
+
 def same_pdf(a, b):
     """two PDFs equal but for their ID and dates (made fresh each time)"""
     norm = lambda x: re.sub(rb"/(CreationDate|ModDate) \(D:[^)]*\)", b"", re.sub(rb"/ID\s*\[<[0-9a-f]+>\s*<[0-9a-f]+>\]", b"", x))

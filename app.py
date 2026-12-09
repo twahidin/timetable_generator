@@ -1882,6 +1882,11 @@ def _timetable_lines(pub, shown, on, base="/timetable", cls=None):
 
 _PAGE_HEAD = '<header class="top">'   # the published page's own header: the lines go right above it, below the top bar
 
+def _laid_stamp(book, shown):
+    """the shown timetable's published_at when it has special timetables laid on it (not the main one), else None: what /api/today and
+    a page drawn for that week (its app.laid) both carry, so the page knows when today's week is laid otherwise than it was drawn"""
+    return None if shown is getattr(book, "main", book) else str((shown.get("meta") or {}).get("published_at") or "")
+
 def _with_lines(text, lines):
     return text.replace(_PAGE_HEAD, lines + _PAGE_HEAD, 1) if lines and text.count(_PAGE_HEAD) == 1 else text
 
@@ -1914,6 +1919,7 @@ def timetable():
                        placeholder="Search a class" if r in ("student", "staff") else None, home=home, homeLabel=label, topbar=dict(area="timetable", page=""))   # the shared top bar: drawn per person by /static/topbar.js, so the kept page stays one per kind of viewer
         if r == "staff": app_cfg["me"] = _ME if me is not None else None
         if own: app_cfg["on"] = own
+        if _laid_stamp(book, pub) is not None: app_cfg["laid"] = _laid_stamp(book, pub)   # only for a laid week: a page left open over the week's edge reloads
         text = render_html(pub["model"], view, app=app_cfg)
         if len(pub["views"]) < 64: pub["views"][key] = text   # a made-up date cannot fill the memory
     else: text = pub["views"][key]
@@ -1945,6 +1951,7 @@ def me():
     app_cfg = dict(mode="personal", tabs=[], pdf=True, logout="/logout", exams=True, topbar=dict(area="timetable", page=""))
     own = _own_on(pub, shown, on)
     if own: app_cfg["on"] = own
+    if _laid_stamp(pub, shown) is not None: app_cfg["laid"] = _laid_stamp(pub, shown)   # as /timetable's
     return Response(_with_lines(render_html(shown["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, shown, on, base="/me", cls=next(x["cls"] for x in pub["model"]["students"] if x["id"] == sid))), mimetype="text/html")
 
 def _pdf(m, v, name):
@@ -3743,12 +3750,16 @@ def exams_day():
 @app.get("/api/today")
 @need("timetable", "own")
 def api_today():
-    """the school's date and which day of the published timetable it is: nothing else, so a student's own code may ask"""
+    """the school's date and which day of the published timetable it is: nothing else, so a student's own code may ask. When today's
+    week (the page's, _default_day: a weekend's is the coming one; whatever ?on= asks) has a special timetable laid on it, also its
+    published_at, so a page left open into another week can tell (_laid_stamp); with none laid the answer is as it always was"""
     pub = store.published()
     if not pub: return {"error": NO_EXAMS_PUB}, 409
     cal = _exam_cal(pub); today = _exams_today()
     day = relief_calendar.school_day(cal, _shown(pub)[0]["model"]["days"], today) if cal.get("terms") else None
-    return jsonify(date=today.isoformat(), day=day, calendar=bool(cal.get("terms")))
+    laid = _laid_stamp(pub, store.at(pub, _default_day().isoformat()))
+    if laid is None: return jsonify(date=today.isoformat(), day=day, calendar=bool(cal.get("terms")))
+    return jsonify(date=today.isoformat(), day=day, calendar=bool(cal.get("terms")), published_at=laid)
 
 @app.get("/api/published/exams")
 @need("timetable")

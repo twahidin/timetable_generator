@@ -421,19 +421,31 @@ function startDay(today, wd) {
 }
 let todayAsked = false, askedOn = "", askNo = 0;
 function dateKey() { const n = new Date(); return n.getFullYear() + "-" + n.getMonth() + "-" + n.getDate(); }
-/* the app's answer for today, asked once a day on a narrow screen; any failure falls back to the device's weekday, with no message */
-function loadToday() {
-  if (!APP || todayAsked || !NARROW.matches) return;
+/* a page left open into another week: the app's answer for today has published_at only when today's week has a special timetable
+   laid on it, and the page has APP.laid only when it was drawn so; when they differ (laid and not, or another stamp) the page is out of
+   date. A page for another week (APP.on) or a saved copy (no APP) stays as it is; no answer says nothing */
+function weekMoved(app, a) {
+  if (!app || app.on || !a || typeof a !== "object" || !("calendar" in a)) return false;
+  return String(app.laid || "") !== String(a.published_at || "");
+}
+/* the app's answer for today, asked once a day on a narrow screen, and on every screen when the date has changed (changed): then a
+   page whose week moved under it (weekMoved) is drawn again. Any failure falls back to the device's weekday, with no message */
+function loadToday(changed) {
+  if (!APP || todayAsked || (!changed && !NARROW.matches)) return;
   todayAsked = true; askedOn = dateKey(); const mine = ++askNo;
-  const done = a => { if (S.pdBy || mine !== askNo) return; const d = startDay(a, deviceDay()); if (d !== S.pd) { S.pd = d; redraw(true); } };
+  const done = a => {
+    if (mine !== askNo) return;
+    if (changed && weekMoved(APP, a)) { location.reload(); return; }
+    if (S.pdBy) return; const d = startDay(a, deviceDay()); if (d !== S.pd) { S.pd = d; redraw(true); }
+  };
   fetch(withOn("/api/today"), { credentials: "same-origin", cache: "no-store" })
     .then(r => r.status === 200 ? r.json() : null)
     .then(a => done(a && typeof a === "object" && "calendar" in a ? a : null), () => done(null));
 }
-/* a tab kept open over midnight: shown again on a new date, forget the old choice and ask again */
+/* a tab kept open over midnight: shown again on a new date, forget the old choice and ask again (on every screen) */
 function dayChanged() {
   if (dateKey() === askedOn) return;
-  askedOn = dateKey(); S.pdBy = false; S.pd = startDay(null, deviceDay()); todayAsked = false; ++askNo; redraw(true); loadToday();
+  askedOn = dateKey(); S.pdBy = false; S.pd = startDay(null, deviceDay()); todayAsked = false; ++askNo; redraw(true); loadToday(true);
 }
 function viewHTML(v, extra = "") {
   const stats = COMMITTEE && v.stats.length ? `<div class="stats">${v.stats.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join("")}</div>` : "";
@@ -862,7 +874,7 @@ S.pd = startDay(null, deviceDay()); askedOn = dateKey();   /* the device's weekd
 route();
 { const on = /[?&]on=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(location.search || ""); if (on && DATES && $("#onDate")) { $("#onDate").value = on[1]; pickDate(on[1]); } }   /* a page opened on a date (another timetable's date box sent it here): that date */
 const NARROW = matchMedia("(max-width:700px)");
-if (NARROW.addEventListener) NARROW.addEventListener("change", loadToday);
+if (NARROW.addEventListener) NARROW.addEventListener("change", () => loadToday());
 loadToday();
 if (window.addEventListener) window.addEventListener("pageshow", dayChanged);
 if (document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") dayChanged(); });
