@@ -335,4 +335,36 @@ def a_week_that_cannot_be_laid_shows_the_main_timetable():
         TODAY[0] = datetime.date(2026, 10, 1)
 
 
+@t
+def the_day_line_facts_are_in_a_laid_week_only():
+    """W2/R40: a laid week's page holds, per date, each special timetable laid on it and whom it touches: the classes in its space, the
+    teachers and rooms of its special lessons and of the main lessons that made way (wholly or in part), and the class-and-group pairs of
+    the students who lost one or have a special lesson. Top-level, only when the week is laid; never on a student's own page"""
+    fresh(); with_talk()     # 3A, whole days, Mon 5 to Fri 9 Oct, starting empty; the Welcome talk on Mon (Mr Test Other, Hall)
+    d = data_of(committee.get("/timetable?on=" + MON))
+    got = d.get("touched")
+    assert got and sorted(got) == ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"], sorted(got or {})
+    mon = got[MON]
+    assert [x["name"] for x in mon] == ["Orientation week"] and mon[0]["classes"] == ["3A"], mon
+    day = [x for x in M["lessons"] if x["d"] == 0]
+    band = [x for x in day if x["classes"] == ["3A", "3B"]]
+    gone = {n for x in day if "3A" in x["classes"] for n in x["teachers"]}
+    assert set(mon[0]["teachers"]) == gone | {OTHER}, (mon[0]["teachers"], gone)
+    assert all(n in mon[0]["teachers"] for x in band for n in x["teachers"]), "a band 3A left runs on for 3B: its teachers lost a lesson in part"
+    untouched = {n for x in day if "3A" not in x["classes"] for n in x["teachers"]} - gone - {OTHER}
+    assert untouched and not untouched & set(mon[0]["teachers"]), untouched
+    assert "Hall" in mon[0]["rooms"] and all(x["room"] in mon[0]["rooms"] for x in day if "3A" in x["classes"] and x["room"]), mon[0]["rooms"]
+    assert ["3A", "Entire Class"] in mon[0]["groups"] and all(["3A", x["group"]] in mon[0]["groups"] for x in band), mon[0]["groups"]
+    assert not any(g[0] != "3A" for g in mon[0]["groups"]), "only 3A's students"
+    assert "touched" not in data_of(committee.get("/timetable")), "today's week: nothing laid"
+    assert "touched" not in data_of(committee.get("/timetable?on=" + NEXT_MON)), "the next week: nothing laid"
+    shared = A.app.test_client()
+    with shared.session_transaction() as ss: ss.update(role="student")
+    sd = data_of(shared.get("/timetable?on=" + MON))
+    assert sd["app"]["mode"] == "student" and sd["touched"][MON][0]["rooms"] == [] and sd["touched"][MON][0]["classes"] == ["3A"], "a student's page has no room views"
+    assert "touched" not in data_of(student_client("3A").get("/me?on=" + MON)), "a student's own page has no date box"
+    fresh()
+    assert "touched" not in data_of(committee.get("/timetable?on=" + MON)), "nothing approved: nothing laid"
+
+
 print("%d site tests passed" % COUNT)

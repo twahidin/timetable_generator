@@ -173,7 +173,7 @@ if (APP) document.documentElement.classList.add("inapp");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const NP = D.NP, DAYS = D.days, ND = DAYS.length, WEEKS = D.school.weeks || 1, PER_WEEK = Math.max(1, Math.floor(ND / WEEKS));
 const ENTIRE = "Entire Class", BREAK = { F: "Assembly", R: "Recess", U: "Lunch" };
-const SPECIAL = new Set(D.special || []), LEFT = D.left || {};   /* a special timetable's lessons, and the classes that left a main lesson (lesson id -> classes): top-level, absent on a page with none */
+const SPECIAL = new Set(D.special || []), LEFT = D.left || {}, TOUCHED = D.touched || {};   /* a special timetable's lessons, the classes that left a main lesson (lesson id -> classes), and per date each special timetable laid on it and whom it touches (W2): top-level, absent on a page with none */
 const forStudent = (x, cls) => !(LEFT[x.id] || []).includes(cls) && (!SPECIAL.has(x.id) || x.classes.includes(cls));   /* as ttgen/export.py _for_student: a lesson is not for a student whose class left it, nor a special lesson of other classes */
 const L = D.lessons.map((r, i) => ({ id: r[0], d: r[1], p: r[2], n: r[3], level: r[4], block: r[5], classes: r[6], subject: r[7], group: r[8], teachers: r[9], room: r[10], ext: !!r[11], rain: r[12] || "", i }));   /* i: the row in D.lessons, the published model's row, as the exams answers name it */
 const roomLine = x => x.rain ? `${x.room} (rain ${x.rain})` : x.room;   // a PE lesson's rain room: its class's home room, kept free
@@ -348,8 +348,20 @@ function dated(v) {
     v.cells.push({ d: only, p: +it.p || 0, n: +it.n || 0, a, b, title, lines: lines.filter(Boolean), exam: true, when: `${nd} (${on.day}) ${clk(a)}–${clk(b)}` });
   });
   if (v.cells.length) v.span = [Math.min(...(v.span ? [v.span[0]] : []), ...v.cells.map(c => c.a)), Math.max(...(v.span ? [v.span[1]] : []), ...v.cells.map(c => c.b))];   /* a view with no lessons still has its exams' span */
-  v.onLine = ex.banner ? `On ${nd} (${on.day}): ${ex.banner}. Lessons that don't happen are crossed out.` : `On ${nd} (${on.day}): no exams, tests or events. This is the usual ${on.day} timetable.`;
+  const sps = touchedBy(v, on.date), spLine = !sps.length ? "" : sps.length === 1 ? `The special timetable ${sps[0]} changes some lessons.` : `The special timetables ${andList(sps)} change some lessons.`;
+  v.onLine = ex.banner ? `On ${nd} (${on.day}): ${ex.banner}. Lessons that don't happen are crossed out.${spLine ? " " + spLine : ""}`
+    : spLine ? `On ${nd} (${on.day}): no exams, tests or events. ${spLine}` : `On ${nd} (${on.day}): no exams, tests or events. This is the usual ${on.day} timetable.`;
   return v;
+}
+const andList = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+/* the special timetables laid on a date that touch this view (W2/R40): a class in its space; a teacher or room with one of its special
+   lessons or a main lesson that made way for it, wholly or in part (a room: as relatedRooms counts one space); a student whose class and
+   group had one. [] on a page with no TOUCHED (nothing laid), so the line is as it was */
+function touchedBy(v, date) {
+  const cls = v.kind === "student" ? (v.cls || (sIx.get(v.key) || {}).cls) : null, gs = v.kind === "student" ? (v.groups || (sIx.get(v.key) || {}).groups || []) : [];
+  const hit = x => v.kind === "class" ? x.classes.includes(v.key) : v.kind === "teacher" ? x.teachers.includes(v.key) : v.kind === "room" ? relatedRooms(v.key).some(r => x.rooms.includes(r))
+    : v.kind === "student" ? x.groups.some(([c, g]) => c === cls && (g === ENTIRE || gs.includes(g))) : false;
+  return uniq((TOUCHED[date] || []).filter(hit).map(x => x.name));
 }
 
 // ------------------------------------------------------------------ grid

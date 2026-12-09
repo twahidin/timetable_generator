@@ -1179,6 +1179,10 @@ def html_data(m, view="full", student_id=None, app=None):
             if x.get("left"): left[x["id"]] = sorted(set(left.get(x["id"], ())) | set(x["left"]))
     if special: d["special"] = special
     if left: d["left"] = left
+    # a laid week's day line (W2): per date, each special timetable laid on it and whom it touches (specials.overlay._touched). Only a laid
+    # model has it, so a page of a week with none is as it was; a student's own page (no date box) never gets it, nor rooms a page with no room views
+    if m.get("touched") and view != "personal":
+        d["touched"] = {iso: [dict(x, rooms=x["rooms"] if view == "full" else []) for x in xs] for iso, xs in m["touched"].items()}
     return d
 
 TOPBAR = '<link rel="stylesheet" href="/static/topbar.css"><script defer src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="{area}" data-page="{page}" data-dark></header>'

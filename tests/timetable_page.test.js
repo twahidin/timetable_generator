@@ -979,6 +979,38 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     assert(!grid(M.view()).includes("cell sp") && !list(M.view()).includes("it sp"), "a page with no special field marks nothing");
   });
 
+  await t("W2: on a laid date the day line names the special timetable for a view it touches, and is as before for one it does not", async () => {
+    /* Tue 6 Oct: "Walk orientation days" has 3A in its space; 3A left the 3CS1 band (Ms Grace Yeo, 3-02), its talk is in LT1 with Mr Ben Ong.
+       Mon 5 Oct (the exam day): "Sports heats" touches 4A only, and "Walk orientation days" 3A only */
+    const WALK = { name: "Walk orientation days", classes: ["3A"], teachers: ["Mr Ben Ong", "Ms Grace Yeo"], rooms: ["3-02", "LT1"], groups: [["3A", "3CS1"], ["3A", "Entire Class"]] };
+    const tweak = d => { d.touched = { "2026-10-06": [WALK], "2026-10-05": [Object.assign({}, WALK, { teachers: ["Mr Ben Ong"], rooms: ["LT1"] }),
+      { name: "Sports heats", classes: ["4A"], teachers: ["Mr Ben Ong", "Mr Daniel Koh"], rooms: ["4-01"], groups: [["4A", "Entire Class"]] }] }; };
+    const P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY], "/api/day?date=2026-10-06": [200, QUIET] }, APP, tweak);
+    await P.tick(); await P.pick("2026-10-06");
+    const line = () => (P.view().match(/<p class="onday">([^<]*)<\/p>/) || [])[1];
+    const NAMED = "On Tue 6 Oct (Odd Tue): no exams, tests or events. The special timetable Walk orientation days changes some lessons.";
+    const USUAL = "On Tue 6 Oct (Odd Tue): no exams, tests or events. This is the usual Odd Tue timetable.";
+    P.run('show("classes", "3A")'); assert.strictEqual(line(), NAMED, "a class in its space");
+    P.run('show("teachers", "Ms Grace Yeo")'); assert.strictEqual(line(), NAMED, "a teacher whose band lesson 3A left: touched in part");
+    P.run('show("rooms", "3-02")'); assert.strictEqual(line(), NAMED, "the room of that lesson");
+    P.run('show("rooms", "LT1&2")'); assert.strictEqual(line(), NAMED, "a combined venue made with the talk's room");
+    P.run('show("students", "3A-01")'); assert.strictEqual(line(), NAMED, "a 3A student in 3CS1");
+    P.run('show("classes", "3B")'); assert.strictEqual(line(), USUAL, "3B, still in the band: untouched");
+    P.run('show("students", "3B-01")'); assert.strictEqual(line(), USUAL, "a 3B student in 3CS1: untouched");
+    P.run('show("teachers", "Mr Daniel Koh")'); assert.strictEqual(line(), USUAL, "a teacher it does not touch");
+    P.run('show("rooms", "4-01")'); assert.strictEqual(line(), USUAL, "a room it does not touch");
+    await P.pick("2026-10-05");
+    P.run('show("classes", "3A")');
+    assert.strictEqual(line(), "On Mon 5 Oct (Odd Mon): Sec 3 Exam. Lessons that don&#39;t happen are crossed out. The special timetable Walk orientation days changes some lessons.", "the exam banner kept, the sentence added");
+    P.run('show("teachers", "Mr Ben Ong")');
+    assert.strictEqual(line(), "On Mon 5 Oct (Odd Mon): Sec 3 Exam. Lessons that don&#39;t happen are crossed out. The special timetables Walk orientation days and Sports heats change some lessons.", "two");
+    P.run('show("teachers", "Ms Aisha Rahman")');
+    assert.strictEqual(line(), "On Mon 5 Oct (Odd Mon): Sec 3 Exam. Lessons that don&#39;t happen are crossed out.", "untouched: as before");
+    const N = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-06": [200, QUIET] }, APP);
+    await N.tick(); await N.pick("2026-10-06"); N.run('show("classes", "3A")');
+    assert((N.view().match(/<p class="onday">([^<]*)<\/p>/) || [])[1] === USUAL, "a page with no touched field: as before");
+  });
+
   await t("a student's own timetable leaves out a lesson their class left, and a special lesson of other classes", async () => {
     /* lesson 2 is the 3CS1 band of 3A and 3B; a special timetable lifted 3B out of it (left) and laid 3CS1 lessons: 901 and 902 for 3A, 903 for both */
     const tweak = d => {

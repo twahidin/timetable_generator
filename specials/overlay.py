@@ -57,9 +57,11 @@ def lay_on(pub, copies, cal, d) -> dict:
     laid = [(iso, days.index(names[iso]), [c for c in copies if iso in (c.get("days") or {})]) for iso in week if names[iso] is not None]
     laid = [x for x in laid if x[2]]
     ids = _Ids({x["id"] for x in model["lessons"]})
-    lessons, made = _make_way(model, laid, names, ids, copies)
+    touch = {}
+    lessons, made = _make_way(model, laid, names, ids, copies, touch)
     news = _special_lessons(model, laid, ids, copies)
     m = _model(model, lessons + news, news)
+    m["touched"] = _touched(model, laid, news, touch)    # W2: the page's day line; only a laid model has it
     on_week = [c for c in copies if any(c is y for _, _, cs in laid for y in cs)]
     meta = dict(pub.get("meta") or {})
     meta["published_at"] = (meta.get("published_at") or "") + "".join(" + %s, approved %s" % (c["name"], c.get("approved_at") or "") for c in on_week)
@@ -70,8 +72,36 @@ def lay_on(pub, copies, cal, d) -> dict:
     return dict(meta=meta, model=m, codes=pub.get("codes"), views={})
 
 
-def _make_way(model, laid, names, ids, copies):
-    """(the main lessons with each changed cell's class taken out of the lesson there, {iso: the made-way entries})"""
+def _touch(touch, iso, sid, teachers, room, groups):
+    """notes, for the day line (W2), that a special timetable (sid) touches these teachers, this room and these (class, group) pairs on iso"""
+    t = touch.setdefault((iso, sid), dict(teachers=set(), rooms=set(), groups=set()))
+    t["teachers"].update(teachers)
+    if room:
+        t["rooms"].add(room)
+    t["groups"].update(groups)
+
+
+def _touched(model, laid, news, touch) -> dict:
+    """{iso: [dict(name, classes, teachers, rooms, groups)] for each copy laid on that date}: whom it touches that day, for the page's day
+    line (W2/R40): the classes in its space; the teachers and rooms of its special lessons and of the main lessons that made way for it,
+    wholly or in part; and [class, group] for the students of each class that left such a lesson or is in such a special lesson"""
+    on = {dix: iso for iso, dix, _ in laid}
+    for x in news:
+        _touch(touch, on[x["d"]], x["special"], x["teachers"], x["room"], [(k, x["group"]) for k in x["classes"]])
+    known = {c["name"] for c in model.get("classes") or []}
+    out = {}
+    for iso, _, cs in laid:
+        out[iso] = []
+        for c in cs:
+            t = touch.get((iso, c["id"])) or dict(teachers=(), rooms=(), groups=())
+            out[iso].append(dict(name=c["name"], classes=[k for k in c.get("classes") or [] if k in known], teachers=sorted(t["teachers"]),
+                                 rooms=sorted(t["rooms"]), groups=[list(g) for g in sorted(t["groups"])]))
+    return out
+
+
+def _make_way(model, laid, names, ids, copies, touch=None):
+    """(the main lessons with each changed cell's class taken out of the lesson there, {iso: the made-way entries}); touch, when given,
+    gets whom each copy's made-way lessons touch (_touch)"""
     from exams.relief_links import key_of   # here, not at the top: relief_links' imports read store's names, and the store imports this module
     took = {}   # (cycle day, class, period) -> the copy whose changed cell it is
     for iso, dix, cs in laid:
@@ -128,6 +158,10 @@ def _make_way(model, laid, names, ids, copies):
             out.append(y)
         span = range(x["p"], x["p"] + x["n"])
         by = {took[(x["d"], c, q)]["id"] for c in x["classes"] for q in span if (x["d"], c, q) in took}
+        if touch is not None:
+            for sid in by:     # the teachers, the room and the students of the classes that left it for that copy
+                gone = [c for c in x["classes"] if any(took.get((x["d"], c, q), {}).get("id") == sid for q in span)]
+                _touch(touch, iso, sid, x["teachers"], x["room"], [(c, x["group"]) for c in gone])
         made[iso].append(dict(key=key_of(model, row, iso, names[iso]), p=x["p"], n=x["n"], classes=list(x["classes"]),
                               subject=x["subject"], group=x["group"], teachers=list(x["teachers"]),
                               left=[c for c in x["classes"] if any((x["d"], c, q) in took for q in span)],
