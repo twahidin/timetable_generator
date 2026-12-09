@@ -141,8 +141,11 @@ class Links:
                 out["stopped"][key] = self._why(r["classes"], r["stopped"], out["wins"])
         # a main lesson that made way for a special timetable, under its own key (a relief record made before the approval keeps
         # it), as exams register a lesson they stop: it runs in its runs; with none left it does not run. The laid runs' own keys
-        # are above: what relief lists from now on
+        # are above: what relief lists from now on, and one of them wins a key it shares (a special lesson with the subject,
+        # group, periods and classes of the lesson it replaces is on the timetable)
         for x in self._made_way(iso):
+            if x["key"] in out["runs"]:
+                continue
             out["runs"][x["key"]] = set(x.get("runs") or ())
             if x.get("whole"):
                 out["stopped"][x["key"]] = _made_why(x)

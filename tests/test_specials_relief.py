@@ -99,7 +99,7 @@ def made_way_not_happening():
     assert why == "3A is on " + NAME, why
     assert links._day(ISO)["runs"][x["key"]] == set(), "no period of it runs"
     assert T.known(links, ISO) is links and T._stopped(links, x) == why, "the date reads: the bot says it too"
-    text = T.stopped_text("English", "periods 1 to 2", "07:40", "Mon 5 Oct", why)
+    text = T.stopped_text(M["lessons"][FIRST_3A]["subject"], "periods 1 to 2", "07:40", "Mon 5 Oct", why)
     assert text.startswith("❌ Not happening:") and text.endswith(": 3A is on %s. You're free then." % NAME), text
     got = [y for y in AB.all_records() if y["id"] == r["id"]]
     assert len(got) == 1 and got[0]["cancelled"] is None, got
@@ -189,6 +189,22 @@ def cut_still_runs():
     assert x["key"] == key(CUT) and links.stopped(x) == "", links.stopped(x)
     assert links._day(ISO)["runs"][x["key"]] == {L["p"], L["p"] + 2}
     assert AB.load(r["id"])["cancelled"] is None and backups() == []
+
+
+@t
+def same_key_the_laid_lesson_wins():
+    """a special lesson with the subject, periods and classes of the main lesson it replaces has that lesson's key: it is on
+    the timetable, so it runs (the old request then reads as changed, as after a publish that moves a lesson)"""
+    _fresh()
+    x = M["lessons"][FIRST_3A]
+    s = sp(PUB, who={"classes": ["3A"]}, first=ISO, last=ISO)
+    R.put_lesson(s, M, CAL, dict(date=ISO, p=x["p"], n=x["n"], name=x["subject"], classes=["3A"], teachers=[OTHER], room=x["room"],
+                                 group=x["group"]))
+    pub = laid(s)
+    mine = LS.on_date(pub, CAL, OTHER, D5)
+    assert [(y["key"], y.get("special")) for y in mine] == [(key(FIRST_3A), s["id"])], mine
+    links = RL.Links.load(pub, CAL)
+    assert links.stopped(mine[0]) == "" and links._day(ISO)["runs"][key(FIRST_3A)] == set(range(x["p"], x["p"] + x["n"]))
 
 
 @t
