@@ -1832,22 +1832,29 @@ def _on_asked():
     except ValueError: pass
     abort(_bad_on())
 
+def _default_day():
+    """the date whose week a main-site page shows when it has no ?on=: today (the school's date); on a Saturday or Sunday the next Monday, as the
+    page's own day list opens on Monday at weekends"""
+    d = relief_lessons.today()
+    return d + datetime.timedelta(days=7 - d.weekday()) if d.weekday() >= 5 else d
+
 def _shown(pub):
     """(the timetable a main-site request shows, its ?on= or None): the one in use on ?on=, else today (the school's date). A plain dict
     pub is the main timetable. Which people may see what never depends on it: rights read the main timetable"""
     on = _on_asked()
-    return store.at(pub, on or relief_lessons.today().isoformat()), on
+    return store.at(pub, on or _default_day().isoformat()), on
 
 def _own_on(pub, shown, on):
     """the on a page carries in its links (PDFs, dates, own periods): its week's Monday, when the page shows another timetable than
     today's; None for today's page (no on, as before)"""
-    if on is None or shown is store.at(pub, relief_lessons.today().isoformat()): return None
+    if on is None or shown is store.at(pub, _default_day().isoformat()): return None
     from specials import overlay
     return overlay.week_of(on)[0].isoformat()
 
-def _timetable_lines(pub, shown, on, base="/timetable"):
+def _timetable_lines(pub, shown, on, base="/timetable", cls=None):
     """the lines above a main-site page: one "Special timetable: …" line for each special timetable laid on the shown week (in date
-    order), then "You are looking at the week of …" with its way back when the page's week is not today's. "" when there are none"""
+    order), then "You are looking at the week of …" with its way back when the page's week is not today's. cls: a student's class, whose page
+    lists only the special timetables that hold it. "" when there are none"""
     from specials import overlay
     out = []
     laid = (shown.get("meta") or {}).get("specials") or {}
@@ -1855,14 +1862,15 @@ def _timetable_lines(pub, shown, on, base="/timetable"):
         copies = {c["id"]: c for c in getattr(pub, "copies", [])}
         first = {}
         for iso in sorted(laid):
-            for x in laid[iso]: first.setdefault(x["id"], iso)
+            for x in laid[iso]:
+                if cls is None or cls in x.get("classes", ()): first.setdefault(x["id"], iso)
         NP = shown["model"]["NP"]
         for sid in sorted(first, key=lambda i: (first[i], (copies.get(i) or {}).get("name") or "", i)):
             c = copies.get(sid)
             if c is None: continue
             out.append('<div class="banner sp">' + esc(f"Special timetable: {c['name']} · {special_rules.who_text(c['who'])}, {special_rules.periods_text(c, NP)}, "
                        f"{timetables.span_text(c['first'], c['last'], year=False)}. The rest of the day is the main timetable.") + "</div>")
-    if on and overlay.week_of(on)[0] != overlay.week_of(relief_lessons.today())[0]:
+    if on and overlay.week_of(on)[0] != overlay.week_of(_default_day())[0]:
         out.append(f"<div class=\"banner\">You are looking at the week of {exams_days.nice(overlay.week_of(on)[0].isoformat())}. · <a href=\"{esc(base)}\">Back to today's timetable</a></div>")
     return '<div class="ttlines">' + "".join(out) + "</div>" if out else ""
 
@@ -1931,7 +1939,7 @@ def me():
     app_cfg = dict(mode="personal", tabs=[], pdf=True, logout="/logout", exams=True, topbar=dict(area="timetable", page=""))
     own = _own_on(pub, shown, on)
     if own: app_cfg["on"] = own
-    return Response(_with_lines(render_html(shown["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, shown, on, base="/me")), mimetype="text/html")
+    return Response(_with_lines(render_html(shown["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, shown, on, base="/me", cls=next(x["cls"] for x in pub["model"]["students"] if x["id"] == sid))), mimetype="text/html")
 
 def _pdf(m, v, name):
     from ttgen.export import pdf_bytes, safe_name
@@ -1966,9 +1974,9 @@ def pdf_one(kind, key):
     from ttgen.export import class_view, teacher_view, room_view, student_view
     pub = store.published()
     if not pub: abort(404)
-    m = _shown(pub)[0]["model"]   # the timetable in use on ?on= (today when absent); who may ask for what is judged as for today's
     if shared() == "student" and kind != "classes": abort(403)   # the shared student code: class timetables only
     if _narrow() and kind != "classes" and not (kind == "teachers" and key == _my_teacher()): abort(403)   # a teacher: the classes and their own
+    m = _shown(pub)[0]["model"]   # the timetable in use on ?on= (this week's when absent), after the guards: a refused request lays no week
     if kind == "classes" and key in m["class_ix"]: return _pdf(m, class_view(m, key), f"Class {key}")
     if kind == "teachers" and key in m["teacher_ix"]: return _pdf(m, teacher_view(m, key), key)
     if kind == "rooms" and key in m["room_ix"]: return _pdf(m, room_view(m, key), f"Room {key}")

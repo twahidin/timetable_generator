@@ -974,6 +974,8 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     assert(/<div class="cell"[^>]*data-id="0"/.test(g), "the main lesson keeps its own colours");
     assert(/<div class="it sp"[^>]*data-id="900"/.test(l) && count(l, "it sp") === 1, "the day list item: " + l.slice(0, 600));
     const M = boot({ "/api/published/exams": LIST }, APP); await M.tick(); M.run('show("classes", "3A")');
+    for (const sel of ['.cell.sp,:root:not([data-theme="light"]) .cell.sp,:root[data-theme="dark"] .cell.sp{', '.dlist .it.sp,:root:not([data-theme="light"]) .dlist .it.sp,:root[data-theme="dark"] .dlist .it.sp{'])
+      assert(PAGE.includes(sel) && PAGE.slice(PAGE.indexOf(sel), PAGE.indexOf("}", PAGE.indexOf(sel))).includes("background:#e3edfb"), "pinned light in every theme: " + sel);
     assert(!grid(M.view()).includes("cell sp") && !list(M.view()).includes("it sp"), "a page with no special field marks nothing");
   });
 

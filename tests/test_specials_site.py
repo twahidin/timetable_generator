@@ -9,6 +9,7 @@ os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="
                   COMMITTEE_CODE=secrets.token_hex(4), TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
 sys.path.insert(0, ROOT)
 import app as A, store  # noqa: E402
+from accounts import passwords as PW, people as PP  # noqa: E402
 from relief import lessons as LS, settings as RS  # noqa: E402
 from specials import files as SF, rules as R  # noqa: E402
 from ttgen import export  # noqa: E402
@@ -200,8 +201,57 @@ def special_lessons_are_marked_by_a_top_level_field_only():
     c3 = student_client("3A")
     r = c3.get("/me?on=" + MON)
     assert r.status_code == 200 and data_of(r)["special"] == laid, "3A's student has it"
-    assert LINE.replace("3A, whole days", "3A, whole days") in r.get_data(as_text=True) or "Special timetable: Orientation week" in r.get_data(as_text=True)
+    assert LINE in r.get_data(as_text=True), "3A's student sees its line"
     assert c3.get("/pdf/me?on=" + MON).data != c3.get("/pdf/me").data
+
+
+@t
+def a_weekend_shows_the_coming_week():
+    fresh(); approved()
+    TODAY[0] = datetime.date(2026, 10, 4)   # a Sunday
+    try:
+        for u in ("/timetable", "/timetable?on=" + MON):
+            text = committee.get(u).get_data(as_text=True)
+            assert LINE in text and "You are looking at" not in text, (u, "Sunday: the coming week is the week shown")
+        assert "You are looking at the week of Mon 28 Sep." in committee.get("/timetable?on=2026-09-29").get_data(as_text=True), "another week from the coming one"
+        assert "on" not in (data_of(committee.get("/timetable"))["app"] or {}), "no on carried"
+        TODAY[0] = datetime.date(2026, 10, 3)   # a Saturday
+        assert LINE in committee.get("/timetable").get_data(as_text=True)
+    finally:
+        TODAY[0] = datetime.date(2026, 10, 1)
+
+
+@t
+def a_student_sees_only_the_special_timetables_that_hold_their_class():
+    fresh(); approved()
+    t3 = student_client("3A").get("/me?on=" + MON).get_data(as_text=True)
+    t4 = student_client("4A").get("/me?on=" + MON).get_data(as_text=True)
+    assert LINE in t3 and "Special timetable:" not in t4, "4A has no 3A line"
+    assert LOOK in t4 and 'href="/me"' in t4, "the looking-at line goes back to /me"
+    assert LINE in committee.get("/timetable?on=" + MON).get_data(as_text=True), "committee lists all"
+
+
+@t
+def on_does_not_widen_who_sees_what():
+    fresh(); approved()
+    me2 = "Ms Test Narrow"
+    PP.update(lambda d: d["people"].setdefault(me2, {}).update(group="teacher", added=True, username="test.narrow", pw=PW.hash_pw(secrets.token_hex(8))))
+    narrow = A.app.test_client()
+    with narrow.session_transaction() as ss: ss.update(who=me2, via="password", n=0, exp=__import__("time").time() + 3600)
+    shared = A.app.test_client()
+    with shared.session_transaction() as ss: ss.update(role="student")
+    other = M["teachers"][0]["name"]
+    real = A._staff_codes_off
+    A._staff_codes_off = lambda: True
+    try:
+        assert shared.get("/pdf/teachers/%s?on=%s" % (other, MON)).status_code == 403
+        assert shared.get("/pdf/classes/3A?on=" + MON).status_code == 200
+        assert narrow.get("/pdf/teachers/%s?on=%s" % (other, MON)).status_code == 403
+        assert narrow.get("/pdf/teachers/%s?on=2026-13-01" % other).status_code == 403, "a refused request lays no week"
+        r = narrow.get("/timetable?on=" + MON)
+        assert r.status_code == 200 and data_of(r)["app"]["mode"] == "staff", "still the staff view"
+    finally:
+        A._staff_codes_off = real
 
 
 print("%d site tests passed" % COUNT)
