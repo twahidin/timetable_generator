@@ -516,4 +516,33 @@ def the_specials_page_opens_for_a_name_or_the_committee():
         assert r.status_code == 302 and r.headers["Location"].endswith(to) and "/specials" not in r.headers["Location"], (r.status_code, r.headers.get("Location"))
 
 
+@t
+def the_special_get_answers_teachers_rooms_and_times_for_the_lesson_form():
+    """R27: what the lesson form needs, the same as the list's teachers and times, and the model's rooms in model order"""
+    fresh()
+    s = make()
+    lst = maker.get("/api/specials").get_json()
+    for c in (maker, committee):
+        j = c.get(f"/api/specials/{s['id']}?date={D5}").get_json()
+        assert j["teachers"] == lst["teachers"] and j["teachers"], j.get("teachers")
+        assert j["times"] == lst["times"] and len(j["times"]) == M["NP"]
+        assert j["rooms"] == [r if isinstance(r, str) else r["name"] for r in M["rooms"]] and j["rooms"], j["rooms"]
+
+
+@t
+def one_special_timetable_page_opens_for_the_teacher_in_charge_and_the_committee():
+    fresh()
+    s = make()
+    for c in (maker, approver, committee):
+        r = c.get(f"/specials/{s['id']}"); h = r.get_data(as_text=True); r.close()
+        assert r.status_code == 200 and "/static/specials.js" in h and 'data-page="specials"' in h, (r.status_code, h[:200])
+    r = other.get(f"/specials/{s['id']}"); r.close()
+    assert r.status_code == 404, r.status_code
+    r = maker.get("/specials/aaaaaaaaaaaa"); r.close()
+    assert r.status_code == 404, r.status_code
+    for c in (client(dict(role="teacher")), client(dict(role="student")), client(dict(role="head"))):
+        r = c.get(f"/specials/{s['id']}"); r.close()
+        assert r.status_code == 302 and r.headers["Location"].endswith("/") and s["id"] not in r.headers["Location"], (r.status_code, r.headers.get("Location"))
+
+
 print(f"ok: {COUNT} tests")

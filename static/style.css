@@ -796,3 +796,37 @@ table.sv-grid td.clash small{display:none}
 .sptt .plain{display:block;margin:0 0 4px;font-size:14px}
 .sptt .plain input{width:auto;margin:0 6px 0 0}
 @media (max-width:640px){.sptt{padding:12px}.sptt .form .line{grid-template-columns:minmax(0,1fr);gap:4px}}
+/* one special timetable's page: the date tabs, the grid, the side form and the box under it */
+.sptt .days{margin:10px 0;display:flex;gap:6px;flex-wrap:wrap}
+.sptt .days .day{border-radius:8px;padding:5px 11px;font-size:13px}
+.sptt .days .day.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600}
+.sptt .days .day.off{opacity:.55;border-style:dashed}
+.sptt .dayctl{margin:0 0 10px;font-size:13px;gap:10px}
+.sptt .cols{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+.sptt table.grid{border-collapse:separate;border-spacing:3px;width:100%;font-size:12.5px;table-layout:fixed}
+.sptt .grid th{font-weight:600;color:var(--muted);font-size:12px;text-align:left;padding:2px 4px}
+.sptt .grid tbody th{width:44px}
+.sptt .grid td{background:#f3f5f8;border-radius:7px;padding:5px 6px;vertical-align:top;height:38px;overflow-wrap:anywhere}
+.sptt .grid td.main{color:#6b7482}
+.sptt .grid td.out{color:#a2a9b4}
+.sptt .grid td .w{font-size:11px;color:var(--muted)}
+.sptt .grid td.sp{background:#e3edfb;border:1px solid #9db4cf;color:var(--ink);cursor:pointer}
+.sptt .grid td.sp.sel{outline:2px solid var(--accent)}
+.sptt .grid td.br{background:repeating-linear-gradient(135deg,#f0f1f4 0 5px,#e6e8ed 5px 10px);color:#8a93a1;text-align:center}
+.sptt .grid td.empty{background:#fff;border:1px dashed #c9d2de;color:#8a93a1;cursor:pointer}
+.sptt .grid td.empty .plus{display:block;font-size:15px}
+.sptt button.small{font-size:11px;padding:2px 7px;margin-top:3px}
+.sptt .side{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px}
+.sptt .side h3{margin:0 0 8px;font-size:15px}
+.sptt .side label{display:block;margin:8px 0 3px;font-size:13px;color:var(--muted)}
+.sptt .side label.tick{display:inline-flex;color:var(--ink);margin:0 6px 6px 0}
+.sptt .side input[type=text],.sptt .side select{width:100%;box-sizing:border-box}
+.sptt .side select[multiple]{height:auto}
+.sptt .side .row select{width:auto}
+.sptt .info{font-size:13px;background:#f7f9fc;border:1px solid #e3e8ef;border-radius:9px;padding:8px 10px;margin-top:10px}
+.sptt .info ul{margin:4px 0 0 18px;padding:0}
+.sptt .info li{margin:2px 0}
+.sptt .info li.warn{color:#9a5b00}
+.sptt .info li.refused{color:var(--warn);font-weight:600}
+.sptt .notice{background:#fff4d6;border:1px solid #ecd48a;border-radius:9px;padding:8px 12px;font-size:13px;margin:8px 0}
+@media (max-width:820px){.sptt .cols{grid-template-columns:minmax(0,1fr)}}

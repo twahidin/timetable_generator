@@ -3407,6 +3407,16 @@ def specials_page():
     if who() is None and not has("committee"): return redirect("/")      # their own page, as /exams does for a code that is nobody's
     return app.send_static_file("specials.html")
 
+@app.get("/specials/<id>")
+@need("committee", "timetable")
+def specials_one_page(id):
+    """one special timetable's page: the teacher in charge and the Exams and events right change it, the committee right reads it;
+    anyone else gets a 404 whether or not it exists (as the API's GET)"""
+    if who() is None and not has("committee"): return redirect("/")      # a shared code is nobody's: its own page, as /specials does
+    pub, name, every, sp, err = _special_open(id)
+    if err: return "That special timetable is not there.", 404
+    return app.send_static_file("specials.html")
+
 @app.get("/exams/settings")
 @need("exams", "committee")
 def exams_settings_page():
@@ -4269,7 +4279,9 @@ def specials_get(id):
     except ValueError: return {"error": BAD_DATE}, 400
     st = _special_state(pub, sp, name, every)
     return jsonify(special=sp, rev=sp.get("rev"), label=special_rules.label(sp, _exams_today().isoformat()), review=_special_review(pub, sp),
-                   grid=_special_grid(pub, sp, iso), readonly=not st["can_change"], **st)
+                   grid=_special_grid(pub, sp, iso), readonly=not st["can_change"],
+                   teachers=[p["name"] for p in relief_staff(pub)], rooms=[r["name"] for r in pub["model"].get("rooms") or []],
+                   times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(pub["model"])], **st)
 
 def _sp_put(pub, sp, name, now, b):
     for k in ("name", "first", "last"):

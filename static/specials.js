@@ -1,7 +1,8 @@
 "use strict";
 /* Special timetables (/specials): the list of the ones this person may see and the New special timetable form.
    The helpers that make HTML (esc, rowHTML, listHTML, newFormHTML) are pure: Node tests them (tests/specials_page.test.js).
-   The page of one special timetable (/specials/<id>) is added to this file by its own task. */
+   The page of one special timetable (/specials/<id>) is in the same file: its helpers (cellAction, gridHTML, lessonFormHTML, boxHTML,
+   daysHTML, actionsHTML) are pure too; the page is picked by the URL path at the bottom. */
 (function () {
   const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -83,6 +84,122 @@
         <label class="plain"><input type="radio" name="start" value="empty"> Empty</label></div></div>
       <div class="line"><b>Teacher in charge</b><div>${charge}</div></div>
       <div class="row"><button type="button" class="primary" data-act="create"${calOk ? "" : " disabled"}>Make it</button><button type="button" data-act="cancel">Cancel</button><span class="msg bad" id="spMsg" role="status"></span></div></div>`;
+  }
+
+  /* ---------------------------------------------------------------- pure helpers: one special timetable's page */
+  const READ_ONLY = "Read-only: the Exams and Events committee approves special timetables.";
+  const MAIN_BACK = "Put the main lesson back";
+
+  /* what a click on a cell does: a break or a cell outside the space does nothing; a kept cell is changed; a changed cell holding a special lesson edits it, an empty one adds */
+  function cellAction(c) {
+    if (c.slot === false || c.space === false) return "none";
+    if (c.kept) return "change";
+    return c.lesson != null ? "edit" : "add";
+  }
+
+  function mainsHTML(mains) {
+    return (mains || []).map(m => {
+      const w = [(m.teachers || []).join(", "), m.room].filter(Boolean).join(" · ");
+      return `<div class="m">${esc(m.subject)}${w ? `<div class="w">${esc(w)}</div>` : ""}</div>`;
+    }).join("");
+  }
+
+  /* the grid of one date: classes down, periods across. opts: {lessons, times, readonly, sel} (an array is the lessons). Consecutive cells of one special lesson are ONE cell */
+  function gridHTML(grid, opts) {
+    const o = Array.isArray(opts) ? { lessons: opts } : (opts || {});
+    const byId = {}; (o.lessons || []).forEach(x => { byId[x.id] = x; });
+    const ro = !!o.readonly, times = o.times || [];
+    const classes = grid.classes || [], np = classes.length ? classes[0].periods.length : 0;
+    let head = "<th></th>";
+    for (let q = 0; q < np; q++) head += `<th>${q + 1}${times[q] ? `<br>${esc(times[q][0])}` : ""}</th>`;
+    const rows = classes.map(c => {
+      let tds = "";
+      for (let q = 0; q < c.periods.length; q++) {
+        const x = c.periods[q], act = cellAction(x), at = `data-class="${esc(c.name)}" data-p="${q}"`;
+        if (act === "none") {
+          tds += x.slot === false ? `<td class="cell br" title="Not lesson time">·</td>` : `<td class="cell main out">${mainsHTML(x.mains)}</td>`;
+        } else if (act === "change") {
+          tds += `<td class="cell main kept">${mainsHTML(x.mains)}${ro ? "" : `<button type="button" class="small" data-act="change" ${at}>Change</button>`}</td>`;
+        } else if (act === "edit") {
+          let k = 1; while (q + k < c.periods.length && c.periods[q + k].lesson === x.lesson && c.periods[q + k].kept === false) k++;
+          const L = byId[x.lesson] || {}, w = [L.room, (L.teachers || []).join(", ")].filter(Boolean).join(" · ");
+          const on = o.sel != null && o.sel === x.lesson ? " sel" : "";
+          tds += `<td class="cell sp${on}"${k > 1 ? ` colspan="${k}"` : ""}${ro ? "" : ` data-act="edit" ${at} data-id="${esc(x.lesson)}" tabindex="0" role="button"`}>${esc(L.name || "Special lesson")}${w ? `<div class="w">${esc(w)}</div>` : ""}</td>`;
+          q += k - 1;
+        } else {
+          tds += ro ? `<td class="cell empty"></td>`
+            : `<td class="cell empty" data-act="add" ${at} tabindex="0" role="button"><span class="plus">+</span><button type="button" class="small" data-act="back" ${at}>${MAIN_BACK}</button></td>`;
+        }
+      }
+      return `<tr><th>${esc(c.name)}</th>${tds}</tr>`;
+    }).join("");
+    return `<table class="grid"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  function sel(v, cur) { return v === cur ? " selected" : ""; }
+
+  /* the side form. form: {id?, date, p, n, name, classes, teachers, room, mains?}; space: {classes, teachers, rooms, times, range:[first, last period of the date]} or just the list of class names */
+  function lessonFormHTML(form, space) {
+    const sp = Array.isArray(space) ? { classes: space } : (space || {});
+    const times = sp.times || [], rng = sp.range || [0, Math.max(times.length - 1, (form.p || 0) + (form.n || 1) - 1)];
+    const lo = rng[0], hi = rng[1], p = form.p || 0, n = form.n || 1;
+    const label = q => `${q + 1}${times[q] ? ` (${esc(times[q][0])}–${esc(times[q][1])})` : ""}`;
+    let firsts = "", lens = "";
+    for (let q = lo; q <= hi; q++) firsts += `<option value="${q}"${q === p ? " selected" : ""}>${label(q)}</option>`;
+    for (let k = 1; k <= Math.max(hi - p + 1, 1); k++) lens += `<option value="${k}"${k === n ? " selected" : ""}>${k}</option>`;
+    const have = form.classes || [];
+    const ticks = (sp.classes || []).map(c => `<label class="tick"><input type="checkbox" data-lc="${esc(c)}"${have.includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("");
+    const names = (sp.teachers || []).concat((form.teachers || []).filter(x => !(sp.teachers || []).includes(x)));
+    const teachers = names.map(x => `<option value="${esc(x)}"${(form.teachers || []).includes(x) ? " selected" : ""}>${esc(x)}</option>`).join("");
+    const rooms = (sp.rooms || []).slice(); if (form.room && !rooms.includes(form.room)) rooms.push(form.room);
+    const roomOpts = `<option value=""${sel("", form.room || "")}>none</option>` + rooms.map(r => `<option value="${esc(r)}"${r === form.room ? " selected" : ""}>${esc(r)}</option>`).join("");
+    const mains = form.mains && form.mains.length > 1
+      ? `<label>Fill from</label><select data-lf="main">${form.mains.map((m, i) => `<option value="${i}">${esc(m.subject)}${m.teachers && m.teachers.length ? ` (${esc(m.teachers.join(", "))})` : ""}</option>`).join("")}</select>` : "";
+    return `<div class="side" id="spLesson"><h3>Special lesson</h3>
+      ${mains}
+      <label>Name</label><input type="text" data-lf="name" maxlength="120" value="${esc(form.name)}">
+      <label>Classes</label><div>${ticks || `<span class="muted small">No classes.</span>`}</div>
+      <label>First period and length</label><div class="row"><select data-lf="p" aria-label="First period">${firsts}</select> for <select data-lf="n" aria-label="Number of periods">${lens}</select> period(s)</div>
+      <label>Teachers (optional)</label><select multiple size="6" data-lf="teachers" aria-label="Teachers">${teachers}</select>
+      <label>Room (optional)</label><select data-lf="room" aria-label="Room">${roomOpts}</select>
+      <div class="row" style="margin-top:10px"><button type="button" class="primary" data-act="save">Save</button>${form.id != null ? `<button type="button" class="danger" data-act="delete">Delete</button>` : ""}<button type="button" data-act="cancel">Cancel</button></div>
+      <p class="msg bad" id="spLessonMsg" role="status"></p></div>`;
+  }
+
+  /* the lesson form's start values (pure): "Change" on a kept cell fills from one of its main lessons (its group goes with it, so the group's students follow); "+" starts empty; a special lesson fills from itself */
+  function formFromMain(date, c, q, mains, i) {
+    const mn = mains && mains.length ? mains : [{ subject: "", teachers: [], room: "", group: "" }], m = mn[i || 0] || mn[0];
+    return { date, p: q, n: 1, name: m.subject || "", classes: [c], teachers: (m.teachers || []).slice(), room: m.room || "", group: m.group || "", mains: mn,
+      frees: { date, classes: [c], p: q, n: 1 } };
+  }
+  function formFromLesson(L) {
+    return { id: L.id, date: L.date, p: L.p, n: L.n, name: L.name, classes: (L.classes || []).slice(), teachers: (L.teachers || []).slice(), room: L.room || "", group: L.group || "" };
+  }
+  function formFromEmpty(date, c, q) { return { date, p: q, n: 1, name: "", classes: [c], teachers: [], room: "" }; }
+
+  /* the box under the grid: the refusals (they stop it being sent) first, then what that date's lessons do; a relief line is marked warn */
+  function boxHTML(review, iso) {
+    if (!review) return "";
+    const told = (review.told && review.told[iso]) || [], refused = review.refused || [];
+    const li = refused.map(x => `<li class="refused">${esc(x)}</li>`).concat(told.map(x => `<li${/relief needed\.\s*$/.test(String(x)) ? ' class="warn"' : ""}>${esc(x)}</li>`)).join("");
+    return `<div class="info"><b>What it changes on ${esc(fmtDate(iso))}</b>${li ? `<ul>${li}</ul>` : `<p class="muted small">Nothing to say about this day.</p>`}</div>`;
+  }
+
+  /* the date tabs */
+  function daysHTML(dates, cur, off) {
+    return `<div class="days">${(dates || []).map(d => `<button type="button" class="day${d === cur ? " on" : ""}${(off || []).includes(d) ? " off" : ""}" data-act="day" data-date="${esc(d)}"${d === cur ? ' aria-current="true"' : ""}>${esc(fmtDate(d))}</button>`).join("")}</div>`;
+  }
+
+  /* who may send it, and what the button says: a draft or withdrawn one is sent; one waiting or already laid is sent again with what changed since */
+  function sendShown(d) { return !!d.can_change && !d.readonly; }
+  function sendLabel(d) {
+    const st = (d.special || {}).status;
+    return st === "waiting" ? "Send again" : (st === "approved" || st === "changes") ? "Send changes for approval" : "Send for approval";
+  }
+  function actionsHTML(d) {
+    if (!sendShown(d)) return "";
+    const refused = ((d.review || {}).refused || []).length > 0;
+    return `<div class="row"><button type="button" data-act="copy">Copy this day to…</button><button type="button" class="primary" data-act="send"${refused ? " disabled" : ""}>${esc(sendLabel(d))}</button></div>`;
   }
 
   /* ---------------------------------------------------------------- the page */
@@ -174,9 +291,185 @@
     if (el.matches('[data-f="first"],[data-f="last"]')) showDays();
   }
 
+  /* ---------------------------------------------------------------- the page of one special timetable */
+  const SP = { id: "", date: "", d: null, dates: [], form: null, copy: false, tok: 0 };
+
+  function spOpts() {
+    const d = SP.d, rng = (d.special.days || {})[SP.date];
+    return { lessons: d.special.lessons || [], times: d.times || [], readonly: !d.can_change || d.readonly, sel: SP.form && SP.form.id != null ? SP.form.id : null, range: rng };
+  }
+
+  function dayControlHTML(d) {
+    if (!d.can_change || d.readonly) return "";
+    const rng = (d.special.days || {})[SP.date], times = d.times || [], last = Math.max(times.length - 1, 0);
+    const whole = rng && rng[0] === 0 && rng[1] === last, some = rng && !whole;
+    const opt = cur => periodOptions(times, cur);
+    return `<div class="row dayctl" id="spDayCtl"><b>This day</b>
+      <label class="plain"><input type="radio" name="spday" value="whole"${whole ? " checked" : ""}> Whole day</label>
+      <label class="plain"><input type="radio" name="spday" value="some"${some ? " checked" : ""}> Periods</label>
+      <select data-dp="from" aria-label="From period"${some ? "" : " disabled"}>${opt(some ? rng[0] : 0)}</select> to <select data-dp="to" aria-label="To period"${some ? "" : " disabled"}>${opt(some ? rng[1] : last)}</select>
+      <label class="plain"><input type="radio" name="spday" value="off"${rng ? "" : " checked"}> Not on this day</label></div>`;
+  }
+
+  function copyHTML(d) {
+    const others = SP.dates.filter(x => x !== SP.date && (d.special.days || {})[x]);
+    if (!SP.copy) return "";
+    return `<div class="card" id="spCopy"><b>Copy ${esc(fmtDate(SP.date))} to</b><div>${others.map(x => `<label class="tick"><input type="checkbox" data-copy="${esc(x)}"> ${esc(fmtDate(x))}</label>`).join("") || `<span class="muted small">No other date to copy to.</span>`}</div>
+      <p class="muted small">What those dates held is replaced by this day's lessons.</p>
+      <div class="row"><button type="button" class="primary" data-act="copy-do">Copy</button><button type="button" data-act="copy-cancel">Cancel</button></div></div>`;
+  }
+
+  function stateHTML(d) {
+    const sp = d.special, notes = [];
+    if (d.readonly || !d.can_change) notes.push(`<p class="notice">${esc(READ_ONLY)}</p>`);
+    if (sp.note) notes.push(`<p class="notice"><b>Sent back:</b> ${esc(sp.note)}</p>`);
+    const ck = sp.checked;
+    if (ck && ck.lines && ck.lines.length) notes.push(`<div class="info"><b>Checked again for the timetable published on ${esc(ck.published_at)}:</b><ul>${ck.lines.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul></div>`);
+    return notes.join("");
+  }
+
+  function drawOne() {
+    const d = SP.d, sp = d.special, ro = !d.can_change || d.readonly;
+    const chip = chipClass({ label: d.label, status: sp.status });
+    const cols = SP.form && !ro ? `<div class="cols"><div>${gridHTML(d.grid, spOpts())}${boxHTML(d.review, SP.date)}</div>${lessonFormHTML(SP.form, { classes: sp.classes || [], teachers: d.teachers, rooms: d.rooms, times: d.times, range: (sp.days || {})[SP.date] || [0, Math.max((d.times || []).length - 1, 0)] })}</div>`
+      : `<div>${gridHTML(d.grid, spOpts())}${boxHTML(d.review, SP.date)}</div>`;
+    $("#main").innerHTML = `<div class="head"><div><h2>${esc(sp.name)} <span class="chip ${chip}">${esc(d.label)}</span></h2>
+        <div class="muted small">${esc(fmtDate(sp.first))}${sp.first === sp.last ? "" : ` to ${esc(fmtDate(sp.last))}`} · ${esc((sp.classes || []).join(", "))} · teacher in charge ${esc(sp.in_charge || "")} · <a href="/specials">All special timetables</a></div></div>
+      ${actionsHTML(d)}</div>
+      ${stateHTML(d)}${copyHTML(d)}${daysHTML(SP.dates, SP.date, SP.dates.filter(x => !(sp.days || {})[x]))}${dayControlHTML(d)}
+      <p class="msg bad" id="spMsg" role="status"></p>${cols}`;
+  }
+
+  function oneMsg(text) { const m = $("#spMsg"); if (m) m.textContent = text || ""; }
+
+  async function loadOne(date) {
+    const tok = ++SP.tok;
+    const r = await api("GET", `/api/specials/${SP.id}${date ? `?date=${encodeURIComponent(date)}` : ""}`);
+    if (tok !== SP.tok || r.status === 401) return false;
+    if (!r.ok) { fail(r.status === 404 ? "That special timetable is not there any more." : r.j.error); return false; }
+    SP.d = r.j; SP.date = r.j.grid.date;
+    if (typeof history !== "undefined" && history.replaceState) history.replaceState(null, "", `${location.pathname}?date=${encodeURIComponent(SP.date)}`);
+    const days = Object.keys(r.j.special.days || {});
+    if (!SP.dates.length || days.some(x => !SP.dates.includes(x))) await loadDates(days);
+    drawOne();
+    return true;
+  }
+
+  /* one tab per school date between its first and last day (a date taken out stays as a tab, to be put back); the days it holds if that cannot be asked */
+  async function loadDates(days) {
+    const sp = SP.d.special;
+    const r = await api("GET", `/api/specials/school-days?first=${encodeURIComponent(sp.first)}&last=${encodeURIComponent(sp.last)}`);
+    const all = r.ok && Array.isArray(r.j.dates) ? r.j.dates : [];
+    SP.dates = Array.from(new Set(all.concat(days))).sort();
+  }
+
+  /* one saving step: the page's rev goes with it; the answer reloads the same date. A 409 says its sentence, then reloads */
+  async function save(method, path, body, keepForm) {
+    const rev = SP.d.rev;
+    const url = `/api/specials/${SP.id}${path}`;
+    const r = method === "DELETE" ? await api("DELETE", `${url}${url.includes("?") ? "&" : "?"}rev=${rev}`) : await api(method, url, Object.assign({ rev }, body));
+    if (r.status === 401) return null;
+    if (!r.ok) {
+      const text = r.j.error || "That did not work. Try again.";
+      if (r.status === 409) { SP.form = null; await loadOne(SP.date); oneMsg(text); return null; }
+      if (keepForm) { const m = $("#spLessonMsg"); if (m) m.textContent = text; } else oneMsg(text);
+      return null;
+    }
+    SP.form = null;
+    await loadOne(SP.date);
+    return r.j;
+  }
+
+  function readLessonForm() {
+    const f = SP.form, root = $("#spLesson");
+    const v = k => root.querySelector(`[data-lf="${k}"]`);
+    const body = { date: f.date, p: +v("p").value, n: +v("n").value, name: v("name").value,
+      classes: Array.from(root.querySelectorAll("[data-lc]:checked")).map(x => x.getAttribute("data-lc")),
+      teachers: Array.from(v("teachers").selectedOptions).map(o => o.value), room: v("room").value };
+    if (f.id != null) body.id = f.id;
+    if (f.group) body.group = f.group;
+    return body;
+  }
+
+  function cellOf(el) {
+    const c = el.getAttribute("data-class"), q = +el.getAttribute("data-p");
+    return { c, q, cell: SP.d.grid.classes.find(x => x.name === c).periods[q] };
+  }
+
+  async function onOneClick(e) {
+    const b = e.target.closest("[data-act]"); if (!b || b.disabled || !SP.d) return;
+    const act = b.dataset.act, ro = !SP.d.can_change || SP.d.readonly;
+    if (act === "day") { SP.form = null; SP.copy = false; loadOne(b.dataset.date); return; }
+    if (ro) return;
+    if (act === "change") { const { c, q, cell } = cellOf(b); SP.form = formFromMain(SP.date, c, q, cell.mains, 0); drawOne(); }
+    else if (act === "add") { const { c, q } = cellOf(b); SP.form = formFromEmpty(SP.date, c, q); drawOne(); }
+    else if (act === "edit") {
+      const L = (SP.d.special.lessons || []).find(x => String(x.id) === b.dataset.id); if (!L) return;
+      SP.form = formFromLesson(L); drawOne();
+    }
+    else if (act === "back") { e.stopPropagation(); const { c, q } = cellOf(b); await save("POST", "/cells", { date: SP.date, class: c, periods: [q], kept: true }); }
+    else if (act === "cancel") { SP.form = null; drawOne(); }
+    else if (act === "save") {
+      const body = readLessonForm(), f = SP.form, post = { lesson: body };
+      if (f.frees && f.id == null) post.frees = f.frees;
+      await save("POST", "/lessons", post, true);
+    }
+    else if (act === "delete") { if (SP.form.id != null) await save("DELETE", `/lessons/${SP.form.id}`); }
+    else if (act === "copy") { SP.copy = true; drawOne(); }
+    else if (act === "copy-cancel") { SP.copy = false; drawOne(); }
+    else if (act === "copy-do") {
+      const to = Array.from(document.querySelectorAll("[data-copy]:checked")).map(x => x.getAttribute("data-copy"));
+      if (!to.length) { oneMsg("Tick a date to copy to."); return; }
+      SP.copy = false; await save("POST", "/copy-day", { from: SP.date, to });
+    }
+    else if (act === "send") { await save("POST", "/send", {}); }
+  }
+
+  /* a cell clicked or pressed Enter/Space acts as its button */
+  function onOneKey(e) {
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("td[data-act]")) { e.preventDefault(); onOneClick({ target: e.target, stopPropagation() {} }); }
+  }
+
+  async function onOneChange(e) {
+    const el = e.target; if (!SP.d) return;
+    if (el.matches('input[name="spday"]')) {
+      const times = SP.d.times || [], last = Math.max(times.length - 1, 0), root = $("#spDayCtl");
+      const a = root.querySelector('[data-dp="from"]'), z = root.querySelector('[data-dp="to"]');
+      a.disabled = z.disabled = el.value !== "some";
+      if (el.value === "some") return;
+      await save("POST", "/day", { date: SP.date, periods: el.value === "off" ? null : [0, last] });
+    } else if (el.matches("[data-dp]")) {
+      const root = $("#spDayCtl"), a = +root.querySelector('[data-dp="from"]').value, z = +root.querySelector('[data-dp="to"]').value;
+      if (a > z) { oneMsg("Pick periods the day has."); return; }
+      await save("POST", "/day", { date: SP.date, periods: [a, z] });
+    } else if (el.matches('[data-lf="p"]') && SP.form) {
+      const hi = ((SP.d.special.days || {})[SP.date] || [0, 0])[1], n = $('[data-lf="n"]'), p = +el.value, keep = +n.value;
+      n.innerHTML = Array.from({ length: Math.max(hi - p + 1, 1) }, (_, i) => `<option value="${i + 1}"${i + 1 === keep ? " selected" : ""}>${i + 1}</option>`).join("");
+      if (+n.value > hi - p + 1) n.value = String(Math.max(hi - p + 1, 1));
+    } else if (el.matches('[data-lf="main"]') && SP.form && SP.form.mains) {
+      const m = SP.form.mains[+el.value]; if (!m) return;
+      SP.form.group = m.group || "";
+      $('[data-lf="name"]').value = m.subject; $('[data-lf="room"]').value = m.room || "";
+      Array.from($('[data-lf="teachers"]').options).forEach(o => { o.selected = (m.teachers || []).includes(o.value); });
+    }
+  }
+
+  function startOne(id) {
+    SP.id = id;
+    document.addEventListener("click", onOneClick);
+    document.addEventListener("keydown", onOneKey);
+    document.addEventListener("change", onOneChange);
+    const q = new URLSearchParams(location.search).get("date");
+    loadOne(q || "");
+  }
+
   if (typeof document !== "undefined" && document.getElementById && document.getElementById("main")) {
-    document.addEventListener("click", onClick);
-    document.addEventListener("change", onChange);
-    start();
+    const one = /^\/specials\/([0-9a-f]{12})\/?$/.exec(location.pathname);     // the page of one special timetable, else the list
+    if (one) startOne(one[1]);
+    else {
+      document.addEventListener("click", onClick);
+      document.addEventListener("change", onChange);
+      start();
+    }
   }
 })();
