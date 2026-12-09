@@ -4009,8 +4009,8 @@ def _special_sync(saved):
     fresh = store.published()
     with exams_schedules.editing(): _relief_sync(fresh, saved)
 
-def _special_do(id, act, may="change", ee=False, rev=False, what=None, sync=False):
-    """one change to a special timetable: load it under the folder's lock, check the page's rev (rev=True), run
+def _special_do(id, act, may="change", ee=False, what=None, sync=False):
+    """one change to a special timetable: load it under the folder's lock, check the page's rev, run
     act(pub, record, who, now, body) -> extra answer fields (a ValueError is its sentence as a 400), save, write the history
     line (what: the entry's kind of step; its words are the record's log line) and answer {special, label, **extra}. Approved
     ones (and sync) then run the relief sync"""
@@ -4022,7 +4022,7 @@ def _special_do(id, act, may="change", ee=False, rev=False, what=None, sync=Fals
         if err: return err
         b = _exam_json()
         got = _rev_given(b)
-        if (rev or got is not None) and (not isinstance(got, int) or isinstance(got, bool) or got != sp.get("rev")): return {"error": REV_CONFLICT}, 409   # the saving routes need it; a step that sends one is held to it too
+        if not isinstance(got, int) or isinstance(got, bool) or got != sp.get("rev"): return {"error": REV_CONFLICT}, 409   # every route that saves needs the page's rev (the approver sees what they approve)
         try: extra = act(pub, sp, name, special_files._now(), b) or {}
         except ValueError as e: return {"error": str(e)}, 400
         except BAD_INPUT + (OverflowError,): return {"error": SPECIAL_WRONG}, 400
@@ -4059,7 +4059,7 @@ def _special_relief_counts():
 def _special_state(pub, sp, name, every):
     """what every page of a special timetable needs about the asker"""
     can = _special_access(sp, name, every) == "change"
-    return dict(can_change=can, approver=_special_ee() is None, strong=via() in rights_table.STRONG, nobody_approves=not _exams_committee(pub))
+    return dict(can_change=can, approver=has("exams"), strong=via() in rights_table.STRONG, nobody_approves=not _exams_committee(pub))
 
 @app.get("/api/specials")
 @need("committee", "timetable")
@@ -4119,11 +4119,11 @@ def _special_grid(pub, sp, iso):
     sc = special_rules.space(sp, m, cal, iso)
     changed = (sp.get("changed") or {}).get(iso) or {}
     held = {(c, q): x["id"] for x in sp.get("lessons") or [] if x["date"] == iso for c in x["classes"] for q in range(x["p"], x["p"] + x["n"])}
-    main = {}
+    main = {}     # (class, period) -> every main lesson there, in model order (a split cell holds several)
     for x in m["lessons"] if d is not None else ():
         if x["d"] == d:
             for c in x["classes"]:
-                for q in range(x["p"], x["p"] + (x.get("n") or 1)): main.setdefault((c, q), x)
+                for q in range(x["p"], x["p"] + (x.get("n") or 1)): main.setdefault((c, q), []).append(x)
     ours = set(sp.get("classes") or [])     # its classes first, whatever the date
     order = [c for c in m.get("classes") or [] if c["name"] in ours] + [c for c in m.get("classes") or [] if c["name"] not in ours]
     classes = []
@@ -4131,9 +4131,9 @@ def _special_grid(pub, sp, iso):
         slots = special_rules.lesson_slots(m, c["name"], d) if d is not None else set()
         cells = []
         for q in range(m["NP"]):
-            x = main.get((c["name"], q))
+            xs = main.get((c["name"], q)) or []
             inside = q in sc.get(c["name"], ())
-            cells.append(dict(main=dict(subject=x["subject"], teachers=x["teachers"], room=x["room"], group=x["group"], p=x["p"], n=x.get("n") or 1) if x else None,
+            cells.append(dict(mains=[dict(subject=x["subject"], teachers=x["teachers"], room=x["room"], group=x["group"]) for x in xs],
                               space=inside, kept=inside and q not in (changed.get(c["name"]) or []), lesson=held.get((c["name"], q)), slot=q in slots))
         classes.append(dict(name=c["name"], level=c["level"], in_space=c["name"] in ours, periods=cells))
     return dict(date=iso, day=m["days"][d] if d is not None else None, classes=classes)
@@ -4163,14 +4163,14 @@ def _sp_put(pub, sp, name, now, b):
 
 @app.put("/api/specials/<id>")
 @need("committee", "timetable")
-def specials_put(id): return _special_do(id, _sp_put, rev=True)
+def specials_put(id): return _special_do(id, _sp_put)
 
 def _sp_day(pub, sp, name, now, b):
     return dict(dropped=special_rules.set_day(sp, pub["model"], _exam_cal(pub), b.get("date"), b.get("periods")))
 
 @app.post("/api/specials/<id>/day")
 @need("committee", "timetable")
-def specials_day(id): return _special_do(id, _sp_day, rev=True)
+def specials_day(id): return _special_do(id, _sp_day)
 
 def _sp_lesson_add(pub, sp, name, now, b):
     if not isinstance(b.get("lesson"), dict) or not isinstance(b.get("frees") or {}, dict): raise ValueError(SPECIAL_WRONG)
@@ -4178,7 +4178,7 @@ def _sp_lesson_add(pub, sp, name, now, b):
 
 @app.post("/api/specials/<id>/lessons")
 @need("committee", "timetable")
-def specials_lessons_add(id): return _special_do(id, _sp_lesson_add, rev=True)
+def specials_lessons_add(id): return _special_do(id, _sp_lesson_add)
 
 @app.delete("/api/specials/<id>/lessons/<lid>")
 @need("committee", "timetable")
@@ -4187,7 +4187,7 @@ def specials_lesson_delete(id, lid):
         n = int(lid) if lid.isdigit() else None
         if not any(x["id"] == n for x in sp["lessons"]): raise ValueError(special_rules.NO_LESSON)
         special_rules.drop_lesson(sp, n)
-    return _special_do(id, act, rev=True)
+    return _special_do(id, act)
 
 def _sp_cells(pub, sp, name, now, b):
     if not isinstance(b.get("kept"), bool) or not isinstance(b.get("periods"), list): raise ValueError(SPECIAL_WRONG)
@@ -4195,7 +4195,7 @@ def _sp_cells(pub, sp, name, now, b):
 
 @app.post("/api/specials/<id>/cells")
 @need("committee", "timetable")
-def specials_cells(id): return _special_do(id, _sp_cells, rev=True)
+def specials_cells(id): return _special_do(id, _sp_cells)
 
 def _sp_copy_day(pub, sp, name, now, b):
     if not isinstance(b.get("to"), list): raise ValueError(SPECIAL_WRONG)
@@ -4203,7 +4203,7 @@ def _sp_copy_day(pub, sp, name, now, b):
 
 @app.post("/api/specials/<id>/copy-day")
 @need("committee", "timetable")
-def specials_copy_day(id): return _special_do(id, _sp_copy_day, rev=True)
+def specials_copy_day(id): return _special_do(id, _sp_copy_day)
 
 def _sp_send(pub, sp, name, now, b):
     special_rules.send(sp, name, now, special_rules.refusals(sp, pub["model"], _exam_cal(pub), _special_others(sp)))
@@ -4245,8 +4245,7 @@ def specials_delete(id):
     with special_files.editing():
         pub, name, every, sp, err = _special_open(id, "change")
         if err: return err
-        got = request.args.get("rev")
-        if got is not None and got != str(sp.get("rev")): return {"error": REV_CONFLICT}, 409
+        if request.args.get("rev") != str(sp.get("rev")): return {"error": REV_CONFLICT}, 409
         if sp.get("approved"): return {"error": special_rules.WITHDRAW_FIRST}, 409
         if not every and sp.get("status") not in ("draft", "withdrawn"): return {"error": WITH_COMMITTEE}, 403   # a sent one is the committee's until it is sent back
         special_files.delete(id)

@@ -97,8 +97,14 @@ def lesson(c, s, **over):
     assert r.status_code == 200, (r.status_code, r.get_json())
     return r.get_json()["special"]
 
+def cur(x):
+    """the stored rev of a special timetable (a record or its url): what a page that has just loaded it holds"""
+    sid = x["id"] if isinstance(x, dict) else x.rsplit("/", 1)[-1]
+    got = SF.load(sid)
+    return got["rev"] if got else 1
+
 def send(c, s):
-    r = c.post(f"/api/specials/{s['id']}/send", json={})
+    r = c.post(f"/api/specials/{s['id']}/send", json=dict(rev=cur(s)))
     assert r.status_code == 200, (r.status_code, r.get_json())
     return r.get_json()
 
@@ -143,10 +149,10 @@ def make_and_list():
     assert len(a3["periods"]) == M["NP"]
     first = M["lessons"][FIRST_3A]
     cell = a3["periods"][first["p"]]
-    assert cell["main"]["subject"] == first["subject"] and cell["main"]["teachers"] == first["teachers"] and cell["main"]["room"] == first["room"] and cell["main"]["group"] == first["group"], cell
+    assert cell["mains"] == [dict(subject=first["subject"], teachers=first["teachers"], room=first["room"], group=first["group"])] and "main" not in cell, cell
     assert cell["space"] is True and cell["kept"] is False and cell["lesson"] is None and cell["slot"] is True, "an empty special: every cell changed"
     brk = a3["periods"][11]
-    assert brk["slot"] is False and brk["space"] is False and brk["main"] is None and brk["lesson"] is None, brk
+    assert brk["slot"] is False and brk["space"] is False and brk["mains"] == [] and brk["lesson"] is None, brk
     assert not any(p["space"] for c in gr["classes"][2:] for p in c["periods"]), "the other classes are not in it"
     off = maker.get(f"/api/specials/{s['id']}?date=2026-10-12").get_json()["grid"]
     assert [c["name"] for c in off["classes"][:2]] == ["3A", "3B"] and not any(p["space"] for c in off["classes"] for p in c["periods"]), "a date outside it: same order"
@@ -154,6 +160,20 @@ def make_and_list():
     # nobody else can make or change one for them
     assert committee.post("/api/specials", json=form()).status_code == 403
     assert client(dict(role="teacher")).get("/api/specials").status_code == 403
+
+
+@t
+def a_split_cell_lists_every_main_lesson():
+    """R20: a class with two group lessons in one period (3A Mon, period 7 in the sample) shows both, in model order"""
+    s = make()
+    at = {}
+    for x in M["lessons"]:
+        if x["d"] == 0 and "3A" in x["classes"]:
+            for q in range(x["p"], x["p"] + x["n"]): at.setdefault(q, []).append(x)
+    q, xs = next((q, xs) for q, xs in sorted(at.items()) if len(xs) > 1)
+    cell = maker.get(f"/api/specials/{s['id']}?date={D5}").get_json()["grid"]["classes"][0]["periods"][q]
+    assert [m["subject"] for m in cell["mains"]] == [x["subject"] for x in xs] and len(cell["mains"]) >= 2, cell
+    assert [m["group"] for m in cell["mains"]] == [x["group"] for x in xs]
 
 
 @t
@@ -256,7 +276,7 @@ def send_and_approve():
     j = send(maker, s)
     assert j["special"]["status"] == "waiting" and j["special"]["sent_by"] == MAKER
     assert store.published().on(datetime.date(2026, 10, 5)) is store.published().main, "waiting is not laid"
-    r = approver.post(f"/api/specials/{s['id']}/approve", json={})
+    r = approver.post(f"/api/specials/{s['id']}/approve", json=dict(rev=cur(s)))
     assert r.status_code == 200, r.get_json()
     j = r.get_json()
     assert j["special"]["status"] == "approved" and j["special"]["approved_by"] == APPROVER and j["label"] == "Approved · laid on top", j
@@ -275,32 +295,32 @@ def send_and_approve():
     row = maker.get("/api/specials").get_json()["specials"][0]
     assert row["relief"] == len(got[0]["lessons"]) == 1 and row["status"] == "approved" and row["lessons"] == 1, row
     # the one in charge changes: planned absences carry the new teacher (R15)
-    assert maker.post(f"/api/specials/{s['id']}/in-charge", json=dict(name=OTHER)).status_code == 403
-    r = approver.post(f"/api/specials/{s['id']}/in-charge", json=dict(name=OTHER))
+    assert maker.post(f"/api/specials/{s['id']}/in-charge", json=dict(rev=cur(s), name=OTHER)).status_code == 403
+    r = approver.post(f"/api/specials/{s['id']}/in-charge", json=dict(rev=cur(s), name=OTHER))
     assert r.status_code == 200 and r.get_json()["special"]["in_charge"] == OTHER, r.get_json()
     got = backups(s["id"])
     assert len(got) == 1 and got[0]["by"] == OTHER, got[0]["by"]
     assert any("handed over" in e["text"] for e in H.read(kinds=["exams"], limit=50))
-    assert approver.post(f"/api/specials/{s['id']}/in-charge", json=dict(name="Nobody Known")).status_code == 400
+    assert approver.post(f"/api/specials/{s['id']}/in-charge", json=dict(rev=cur(s), name="Nobody Known")).status_code == 400
     # a change to an approved one is saved and sent again; approving it lays it
     u = f"/api/specials/{s['id']}"
-    cur = other.get(u).get_json()
-    assert cur["can_change"] is True, "the new teacher in charge changes it"
-    r = other.post(u + "/lessons", json=dict(rev=cur["rev"], lesson=talk(p=4, name="Second talk", teachers=[])))
+    got = other.get(u).get_json()
+    assert got["can_change"] is True, "the new teacher in charge changes it"
+    r = other.post(u + "/lessons", json=dict(rev=got["rev"], lesson=talk(p=4, name="Second talk", teachers=[])))
     assert r.status_code == 200
     j = send(other, r.get_json()["special"])
     assert j["special"]["status"] == "changes" and j["label"] == "Approved · changes waiting", j
     assert len(store.published().copies[0]["lessons"]) == 1, "still the approved copy"
-    assert approver.post(u + "/approve", json={}).status_code == 200
+    assert approver.post(u + "/approve", json=dict(rev=cur(u))).status_code == 200
     assert len(store.published().copies[0]["lessons"]) == 2
     # send back, withdraw
     j = other.get(u).get_json()
     r = other.post(u + "/lessons", json=dict(rev=j["rev"], lesson=talk(p=6, name="Third talk", teachers=[])))
     send(other, r.get_json()["special"])
-    assert approver.post(u + "/send-back", json={}).status_code == 400
-    r = approver.post(u + "/send-back", json=dict(note="Make it shorter"))
+    assert approver.post(u + "/send-back", json=dict(rev=cur(u))).status_code == 400
+    r = approver.post(u + "/send-back", json=dict(rev=cur(u), note="Make it shorter"))
     assert r.status_code == 200 and r.get_json()["special"]["status"] == "approved" and r.get_json()["special"]["note"] == "Make it shorter", r.get_json()
-    r = approver.post(u + "/withdraw", json={})
+    r = approver.post(u + "/withdraw", json=dict(rev=cur(u)))
     assert r.status_code == 200 and r.get_json()["special"]["status"] == "withdrawn"
     pub = store.published()
     assert pub.copies == [] and pub.on(datetime.date(2026, 10, 5)) is pub.main
@@ -310,13 +330,13 @@ def send_and_approve():
     # a clash with another special timetable is refused at send, naming it
     a = make(name="Orientation again", who={"classes": ["3A"]})
     a = lesson(maker, a, teachers=[WHO4A])
-    r = maker.post(f"/api/specials/{a['id']}/send", json={})
+    r = maker.post(f"/api/specials/{a['id']}/send", json=dict(rev=cur(a)))
     assert r.status_code == 200
     b = make(name="Second week", who={"classes": ["3A"]})
-    r = maker.post(f"/api/specials/{b['id']}/send", json={})
+    r = maker.post(f"/api/specials/{b['id']}/send", json=dict(rev=cur(b)))
     assert r.status_code == 400 and "is already in Orientation again then" in r.get_json()["error"], r.get_json()
-    assert other.post(f"/api/specials/{b['id']}/send", json={}).status_code == 404
-    assert committee.post(f"/api/specials/{b['id']}/send", json={}).status_code == 403
+    assert other.post(f"/api/specials/{b['id']}/send", json=dict(rev=cur(b))).status_code == 404
+    assert committee.post(f"/api/specials/{b['id']}/send", json=dict(rev=cur(b))).status_code == 403
 
 
 @t
@@ -325,7 +345,7 @@ def approve_needs_strong():
     s = make()
     send(maker, s)
     u = f"/api/specials/{s['id']}"
-    for url, body in ((u + "/approve", {}), (u + "/send-back", dict(note="x")), (u + "/withdraw", {}), (u + "/in-charge", dict(name=OTHER))):
+    for url, body in ((u + "/approve", dict(rev=cur(u))), (u + "/send-back", dict(note="x", rev=cur(u))), (u + "/withdraw", dict(rev=cur(u))), (u + "/in-charge", dict(name=OTHER, rev=cur(u)))):
         r = approver_code.post(url, json=body)
         assert r.status_code == 403 and r.get_json() == {"error": STRONG}, (url, r.get_json())
         r = maker.post(url, json=body)
@@ -336,9 +356,48 @@ def approve_needs_strong():
     assert SF.load(s["id"])["status"] == "waiting"
     rev = approver_code.get(u).get_json()["rev"]
     assert approver_code.put(u, json=dict(rev=rev, name="By code")).status_code == 200, "by code, the exams right changes it"
-    r = approver.post(u + "/approve", json={})
+    r = approver.post(u + "/approve", json=dict(rev=cur(u)))
     assert r.status_code == 400 and r.get_json() == {"error": "This special timetable changed after it was sent. Ask the teacher in charge to send it again."}, r.get_json()
-    assert approver.post("/api/specials/aaaaaaaaaaaa/approve", json={}).status_code == 404
+    assert approver.post("/api/specials/aaaaaaaaaaaa/approve", json=dict(rev=1)).status_code == 404
+
+
+@t
+def approver_by_code_is_an_approver_without_a_strong_sign_in():
+    """R18: approver is the Exams and events right; strong says how they signed in; approving still needs the password"""
+    fresh()
+    s = make()
+    send(maker, s)
+    for c, strong in ((approver_code, False), (approver, True)):
+        j = c.get("/api/specials").get_json()
+        assert j["approver"] is True and j["strong"] is strong, j
+        g = c.get(f"/api/specials/{s['id']}").get_json()
+        assert g["approver"] is True and g["strong"] is strong, g
+    assert maker.get("/api/specials").get_json()["approver"] is False and committee.get("/api/specials").get_json()["approver"] is False
+    r = approver_code.post(f"/api/specials/{s['id']}/approve", json=dict(rev=cur(s)))
+    assert r.status_code == 403 and r.get_json() == {"error": STRONG}, r.get_json()
+    assert SF.load(s["id"])["status"] == "waiting"
+
+
+@t
+def approve_needs_the_rev_the_approver_saw():
+    """R19: a page that opened version A cannot approve version B"""
+    fresh()
+    s = lesson(maker, make())
+    send(maker, s)
+    seen = cur(s)
+    s2 = other_page = maker.get(f"/api/specials/{s['id']}").get_json()["special"]
+    s2 = lesson(maker, s2, p=4, name="Second talk", teachers=[])
+    send(maker, s2)
+    u = f"/api/specials/{s['id']}"
+    for body in (dict(rev=seen), {}, dict(rev=None)):
+        r = approver.post(u + "/approve", json=body)
+        assert r.status_code == 409 and r.get_json() == {"error": REV}, (body, r.get_json())
+    assert SF.load(s["id"])["status"] == "waiting" and not SF.load(s["id"])["approved"], "nothing was approved"
+    for url, body in ((u + "/send-back", dict(note="x")), (u + "/withdraw", {}), (u + "/in-charge", dict(name=OTHER)), (u + "/send", {})):
+        assert approver.post(url, json=dict(body, rev=seen)).status_code == 409, url
+        assert approver.post(url, json=body).status_code == 409, url
+    assert approver.delete(u).status_code == 409 and approver.delete(u + f"?rev={seen}").status_code == 409 and SF.load(s["id"])
+    assert approver.post(u + "/approve", json=dict(rev=cur(s))).status_code == 200
 
 
 @t
@@ -350,7 +409,7 @@ def tick_lapsed():
     u = f"/api/specials/{s['id']}"
     exams_until(YESTERDAY)
     try:
-        r = approver.post(u + "/approve", json={})
+        r = approver.post(u + "/approve", json=dict(rev=cur(u)))
         assert r.status_code == 403 and r.get_json() == {"error": ONLY_EE}, r.get_json()
         j = maker.get("/api/specials").get_json()
         assert j["nobody_approves"] is True and j["approver"] is False, j
@@ -360,36 +419,36 @@ def tick_lapsed():
     finally:
         exams_until(LAST_DAY)
     assert maker.get("/api/specials").get_json()["nobody_approves"] is False
-    assert approver.post(u + "/approve", json={}).status_code == 200
+    assert approver.post(u + "/approve", json=dict(rev=cur(u))).status_code == 200
 
 
 @t
 def delete_rules():
     fresh()
     d = make()
-    assert other.delete(f"/api/specials/{d['id']}").status_code == 404 and SF.load(d["id"])
-    assert committee.delete(f"/api/specials/{d['id']}").status_code == 403 and SF.load(d["id"])
-    r = maker.delete(f"/api/specials/{d['id']}")
+    assert other.delete(f"/api/specials/{d['id']}?rev={cur(d)}").status_code == 404 and SF.load(d["id"])
+    assert committee.delete(f"/api/specials/{d['id']}?rev={cur(d)}").status_code == 403 and SF.load(d["id"])
+    r = maker.delete(f"/api/specials/{d['id']}?rev={cur(d)}")
     assert r.status_code == 200 and r.get_json() == {"ok": True} and SF.load(d["id"]) is None
-    assert maker.get(f"/api/specials/{d['id']}").status_code == 404 and maker.delete(f"/api/specials/{d['id']}").status_code == 404
+    assert maker.get(f"/api/specials/{d['id']}").status_code == 404 and maker.delete(f"/api/specials/{d['id']}?rev={cur(d)}").status_code == 404
     a = make()
     send(maker, a)
-    approver.post(f"/api/specials/{a['id']}/approve", json={})
+    approver.post(f"/api/specials/{a['id']}/approve", json=dict(rev=cur(a)))
     for c in (maker, approver):
-        r = c.delete(f"/api/specials/{a['id']}")
+        r = c.delete(f"/api/specials/{a['id']}?rev={cur(a)}")
         assert r.status_code == 409 and r.get_json() == {"error": WITHDRAW_FIRST}, r.get_json()
     assert SF.load(a["id"])
-    approver.post(f"/api/specials/{a['id']}/withdraw", json={})
-    assert maker.delete(f"/api/specials/{a['id']}").status_code == 200, "withdrawn: the one in charge may"
+    approver.post(f"/api/specials/{a['id']}/withdraw", json=dict(rev=cur(a)))
+    assert maker.delete(f"/api/specials/{a['id']}?rev={cur(a)}").status_code == 200, "withdrawn: the one in charge may"
     w = make()
     send(maker, w)
-    r = maker.delete(f"/api/specials/{w['id']}")
+    r = maker.delete(f"/api/specials/{w['id']}?rev={cur(w)}")
     assert r.status_code == 403 and SF.load(w["id"]), "waiting: the committee's"
-    assert approver.delete(f"/api/specials/{w['id']}").status_code == 200 and SF.load(w["id"]) is None
+    assert approver.delete(f"/api/specials/{w['id']}?rev={cur(w)}").status_code == 200 and SF.load(w["id"]) is None
     n = make()
     send(maker, n)
-    approver.post(f"/api/specials/{n['id']}/send-back", json=dict(note="Not yet"))
-    assert maker.delete(f"/api/specials/{n['id']}").status_code == 200, "sent back: the one in charge may"
+    approver.post(f"/api/specials/{n['id']}/send-back", json=dict(rev=cur(n), note="Not yet"))
+    assert maker.delete(f"/api/specials/{n['id']}?rev={cur(n)}").status_code == 200, "sent back: the one in charge may"
 
 
 @t
@@ -418,7 +477,7 @@ def badge():
     s2 = make(name="Second", who={"classes": ["4A"]})
     send(maker, s2)
     assert waiting(person(APPROVER, "password")) == 2
-    approver.post(f"/api/specials/{s['id']}/approve", json={})
+    approver.post(f"/api/specials/{s['id']}/approve", json=dict(rev=cur(s)))
     assert waiting(person(APPROVER, "password")) == 1
     c = SF.load(s["id"])
     other_changes = lesson(maker, c)
