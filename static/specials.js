@@ -94,7 +94,11 @@
   const STRONG_NEEDED = "Sign in with your password to approve.";
   const NOBODY_APPROVES = "Nobody can approve it yet: no one has Exams and events ticked on the Admin page today. Ask an admin.";
   const NEEDS_NOTE = "Say what to change.";
-  const SAVING = ["save", "send", "copy-do", "delete", "delete-special", "approve", "send-back", "withdraw", "hand", "back", "sp-edit-save"];
+  const SAVING = ["save", "send", "copy-do", "delete", "delete-special", "approve", "send-back", "withdraw", "hand", "back", "sp-edit-save", "spday"];
+  const ENTIRE = "Entire Class";
+
+  /* "Entire Class" (what a main lesson for the whole class holds) and an empty group both mean the whole class */
+  function isWhole(g) { return !g || g === ENTIRE; }
 
   /* what a click on a cell does: a break or a cell outside the space does nothing; a kept cell is changed; a changed cell holding a special lesson edits it, an empty one adds */
   function cellAction(c) {
@@ -110,7 +114,30 @@
     }).join("");
   }
 
-  /* the grid of one date: classes down, periods across. opts: {lessons, times, readonly, sel} (an array is the lessons). Consecutive cells of one special lesson are ONE cell */
+  /* what a cell shows of the main timetable, to tell whether the next period shows the same: its main lessons' ids (their words when the
+     server sent no id) */
+  function mainsKey(c) {
+    return JSON.stringify((c.mains || []).map(m => m.id != null ? m.id : [m.subject, m.teachers, m.room, m.group]));
+  }
+
+  /* R39: how many periods from q on are one cell: a kept cell, or a grey one outside the space, runs on while the next period does the
+     same (cellAction) with the same main lessons. A break is never in a run; an empty changed cell is never merged (each has its own
+     + and put-back) */
+  function runOf(periods, q) {
+    const x = periods[q], act = cellAction(x);
+    if (x.slot === false || (act !== "change" && act !== "none")) return 1;
+    let k = 1;
+    while (q + k < periods.length) {
+      const y = periods[q + k];
+      if (y.slot === false || cellAction(y) !== act || mainsKey(y) !== mainsKey(x)) break;
+      k++;
+    }
+    return k;
+  }
+
+  /* the grid of one date: classes down, periods across, in its own box that scrolls sideways. opts: {lessons, times, readonly, sel} (an
+     array is the lessons). Consecutive cells of one special lesson are ONE cell, and so are periods in a row that show the same main
+     lessons kept, or the same outside the space (R39); Change on such a cell carries its first period (data-p) and length (data-n) */
   function gridHTML(grid, opts) {
     const o = Array.isArray(opts) ? { lessons: opts } : (opts || {});
     const byId = {}; (o.lessons || []).forEach(x => { byId[x.id] = x; });
@@ -123,9 +150,14 @@
       for (let q = 0; q < c.periods.length; q++) {
         const x = c.periods[q], act = cellAction(x), at = `data-class="${esc(c.name)}" data-p="${q}"`;
         if (act === "none") {
-          tds += x.slot === false ? `<td class="cell br" title="Not lesson time">·</td>` : `<td class="cell main out">${mainsHTML(x.mains)}</td>`;
+          if (x.slot === false) { tds += `<td class="cell br" title="Not lesson time">·</td>`; continue; }
+          const k = runOf(c.periods, q);
+          tds += `<td class="cell main out"${k > 1 ? ` colspan="${k}"` : ""}>${mainsHTML(x.mains)}</td>`;
+          q += k - 1;
         } else if (act === "change") {
-          tds += `<td class="cell main kept">${mainsHTML(x.mains)}${ro ? "" : `<button type="button" class="small" data-act="change" ${at}>Change</button>`}</td>`;
+          const k = runOf(c.periods, q);
+          tds += `<td class="cell main kept"${k > 1 ? ` colspan="${k}"` : ""}>${mainsHTML(x.mains)}${ro ? "" : `<button type="button" class="small" data-act="change" ${at} data-n="${k}">Change</button>`}</td>`;
+          q += k - 1;
         } else if (act === "edit") {
           let k = 1; while (q + k < c.periods.length && c.periods[q + k].lesson === x.lesson && c.periods[q + k].kept === false) k++;
           const L = byId[x.lesson] || {}, w = [L.room, (L.teachers || []).join(", ")].filter(Boolean).join(" · ");
@@ -139,12 +171,33 @@
       }
       return `<tr><th>${esc(c.name)}</th>${tds}</tr>`;
     }).join("");
-    return `<table class="grid"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+    return `<div class="gridbox"><table class="grid"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
   function sel(v, cur) { return v === cur ? " selected" : ""; }
 
-  /* the side form. form: {id?, date, p, n, name, classes, teachers, room, mains?}; space: {classes, teachers, rooms, times, range:[first, last period of the date]} or just the list of class names */
+  /* W3/R41: who in the class a special lesson is for: the whole class, then each group of the main lessons of the ticked classes in
+     periods p to p+n-1 of that date's grid (in class, period and lesson order, each once), then cur when it is a group not listed
+     (the lesson's own group stays a choice) -> [{value, label}] */
+  function groupChoices(grid, classes, p, n, cur) {
+    const out = [{ value: ENTIRE, label: "The whole class" }], seen = new Set([ENTIRE]);
+    for (const c of (grid && grid.classes) || []) {
+      if (!(classes || []).includes(c.name)) continue;
+      for (let q = p; q < p + (n || 1); q++) for (const m of ((c.periods || [])[q] || {}).mains || []) {
+        if (isWhole(m.group) || seen.has(m.group)) continue;
+        seen.add(m.group); out.push({ value: m.group, label: `${m.group} (${m.subject})` });
+      }
+    }
+    if (!isWhole(cur) && !seen.has(cur)) out.push({ value: cur, label: cur });
+    return out;
+  }
+  function groupOptions(choices, cur) {
+    const on = isWhole(cur) ? ENTIRE : cur;
+    return choices.map(c => `<option value="${esc(c.value)}"${c.value === on ? " selected" : ""}>${esc(c.label)}</option>`).join("");
+  }
+
+  /* the side form. form: {id?, date, p, n, name, classes, teachers, room, group, mains?}; space: {classes, teachers, rooms, times, range:[first, last period of the date],
+     groups: groupChoices'} or just the list of class names */
   function lessonFormHTML(form, space) {
     const sp = Array.isArray(space) ? { classes: space } : (space || {});
     const times = sp.times || [], rng = sp.range || [0, Math.max(times.length - 1, (form.p || 0) + (form.n || 1) - 1)];
@@ -161,10 +214,12 @@
     const roomOpts = `<option value=""${sel("", form.room || "")}>none</option>` + rooms.map(r => `<option value="${esc(r)}"${r === form.room ? " selected" : ""}>${esc(r)}</option>`).join("");
     const mains = form.mains && form.mains.length > 1
       ? `<label>Fill from</label><select data-lf="main">${form.mains.map((m, i) => `<option value="${i}">${esc(m.subject)}${m.teachers && m.teachers.length ? ` (${esc(m.teachers.join(", "))})` : ""}</option>`).join("")}</select>` : "";
+    const groups = sp.groups || groupChoices(null, [], 0, 1, form.group);
     return `<div class="side" id="spLesson"><h3>Special lesson</h3>
       ${mains}
       <label>Name</label><input type="text" data-lf="name" maxlength="120" value="${esc(form.name)}">
       <label>Classes</label><div>${ticks || `<span class="muted small">No classes.</span>`}</div>
+      <label>Who in the class</label><select data-lf="group" aria-label="Who in the class">${groupOptions(groups, form.group)}</select>
       <label>First period and length</label><div class="row"><select data-lf="p" aria-label="First period">${firsts}</select> for <select data-lf="n" aria-label="Number of periods">${lens}</select> period(s)</div>
       <label>Teachers (optional)</label><select multiple size="6" data-lf="teachers" aria-label="Teachers">${teachers}</select>
       <label>Room (optional)</label><select data-lf="room" aria-label="Room">${roomOpts}</select>
@@ -172,16 +227,20 @@
       <p class="msg bad" id="spLessonMsg" role="status"></p></div>`;
   }
 
-  /* the lesson form's start values (pure): "Change" on a kept cell fills from one of its main lessons (its group goes with it, so the group's students follow); "+" starts empty; a special lesson fills from itself */
-  function formFromMain(date, c, q, mains, i) {
-    const mn = mains && mains.length ? mains : [{ subject: "", teachers: [], room: "", group: "" }], m = mn[i || 0] || mn[0];
-    return { date, p: q, n: 1, name: m.subject || "", classes: [c], teachers: (m.teachers || []).slice(), room: m.room || "", group: m.group || "", mains: mn,
-      frees: { date, classes: [c], p: q, n: 1 } };
+  /* the lesson form's start values (pure): "Change" on a kept cell (n periods in a row of the same main lessons, R39) fills the name,
+     teachers and room from one of its main lessons (i) and frees those n periods. Who in the class (R41): a cell of exactly one group
+     lesson keeps its group, so the group's students follow it; a band (two or more main lessons) or a whole-class lesson starts as the
+     whole class. "+" starts empty, for the whole class; a special lesson fills from itself */
+  function formFromMain(date, c, q, mains, i, n) {
+    const mn = mains && mains.length ? mains : [{ subject: "", teachers: [], room: "", group: "" }], m = mn[i || 0] || mn[0], len = n > 1 ? n : 1;
+    const group = (mains || []).length === 1 && !isWhole(mains[0].group) ? mains[0].group : ENTIRE;
+    return { date, p: q, n: len, name: m.subject || "", classes: [c], teachers: (m.teachers || []).slice(), room: m.room || "", group, mains: mn,
+      frees: { date, classes: [c], p: q, n: len } };
   }
   function formFromLesson(L) {
-    return { id: L.id, date: L.date, p: L.p, n: L.n, name: L.name, classes: (L.classes || []).slice(), teachers: (L.teachers || []).slice(), room: L.room || "", group: L.group || "" };
+    return { id: L.id, date: L.date, p: L.p, n: L.n, name: L.name, classes: (L.classes || []).slice(), teachers: (L.teachers || []).slice(), room: L.room || "", group: L.group || ENTIRE };
   }
-  function formFromEmpty(date, c, q) { return { date, p: q, n: 1, name: "", classes: [c], teachers: [], room: "" }; }
+  function formFromEmpty(date, c, q) { return { date, p: q, n: 1, name: "", classes: [c], teachers: [], room: "", group: ENTIRE }; }
 
   /* the box under the grid: the refusals (they stop it being sent) first, then what that date's lessons do; a relief line is marked warn */
   function boxHTML(review, iso) {
@@ -242,8 +301,67 @@
     return !(n > 0) ? "" : n === 1 ? "1 special lesson was taken out: it no longer fits." : `${n} special lessons were taken out: they no longer fit.`;
   }
 
+  /* ---- W5/R42: what changed since it was approved. More than MANY lines of one kind (the days' periods, the days whose made-way cells
+     changed, the special lessons added, taken out or changed) are one count line */
+  const MANY = 5;
+  function whoText(w) { w = w || {}; return w.whole ? "Whole school" : (w.levels || []).concat(w.classes || []).join(", ") || "nobody"; }   // as specials.rules.who_text
+  function datesText(a, b) { return a === b ? fmtDate(a) : `${fmtDate(a)} to ${fmtDate(b)}`; }
+  function rangeText(r, np) { return !r ? "not on this day" : r[0] === 0 && r[1] === np - 1 ? "whole day" : r[0] === r[1] ? `period ${r[0] + 1}` : `periods ${r[0] + 1} to ${r[1] + 1}`; }
+  function lessonWhere(x) { return `${fmtDate(x.date)}, ${x.n > 1 ? `periods ${x.p + 1} to ${x.p + x.n}` : `period ${x.p + 1}`}`; }
+  /* a value as text with every object's keys in order: two copies that hold the same compare equal whatever order they were written in */
+  function canon(v) {
+    return JSON.stringify(v, (k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, key) => { o[key] = x[key]; return o; }, {}) : x);
+  }
+  /* the changed cells of a copy as "date|class|period", leaving out the cells its special lessons hold (their own lines say those) */
+  function cellsOf(c, held) {
+    const out = new Set();
+    for (const [d, per] of Object.entries(c.changed || {})) for (const [cls, qs] of Object.entries(per || {})) for (const q of qs || []) if (!held.has(`${d}|${cls}|${q}`)) out.add(`${d}|${cls}|${q}`);
+    return out;
+  }
+  /* approved: the copy laid on top (special.approved); working: the special timetable now; np: the periods a day has -> plain lines */
+  function changesSince(approved, working, np) {
+    if (!approved || !working) return [];
+    const ap = approved, cur = working, out = [];
+    const push = (lines, many) => { if (lines.length > MANY) out.push(many(lines.length)); else out.push(...lines); };
+    if (ap.name !== cur.name) out.push(`Name: ${ap.name} → ${cur.name}.`);
+    if (ap.first !== cur.first || ap.last !== cur.last) out.push(`Dates: ${datesText(ap.first, ap.last)} → ${datesText(cur.first, cur.last)}.`);
+    if (whoText(ap.who) !== whoText(cur.who)) out.push(`Who: ${whoText(ap.who)} → ${whoText(cur.who)}.`);
+    const da = ap.days || {}, db = cur.days || {}, dates = Array.from(new Set(Object.keys(da).concat(Object.keys(db)))).sort();
+    const moved = dates.filter(d => canon(da[d] || null) !== canon(db[d] || null));
+    push(moved.map(d => `${fmtDate(d)}: ${rangeText(da[d], np)} → ${rangeText(db[d], np)}.`), n => `The periods changed on ${n} days.`);
+    const held = new Set();
+    for (const x of (ap.lessons || []).concat(cur.lessons || [])) for (const c of x.classes || []) for (let q = x.p; q < x.p + (x.n || 1); q++) held.add(`${x.date}|${c}|${q}`);
+    const ca = cellsOf(ap, held), cb = cellsOf(cur, held), cellDays = new Set();
+    for (const k of ca) if (!cb.has(k)) cellDays.add(k.split("|")[0]);
+    for (const k of cb) if (!ca.has(k)) cellDays.add(k.split("|")[0]);
+    push(Array.from(cellDays).filter(d => !moved.includes(d)).sort().map(d => `${fmtDate(d)}: the main lessons that make way changed.`), n => `The main lessons that make way changed on ${n} days.`);
+    const la = new Map((ap.lessons || []).map(x => [x.id, x])), lb = new Map((cur.lessons || []).map(x => [x.id, x]));
+    const by = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.p - b.p || a.id - b.id);
+    push(Array.from(lb.values()).filter(x => !la.has(x.id)).sort(by).map(x => `Added: ${x.name}, ${lessonWhere(x)}.`), n => `${n} special lessons added.`);
+    push(Array.from(la.values()).filter(x => !lb.has(x.id)).sort(by).map(x => `Taken out: ${x.name}, ${lessonWhere(x)}.`), n => `${n} special lessons taken out.`);
+    push(Array.from(lb.values()).filter(x => la.has(x.id) && canon(la.get(x.id)) !== canon(x)).sort(by)
+      .map(x => `Changed: ${la.get(x.id).name !== x.name ? `${la.get(x.id).name} → ` : ""}${x.name}, ${lessonWhere(x)}.`), n => `${n} special lessons changed.`);
+    return out;
+  }
+  /* the card above the approving part: for one who can send it, approved with changes not sent (d.unsent: the server's test, as Send's),
+     "Changes not sent yet"; while changes wait, "Changes waiting for you" for the Exams and Events committee and "…for the Exams and Events
+     committee" for anyone else who sees it. d is the special's GET answer */
+  function changesHTML(d) {
+    const sp = d.special || {}, ap = sp.approved;
+    if (!ap) return "";
+    const lines = changesSince(ap, sp, (d.times || []).length), li = lines.length ? `<ul>${lines.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+    if (sp.status === "approved" && d.unsent && sendShown(d))
+      return `<div class="info changes"><b>Changes not sent yet</b><p>${esc(`The approved copy (${ap.name}, ${datesText(ap.first, ap.last)}) stays on the main timetable until these changes are sent and approved.`)}</p>${li}</div>`;
+    if (sp.status === "changes")
+      return `<div class="info changes"><b>${d.approver ? "Changes waiting for you" : "Changes waiting for the Exams and Events committee"}</b>${li}</div>`;
+    return "";
+  }
+
   /* M6: asked before Withdraw */
   function withdrawAsk(name) { return `Withdraw the special timetable "${name}"? It comes off the main timetable at once.`; }
+
+  /* W7: asked before "Not on this day" takes out the day's special lessons */
+  function offAsk(iso, n) { return n === 1 ? `${fmtDate(iso)} holds 1 special lesson. Take it out?` : `${fmtDate(iso)} holds ${n} special lessons. Take them out?`; }
 
   /* ---- approving. who = {approver (the exams right), strong (password or Google), readonly, in_charge (can change), nobody_approves, teachers} */
   function reliefLine(r) {
@@ -434,12 +552,13 @@
   function drawOne() {
     const d = SP.d, sp = d.special, ro = !d.can_change || d.readonly;
     const chip = chipClass({ label: d.label, status: sp.status });
-    const cols = SP.form && !ro ? `<div class="cols"><div>${gridHTML(d.grid, spOpts())}${boxHTML(d.review, SP.date)}</div>${lessonFormHTML(SP.form, { classes: sp.classes || [], teachers: d.teachers, rooms: d.rooms, times: d.times, range: (sp.days || {})[SP.date] || [0, Math.max((d.times || []).length - 1, 0)] })}</div>`
+    const cols = SP.form && !ro ? `<div class="cols"><div>${gridHTML(d.grid, spOpts())}${boxHTML(d.review, SP.date)}</div>${lessonFormHTML(SP.form, { classes: sp.classes || [], teachers: d.teachers, rooms: d.rooms, times: d.times, range: (sp.days || {})[SP.date] || [0, Math.max((d.times || []).length - 1, 0)],
+      groups: groupChoices(d.grid, SP.form.classes, SP.form.p, SP.form.n, SP.form.group) })}</div>`
       : `<div>${gridHTML(d.grid, spOpts())}${boxHTML(d.review, SP.date)}</div>`;
     $("#main").innerHTML = `<div class="head"><div><h2>${esc(sp.name)} <span class="chip ${chip}">${esc(d.label)}</span></h2>
         <div class="muted small">${esc(fmtDate(sp.first))}${sp.first === sp.last ? "" : ` to ${esc(fmtDate(sp.last))}`} · ${esc((sp.classes || []).join(", "))} · teacher in charge ${esc(sp.in_charge || "")} · <a href="/specials">All special timetables</a></div></div>
       ${actionsHTML(d)}</div>
-      ${editHTML(d, SP.edit)}${approvalHTML(sp, d.review, whoOf(d))}${stateHTML(d)}${copyHTML(d)}${daysHTML(SP.dates, SP.date, SP.dates.filter(x => !(sp.days || {})[x]))}${dayControlHTML(d)}
+      ${editHTML(d, SP.edit)}${changesHTML(d)}${approvalHTML(sp, d.review, whoOf(d))}${stateHTML(d)}${copyHTML(d)}${daysHTML(SP.dates, SP.date, SP.dates.filter(x => !(sp.days || {})[x]))}${dayControlHTML(d)}
       <p class="msg bad" id="spMsg" role="status"></p>${cols}`;
   }
 
@@ -489,10 +608,20 @@
     const v = k => root.querySelector(`[data-lf="${k}"]`);
     const body = { date: f.date, p: +v("p").value, n: +v("n").value, name: v("name").value,
       classes: Array.from(root.querySelectorAll("[data-lc]:checked")).map(x => x.getAttribute("data-lc")),
-      teachers: Array.from(v("teachers").selectedOptions).map(o => o.value), room: v("room").value };
+      teachers: Array.from(v("teachers").selectedOptions).map(o => o.value), room: v("room").value,
+      group: v("group") ? v("group").value : f.group || ENTIRE };     // R41: always sent, so the whole class can replace an old group
     if (f.id != null) body.id = f.id;
-    if (f.group) body.group = f.group;
     return body;
+  }
+
+  /* R41: the lesson form's group choices for the classes ticked and the periods picked now, keeping what is chosen and the lesson's own group */
+  function refreshGroups() {
+    const root = $("#spLesson"), box = root && root.querySelector('[data-lf="group"]'); if (!box || !SP.form) return;
+    const classes = Array.from(root.querySelectorAll("[data-lc]:checked")).map(x => x.getAttribute("data-lc"));
+    const p = +root.querySelector('[data-lf="p"]').value, n = +root.querySelector('[data-lf="n"]').value, cur = box.value;
+    const choices = groupChoices(SP.d.grid, classes, p, n, cur);
+    if (!isWhole(SP.form.group) && !choices.some(c => c.value === SP.form.group)) choices.push({ value: SP.form.group, label: SP.form.group });
+    box.innerHTML = groupOptions(choices, cur);
   }
 
   /* the Change form's values, as editRequest takes them */
@@ -503,6 +632,9 @@
     return { name: f("name"), who: { whole, levels: whole ? [] : ticked("data-level"), classes: whole || !some ? [] : ticked("data-class") },
       first: f("first"), last: f("last"), periods: (form.querySelector('input[name="periods"]:checked') || {}).value || "keep", from: +f("from"), to: +f("to") };
   }
+
+  /* the lesson form just opened: brought into view (under the grid on a narrow page, R39) */
+  function showForm() { const f = $("#spLesson"); if (f && f.scrollIntoView) f.scrollIntoView({ block: "nearest" }); }
 
   function cellOf(el) {
     const c = el.getAttribute("data-class"), q = +el.getAttribute("data-p");
@@ -524,11 +656,11 @@
     const ro = !SP.d.can_change || SP.d.readonly;
     if (act === "day") { SP.form = null; SP.copy = false; loadOne(b.dataset.date); return; }
     if (ro) return;
-    if (act === "change") { const { c, q, cell } = cellOf(b); SP.form = formFromMain(SP.date, c, q, cell.mains, 0); drawOne(); }
-    else if (act === "add") { const { c, q } = cellOf(b); SP.form = formFromEmpty(SP.date, c, q); drawOne(); }
+    if (act === "change") { const { c, q, cell } = cellOf(b); SP.form = formFromMain(SP.date, c, q, cell.mains, 0, +b.getAttribute("data-n") || 1); drawOne(); showForm(); }
+    else if (act === "add") { const { c, q } = cellOf(b); SP.form = formFromEmpty(SP.date, c, q); drawOne(); showForm(); }
     else if (act === "edit") {
       const L = (SP.d.special.lessons || []).find(x => String(x.id) === b.dataset.id); if (!L) return;
-      SP.form = formFromLesson(L); drawOne();
+      SP.form = formFromLesson(L); drawOne(); showForm();
     }
     else if (act === "back") { e.stopPropagation(); const { c, q } = cellOf(b); await save("POST", "/cells", { date: SP.date, class: c, periods: [q], kept: true }); }
     else if (act === "cancel") { SP.form = null; drawOne(); }
@@ -589,22 +721,32 @@
     if (el.matches('input[name="spday"]')) {
       const times = SP.d.times || [], last = Math.max(times.length - 1, 0), root = $("#spDayCtl");
       const a = root.querySelector('[data-dp="from"]'), z = root.querySelector('[data-dp="to"]');
-      a.disabled = z.disabled = el.value !== "some";
-      if (el.value === "some") return;
-      const j = await save("POST", "/day", { date: SP.date, periods: el.value === "off" ? null : [0, last] });
-      if (j) oneMsg(droppedText(j.dropped));
+      if (el.value === "some") { a.disabled = z.disabled = false; return; }
+      const held = (SP.d.special.lessons || []).filter(x => x.date === SP.date).length;
+      if (el.value === "off" && held > 0 && !confirm(offAsk(SP.date, held))) { drawOne(); return; }      // W7: No puts the radio back
+      a.disabled = z.disabled = true;
+      if (!enter(SP, "spday")) return;
+      try {
+        const j = await save("POST", "/day", { date: SP.date, periods: el.value === "off" ? null : [0, last] });
+        if (j) oneMsg(droppedText(j.dropped));
+      } finally { SP.busy = false; }
     } else if (el.matches("[data-dp]")) {
       const root = $("#spDayCtl"), a = +root.querySelector('[data-dp="from"]').value, z = +root.querySelector('[data-dp="to"]').value;
       if (a > z) { oneMsg("Pick periods the day has."); return; }
-      const j = await save("POST", "/day", { date: SP.date, periods: [a, z] });
-      if (j) oneMsg(droppedText(j.dropped));
+      if (!enter(SP, "spday")) return;
+      try {
+        const j = await save("POST", "/day", { date: SP.date, periods: [a, z] });
+        if (j) oneMsg(droppedText(j.dropped));
+      } finally { SP.busy = false; }
     } else if (el.matches('[data-lf="p"]') && SP.form) {
       const hi = ((SP.d.special.days || {})[SP.date] || [0, 0])[1], n = $('[data-lf="n"]'), p = +el.value, keep = +n.value;
       n.innerHTML = Array.from({ length: Math.max(hi - p + 1, 1) }, (_, i) => `<option value="${i + 1}"${i + 1 === keep ? " selected" : ""}>${i + 1}</option>`).join("");
       if (+n.value > hi - p + 1) n.value = String(Math.max(hi - p + 1, 1));
-    } else if (el.matches('[data-lf="main"]') && SP.form && SP.form.mains) {
+      refreshGroups();
+    } else if ((el.matches('[data-lf="n"]') || el.matches("[data-lc]")) && SP.form) {
+      refreshGroups();
+    } else if (el.matches('[data-lf="main"]') && SP.form && SP.form.mains) {     // the name, teachers and room only: who in the class is its own choice (R41)
       const m = SP.form.mains[+el.value]; if (!m) return;
-      SP.form.group = m.group || "";
       $('[data-lf="name"]').value = m.subject; $('[data-lf="room"]').value = m.room || "";
       Array.from($('[data-lf="teachers"]').options).forEach(o => { o.selected = (m.teachers || []).includes(o.value); });
     }

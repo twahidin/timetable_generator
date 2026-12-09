@@ -149,7 +149,7 @@ def make_and_list():
     assert len(a3["periods"]) == M["NP"]
     first = M["lessons"][FIRST_3A]
     cell = a3["periods"][first["p"]]
-    assert cell["mains"] == [dict(subject=first["subject"], teachers=first["teachers"], room=first["room"], group=first["group"])] and "main" not in cell, cell
+    assert cell["mains"] == [dict(id=first["id"], subject=first["subject"], teachers=first["teachers"], room=first["room"], group=first["group"])] and "main" not in cell, cell   # R39: the id, so the page merges periods in a row of the same lessons
     assert cell["space"] is True and cell["kept"] is False and cell["lesson"] is None and cell["slot"] is True, "an empty special: every cell changed"
     brk = a3["periods"][11]
     assert brk["slot"] is False and brk["space"] is False and brk["mains"] == [] and brk["lesson"] is None, brk
@@ -174,6 +174,7 @@ def a_split_cell_lists_every_main_lesson():
     cell = maker.get(f"/api/specials/{s['id']}?date={D5}").get_json()["grid"]["classes"][0]["periods"][q]
     assert [m["subject"] for m in cell["mains"]] == [x["subject"] for x in xs] and len(cell["mains"]) >= 2, cell
     assert [m["group"] for m in cell["mains"]] == [x["group"] for x in xs]
+    assert [m["id"] for m in cell["mains"]] == [x["id"] for x in xs], "R39: each main lesson's id"
 
 
 @t
@@ -640,6 +641,31 @@ def a_review_that_fails_answers_null_and_the_page_still_opens():
         assert err.getvalue().startswith("WARNING: ") and "TypeError" in err.getvalue() and s["id"] not in err.getvalue(), err.getvalue()
         good = SF.load(s["id"]); good["lessons"][0]["teachers"] = [WHO4A]
         SF.save(good, MAKER)
+
+
+@t
+def the_get_says_when_an_approved_one_has_changes_not_sent():
+    """W5/R42: unsent is True only while it is approved (nothing waiting) and its public part differs from the approved copy, the test
+    Send uses (M8); a change of cells alone counts; once sent ("changes") it is False, the page then shows the changes waiting"""
+    fresh()
+    s = make()
+    u = f"/api/specials/{s['id']}"
+    get = lambda: maker.get(u).get_json()
+    assert get()["unsent"] is False, "a draft"
+    assert maker.post(f"{u}/lessons", json=dict(rev=cur(s), lesson=talk())).status_code == 200
+    send(maker, s)
+    assert get()["unsent"] is False, "waiting"
+    assert approver.post(f"{u}/approve", json=dict(rev=cur(s))).status_code == 200
+    assert get()["unsent"] is False and approver.get(u).get_json()["unsent"] is False, "approved, nothing changed"
+    r = maker.put(u, json=dict(rev=cur(s), name="Walk orientation days"))
+    assert r.status_code == 200, r.get_json()
+    assert get()["unsent"] is True and committee.get(u).get_json()["unsent"] is True, "approved, the name changed"
+    assert maker.put(u, json=dict(rev=cur(s), name="Orientation week")).status_code == 200
+    assert get()["unsent"] is False, "changed back: what was approved"
+    assert maker.post(f"{u}/cells", json=dict(rev=cur(s), date=D5, **{"class": "3A"}, periods=[7], kept=True)).status_code == 200
+    assert get()["unsent"] is True, "a main lesson put back: a change of cells alone"
+    send(maker, s)
+    assert get()["unsent"] is False and get()["special"]["status"] == "changes", "sent: changes waiting"
 
 
 print(f"ok: {COUNT} tests")

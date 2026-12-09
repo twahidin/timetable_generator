@@ -386,4 +386,63 @@ def free_periods_in_a_row_are_one_line():
     assert told.index(free("3A")[0]) < told.index(free("3B")[0]) < told.index(free("3A")[1]), "in period order, by each line's first period"
 
 
+BAND_P = M["lessons"][CUT]["p"]       # the 3A and 3B band: Pure Chemistry (3PC1) and Combined Science (3CS1), periods 7 to 9
+def band_case(group, model=M, n=2, classes=("3A", "3B"), p=BAND_P, name="Science fair"):
+    """W3, as the walk made it: Change on 3A's band cell, renamed, 3A and 3B ticked; start from the main timetable"""
+    pub = dict(PUB, model=model)
+    s = sp(pub, first=ISO, last=ISO, start="main")
+    R.put_lesson(s, model, CAL, dict(date=ISO, p=p, n=n, name=name, classes=list(classes), teachers=[OTHER], room="Hall", group=group),
+                 dict(date=ISO, classes=["3A"], p=p, n=1))
+    return RV.review(s, pub, CAL, [])["told"][ISO]
+
+@t
+def a_group_left_with_nothing_is_said():
+    """W3/R41 (b): a band cell given to a special lesson for one group only (3PC1, what the hidden group did in the walk): the 3CS1
+    students of each class have nothing in those periods, said once a class for the periods in a row; a whole-class lesson there
+    says nothing of the kind"""
+    _fresh()
+    L3, L4 = M["lessons"][CUT], next(x for x in M["lessons"] if x["d"] == 0 and x["p"] == BAND_P and x["id"] != M["lessons"][CUT]["id"] and x["classes"] == ["3A", "3B"])
+    assert {L3["group"], L4["group"]} == {"3PC1", "3CS1"}, (L3["group"], L4["group"])
+    told = band_case("3PC1")
+    a, b = BAND_P + 1, BAND_P + 2
+    want = ["3A: students in 3CS1 have nothing in periods %d to %d: they are free then." % (a, b), "3B: students in 3CS1 have nothing in periods %d to %d: they are free then." % (a, b)]
+    assert [l for l in told if ": students " in l] == want, told
+    assert not any("3PC1 have nothing" in l for l in told), "3PC1's students have the special lesson"
+    assert RV.GROUP_FREE_SPAN.format(cls="3A", group="3CS1", a=7, b=8) == "3A: students in 3CS1 have nothing in periods 7 to 8: they are free then."
+    one = band_case("3PC1", n=1)
+    assert "3A: students in 3CS1 have nothing in period %d: they are free then." % a in one and RV.GROUP_FREE == "{cls}: students in {group} have nothing in period {p}: they are free then.", one
+    for whole in ("Entire Class", ""):
+        told = band_case(whole)
+        assert not any(": students " in l for l in told), (whole, told)
+    # a changed band cell with nothing in it is said once, as FREE: no second line for its groups
+    s = sp(PUB, first=ISO, last=ISO, start="main")
+    R.set_cells(s, M, CAL, ISO, "3A", [BAND_P], kept=False)
+    told = RV.review(s, PUB, CAL, [])["told"][ISO]
+    assert "3A has nothing in period %d: the class is free then." % a in told and not any(": students " in l for l in told), told
+
+@t
+def a_whole_class_lesson_given_to_one_group_is_said():
+    """W3/R41 (b): 3A's whole-class English (periods 1 to 2) made way for a special lesson of one group only"""
+    _fresh()
+    eng = next(x for x in M["lessons"] if x["d"] == 0 and x["classes"] == ["3A"] and x["group"] == "Entire Class" and x["p"] == 0)
+    told = band_case("3PC1", n=eng["n"], classes=("3A",), p=eng["p"], name="Lab safety")
+    want = "3A: students not in 3PC1 have nothing in periods 1 to %d: they are free then." % eng["n"]
+    assert want in told and not any("3B: students" in l for l in told), told
+    assert RV.REST_FREE_SPAN.format(cls="3A", groups="3PC1", a=1, b=2) == "3A: students not in 3PC1 have nothing in periods 1 to 2: they are free then."
+    assert RV.REST_FREE == "{cls}: students not in {groups} have nothing in period {p}: they are free then."
+
+@t
+def a_single_group_lesson_moved_keeps_its_group_and_is_not_said():
+    """W3: a cell holding exactly one group lesson (the sample has none: Combined Science taken out of a copy of the model): moved
+    as its own group, only that group made way, so nobody is left with nothing"""
+    _fresh()
+    m2 = copy.deepcopy(M)
+    m2["lessons"] = [x for x in m2["lessons"] if not (x["d"] == 0 and x["p"] == BAND_P and x["group"] == "3CS1")]
+    assert [x["group"] for x in m2["lessons"] if x["d"] == 0 and x["p"] == BAND_P] == ["3PC1"]
+    told = band_case("3PC1", model=m2, n=3)
+    assert not any(": students " in l for l in told), told
+    told = band_case("3XY9", model=m2, n=3)
+    assert "3A: students in 3PC1 have nothing in periods %d to %d: they are free then." % (BAND_P + 1, BAND_P + 3) in told, told
+
+
 print(f"{COUNT} special timetable review tests passed")

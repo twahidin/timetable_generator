@@ -9,6 +9,12 @@ RELIEF_NEEDED = "{teacher}: {name} with {classes} in period {p}, and {main} on t
 ROOM_USED = "{room}: {name} in period {p}, and {main} uses it on the main timetable then."
 FREE = "{cls} has nothing in period {p}: the class is free then."
 FREE_SPAN = "{cls} has nothing in periods {a} to {b}: the class is free then."      # M5: free periods in a row, one line
+# W3/R41: a changed cell whose special lessons there are all for groups leaves some of the class with nothing: the students of a
+# group whose main lesson made way there, or (a whole-class lesson made way) everyone not in those groups. Periods in a row: one line
+GROUP_FREE = "{cls}: students in {group} have nothing in period {p}: they are free then."
+GROUP_FREE_SPAN = "{cls}: students in {group} have nothing in periods {a} to {b}: they are free then."
+REST_FREE = "{cls}: students not in {groups} have nothing in period {p}: they are free then."
+REST_FREE_SPAN = "{cls}: students not in {groups} have nothing in periods {a} to {b}: they are free then."
 CUT = "{cls} {subject}, periods {a} to {b}: only {runs} {verb}."
 MADE_WAY = "{n} main lessons make way."
 MADE_WAY_ONE = "1 main lesson makes way."
@@ -56,6 +62,41 @@ def _span(x) -> range:
 def _both(x, y) -> list:
     """the periods two lessons share"""
     return sorted(set(_span(x)) & set(_span(y)))
+
+
+def _whole(group) -> bool:
+    """"Entire Class" and an empty group both mean the whole class"""
+    return not group or group == rules.ENTIRE
+
+
+def left_out(cls, qs, mine, way) -> list:
+    """W3/R41: (first period, sentence) for the students of cls left with nothing in its changed periods qs: in a period where the
+    special lessons of cls (mine: the laid special lessons) are all for groups, the students of each group whose main lesson made way
+    there (way: the made-way entries) and is not one of them, and, when a whole-class main lesson made way there, everyone not in those
+    groups. A period with no special lesson for cls is not said here (FREE says it). Periods in a row are one line"""
+    missing = {}   # ("group", group) or ("rest", groups) -> periods
+    for q in qs:
+        here = [x for x in mine if cls in x["classes"] and q in _span(x)]
+        groups = sorted({x.get("group") or rules.ENTIRE for x in here})
+        if not here or any(_whole(g) for g in groups):
+            continue
+        for e in way:
+            if cls not in e["left"] or not e["p"] <= q < e["p"] + e["n"]:
+                continue
+            g = e.get("group") or rules.ENTIRE
+            key = ("rest", tuple(groups)) if _whole(g) else ("group", g) if g not in groups else None
+            if key and q not in missing.setdefault(key, []):
+                missing[key].append(q)
+    out = []
+    for (kind, g), got in missing.items():
+        for a, b in _runs(sorted(got)):
+            if kind == "group":
+                text = GROUP_FREE.format(cls=cls, group=g, p=a + 1) if a == b else GROUP_FREE_SPAN.format(cls=cls, group=g, a=a + 1, b=b + 1)
+            else:
+                names = _names(list(g))
+                text = REST_FREE.format(cls=cls, groups=names, p=a + 1) if a == b else REST_FREE_SPAN.format(cls=cls, groups=names, a=a + 1, b=b + 1)
+            out.append((a, text))
+    return sorted(out, key=lambda r: r[0])
 
 
 def review(sp, pub, cal, others) -> dict:
@@ -119,6 +160,8 @@ def review(sp, pub, cal, others) -> dict:
             free = [q for q in sorted(changed.get(cls) or []) if not any(cls in y["classes"] and q in _span(y) for y in day)]
             for a, b in _runs(free):      # periods in a row are one line, at its first period
                 lines.append((a, 3, FREE.format(cls=cls, p=a + 1) if a == b else FREE_SPAN.format(cls=cls, a=a + 1, b=b + 1)))
+            for a, text in left_out(cls, sorted(changed.get(cls) or []), mine, way):    # W3: some of the class with nothing
+                lines.append((a, 3, text))
         for e in way:
             span = list(range(e["p"], e["p"] + e["n"]))
             if e["whole"] or e["runs"] == span:

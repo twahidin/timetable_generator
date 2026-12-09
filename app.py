@@ -4277,7 +4277,7 @@ def _special_grid(pub, sp, iso):
         for q in range(m["NP"]):
             xs = main.get((c["name"], q)) or []
             inside = q in sc.get(c["name"], ())
-            cells.append(dict(mains=[dict(subject=x["subject"], teachers=x["teachers"], room=x["room"], group=x["group"]) for x in xs],
+            cells.append(dict(mains=[dict(id=x["id"], subject=x["subject"], teachers=x["teachers"], room=x["room"], group=x["group"]) for x in xs],   # id: the page merges periods in a row of the same lessons (R39)
                               space=inside, kept=inside and q not in (changed.get(c["name"]) or []), lesson=held.get((c["name"], q)), slot=q in slots))
         classes.append(dict(name=c["name"], level=c["level"], in_space=c["name"] in ours, periods=cells))
     return dict(date=iso, day=m["days"][d] if d is not None else None, classes=classes)
@@ -4299,7 +4299,8 @@ def specials_get(id):
     try: datetime.date.fromisoformat(iso)
     except ValueError: return {"error": BAD_DATE}, 400
     st = _special_state(pub, sp, name, every)
-    return jsonify(special=sp, rev=sp.get("rev"), label=special_rules.label(sp, _exams_today().isoformat()), review=_special_review(pub, sp),
+    unsent = sp.get("status") == "approved" and bool(sp.get("approved")) and special_rules.fp(sp) != special_rules.fp(sp["approved"])   # W5: Send's test (M8)
+    return jsonify(special=sp, rev=sp.get("rev"), label=special_rules.label(sp, _exams_today().isoformat()), review=_special_review(pub, sp), unsent=unsent,
                    grid=_special_grid(pub, sp, iso), readonly=not st["can_change"],
                    teachers=[p["name"] for p in relief_staff(pub)], rooms=[r["name"] for r in pub["model"].get("rooms") or []],
                    times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(pub["model"])],

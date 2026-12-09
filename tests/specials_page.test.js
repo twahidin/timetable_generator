@@ -13,9 +13,9 @@ function cut(name) {
 }
 const line = name => { const m = new RegExp(`^\\s*const ${name} = .*;\\s*$`, "m").exec(SRC); assert(m, name); return m[0]; };
 const load = (consts, fns, out) => new Function(`${consts.map(line).join("\n")}\n${fns.map(cut).join("\n")}\nreturn {${out.join(",")}};`)();
-const H = load(["WEEK", "MONTHS", "NO_CALENDAR", "MAIN_BACK", "READ_ONLY", "STRONG_NEEDED", "NOBODY_APPROVES", "NEEDS_NOTE", "SAVING"], ["esc", "fmtDate", "plural", "chipClass", "rowHTML", "listHTML", "periodOptions", "whoHTML", "newFormHTML", "lastFor",
-  "cellAction", "mainsHTML", "sel", "formFromMain", "formFromLesson", "formFromEmpty", "gridHTML", "lessonFormHTML", "boxHTML", "sendLabel", "sendShown", "actionsHTML", "daysHTML", "approvalHTML", "reliefLine", "canDelete", "enter", "saveRequest"],
-  ["formFromMain", "formFromLesson", "formFromEmpty", "lastFor", "esc", "fmtDate", "rowHTML", "listHTML", "newFormHTML", "periodOptions", "cellAction", "gridHTML", "lessonFormHTML", "boxHTML", "sendShown", "sendLabel", "actionsHTML", "daysHTML", "approvalHTML", "canDelete", "enter", "saveRequest", "SAVING"]);
+const H = load(["WEEK", "MONTHS", "NO_CALENDAR", "MAIN_BACK", "READ_ONLY", "STRONG_NEEDED", "NOBODY_APPROVES", "NEEDS_NOTE", "SAVING", "ENTIRE"], ["esc", "fmtDate", "plural", "chipClass", "rowHTML", "listHTML", "periodOptions", "whoHTML", "newFormHTML", "lastFor",
+  "cellAction", "mainsHTML", "mainsKey", "runOf", "sel", "isWhole", "formFromMain", "formFromLesson", "formFromEmpty", "gridHTML", "groupChoices", "groupOptions", "lessonFormHTML", "boxHTML", "sendLabel", "sendShown", "actionsHTML", "daysHTML", "approvalHTML", "reliefLine", "canDelete", "enter", "saveRequest"],
+  ["formFromMain", "formFromLesson", "formFromEmpty", "lastFor", "esc", "fmtDate", "rowHTML", "listHTML", "newFormHTML", "periodOptions", "cellAction", "gridHTML", "groupChoices", "lessonFormHTML", "boxHTML", "sendShown", "sendLabel", "actionsHTML", "daysHTML", "approvalHTML", "canDelete", "enter", "saveRequest", "SAVING"]);
 
 let n = 0; const t = (name, f) => { try { f(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; } n++; };
 const row = (o) => Object.assign({ id: "ab12cd34ef56", name: "Orientation week", in_charge: "Ms Test Maker", first: "2027-01-04", last: "2027-01-08", who: "Sec 3", periods: "periods 1 to 6",
@@ -142,6 +142,56 @@ t("gridHTML: the period heads carry the number and the start time", () => {
   const h = H.gridHTML(grid(), { lessons: lessons(), times: [["07:30", "08:10"], ["08:10", "08:50"], ["08:50", "09:30"], ["09:30", "10:00"], ["10:00", "10:30"]] });
   assert(h.includes("07:30") && h.includes(">1<") || h.includes("1<br>07:30"), h);
 });
+/* W1 / R39: at 26 periods a class's row merges the periods in a row that show the same main lessons with the same action */
+const withId = (id, subject, teachers, room, group) => Object.assign(main(subject, teachers, room), { id }, group ? { group } : {});
+const runRow = (periods) => ({ date: "2026-12-14", day: "Odd Mon", classes: [{ name: "3A", level: "Sec 3", in_space: true, periods }] });
+const tdsOf = h => h.split("<tbody>")[1].match(/<td[^>]*>/g) || [];
+t("W1: a run of 3 equal kept periods is one td with colspan=3 and one Change button carrying p and n", () => {
+  const sci = () => [withId(3, "Pure Chemistry", ["Mr Ben Ong"], "Lab 3-08", "3PC1"), withId(4, "Combined Science", ["Ms Grace Yeo"], "3-01", "3CS1")];
+  const h = H.gridHTML(runRow([cell({ mains: [withId(1, "English", ["Ms Aisha Rahman"], "3-01")] }), cell({ mains: sci() }), cell({ mains: sci() }), cell({ mains: sci() })]), { lessons: [] });
+  const tds = tdsOf(h);
+  assert.strictEqual(tds.length, 2, tds.join("\n"));
+  assert(/colspan="3"/.test(tds[1]) && !/colspan/.test(tds[0]), tds.join("\n"));
+  assert.strictEqual((h.match(/data-act="change"/g) || []).length, 2, "one Change a cell: " + h);
+  assert(/<button type="button" class="small" data-act="change" data-class="3A" data-p="1" data-n="3">Change<\/button>/.test(h), h);
+  assert(/data-act="change" data-class="3A" data-p="0" data-n="1"/.test(h), h);
+  assert.strictEqual((h.match(/Pure Chemistry/g) || []).length, 1, "the band's lessons once, in the one cell");
+  const f = H.formFromMain("2026-12-14", "3A", 1, sci(), 0, 3);
+  assert.deepStrictEqual([f.p, f.n, f.frees.p, f.frees.n], [1, 3, 1, 3], "Change starts the form with the run's first period and length, and frees the run");
+  assert(/const \{ c, q, cell \} = cellOf\(b\); SP\.form = formFromMain\(SP\.date, c, q, cell\.mains, 0, \+b\.getAttribute\("data-n"\) \|\| 1\)/.test(SRC), "the page passes data-n");
+});
+t("W1: two different main lessons side by side stay two cells, and so do two lessons of one subject with different ids", () => {
+  const h = H.gridHTML(runRow([cell({ mains: [withId(1, "English")] }), cell({ mains: [withId(2, "Maths")] }), cell({ mains: [withId(5, "Maths")] }), cell({ mains: [withId(5, "Maths")] })]), { lessons: [] });
+  const tds = tdsOf(h);
+  assert.strictEqual(tds.length, 3, tds.join("\n"));
+  assert(/data-p="0" data-n="1"/.test(h) && /data-p="1" data-n="1"/.test(h) && /data-p="2" data-n="2"/.test(h), h);
+});
+t("W1: a break splits a run, grey cells outside the space merge, empty changed cells and a kept cell beside an outside one stay apart", () => {
+  const m = () => [withId(9, "Maths", ["Mr Lee"])];
+  const h = H.gridHTML(runRow([cell({ mains: m() }), cell({ mains: m(), slot: false, kept: false }), cell({ mains: m() }), cell({ mains: m() })]), { lessons: [] });
+  const tds = tdsOf(h);
+  assert.strictEqual(tds.length, 3, "kept, the break, kept: " + tds.join("\n"));
+  assert(/class="cell br"/.test(tds[1]) && !/colspan/.test(tds[0]) && /colspan="2"/.test(tds[2]), tds.join("\n"));
+  const out = { space: false, kept: false };
+  const g = H.gridHTML(runRow([cell(Object.assign({ mains: m() }, out)), cell(Object.assign({ mains: m() }, out)), cell(Object.assign({ mains: m(), slot: false }, out)), cell({ mains: m() }),
+    cell({ kept: false }), cell({ kept: false })]), { lessons: [] });
+  const gt = tdsOf(g);
+  assert.strictEqual(gt.length, 5, "outside x2 as one, the break, kept, two empty changed cells: " + gt.join("\n"));
+  assert(/class="cell main out" colspan="2"/.test(gt[0]) && /class="cell br"/.test(gt[1]) && /class="cell main kept"/.test(gt[2]) && !/colspan/.test(gt[2]), gt.join("\n"));
+  assert(/data-act="add"[^>]*data-p="4"/.test(gt[3]) && /data-act="add"[^>]*data-p="5"/.test(gt[4]), "empty changed cells are left as they are");
+  const ro = H.gridHTML(runRow([cell({ mains: m() }), cell({ mains: m() })]), { lessons: [], readonly: true });
+  assert(/colspan="2"/.test(ro) && !ro.includes("<button"), "read-only merges too, with nothing to click");
+});
+t("W1: the grid scrolls sideways in its own box with the class column kept in view; periods have a minimum width; names break between words only", () => {
+  const h = H.gridHTML(grid(), { lessons: lessons() });
+  assert(/^<div class="gridbox"><table class="grid">/.test(h) && h.endsWith("</table></div>"), h.slice(0, 80));
+  const css = fs.readFileSync(path.join(__dirname, "..", "static", "style.css"), "utf8");
+  assert(/\.sptt \.gridbox\{[^}]*overflow-x:auto/.test(css), "the box scrolls sideways");
+  assert(!/\.sptt table\.grid\{[^}]*table-layout:fixed/.test(css) && !/\.sptt \.grid td\{[^}]*overflow-wrap:anywhere/.test(css), "no fixed layout, no letter-by-letter breaks");
+  assert(/\.sptt \.grid thead th\{[^}]*width:72px;min-width:72px/.test(css), "each period at least 72px wide");
+  assert(/\.sptt \.grid thead th:first-child,\.sptt \.grid tbody th\{[^}]*position:sticky;left:0/.test(css), "the class column stays in view");
+  assert(/@media \(max-width:1100px\)\{\.sptt \.cols\{grid-template-columns:minmax\(0,1fr\)\}\}/.test(css), "narrower than 1100px: the form goes under the grid");
+});
 t("lessonFormHTML lists only the space's classes and ticks the lesson's", () => {
   const sp = { classes: ["1A", "1B"], teachers: ["Mr Lim", "Ms <Rao>"], rooms: ["Hall", "R1"], times: [["07:30", "08:10"], ["08:10", "08:50"], ["08:50", "09:30"]], range: [0, 2] };
   const h = H.lessonFormHTML({ id: 7, date: "2027-01-04", p: 1, n: 2, name: "Assembly", classes: ["1A"], teachers: ["Mr Lim"], room: "Hall" }, sp);
@@ -194,18 +244,59 @@ t("the date tabs: one per date, the chosen one marked", () => {
   const h = H.daysHTML(["2027-01-04", "2027-01-05"], "2027-01-05");
   assert(h.includes("Mon 4 Jan") && h.includes("Tue 5 Jan") && /data-date="2027-01-05"[^>]*aria-current|on[^>]*data-date="2027-01-05"|data-date="2027-01-05"[^>]*\bon\b/.test(h), h);
 });
-t("Change fills the form from the main lesson, group and frees with it; a kept free period does not throw", () => {
+/* R41 rewrote this test: a cell of two or more main lessons (a band) starts as the whole class, not as its first lesson's group */
+t("Change fills the form from the main lesson and frees with it; a band starts as the whole class; a kept free period does not throw", () => {
   const mains = [{ subject: "Chem", teachers: ["Ms A"], room: "Lab 1", group: "Band 1A" }, { subject: "Bio", teachers: ["Mr B"], room: "Lab 2", group: "Band 1B" }];
   const f = H.formFromMain("2027-01-04", "1A", 3, mains, 0);
-  assert.deepStrictEqual([f.name, f.classes, f.p, f.n, f.teachers, f.room, f.group], ["Chem", ["1A"], 3, 1, ["Ms A"], "Lab 1", "Band 1A"]);
+  assert.deepStrictEqual([f.name, f.classes, f.p, f.n, f.teachers, f.room, f.group], ["Chem", ["1A"], 3, 1, ["Ms A"], "Lab 1", "Entire Class"]);
   assert.deepStrictEqual(f.frees, { date: "2027-01-04", classes: ["1A"], p: 3, n: 1 });
-  assert.strictEqual(H.formFromMain("2027-01-04", "1A", 3, mains, 1).group, "Band 1B");
+  assert.strictEqual(H.formFromMain("2027-01-04", "1A", 3, mains, 1).group, "Entire Class", "Fill from picks the name, teachers and room, never the group");
+  assert.strictEqual(H.formFromMain("2027-01-04", "1A", 3, mains, 1).name, "Bio");
   const free = H.formFromMain("2027-01-04", "1A", 2, [], 0);
-  assert.strictEqual(free.name, ""); assert.deepStrictEqual(free.classes, ["1A"]); assert(free.frees);
+  assert.strictEqual(free.name, ""); assert.deepStrictEqual(free.classes, ["1A"]); assert(free.frees); assert.strictEqual(free.group, "Entire Class");
   const e = H.formFromLesson({ id: 7, date: "d", p: 1, n: 2, name: "x", classes: ["1A"], teachers: ["T"], room: "R", group: "G1" });
   assert.strictEqual(e.id, 7); assert.strictEqual(e.group, "G1");
-  assert(!("frees" in H.formFromEmpty("d", "1A", 0)));
-  assert(/if \(f\.group\) body\.group = f\.group/.test(SRC), "the group is sent back");
+  assert.strictEqual(H.formFromLesson({ id: 8, date: "d", p: 1, n: 1, name: "x", classes: ["1A"] }).group, "Entire Class");
+  assert(!("frees" in H.formFromEmpty("d", "1A", 0))); assert.strictEqual(H.formFromEmpty("d", "1A", 0).group, "Entire Class");
+});
+/* W3 / R41 (a): the walk's band cell, 3PC1 Pure Chemistry and 3CS1 Combined Science in 3A and 3B, periods 7 to 9 (0-based 6 to 8) */
+const band = () => [{ id: 3, subject: "Pure Chemistry", teachers: ["Mr Ben Ong"], room: "Lab 3-08", group: "3PC1" }, { id: 4, subject: "Combined Science", teachers: ["Ms Grace Yeo"], room: "3-01", group: "3CS1" }];
+const bandGrid = () => ({ date: "2026-12-14", day: "Odd Mon", classes: ["3A", "3B", "4A"].map(name => ({ name, level: name[0] === "3" ? "Sec 3" : "Sec 4", in_space: name !== "4A",
+  periods: Array.from({ length: 10 }, (_, q) => cell({ space: name !== "4A", kept: name !== "4A", mains: name === "4A" ? (q === 6 ? [main("Art", ["Ms Ng"])] : []) : q >= 6 && q <= 8 ? band() : q < 2 ? [main("English", ["Ms Aisha Rahman"])] : [] })) })) });
+t("W3: Change on a band cell starts as the whole class; on a cell of one group lesson keeps that group; on a whole-class lesson the whole class", () => {
+  const f = H.formFromMain("2026-12-14", "3A", 6, band(), 0);
+  assert.strictEqual(f.group, "Entire Class", "a band: the whole class");
+  assert.strictEqual(f.name, "Pure Chemistry");
+  const one = H.formFromMain("2026-12-14", "3A", 6, [band()[0]], 0);
+  assert.strictEqual(one.group, "3PC1", "one group lesson moved: its group goes with it (spec: a group when moved from a group lesson)");
+  assert.strictEqual(H.formFromMain("2026-12-14", "3A", 0, [main("English")], 0).group, "Entire Class");
+  assert.strictEqual(H.formFromMain("2026-12-14", "3A", 0, [Object.assign(main("English"), { group: "" })], 0).group, "Entire Class", "an empty group is the whole class");
+});
+t("W3: the lesson form shows who in the class it is for: the whole class, the groups of the ticked classes' main lessons in those periods, and its own group", () => {
+  const g = bandGrid();
+  const ch = H.groupChoices(g, ["3A", "3B"], 6, 2, "Entire Class");
+  assert.deepStrictEqual(ch.map(c => c.value), ["Entire Class", "3PC1", "3CS1"], JSON.stringify(ch));
+  assert.deepStrictEqual(ch.map(c => c.label), ["The whole class", "3PC1 (Pure Chemistry)", "3CS1 (Combined Science)"]);
+  assert.deepStrictEqual(H.groupChoices(g, ["3A"], 0, 2, "").map(c => c.value), ["Entire Class"], "a whole-class lesson has no group to offer");
+  assert.deepStrictEqual(H.groupChoices(g, ["4A"], 6, 1, "").map(c => c.value), ["Entire Class"], "4A's Art is for the whole class");
+  assert.deepStrictEqual(H.groupChoices(g, ["3A"], 0, 2, "3XY9").map(c => c.value), ["Entire Class", "3XY9"], "the lesson's own group stays a choice");
+  assert.deepStrictEqual(H.groupChoices(g, [], 6, 1, "3PC1").map(c => c.value), ["Entire Class", "3PC1"]);
+  const sp = { classes: ["3A", "3B"], teachers: [], rooms: [], times: [], range: [0, 9], groups: ch };
+  const h = H.lessonFormHTML(H.formFromMain("2026-12-14", "3A", 6, band(), 0), sp);
+  assert(h.includes("Who in the class") && /<select data-lf="group"[^>]*>/.test(h), h);
+  assert(/<option value="Entire Class" selected>The whole class<\/option>/.test(h) && h.includes('<option value="3PC1">3PC1 (Pure Chemistry)</option>') && h.includes('<option value="3CS1">3CS1 (Combined Science)</option>'), h);
+  const kept = H.lessonFormHTML(H.formFromMain("2026-12-14", "3A", 6, [band()[0]], 0), Object.assign({}, sp, { groups: H.groupChoices(g, ["3A"], 6, 1, "3PC1") }));
+  assert(/<option value="3PC1" selected>/.test(kept) && !/value="Entire Class" selected/.test(kept), kept);
+  assert(H.lessonFormHTML({ p: 0, n: 1, classes: ["1A"], group: "<b>" }, { classes: ["1A"], groups: H.groupChoices({ classes: [] }, [], 0, 1, "<b>") }).includes('value="&lt;b&gt;" selected'), "escaped");
+  assert(H.lessonFormHTML({ p: 0, n: 1, classes: ["1A"] }, ["1A"]).includes('<option value="Entire Class" selected>The whole class</option>'), "no groups given: the whole class alone");
+});
+t("W3: the group goes from the select (the whole class too, so an old group can be cleared), and Fill from no longer sets it", () => {
+  const read = SRC.slice(SRC.indexOf("function readLessonForm"), SRC.indexOf("function readEdit"));
+  assert(/group: v\("group"\) \? v\("group"\)\.value : f\.group \|\| ENTIRE/.test(read), read);
+  assert(!/if \(f\.group\) body\.group/.test(read), "no longer only when set");
+  const fill = SRC.slice(SRC.indexOf(`el.matches('[data-lf="main"]')`), SRC.indexOf("function startOne"));
+  assert(fill.length > 0 && !/SP\.form\.group =/.test(fill), fill);
+  assert(/\[data-lc\]/.test(SRC.slice(SRC.indexOf("async function onOneChange"))) && /refreshGroups\(\)/.test(SRC), "a change of classes or periods offers that cell's groups");
 });
 t("the page route is picked by the url", () => {
   assert(SRC.includes("specials\\/([0-9a-f]{12})") && /location\.pathname/.test(SRC), "page chosen by path");
@@ -384,6 +475,21 @@ t("M6: Withdraw asks first, naming the timetable and saying it comes off the mai
   const at = SRC.indexOf('act === "withdraw"'), body = SRC.slice(at, SRC.indexOf("else if", at + 20));
   assert(/if \(!confirm\(withdrawAsk\(SP\.d\.special\.name\)\)\) return;\s*await save\("POST", "\/withdraw"/.test(body), body);
 });
+t("W7: Not on this day asks first when the day holds special lessons, naming the date and how many; No puts the radio back", () => {
+  const W = load(["WEEK", "MONTHS", "SAVING"], ["esc", "fmtDate", "offAsk", "enter"], ["offAsk", "enter", "SAVING"]);
+  assert.strictEqual(W.offAsk("2026-12-14", 2), "Mon 14 Dec holds 2 special lessons. Take them out?");
+  assert.strictEqual(W.offAsk("2026-12-14", 1), "Mon 14 Dec holds 1 special lesson. Take it out?");
+  const day = SRC.slice(SRC.indexOf("async function onOneChange"), SRC.indexOf("function startOne"));
+  assert(/const held = \(SP\.d\.special\.lessons \|\| \[\]\)\.filter\(x => x\.date === SP\.date\)\.length;/.test(day), "the day's special lessons are counted: " + day);
+  assert(/if \(el\.value === "off" && held > 0 && !confirm\(offAsk\(SP\.date, held\)\)\) \{ drawOne\(\); return; \}/.test(day), "asked before the save; No draws the day again: " + day);
+  assert(day.indexOf("confirm(offAsk") < day.indexOf('await save("POST", "/day"'), "asked before anything is saved");
+  assert(day.indexOf("confirm(offAsk") < day.indexOf("a.disabled = z.disabled = true"), "asked before the periods are turned off");
+  // the day's saves are one saving step at a time, as the buttons are (enter, SP.busy)
+  assert(W.SAVING.includes("spday"), "a change of one day is a saving step");
+  assert.strictEqual((day.match(/if \(!enter\(SP, "spday"\)\) return;/g) || []).length, 2, "both /day saves wait their turn: " + day);
+  assert.strictEqual((day.match(/finally \{ SP\.busy = false; \}/g) || []).length, 2, "and let go, whatever the answer");
+  const st = { busy: true }; assert.strictEqual(W.enter(st, "spday"), false);
+});
 t("M4: the checked-again box draws its lines once: the first is its heading", () => {
   const lines = ["Checked again for the timetable published on Wed 30 Sep:", "Welcome talk on Mon 5 Oct, period 3: 3C is no longer on the timetable.", "Quiz on Tue 6 Oct, period 12: no longer lesson time for 3A."];
   const h = E.stateHTML({ special: { checked: { published_at: "30 Sep 2026, 10:00", lines } } });
@@ -394,5 +500,80 @@ t("M4: the checked-again box draws its lines once: the first is its heading", ()
   assert.strictEqual(E.stateHTML({ special: { checked: { published_at: "x", lines: [] } } }), "");
   assert.strictEqual(E.stateHTML({ special: {} }), "");
   assert(E.stateHTML({ special: { note: "<b>Fix it</b>" } }).includes("&lt;b&gt;Fix it"), "the sent-back note still shows");
+});
+/* W5 / R42: what changed since it was approved, for the maker before sending and for the committee while it waits */
+const C = load(["WEEK", "MONTHS", "SAVING", "MANY"], ["esc", "fmtDate", "sendShown", "whoText", "datesText", "rangeText", "lessonWhere", "canon", "cellsOf", "changesSince", "changesHTML"],
+  ["changesSince", "changesHTML", "MANY"]);
+const ap = () => ({ name: "Orientation week", who: { whole: false, levels: ["Sec 3"], classes: [] }, classes: ["3A", "3B"], first: "2026-12-14", last: "2026-12-18",
+  days: { "2026-12-14": [2, 7], "2026-12-15": [2, 7] }, start: "main", changed: { "2026-12-14": { "3A": [6, 7] }, "2026-12-15": {} },
+  lessons: [{ id: 1, date: "2026-12-14", p: 6, n: 2, name: "Science fair", classes: ["3A"], teachers: ["Mr Ben Ong"], room: "Hall", group: "Entire Class" },
+    { id: 2, date: "2026-12-15", p: 2, n: 1, name: "Welcome talk", classes: ["3A", "3B"], teachers: [], room: "", group: "Entire Class" }] });
+const work = (f) => { const w = Object.assign(ap(), { status: "approved" }); w.approved = ap(); if (f) f(w); return w; };
+t("W5: changesSince is empty when nothing changed, whatever order the days are in", () => {
+  assert.deepStrictEqual(C.changesSince(ap(), ap(), 26), []);
+  const w = ap(); w.days = { "2026-12-15": [2, 7], "2026-12-14": [2, 7] };
+  assert.deepStrictEqual(C.changesSince(ap(), w, 26), []);
+  assert.deepStrictEqual(C.changesSince(null, ap(), 26), []);
+});
+t("W5: changesSince says the name, the dates, who and a day's periods, one plain line each", () => {
+  const w = ap(); w.name = "Walk orientation days"; w.last = "2026-12-16"; w.who = { whole: false, levels: [], classes: ["3A"] };
+  w.days = { "2026-12-14": [0, 25], "2026-12-16": [4, 4] }; w.lessons = w.lessons.slice(0, 1);   // the server takes out what no longer fits
+  assert.deepStrictEqual(C.changesSince(ap(), w, 26), ["Name: Orientation week → Walk orientation days.", "Dates: Mon 14 Dec to Fri 18 Dec → Mon 14 Dec to Wed 16 Dec.",
+    "Who: Sec 3 → 3A.", "Mon 14 Dec: periods 3 to 8 → whole day.", "Tue 15 Dec: periods 3 to 8 → not on this day.", "Wed 16 Dec: not on this day → period 5.",
+    "Taken out: Welcome talk, Tue 15 Dec, period 3."]);
+  const x = ap(); x.who = { whole: true, levels: [], classes: [] }; x.first = x.last = "2026-12-14";
+  assert(C.changesSince(ap(), x, 26).includes("Who: Sec 3 → Whole school.") && C.changesSince(ap(), x, 26).includes("Dates: Mon 14 Dec to Fri 18 Dec → Mon 14 Dec."), C.changesSince(ap(), x, 26).join("|"));
+});
+t("W5: changesSince says each special lesson added, taken out or changed, matched by id", () => {
+  const w = ap();
+  w.lessons[0] = Object.assign({}, w.lessons[0], { name: "Science <fair> day", n: 3 });
+  w.lessons.splice(1, 1);
+  w.lessons.push({ id: 3, date: "2026-12-15", p: 4, n: 2, name: "House games", classes: ["3B"], teachers: [], room: "", group: "Entire Class" });
+  w.changed = { "2026-12-14": { "3A": [6, 7, 8] }, "2026-12-15": { "3B": [4, 5] } };
+  assert.deepStrictEqual(C.changesSince(ap(), w, 26), ["Added: House games, Tue 15 Dec, periods 5 to 6.", "Taken out: Welcome talk, Tue 15 Dec, period 3.",
+    "Changed: Science fair → Science <fair> day, Mon 14 Dec, periods 7 to 9."], "the cells a lesson takes are said by its line, not again");
+  const g = ap(); g.lessons[1] = Object.assign({}, g.lessons[1], { group: "3PC1" });
+  assert.deepStrictEqual(C.changesSince(ap(), g, 26), ["Changed: Welcome talk, Tue 15 Dec, period 3."], "any field of it");
+});
+t("W5: a main lesson put back or a cell emptied with no lesson is a line of its own: the card is never empty for a change Send would send", () => {
+  const w = ap(); w.changed = { "2026-12-14": { "3A": [6, 7], "3B": [2] }, "2026-12-15": {} };
+  assert.deepStrictEqual(C.changesSince(ap(), w, 26), ["Mon 14 Dec: the main lessons that make way changed."]);
+  const b = ap(); b.changed = { "2026-12-14": { "3A": [6, 7] }, "2026-12-15": { "3B": [5] } };
+  assert.deepStrictEqual(C.changesSince(ap(), b, 26), ["Tue 15 Dec: the main lessons that make way changed."]);
+});
+t("W5: more than MANY of one kind is one count line", () => {
+  assert.strictEqual(C.MANY, 5);
+  const w = ap();
+  for (let i = 0; i < 6; i++) w.lessons.push({ id: 10 + i, date: "2026-12-14", p: 2, n: 1, name: "Talk " + i, classes: ["3B"], teachers: [], room: "", group: "Entire Class" });
+  assert.deepStrictEqual(C.changesSince(ap(), w, 26), ["6 special lessons added."]);
+  const d = ap(); d.days = {}; d.changed = {}; d.lessons = [];
+  for (let i = 1; i <= 6; i++) d.days[`2026-12-0${i}`] = [0, 25];
+  const got = C.changesSince(ap(), d, 26);
+  assert.deepStrictEqual(got, ["The periods changed on 8 days.", "Taken out: Science fair, Mon 14 Dec, periods 7 to 8.", "Taken out: Welcome talk, Tue 15 Dec, period 3."], "two taken out: one line each");
+  const five = ap(); for (let i = 0; i < 5; i++) five.lessons.push({ id: 20 + i, date: "2026-12-14", p: 2, n: 1, name: "Talk " + i, classes: ["3B"], teachers: [], room: "", group: "Entire Class" });
+  assert.strictEqual(C.changesSince(ap(), five, 26).length, 5, "five: one line each");
+});
+const page = (w, o) => Object.assign({ special: w, can_change: true, readonly: false, approver: false, unsent: true, times: Array.from({ length: 26 }, () => ["07:40", "08:00"]) }, o);
+t("W5: the maker's page, approved with changes not sent: Changes not sent yet, the approved copy's name and dates, then the lines", () => {
+  const w = work(x => { x.name = "Walk <orientation> days"; });
+  const h = C.changesHTML(page(w));
+  assert(h.includes("<b>Changes not sent yet</b>"), h);
+  assert(h.includes("The approved copy (Orientation week, Mon 14 Dec to Fri 18 Dec) stays on the main timetable until these changes are sent and approved."), h);
+  assert(h.includes("<li>Name: Orientation week → Walk &lt;orientation&gt; days.</li>") && !h.includes("<orientation>"), "escaped: " + h);
+  assert.strictEqual(C.changesHTML(page(w, { unsent: false })), "", "nothing differs (the server's test): no card");
+  assert.strictEqual(C.changesHTML(page(w, { can_change: false, readonly: true })), "", "only one who can send it");
+  assert.strictEqual(C.changesHTML(page(Object.assign(w, { approved: null, status: "draft" }))), "", "never approved");
+  const same = work(); assert(C.changesHTML(page(same)).includes("Changes not sent yet") && !C.changesHTML(page(same)).includes("<li>"), "the server says it differs: the card, with no line to give");
+});
+t("W5: changes waiting: for the committee 'Changes waiting for you', for anyone else who sees it 'Changes waiting for the Exams and Events committee', with the same lines", () => {
+  const w = work(x => { x.status = "changes"; x.name = "Walk orientation days"; });
+  const a = C.changesHTML(page(w, { approver: true, unsent: false }));
+  assert(a.includes("<b>Changes waiting for you</b>") && a.includes("<li>Name: Orientation week → Walk orientation days.</li>") && !a.includes("not sent yet"), a);
+  const m = C.changesHTML(page(w, { unsent: false }));
+  assert(m.includes("<b>Changes waiting for the Exams and Events committee</b>") && m.includes("<li>Name: Orientation week → Walk orientation days.</li>"), m);
+  const ro = C.changesHTML(page(w, { can_change: false, readonly: true, unsent: false }));
+  assert(ro.includes("Changes waiting for the Exams and Events committee"), "read-only too: " + ro);
+  assert.strictEqual(C.changesHTML(page(work(x => { x.status = "waiting"; }), { approver: true })), "", "a first approval: the tiles say it");
+  assert(/\$\{editHTML\(d, SP\.edit\)\}\$\{changesHTML\(d\)\}\$\{approvalHTML\(/.test(SRC), "drawn on the page, outside approvalHTML");
 });
 console.log(`${n} specials page tests passed`);
