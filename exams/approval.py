@@ -296,7 +296,7 @@ def changes(sched, model) -> list:
         if n:
             add("seats", "%s %s: %s a new seat." % (_days.nice(k[:10]), k[11:], "1 student has" if n == 1 else "%d students have" % n))
     if mn.get("published_at") and mn.get("published_at") != mo.get("published_at"):
-        add("timetable", "Made again for the timetable published on %s." % _days.nice(_days.last_stamp(mn["published_at"])))   # the main timetable's stamp (exams are made from the main one; a special timetable is laid only on the site's pages); last_stamp still reads a stamp joined with " | " that an older made may hold (91b2599's timetables for some dates)
+        add("timetable", "Made again for the timetable published on %s." % _days.nice(_days.last_stamp(mn["published_at"])))   # the main timetable's stamp (exams are made from the main one, never from a special timetable laid on it); last_stamp still reads a stamp joined with " | " that an older made may hold (91b2599's timetables for some dates)
     return out
 
 
