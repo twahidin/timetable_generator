@@ -139,7 +139,7 @@ def make_and_list():
     assert r.status_code == 404 and r.get_json() == client(person(OTHER, "password")).get("/api/specials/aaaaaaaaaaaa").get_json(), "does not say it exists"
     assert other.get(f"/api/specials/{s['id']}").status_code == 404 == other.get("/api/specials/aaaaaaaaaaaa").status_code
     g = maker.get(f"/api/specials/{s['id']}?date={D5}").get_json()
-    assert g["special"]["id"] == s["id"] and g["rev"] == 1 and g["label"] == "Draft" and g["review"] is None
+    assert g["special"]["id"] == s["id"] and g["rev"] == 1 and g["label"] == "Draft" and g["review"]["lessons"] == 0 and g["review"]["refused"] == [] and g["review"]["relief"] == []
     assert g["can_change"] is True and g["readonly"] is False and g["approver"] is False and g["strong"] is True and g["nobody_approves"] is False
     gc = committee.get(f"/api/specials/{s['id']}").get_json()
     assert gc["can_change"] is False and gc["readonly"] is True and gc["approver"] is False

@@ -1,4 +1,5 @@
 """Special timetables on disk: one JSON file each under DATA/specials (the shape of exams/schedules.py)."""
+import copy
 import datetime
 import logging
 import os
@@ -70,6 +71,46 @@ def delete(id) -> None:
             os.remove(_path(id))
         except (FileNotFoundError, ValueError):
             pass
+
+
+def _renamed(names, m, hit):
+    """names with each name in m (old -> new) read as its new one, kept once in its first place; hit gets the old names met"""
+    out = []
+    for n in names or []:
+        if n in m:
+            hit.add(n)
+        n = m.get(n, n)
+        if n not in out:
+            out.append(n)
+    return out
+
+
+def rename_teachers(pairs) -> int:
+    """pairs: (old name, new name). In every record's lessons, its approved copy's lessons and in_charge, an old name becomes the
+    new one; each record that changed is saved (by "app", with a line in its log; a renamed name needs no new approval, so one
+    sent and waiting stays the one that was sent). Returns how many records changed"""
+    m = {str(o): str(n) for o, n in pairs or [] if o != n}
+    if not m:
+        return 0
+    done = 0
+    with _LOCK:
+        for sp in all_saved():
+            out, hit = copy.deepcopy(sp), set()
+            for x in list(out.get("lessons") or []) + list((out.get("approved") or {}).get("lessons") or []):
+                x["teachers"] = _renamed(x.get("teachers"), m, hit)
+            if out.get("in_charge") in m:
+                hit.add(out["in_charge"])
+                out["in_charge"] = m[out["in_charge"]]
+            if not hit:
+                continue
+            if out.get("sent_fp") and out["sent_fp"] == rules.fp(sp):
+                out["sent_fp"] = rules.fp(out)
+            now = _now()
+            for o in sorted(hit):
+                rules.log(out, "app", "teacher renamed", "%s → %s" % (o, m[o]), now)
+            save(out, "app")
+            done += 1
+    return done
 
 
 def approved_copies() -> list:

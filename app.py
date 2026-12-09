@@ -20,7 +20,7 @@ from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
 import exams.relief_links as exams_relief_links
-from specials import files as special_files, rules as special_rules
+from specials import files as special_files, review as special_review, rules as special_rules
 from plan import ai as plan_ai, steps as plan_steps, web as plan_web
 from ttgen import choices
 import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
@@ -1537,9 +1537,31 @@ def draft_publish():
         try: store.published_note("renamed", lines)   # an empty list too, so an older list never lingers
         except Exception as e: print(f"WARNING: what followed the renamed teachers could not be kept ({type(e).__name__})", file=sys.stderr, flush=True)
     if lines and isinstance(got, dict): got = dict(got, renamed=lines)   # no lines: the publish's own answer, as before renames
-    if pub:      # a lesson that moved into (or out of) a duty or an event window goes to (or leaves) relief at once
-        with exams_schedules.editing(): _relief_sync(pub)
+    if pub: _after_publish(pairs)
     return jsonify(got)
+
+def _after_publish(pairs):
+    """what follows a main publish, once _PUBLISHING is let go. The special timetables' lock is taken alone: a renamed teacher
+    follows into every record (specials.files.rename_teachers), then each approved copy is checked again against the new
+    timetable (its `checked`: the new stamp and what no longer fits). Then a fresh read of the published timetables (one read
+    before the saves would lay the old names) and, holding the specials' lock and then the exams' (the order the special routes
+    take them in; the reverse would deadlock), the exams-and-specials-to-relief sync, so a lesson that moved into (or out of) a
+    duty, an event window or a special lesson goes to (or leaves) relief at once. A failure of the renames or the check is
+    logged, never a failed publish; the sync logs its own"""
+    with special_files.editing():
+        try:
+            pub = store.published()
+            if not pub: return
+            on = {x["name"] for x in relief_people.people(pub, [])}      # as _apply_renames: a pair counts only when the new name is on the timetable just published and the old one is not
+            special_files.rename_teachers([(p["old"], p["new"]) for p in pairs or [] if p["new"] in on and p["old"] not in on])
+            cal, stamp = _exam_cal(pub), (pub.get("meta") or {}).get("published_at")
+            for sp in special_files.all_saved():
+                if sp.get("approved"):
+                    special_files.save(dict(sp, checked=dict(published_at=stamp, lines=special_review.checked_again(sp, pub, cal))), "app")
+        except Exception: app.logger.exception("special timetables after a publish")
+        fresh = store.published()
+        if fresh:
+            with exams_schedules.editing(): _relief_sync(fresh)
 
 @app.post("/api/draft/printouts")
 @need("committee")
@@ -4139,8 +4161,9 @@ def _special_grid(pub, sp, iso):
     return dict(date=iso, day=m["days"][d] if d is not None else None, classes=classes)
 
 def _special_review(pub, sp):
-    """what approving it would do (Task 8 fills this in: specials.review); None until then"""
-    return None
+    """what approving it would do to the main timetable (specials.review): laid with the other special timetables as they are laid
+    (or waiting). Writes nothing"""
+    return special_review.review(sp, pub, _exam_cal(pub), _special_others(sp))
 
 @app.get("/api/specials/<id>")
 @need("committee", "timetable")
