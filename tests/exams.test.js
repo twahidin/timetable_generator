@@ -1006,4 +1006,29 @@ t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's
   if (bad.length) { console.error(`delete: ${bad.length} of ${dc.length} failed\n  ${bad.join("\n  ")}`); process.exit(1); }
   console.log(`delete cases passed (${dc.length})`);
 })().catch(e => { console.error(e); process.exit(1); });
+t("the exams list has no New event button and folds the old events", () => {
+  const html = { v: "" }, ev = (id, name, status) => ({ id, name, status, start: "2026-10-05", end: "2026-10-06", levels: ["Sec 3"], n_going: 0, in_charge: "Ms Test Maker" });
+  const S = { list: { schedules: [], calendar_ok: true }, evl: { schedules: [ev("e1", "Learning Journey", "draft"), ev("e2", "Sports Day", "approved")], calendar_ok: true },
+    nf: { open: false }, ne: { open: false }, listNote: "", home: "/home" };
+  const draw = new Function("S", "$", "esc", "examCard", "eventCard", "newForm", "dutiesCard", "NO_CALENDAR", "oldEventsHTML", `${cut("drawList")}; return drawList;`);
+  const old = new Function("S", "esc", "eventCard", `${cut("oldEventsHTML")}; return oldEventsHTML;`);
+  const esc = x => String(x);
+  const eventCard = x => `<div class="evcard">${x.name}</div>`;
+  const run = S2 => { draw(S2, () => ({ set innerHTML(v) { html.v = v; } }), esc, () => "", eventCard, () => "", () => "", "no calendar", ev2 => old(S2, esc, eventCard)(ev2))(); return html.v; };
+  const h = run(S);
+  assert(!h.includes("New event") && !h.includes("evOpen"), h);
+  assert(h.includes("New exam or test"), "the exam button stays");
+  const at = h.indexOf("<details");
+  assert(at >= 0 && h.indexOf("Old events") > at && h.indexOf("Learning Journey") > at && h.indexOf("Sports Day") > at, h);
+  assert(!/<details[^>]* open/.test(h), "folded");
+  S.evl.schedules = [];
+  assert(!run(S).includes("Old events"), "no old events, no fold");
+});
+t("a draft old event offers only Delete, an event on the main site none", () => {
+  const card = new Function("esc", "KINDS", "dates", "fmtDate", "statusLines", "chipClass", `${cut("eventCard")}; return eventCard;`)(x => String(x), {}, () => "", () => "", () => "", () => "draft");
+  const ev = { id: "e1", name: "N", status: "draft", levels: [], classes: [], in_charge: "", n_going: 0 };
+  assert(card(ev).includes('data-act="evDelete"') && card(ev).includes('data-a="e1"'), card(ev));
+  assert(!card(Object.assign({}, ev, { status: "approved" })).includes("evDelete"));
+  assert(!card(Object.assign({}, ev, { status: "waiting" })).includes("evDelete"));
+});
 console.log(`${n} exams page tests passed`);

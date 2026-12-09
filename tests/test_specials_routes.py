@@ -506,4 +506,14 @@ def no_new_events():
     assert r.status_code == 200 and r.get_json() == {"ok": True} and SC.load(saved["id"]) is None
 
 
+@t
+def the_specials_page_opens_for_a_name_or_the_committee():
+    for c in (maker, other, approver, approver_code, committee):
+        r = c.get("/specials"); h = r.get_data(as_text=True); r.close()
+        assert r.status_code == 200 and "/static/specials.js" in h and 'data-area="exams"' in h and 'data-page="specials"' in h, (r.status_code, h[:300])
+    for c, to in ((client(dict(role="student")), "/"), (client(dict(role="teacher")), "/"), (client(dict(role="head")), "/"), (client({}), "/login")):
+        r = c.get("/specials"); r.close()
+        assert r.status_code == 302 and r.headers["Location"].endswith(to) and "/specials" not in r.headers["Location"], (r.status_code, r.headers.get("Location"))
+
+
 print(f"ok: {COUNT} tests")

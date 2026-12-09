@@ -615,9 +615,10 @@ def _bar_subs():
     """the pages of the Relief and Exams switches that this session may open"""
     relief = [dict(key="relief", label="Relief", href="/relief")] if has("relief") else []
     if has("committee") or has("relief.save"): relief.append(dict(key="rsettings", label="Relief settings", href="/relief/settings"))
-    exams = []
-    if has("exams") or has("committee"):
-        exams.append(dict(key="exams", label="Exams and events", href="/exams"))
+    exams, writes = [], has("exams") or has("committee")
+    if writes: exams.append(dict(key="exams", label="Exam timetable", href="/exams"))
+    if via() != "personal" and (who() is not None or has("committee")): exams.append(dict(key="specials", label="Special timetable", href="/specials"))   # anyone signed in by name, or the committee right
+    if writes:
         if plan_ai.enabled(): exams.append(dict(key="plan", label="Plan with AI", href="/plan"))
         exams.append(dict(key="esettings", label="Exam settings", href="/exams/settings"))
     return dict(relief=relief, exams=exams)
@@ -3397,6 +3398,14 @@ def exams_home():
     exam duties (My exam duties); the shared heads', teacher and student codes are nobody's: their own page"""
     if _exams_rights(store.published()) is None: return redirect("/")
     return app.send_static_file("exams.html")
+
+@app.get("/specials")
+@need("committee", "timetable")
+def specials_page():
+    """the special timetables list and the New special timetable form: anyone signed in by name, or the committee right (as the list
+    API); a shared teacher, head or student code is nobody's"""
+    if who() is None and not has("committee"): return redirect("/")      # their own page, as /exams does for a code that is nobody's
+    return app.send_static_file("specials.html")
 
 @app.get("/exams/settings")
 @need("exams", "committee")

@@ -13,7 +13,7 @@
   const NO_STUDENTS_YET = "The published timetable has no students yet: add them on the Students step and publish again to check clashes and seat students.";
   const S = {
     id: null, list: null, sched: null, view: null, levels: [], classes: [],
-    base: "/api/exams", tabs: null, evl: null, me0: null, ne: null, ev: { dept: "", pick: "", tc: "", tcs: [] },
+    base: "/api/exams", tabs: null, evl: null, me0: null, ev: { dept: "", pick: "", tc: "", tcs: [] },
     pd: "", pfo: "", pc: { open: false, picks: [] },   /* the Programme tab: the day shown, the row whose For is open, the Copy this day list */
     tab: "when", timer: null, chain: Promise.resolve(), dirty: false, blocked: false, rev: 0, saving: false, msg: "", bad: false,
     nf: null, mk: null, duties: null, accCls: "", note: "", listNote: "", deleting: false,
@@ -140,20 +140,24 @@
     return `<div class="card scard"><div><span class="chip ev-kind">Event</span>
       <a class="name" href="/events/${esc(s.id)}">${esc(s.name)}</a><span class="muted small"> · teacher in charge ${esc(s.in_charge || "")}</span><br>
       <span class="muted small">${line}</span>${statusLines(s, true)}</div>
-      <div><span class="chip ${chipClass(s)}">${esc(s.label || "Draft")}</span></div></div>`;
+      <div><span class="chip ${chipClass(s)}">${esc(s.label || "Draft")}</span>${(s.status || "draft") === "draft" && !s.approved ? ` <button type="button" class="danger" data-act="evDelete" data-a="${esc(s.id)}">Delete</button>` : ""}</div></div>`;
+  }
+
+  /* events from before special timetables: folded away, each opens its page as before; a draft one can only be deleted from here */
+  function oldEventsHTML(events) {
+    if (!events.length) return "";
+    return `<details class="fold"><summary>Old events (before special timetables) (${events.length})</summary>${events.map(eventCard).join("")}</details>`;
   }
 
   function drawList() {
-    const L = S.list, E = S.evl, nf = S.nf, ne = S.ne, use = !!L;
-    const all = (L ? L.schedules.map(x => [x, examCard]) : []).concat(E.schedules.map(x => [x, eventCard]));
-    all.sort((x, y) => String(y[0].saved_at || "9").localeCompare(String(x[0].saved_at || "9")));
-    const rows = all.map(([x, f]) => f(x)).join("");
-    const calOk = (!L || L.calendar_ok) && E.calendar_ok;
-    const cal = calOk ? "" : `<p class="notice">${esc(NO_CALENDAR)} <a href="/relief/settings">Relief settings</a></p>`;
-    $("#main").innerHTML = `<div class="head"><h1>${use ? "Exams, tests and events" : "Exams and events"}</h1>
-      <div class="row">${use ? `<button type="button" class="primary" data-act="newOpen" ${L.calendar_ok && !nf.open ? "" : "disabled"}>+ New exam or test</button>` : ""}<button type="button" ${use ? "" : `class="primary"`} data-act="evOpen" ${E.calendar_ok && !ne.open ? "" : "disabled"}>+ New event</button></div></div>
-      ${S.listNote ? `<p class="msg ok" role="status">${esc(S.listNote)}</p>` : ""}${cal}${nf.open ? newForm() : ""}${ne.open ? newEvForm() : ""}${dutiesCard()}
-      ${rows || `<div class="card"><p class="muted">${use ? "No exams, tests or events yet." : "You are not in charge of an event yet."}</p></div>`}${use ? "" : `<p><a href="${esc(S.home || "/home")}">Back to Home</a></p>`}`;
+    const L = S.list, E = S.evl, nf = S.nf, use = !!L;
+    const rows = L ? L.schedules.slice().sort((x, y) => String(y.saved_at || "9").localeCompare(String(x.saved_at || "9"))).map(examCard).join("") : "";
+    const old = oldEventsHTML(E.schedules.slice().sort((x, y) => String(y.saved_at || "9").localeCompare(String(x.saved_at || "9"))));
+    const cal = !L || L.calendar_ok ? "" : `<p class="notice">${esc(NO_CALENDAR)} <a href="/relief/settings">Relief settings</a></p>`;
+    $("#main").innerHTML = `<div class="head"><h1>${use ? "Exam timetable" : "Your events"}</h1>
+      <div class="row">${use ? `<button type="button" class="primary" data-act="newOpen" ${L.calendar_ok && !nf.open ? "" : "disabled"}>+ New exam or test</button>` : ""}</div></div>
+      ${S.listNote ? `<p class="msg ok" role="status">${esc(S.listNote)}</p>` : ""}${S.listErr ? `<p class="msg bad" role="status">${esc(S.listErr)}</p>` : ""}${cal}${nf.open ? newForm() : ""}${dutiesCard()}
+      ${rows || (use || old ? "" : `<div class="card"><p class="muted">You are not in charge of an event yet.</p></div>`)}${use && !rows ? `<div class="card"><p class="muted">No exams or tests yet.</p></div>` : ""}${old}${use ? "" : `<p><a href="${esc(S.home || "/home")}">Back to Home</a></p>`}`;
   }
 
   /* Plan with AI: a line in an exam's
@@ -163,33 +167,19 @@
     return `<div class="line"><a href="/plan?exam=${encodeURIComponent(s.id)}">Open in Plan with AI</a></div>`;
   }
 
-  function blankEv() { return { open: false, name: "", runs: "block", levels: [], classes: [], start: "", end: "", in_charge: "" }; }
-
-  function newEvForm() {
-    const ne = S.ne, E = S.evl;
-    const lv = E.levels.map(l => `<label class="tick"><input type="checkbox" data-ne="level" data-v="${esc(l)}" ${ne.levels.includes(l) ? "checked" : ""}> ${esc(l)}</label>`).join("");
-    const cl = E.classes.map(([c, l]) => `<label class="tick" title="${esc(l)}"><input type="checkbox" data-ne="class" data-v="${esc(c)}" ${ne.classes.includes(c) ? "checked" : ""}> ${esc(c)}</label>`).join("");
-    const ppl = (E.people || []).length ? `<div class="line"><b>Teacher in charge</b><select data-ne="in_charge" aria-label="Teacher in charge"><option value="">Choose a teacher</option>${E.people.map(n => opt(n, ne.in_charge)).join("")}</select></div>` : "";
-    return `<div class="card form"><h2>New event</h2>
-      <div class="line"><b>Name</b><input type="text" data-ne="name" value="${esc(ne.name)}" maxlength="120" placeholder="e.g. Sec 2 Learning Journey" aria-label="Name"></div>
-      <div class="line"><b>How it runs</b>${runsSeg(ne.runs, "neRuns")}</div>
-      <div class="line"><b>Who</b><span class="chiprow">${ne.runs === "programme" ? `<label class="tick"><input type="checkbox" data-ne="whole" ${E.levels.length && E.levels.every(l => ne.levels.includes(l)) ? "checked" : ""}> Whole school</label>` : ""}${lv || `<span class="muted small">The published timetable has no levels.</span>`}</span></div>
-      <div class="line"><b></b><details class="pickc" ${ne.classes.length ? "open" : ""}><summary>Or pick classes</summary><div class="classes">${cl}</div></details></div>
-      <div class="line"><b>Dates</b><input type="date" data-ne="start" value="${esc(ne.start)}" aria-label="First day"> to <input type="date" data-ne="end" value="${esc(ne.end)}" aria-label="Last day"></div>
-      ${ppl}
-      <div class="row"><button type="button" class="primary" data-act="evSave">Make it</button><button type="button" data-act="evCancel">Cancel</button><span class="msg bad" id="neMsg" role="status"></span></div></div>`;
-  }
-
-  async function evSave() {
-    const ne = S.ne, msg = $("#neMsg"), btn = $('[data-act="evSave"]');
-    const say = t => { if (msg) msg.textContent = t; };
-    say(""); if (btn) btn.disabled = true;
-    const body = { name: ne.name, levels: ne.levels, classes: ne.classes, start: ne.start, end: ne.end };
-    if ((S.evl.people || []).length) body.in_charge = ne.in_charge;
-    if (ne.runs === "programme") body.runs = "programme";
-    const r = await api("POST", "/api/events", body);
-    if (!r.ok) { if (btn) btn.disabled = false; if (r.status !== 403) say(r.j.error || "That did not work. Try again."); return; }
-    location.href = "/events/" + r.j.id;
+  /* Delete a draft old event from the list, once the person says yes; the server refuses one on the main site */
+  async function evDelete(id) {
+    const s = S.evl.schedules.find(x => x.id === id);
+    if (!s || S.deleting) return;
+    if (!confirm(`Delete "${s.name}"? Everything in this event goes with it, and it cannot be put back.`)) return;
+    S.deleting = true;
+    const r = await api("DELETE", `/api/events/${id}`);
+    S.deleting = false;
+    if (r.status === 401 || r.status === 403) return;
+    if (!r.ok && r.status !== 404) { S.listNote = ""; S.listErr = r.j.error || "It was not deleted. Try again."; drawList(); return; }
+    S.listErr = "";
+    try { sessionStorage.setItem("examsListNote", `Deleted "${s.name}".`); } catch (e) { /* no storage: the list does not say so */ }
+    startList();
   }
 
   function newForm() {
@@ -274,7 +264,7 @@
     const ev = await api("GET", "/api/events");
     if (ev.status === 401 || ev.status === 403) return;
     if (!ev.ok) { fail(ev.j.error || "Something went wrong.", me.j.can_use ? "" : S.home); return; }
-    S.evl = ev.j; S.ne = blankEv(); S.nf = blankForm(); S.list = null;
+    S.evl = ev.j; S.nf = blankForm(); S.list = null;
     if (me.j.can_use) {
       const r = await api("GET", "/api/exams");
       if (r.status === 401 || r.status === 403) return;
@@ -1743,7 +1733,6 @@
     if (S.id && el.dataset.sb) { S.sbNote = el.value; return; }
     if (S.id && el.dataset.acc === "cls") { S.accCls = el.value; paint(); return; }
     if (!S.id && el.dataset.nf) { onNewField(el); return; }
-    if (!S.id && el.dataset.ne) { onNewEvField(el); return; }
     if (S.id && el.dataset.ev) { S.ev[el.dataset.ev] = el.value; if (el.dataset.ev === "tc") paint(); return; }
     if (S.id && el.dataset.ic) { S.ic.who = el.value; const go = document.querySelector('[data-act="icGo"]'); if (go) go.disabled = S.busy || !S.ic.who; return; }
     if (!S.id || !S.sched) return;
@@ -1795,21 +1784,6 @@
     } else nf[k] = v;
   }
 
-  function onNewEvField(el) {
-    const ne = S.ne, k = el.dataset.ne, v = el.value;
-    if (k === "whole") {   /* Whole school ticks every level, and the level ticks follow it */
-      ne.levels = el.checked ? S.evl.levels.slice() : [];
-      document.querySelectorAll('[data-ne="level"]').forEach(x => { x.checked = ne.levels.includes(x.dataset.v); });
-    } else if (k === "level" || k === "class") {
-      const key = k === "level" ? "levels" : "classes";
-      ne[key] = el.checked ? uniq(ne[key].concat([el.dataset.v])) : ne[key].filter(x => x !== el.dataset.v);
-      const w = $('[data-ne="whole"]'); if (w) w.checked = !!S.evl.levels.length && S.evl.levels.every(l => ne.levels.includes(l));
-    } else {
-      ne[k] = v;
-      if (k === "start" && v && (!ne.end || ne.end < v)) { ne.end = v; const e = $('[data-ne="end"]'); if (e) e.value = v; }   /* the last day starts as the first */
-    }
-  }
-
   function onFile(el) {
     const f = el.files && el.files[0]; if (!f || !S.id) return;
     const form = new FormData(); form.append("file", f);
@@ -1832,10 +1806,7 @@
       if (act === "newOpen") { S.nf.open = true; drawList(); const n = $('[data-nf="name"]'); if (n) n.focus(); }
       else if (act === "newCancel") { S.nf = blankForm(); drawList(); }
       else if (act === "newSave") newSave();
-      else if (act === "evOpen") { S.ne.open = true; drawList(); const n = $('[data-ne="name"]'); if (n) n.focus(); }
-      else if (act === "neRuns") { S.ne.runs = a; drawList(); }
-      else if (act === "evCancel") { S.ne = blankEv(); drawList(); }
-      else if (act === "evSave") evSave();
+      else if (act === "evDelete") evDelete(a);
       return;
     }
     if (!s) return;
