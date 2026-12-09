@@ -79,6 +79,11 @@ def load(pub) -> dict:
     return d
 
 
+def calendar(pub) -> dict:
+    """the school calendar alone, as load(pub)["calendar"] holds it, without listing the staff (the store reads it every time the settings file changes)"""
+    return _merged(pub, store.read_json(PATH, {}))["calendar"]
+
+
 def _date(s):
     try: return datetime.date.fromisoformat(str(s))
     except ValueError: return None

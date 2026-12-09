@@ -284,32 +284,54 @@ _cache = dict(stamp=None, value=None)
 
 class Timetables(dict):
     """the published timetables. It is the main timetable's dict (its keys hold the very meta, model, codes and views
-    objects, so a reader of the main timetable reads it as before) and answers .on(date)"""
-    def __init__(self, main):
+    objects, so a reader of the main timetable reads it as before) and answers .on(date): the main timetable with the
+    approved special timetables (copies) laid on the calendar week holding the date, cal being the school calendar"""
+    def __init__(self, main, copies=(), cal=None):
         super().__init__(main)
-        self.main = main
+        self.main, self.copies, self.cal = main, list(copies), cal
+        self._weeks = {}     # a week's Monday (ISO) -> the timetable laid on it, made the first time it is asked for
 
     def on(self, date):
-        """the timetable in use on date (a datetime.date or an ISO string): the main one"""
-        return self.main
+        """the timetable in use on date (a datetime.date or an ISO string): the main one, or its week with the special
+        timetables laid on (one object per week, laid once)"""
+        if not self.copies or not (self.cal or {}).get("terms"): return self.main
+        from specials import overlay     # here, not at the top: specials.overlay reaches this module through specials.rules
+        key = overlay.week_of(date)[0].isoformat()
+        got = self._weeks.get(key)
+        if got is None:
+            got = self._weeks[key] = overlay.lay_on(self.main, self.copies, self.cal, date)
+        return got
 
 def at(pub, date):
     """the timetable in use on date: pub.on(date) for a Timetables; anything else (a plain dict, None) as it is"""
     return pub.on(date) if isinstance(pub, Timetables) else pub
 
+def _mtime(path):
+    try: return os.stat(path).st_mtime_ns
+    except OSError: return None
+
 def published():
     """the published timetables, or None when nothing is published: a Timetables, which is the main timetable's
-    dict(meta, model, codes {normalised code: student id}, views) and answers .on(date); the same object while its
-    meta.json is unchanged"""
+    dict(meta, model, codes {normalised code: student id}, views) and answers .on(date); the same object while the main
+    meta.json, the special timetables' folder and the relief settings file (the calendar) are unchanged"""
+    from specials import files as special_files    # here, not at the top: they reach this module through specials.rules
+    from relief import settings as relief_settings   # relief imports this module
     meta_path = os.path.join(PUB, "meta.json")
     with _lock:                                   # both folder swaps hold _lock across their two renames: a whole folder is always seen
         if not os.path.exists(meta_path): return None
-        stamp = os.path.getmtime(meta_path)
+        meta_stamp = os.path.getmtime(meta_path)
+        stamp = (meta_stamp, special_files.stamp(), _mtime(relief_settings.PATH))   # stat only: no file is read
         if _cache["stamp"] != stamp:
-            with open(os.path.join(PUB, "model.pkl"), "rb") as f: model = pickle.load(f)
-            meta = read_json(meta_path, {})
-            codes = {norm(personal_code(s["id"])): s["id"] for s in model["students"]} if personal_codes_on() else {}
-            _cache.update(stamp=stamp, value=Timetables(dict(meta=meta, model=model, codes=codes, views={})))
+            old = _cache["value"]
+            if old is not None and _cache.get("meta_stamp") == meta_stamp:
+                main = old.main     # only a special timetable or the calendar changed: the main timetable, and the pages made from it, stay
+            else:
+                with open(os.path.join(PUB, "model.pkl"), "rb") as f: model = pickle.load(f)
+                meta = read_json(meta_path, {})
+                codes = {norm(personal_code(s["id"])): s["id"] for s in model["students"]} if personal_codes_on() else {}
+                main = dict(meta=meta, model=model, codes=codes, views={})
+            _cache["meta_stamp"] = meta_stamp
+            _cache.update(stamp=stamp, value=Timetables(main, special_files.approved_copies(), relief_settings.calendar(main)))
         return _cache["value"]
 
 def published_note(key, value):
