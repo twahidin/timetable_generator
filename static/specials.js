@@ -89,6 +89,10 @@
   /* ---------------------------------------------------------------- pure helpers: one special timetable's page */
   const READ_ONLY = "Read-only: the Exams and Events committee approves special timetables.";
   const MAIN_BACK = "Put the main lesson back";
+  const STRONG_NEEDED = "Sign in with your password to approve.";
+  const NOBODY_APPROVES = "Nobody can approve it yet: no one has Exams and events ticked on the Admin page today. Ask an admin.";
+  const NEEDS_NOTE = "Say what to change.";
+  const SAVING = ["save", "send", "copy-do", "delete", "delete-special", "approve", "send-back", "withdraw", "hand", "back"];
 
   /* what a click on a cell does: a break or a cell outside the space does nothing; a kept cell is changed; a changed cell holding a special lesson edits it, an empty one adds */
   function cellAction(c) {
@@ -202,6 +206,63 @@
     return `<div class="row"><button type="button" data-act="copy">Copy this day to…</button><button type="button" class="primary" data-act="send"${refused ? " disabled" : ""}>${esc(sendLabel(d))}</button></div>`;
   }
 
+  /* ---- approving. who = {approver (the exams right), strong (password or Google), readonly, in_charge (can change), nobody_approves, teachers} */
+  function reliefLine(r) {
+    return `${esc(r.teacher)} — ${esc(r.subject)} with ${esc((r.classes || []).join(", "))}, ${esc(fmtDate(r.date))}, period ${(+r.p || 0) + 1}`;
+  }
+
+  /* the Delete button: the exams right unless it is laid on the main timetable; the teacher in charge only while it is theirs (draft, sent back, withdrawn) */
+  function canDelete(sp, who) {
+    if (who.readonly) return false;
+    const st = sp.status || "draft";
+    if (st === "approved" || st === "changes") return false;
+    return !!who.approver || (!!who.in_charge && (st === "draft" || st === "withdrawn"));
+  }
+
+  function approvalHTML(sp, review, who) {
+    who = who || {};
+    if (who.readonly) return `<p class="notice">${esc(READ_ONLY)}</p>`;
+    const st = sp.status || "draft", waiting = st === "waiting" || st === "changes", laid = st === "approved" || st === "changes";
+    const parts = [];
+    if (who.approver) {
+      const r = review || {}, relief = r.relief || [], rooms = r.rooms || [];
+      if (waiting) {
+        const tile = (n, text) => `<div><b>${n}</b>${text}</div>`;
+        parts.push(`<div class="sum">${tile(r.lessons || 0, "special lessons")}${tile(r.made_way || 0, "main lessons make way")}${tile(relief.length, "lessons need relief")}${tile((r.refused || []).length, "clashes")}</div>`);
+        parts.push(`<div class="card appr"><div><b>Needs relief</b> (relief plans them as for anyone away)${relief.length ? `<ul>${relief.map(x => `<li>${reliefLine(x)}</li>`).join("")}</ul>` : `: nobody.`}</div>
+          <div><b>Rooms</b>: ${rooms.length ? rooms.map(esc).join(", ") + `. <span class="muted">The main timetable uses them then.</span>` : `none taken from the main timetable.`}</div></div>`);
+      }
+      if (waiting || laid) {
+        if (!who.strong) parts.push(`<p class="notice">${esc(STRONG_NEEDED)}</p>`);
+        else {
+          if (waiting) parts.push(`<div class="card appr"><label for="spNote">Note for the teacher (needed to send it back)</label><textarea id="spNote" data-note rows="2" maxlength="500" aria-label="Note for the teacher"></textarea>
+            <div class="row"><button type="button" data-act="send-back">Send back with a note</button><button type="button" class="primary" data-act="approve">Approve</button></div></div>`);
+          if (laid) {
+            const names = (who.teachers || []).concat(sp.in_charge && !(who.teachers || []).includes(sp.in_charge) ? [sp.in_charge] : []);
+            parts.push(`<div class="row appr"><button type="button" data-act="withdraw">Withdraw</button>
+              <select data-hand aria-label="Teacher in charge">${names.map(n => `<option value="${esc(n)}"${n === sp.in_charge ? " selected" : ""}>${esc(n)}</option>`).join("")}</select><button type="button" data-act="hand">Hand to another teacher</button></div>`);
+          }
+        }
+      }
+    } else if (who.in_charge && waiting && who.nobody_approves) parts.push(`<p class="notice">${esc(NOBODY_APPROVES)}</p>`);
+    if (canDelete(sp, who)) parts.push(`<div class="row"><button type="button" class="danger" data-act="delete-special">Delete this special timetable</button></div>`);
+    return parts.join("");
+  }
+
+  /* one saving click at a time: false while another saving step is running (state.busy), true otherwise (and the step is then ours) */
+  function enter(state, act) {
+    if (!SAVING.includes(act)) return true;
+    if (state.busy) return false;
+    state.busy = true; return true;
+  }
+
+  /* the call a saving step makes: the page's rev always goes with it (the body, or the query of a DELETE) */
+  function saveRequest(id, rev, method, path, body) {
+    const url = `/api/specials/${id}${path}`;
+    if (method === "DELETE") return { method, url: `${url}${url.includes("?") ? "&" : "?"}rev=${encodeURIComponent(rev)}` };
+    return { method, url, body: Object.assign({}, body, { rev }) };
+  }
+
   /* ---------------------------------------------------------------- the page */
   const $ = (s, el = document) => el.querySelector(s);
   const S = { info: null, open: false, tok: 0 };
@@ -292,7 +353,7 @@
   }
 
   /* ---------------------------------------------------------------- the page of one special timetable */
-  const SP = { id: "", date: "", d: null, dates: [], form: null, copy: false, tok: 0 };
+  const SP = { id: "", date: "", d: null, dates: [], form: null, copy: false, tok: 0, busy: false };
 
   function spOpts() {
     const d = SP.d, rng = (d.special.days || {})[SP.date];
@@ -321,11 +382,14 @@
 
   function stateHTML(d) {
     const sp = d.special, notes = [];
-    if (d.readonly || !d.can_change) notes.push(`<p class="notice">${esc(READ_ONLY)}</p>`);
     if (sp.note) notes.push(`<p class="notice"><b>Sent back:</b> ${esc(sp.note)}</p>`);
     const ck = sp.checked;
     if (ck && ck.lines && ck.lines.length) notes.push(`<div class="info"><b>Checked again for the timetable published on ${esc(ck.published_at)}:</b><ul>${ck.lines.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul></div>`);
     return notes.join("");
+  }
+
+  function whoOf(d) {
+    return { approver: !!d.approver, strong: !!d.strong, readonly: !!d.readonly || !d.can_change, in_charge: !!d.can_change, nobody_approves: !!d.nobody_approves, teachers: d.teachers || [] };
   }
 
   function drawOne() {
@@ -336,7 +400,7 @@
     $("#main").innerHTML = `<div class="head"><div><h2>${esc(sp.name)} <span class="chip ${chip}">${esc(d.label)}</span></h2>
         <div class="muted small">${esc(fmtDate(sp.first))}${sp.first === sp.last ? "" : ` to ${esc(fmtDate(sp.last))}`} · ${esc((sp.classes || []).join(", "))} · teacher in charge ${esc(sp.in_charge || "")} · <a href="/specials">All special timetables</a></div></div>
       ${actionsHTML(d)}</div>
-      ${stateHTML(d)}${copyHTML(d)}${daysHTML(SP.dates, SP.date, SP.dates.filter(x => !(sp.days || {})[x]))}${dayControlHTML(d)}
+      ${approvalHTML(sp, d.review, whoOf(d))}${stateHTML(d)}${copyHTML(d)}${daysHTML(SP.dates, SP.date, SP.dates.filter(x => !(sp.days || {})[x]))}${dayControlHTML(d)}
       <p class="msg bad" id="spMsg" role="status"></p>${cols}`;
   }
 
@@ -364,10 +428,9 @@
   }
 
   /* one saving step: the page's rev goes with it; the answer reloads the same date. A 409 says its sentence, then reloads */
-  async function save(method, path, body, keepForm) {
-    const rev = SP.d.rev;
-    const url = `/api/specials/${SP.id}${path}`;
-    const r = method === "DELETE" ? await api("DELETE", `${url}${url.includes("?") ? "&" : "?"}rev=${rev}`) : await api(method, url, Object.assign({ rev }, body));
+  async function save(method, path, body, keepForm, onOk) {
+    const q = saveRequest(SP.id, SP.d.rev, method, path, body);
+    const r = await api(q.method, q.url, q.body);
     if (r.status === 401) return null;
     if (!r.ok) {
       const text = r.j.error || "That did not work. Try again.";
@@ -376,6 +439,7 @@
       return null;
     }
     SP.form = null;
+    if (onOk && onOk() === "stop") return r.j;
     await loadOne(SP.date);
     return r.j;
   }
@@ -396,9 +460,19 @@
     return { c, q, cell: SP.d.grid.classes.find(x => x.name === c).periods[q] };
   }
 
+  /* a saving click: refused while another saving step runs; the saving buttons are off until the answer is in (those that were on come back on) */
   async function onOneClick(e) {
     const b = e.target.closest("[data-act]"); if (!b || b.disabled || !SP.d) return;
-    const act = b.dataset.act, ro = !SP.d.can_change || SP.d.readonly;
+    const act = b.dataset.act;
+    if (!enter(SP, act)) return;
+    const off = SAVING.includes(act) ? Array.from(document.querySelectorAll("#main button[data-act]")).filter(x => SAVING.includes(x.dataset.act) && !x.disabled) : [];
+    off.forEach(x => { x.disabled = true; });
+    try { await onOneAct(e, b, act); }
+    finally { if (SAVING.includes(act)) { SP.busy = false; off.forEach(x => { x.disabled = false; }); } }
+  }
+
+  async function onOneAct(e, b, act) {
+    const ro = !SP.d.can_change || SP.d.readonly;
     if (act === "day") { SP.form = null; SP.copy = false; loadOne(b.dataset.date); return; }
     if (ro) return;
     if (act === "change") { const { c, q, cell } = cellOf(b); SP.form = formFromMain(SP.date, c, q, cell.mains, 0); drawOne(); }
@@ -420,9 +494,25 @@
     else if (act === "copy-do") {
       const to = Array.from(document.querySelectorAll("[data-copy]:checked")).map(x => x.getAttribute("data-copy"));
       if (!to.length) { oneMsg("Tick a date to copy to."); return; }
-      SP.copy = false; await save("POST", "/copy-day", { from: SP.date, to });
+      await save("POST", "/copy-day", { from: SP.date, to }, false, () => { SP.copy = false; });
     }
     else if (act === "send") { await save("POST", "/send", {}); }
+    else if (act === "approve") { await save("POST", "/approve", {}); }
+    else if (act === "send-back") {
+      const note = ($("[data-note]") || { value: "" }).value.trim();
+      if (!note) { oneMsg(NEEDS_NOTE); return; }
+      await save("POST", "/send-back", { note });
+    }
+    else if (act === "withdraw") { await save("POST", "/withdraw", {}); }
+    else if (act === "hand") {
+      const name = ($("[data-hand]") || { value: "" }).value;
+      if (!name) { oneMsg("Pick a teacher."); return; }
+      await save("POST", "/in-charge", { name });
+    }
+    else if (act === "delete-special") {
+      if (!confirm(`Delete the special timetable "${SP.d.special.name}"? Its lessons go with it and this cannot be undone.`)) return;
+      await save("DELETE", "", undefined, false, () => { location.href = "/specials"; return "stop"; });
+    }
   }
 
   /* a cell clicked or pressed Enter/Space acts as its button */

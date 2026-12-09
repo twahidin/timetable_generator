@@ -13,9 +13,9 @@ function cut(name) {
 }
 const line = name => { const m = new RegExp(`^\\s*const ${name} = .*;\\s*$`, "m").exec(SRC); assert(m, name); return m[0]; };
 const load = (consts, fns, out) => new Function(`${consts.map(line).join("\n")}\n${fns.map(cut).join("\n")}\nreturn {${out.join(",")}};`)();
-const H = load(["WEEK", "MONTHS", "NO_CALENDAR", "MAIN_BACK"], ["esc", "fmtDate", "plural", "chipClass", "rowHTML", "listHTML", "periodOptions", "whoHTML", "newFormHTML", "lastFor",
-  "cellAction", "mainsHTML", "sel", "formFromMain", "formFromLesson", "formFromEmpty", "gridHTML", "lessonFormHTML", "boxHTML", "sendLabel", "sendShown", "actionsHTML", "daysHTML"],
-  ["formFromMain", "formFromLesson", "formFromEmpty", "lastFor", "esc", "fmtDate", "rowHTML", "listHTML", "newFormHTML", "periodOptions", "cellAction", "gridHTML", "lessonFormHTML", "boxHTML", "sendShown", "sendLabel", "actionsHTML", "daysHTML"]);
+const H = load(["WEEK", "MONTHS", "NO_CALENDAR", "MAIN_BACK", "READ_ONLY", "STRONG_NEEDED", "NOBODY_APPROVES", "NEEDS_NOTE", "SAVING"], ["esc", "fmtDate", "plural", "chipClass", "rowHTML", "listHTML", "periodOptions", "whoHTML", "newFormHTML", "lastFor",
+  "cellAction", "mainsHTML", "sel", "formFromMain", "formFromLesson", "formFromEmpty", "gridHTML", "lessonFormHTML", "boxHTML", "sendLabel", "sendShown", "actionsHTML", "daysHTML", "approvalHTML", "reliefLine", "canDelete", "enter", "saveRequest"],
+  ["formFromMain", "formFromLesson", "formFromEmpty", "lastFor", "esc", "fmtDate", "rowHTML", "listHTML", "newFormHTML", "periodOptions", "cellAction", "gridHTML", "lessonFormHTML", "boxHTML", "sendShown", "sendLabel", "actionsHTML", "daysHTML", "approvalHTML", "canDelete", "enter", "saveRequest", "SAVING"]);
 
 let n = 0; const t = (name, f) => { try { f(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; } n++; };
 const row = (o) => Object.assign({ id: "ab12cd34ef56", name: "Orientation week", in_charge: "Ms Test Maker", first: "2027-01-04", last: "2027-01-08", who: "Sec 3", periods: "periods 1 to 6",
@@ -120,7 +120,7 @@ t("gridHTML: a kept cell with Change, a two-period lesson as one colspan=2 cell,
   assert((h.match(/colspan="2"/g) || []).length === 1, "one cell for the two periods");
   assert((h.match(/Welcome &lt;b&gt;assembly&lt;\/b&gt;/g) || []).length === 1 && !h.includes("<b>assembly"), "name once, escaped");
   assert(h.includes("Hall") && h.includes("Mr Lim"), h);
-  assert(h.includes(">+<") || h.includes(">+ <") , "+ for the empty changed cell");
+  assert(h.includes('<span class="plus">+</span>'), "+ for the empty changed cell");
   assert(h.includes("Put the main lesson back"), h);
   assert(/class="[^"]*\bbr\b/.test(h), "a break is drawn");
   assert(/class="[^"]*\bout\b/.test(h), "outside the space is grey");
@@ -175,7 +175,7 @@ t("boxHTML shows that date's told lines, relief ones marked warn, refusals first
   assert(/class="[^"]*warn[^"]*"[^>]*>[^<]*Mr Lee/.test(h) && !/class="[^"]*warn[^"]*"[^>]*>[^<]*17 main/.test(h) && !/warn[^>]*>[^<]*has nothing/.test(h), h);
   assert(h.indexOf("two special lessons at once") < h.indexOf("17 main lessons") && /refused/.test(h), "refusals first, marked");
   assert.strictEqual(H.boxHTML(null, "2027-01-04"), "");
-  assert(H.boxHTML({ told: {}, refused: [] }, "2027-01-04").includes("Nothing to say") || H.boxHTML({ told: {}, refused: [] }, "2027-01-04") !== undefined);
+  assert(H.boxHTML({ told: {}, refused: [] }, "2027-01-04").includes("Nothing to say about this day."), "the empty box says so");
   assert(!H.boxHTML({ told: { "2027-01-04": ["<i>x</i> relief needed."] }, refused: ["<u>y</u>"] }, "2027-01-04").includes("<i>"), "escaped");
 });
 t("Send for approval: off while anything is refused, shown to someone who can change, by state", () => {
@@ -201,14 +201,123 @@ t("Change fills the form from the main lesson, group and frees with it; a kept f
   assert.deepStrictEqual(f.frees, { date: "2027-01-04", classes: ["1A"], p: 3, n: 1 });
   assert.strictEqual(H.formFromMain("2027-01-04", "1A", 3, mains, 1).group, "Band 1B");
   const free = H.formFromMain("2027-01-04", "1A", 2, [], 0);
-  assert.strictEqual(free.name, "") && 0; assert.deepStrictEqual(free.classes, ["1A"]); assert(free.frees);
+  assert.strictEqual(free.name, ""); assert.deepStrictEqual(free.classes, ["1A"]); assert(free.frees);
   const e = H.formFromLesson({ id: 7, date: "d", p: 1, n: 2, name: "x", classes: ["1A"], teachers: ["T"], room: "R", group: "G1" });
   assert.strictEqual(e.id, 7); assert.strictEqual(e.group, "G1");
   assert(!("frees" in H.formFromEmpty("d", "1A", 0)));
   assert(/if \(f\.group\) body\.group = f\.group/.test(SRC), "the group is sent back");
 });
-t("the page route is picked by the url and every save sends the rev", () => {
-  assert(/\/specials\/\(\[0-9a-f\]\{12\}\)|specials\\\/|location\.pathname/.test(SRC), "page chosen by path");
-  assert((SRC.match(/rev: S\.rev|rev: S\.d\.rev|\brev\b/g) || []).length >= 6, "rev is sent");
+t("the page route is picked by the url", () => {
+  assert(SRC.includes("specials\\/([0-9a-f]{12})") && /location\.pathname/.test(SRC), "page chosen by path");
+});
+t("every save sends the rev: what is sent is built by saveRequest", () => {
+  const a = H.saveRequest("ab12cd34ef56", 5, "POST", "/send", {});
+  assert.deepStrictEqual(a, { method: "POST", url: "/api/specials/ab12cd34ef56/send", body: { rev: 5 } });
+  const b = H.saveRequest("ab12cd34ef56", 5, "POST", "/lessons", { lesson: { n: 1 }, rev: 1 });
+  assert.deepStrictEqual(b.body, { lesson: { n: 1 }, rev: 5 }, "the page's rev wins");
+  const c = H.saveRequest("ab12cd34ef56", 5, "DELETE", "/lessons/7");
+  assert.deepStrictEqual(c, { method: "DELETE", url: "/api/specials/ab12cd34ef56/lessons/7?rev=5" });
+  assert.strictEqual(H.saveRequest("ab12cd34ef56", 5, "DELETE", "").url, "/api/specials/ab12cd34ef56?rev=5");
+  assert(/saveRequest\(SP\.id, SP\.d\.rev,/.test(SRC), "save builds its call with it");
+});
+/* ------------------------------------------------------------ approving */
+const who = (o) => Object.assign({ approver: false, strong: false, readonly: false, in_charge: false, nobody_approves: false, teachers: ["Ms Test Maker", "Mr Test Other"] }, o);
+const spec = (status, o) => Object.assign({ id: "ab12cd34ef56", name: "Orientation week", status, in_charge: "Ms Test Maker" }, o);
+const rv = () => ({ lessons: 46, made_way: 85, freed: {}, relief: [{ teacher: "Mr Lee", date: "2027-01-04", p: 5, n: 1, classes: ["3B"], subject: "Maths" }, { teacher: "Ms Ng", date: "2027-01-04", p: 4, n: 1, classes: ["2A"], subject: "History" }],
+  rooms: ["Hall"], told: {}, refused: [] });
+const btn = (h, act) => new RegExp(`<button[^>]*data-act="${act}"`).test(h);
+
+t("approver, strong, waiting: the four tiles, the relief list, the rooms, Approve and Send back with a note", () => {
+  const h = H.approvalHTML(spec("waiting"), rv(), who({ approver: true, strong: true }));
+  for (const x of ["46", "special lessons", "85", "main lessons make way", ">2<", "lessons need relief", ">0<", "clashes"]) assert(h.includes(x), x);
+  assert(h.includes("Mr Lee — Maths with 3B, Mon 4 Jan, period 6"), h);
+  assert(h.includes("Ms Ng — History with 2A, Mon 4 Jan, period 5") && h.includes("Hall"), h);
+  assert(btn(h, "approve") && h.includes(">Approve<") && btn(h, "send-back") && h.includes("Send back with a note"), h);
+  assert(/<textarea[^>]*data-note/.test(h), "a note box");
+  assert(!h.includes("Sign in with your password") && !btn(h, "withdraw"), h);
+});
+t("the clash tile counts refused", () => {
+  const r = rv(); r.refused = ["a", "b", "c"];
+  assert(/<b>3<\/b>\s*clashes/.test(H.approvalHTML(spec("waiting"), r, who({ approver: true, strong: true }))));
+});
+t("approver, strong, changes waiting: Approve and Send back, and Withdraw", () => {
+  const h = H.approvalHTML(spec("changes"), rv(), who({ approver: true, strong: true }));
+  assert(btn(h, "approve") && btn(h, "send-back") && btn(h, "withdraw") && btn(h, "hand"), h);
+});
+t("approver by code: STRONG_NEEDED in place of the buttons, the tiles and lists still show", () => {
+  const h = H.approvalHTML(spec("waiting"), rv(), who({ approver: true, strong: false }));
+  assert(h.includes("Sign in with your password to approve."), h);
+  assert(!btn(h, "approve") && !btn(h, "send-back") && !h.includes("<textarea"), h);
+  assert(h.includes("special lessons") && h.includes("Mr Lee — Maths") && h.includes("Hall"), h);
+  const c = H.approvalHTML(spec("changes"), rv(), who({ approver: true, strong: false }));
+  assert(!btn(c, "withdraw") && !btn(c, "hand") && c.includes("Sign in with your password"), c);
+  const a = H.approvalHTML(spec("approved"), rv(), who({ approver: true, strong: false }));
+  assert(!btn(a, "withdraw") && !btn(a, "hand") && a.includes("Sign in with your password"), a);
+  assert((a.match(/Sign in with your password/g) || []).length === 1 && (c.match(/Sign in with your password/g) || []).length === 1, "said once");
+});
+t("read-only: READ_ONLY, and no form or button", () => {
+  for (const status of ["draft", "waiting", "approved", "changes"]) {
+    const h = H.approvalHTML(spec(status), rv(), who({ readonly: true, approver: true, strong: true }));
+    assert(h.includes("Read-only: the Exams and Events committee approves special timetables."), h);
+    assert(!/<button|<textarea|<select|<input/.test(h), h);
+  }
+});
+t("the teacher in charge, waiting, with nobody to approve: NOBODY_APPROVES", () => {
+  const h = H.approvalHTML(spec("waiting"), rv(), who({ in_charge: true, nobody_approves: true }));
+  assert(h.includes("Nobody can approve it yet: no one has Exams and events ticked on the Admin page today. Ask an admin."), h);
+  assert(!H.approvalHTML(spec("waiting"), rv(), who({ in_charge: true })).includes("Nobody can approve"));
+  assert(!H.approvalHTML(spec("draft"), rv(), who({ in_charge: true, nobody_approves: true })).includes("Nobody can approve"), "only while waiting");
+  assert(!H.approvalHTML(spec("waiting"), rv(), who({ approver: true, strong: true, in_charge: true, nobody_approves: true })).includes("Nobody can approve"), "an approver can");
+  assert(!btn(h, "approve"), "no approve button for the maker");
+});
+t("approved: Withdraw and Hand to another teacher (a select of the teachers)", () => {
+  const h = H.approvalHTML(spec("approved"), rv(), who({ approver: true, strong: true }));
+  assert(btn(h, "withdraw") && h.includes(">Withdraw<") && btn(h, "hand") && h.includes("Hand to another teacher"), h);
+  assert(/<select[^>]*data-hand/.test(h) && h.includes("Mr Test Other") && h.includes('value="Ms Test Maker" selected'), h);
+  assert(!btn(h, "approve") && !btn(h, "send-back") && !h.includes("lessons need relief"), "nothing waits, no tiles");
+});
+t("the maker sees no approval buttons", () => {
+  for (const status of ["draft", "waiting", "approved", "changes", "withdrawn"]) {
+    const h = H.approvalHTML(spec(status), rv(), who({ in_charge: true }));
+    assert(!btn(h, "approve") && !btn(h, "send-back") && !btn(h, "withdraw") && !btn(h, "hand"), status + h);
+  }
+});
+t("approvalHTML escapes what the server sent", () => {
+  const r = rv(); r.relief[0].teacher = "<i>T</i>"; r.relief[0].subject = "<u>S</u>"; r.rooms = ["<b>Hall</b>"];
+  const h = H.approvalHTML(spec("waiting", { in_charge: "<x>" }), r, who({ approver: true, strong: true, teachers: ["<s>N</s>"] }));
+  assert(!/<i>|<u>|<b>Hall|<s>|<x>/.test(h), h);
+  assert(H.approvalHTML(spec("waiting"), null, who({ approver: true, strong: true })).includes("Approve"), "a null review still draws");
+});
+t("Delete this special timetable: shown by the rule", () => {
+  const d = (status, o) => H.canDelete(spec(status), who(o));
+  assert.strictEqual(d("draft", { in_charge: true }), true);
+  assert.strictEqual(d("withdrawn", { in_charge: true }), true);
+  assert.strictEqual(d("waiting", { in_charge: true }), false, "with the committee");
+  assert.strictEqual(d("approved", { in_charge: true }), false);
+  assert.strictEqual(d("waiting", { approver: true, strong: true, in_charge: true }), true, "the exams right, not approved");
+  assert.strictEqual(d("draft", { approver: true }), true, "no strong sign-in needed");
+  assert.strictEqual(d("approved", { approver: true, strong: true, in_charge: true }), false, "withdraw it first");
+  assert.strictEqual(d("changes", { approver: true, strong: true, in_charge: true }), false);
+  assert.strictEqual(d("draft", { in_charge: true, readonly: true }), false);
+  assert.strictEqual(d("draft", {}), false);
+  const yes = H.approvalHTML(spec("draft"), rv(), who({ in_charge: true })), no = H.approvalHTML(spec("approved"), rv(), who({ in_charge: true }));
+  assert(btn(yes, "delete-special") && yes.includes("Delete this special timetable"), yes);
+  assert(!btn(no, "delete-special"), no);
+});
+t("double submit: a second saving click while one runs is refused, other clicks are not", () => {
+  const st = { busy: false };
+  for (const a of ["save", "send", "copy-do", "delete", "delete-special", "approve", "send-back", "withdraw", "hand"]) assert(H.SAVING.includes(a), a);
+  assert.strictEqual(H.enter(st, "approve"), true); assert.strictEqual(st.busy, true);
+  assert.strictEqual(H.enter(st, "send-back"), false, "another saving button");
+  assert.strictEqual(H.enter(st, "approve"), false, "the same button");
+  assert.strictEqual(H.enter(st, "day"), true, "a date tab is not a save");
+  assert.strictEqual(H.enter(st, "cancel"), true);
+  st.busy = false; assert.strictEqual(H.enter(st, "send"), true);
+  assert(/finally\s*\{[^}]*SP\.busy = false/.test(SRC), "it is let go when the call ends, whatever the answer");
+});
+t("a refused copy keeps its box: it closes only on success", () => {
+  const at = SRC.indexOf('act === "copy-do"'), body = SRC.slice(at, SRC.indexOf('act === "send"', at));
+  assert(!/SP\.copy = false;\s*await save/.test(body), body);
+  assert(/save\("POST", "\/copy-day"[^\n]*SP\.copy = false/.test(body), "closed by the success callback");
 });
 console.log(`${n} specials page tests passed`);
