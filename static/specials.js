@@ -47,6 +47,9 @@
     return `${live.map(rowHTML).join("")}${none}${fold}`;
   }
 
+  /* the last day starts as the first: an empty (or earlier) last date takes the first date, so a one-day special takes one entry */
+  function lastFor(first, last) { return first && (!last || last < first) ? first : last; }
+
   /* the options of a periods select: the 0-based index is the value, the label says the number and the clock times */
   function periodOptions(times, cur) {
     return times.map((t, i) => `<option value="${i}"${i === cur ? " selected" : ""}>${i + 1} (${esc(t[0])}–${esc(t[1])})</option>`).join("");
@@ -167,6 +170,7 @@
     else if (el.matches("[data-level],[data-class]") && el.checked) $("[data-whole]", form).checked = false;
     if (el.matches("[data-some]")) $("#spClasses").hidden = !el.checked;
     if (el.matches('input[name="periods"]')) form.querySelectorAll('[data-f="from"],[data-f="to"]').forEach(x => { x.disabled = el.value !== "some"; });
+    if (el.matches('[data-f="first"]')) { const l = $('[data-f="last"]'); l.value = lastFor(el.value, l.value); }
     if (el.matches('[data-f="first"],[data-f="last"]')) showDays();
   }
 

@@ -375,6 +375,7 @@ GUARDS = {
     "specials_lesson_delete": ('committee', 'timetable'),
     "specials_lessons_add": ('committee', 'timetable'),
     "specials_list": ('committee', 'timetable'),
+    "specials_page": ('committee', 'timetable'),
     "specials_put": ('committee', 'timetable'),
     "specials_school_days": ('committee', 'timetable'),
     "specials_send": ('committee', 'timetable'),

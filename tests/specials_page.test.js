@@ -13,8 +13,8 @@ function cut(name) {
 }
 const line = name => { const m = new RegExp(`^\\s*const ${name} = .*;\\s*$`, "m").exec(SRC); assert(m, name); return m[0]; };
 const load = (consts, fns, out) => new Function(`${consts.map(line).join("\n")}\n${fns.map(cut).join("\n")}\nreturn {${out.join(",")}};`)();
-const H = load(["WEEK", "MONTHS", "NO_CALENDAR"], ["esc", "fmtDate", "plural", "chipClass", "rowHTML", "listHTML", "periodOptions", "whoHTML", "newFormHTML"],
-  ["esc", "fmtDate", "rowHTML", "listHTML", "newFormHTML", "periodOptions"]);
+const H = load(["WEEK", "MONTHS", "NO_CALENDAR"], ["esc", "fmtDate", "plural", "chipClass", "rowHTML", "listHTML", "periodOptions", "whoHTML", "newFormHTML", "lastFor"],
+  ["lastFor", "esc", "fmtDate", "rowHTML", "listHTML", "newFormHTML", "periodOptions"]);
 
 let n = 0; const t = (name, f) => { try { f(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; } n++; };
 const row = (o) => Object.assign({ id: "ab12cd34ef56", name: "Orientation week", in_charge: "Ms Test Maker", first: "2027-01-04", last: "2027-01-08", who: "Sec 3", periods: "periods 1 to 6",
@@ -84,5 +84,12 @@ t("no school calendar: the sentence, and Make it is off", () => {
 t("names from the server are escaped in the form", () => {
   const h = H.newFormHTML(info({ levels: ["<s>Sec</s>"], classes: [["<3A>", "<s>Sec</s>"]], teachers: ["<u>X</u>"], approver: true }));
   assert(!h.includes("<s>") && !h.includes("<u>") && !h.includes("<3A>"), h);
+});
+t("the last date starts as the first, and is never before it", () => {
+  assert.strictEqual(H.lastFor("2027-01-04", ""), "2027-01-04");
+  assert.strictEqual(H.lastFor("2027-01-04", "2027-01-02"), "2027-01-04");
+  assert.strictEqual(H.lastFor("2027-01-04", "2027-01-08"), "2027-01-08");
+  assert.strictEqual(H.lastFor("", ""), "");
+  assert(/lastFor\(el\.value, l\.value\)/.test(SRC) && SRC.indexOf("lastFor(el.value") < SRC.indexOf("showDays();\n  }"), "onChange fills it before the school days are asked");
 });
 console.log(`${n} specials page tests passed`);

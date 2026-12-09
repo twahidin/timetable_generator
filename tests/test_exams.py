@@ -3251,7 +3251,7 @@ def a_committee_put_cannot_change_in_charge():
 @t
 def the_exams_pages_carry_the_event_words():
     js = _page("exams.js")
-    for words in ("Exams, tests and events", "+ New event", "New event", "Teacher in charge", "Venues in school",
+    for words in ("Exam timetable", "Old events", "teacher in charge", "Venues in school",
                   "Venues ticked here are taken: exams and other events cannot use them then.", "Who goes", "Form teachers of ",
                   "Teachers who'd teach them then", "A department", "Pick people", " off the list", "+ Add a duty", "Clashes",
                   "Lessons that use a venue taken", "Venues freed: ", "My exam and event duties", "You have no exam or event duties on the main site.",

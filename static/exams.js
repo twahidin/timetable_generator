@@ -136,14 +136,15 @@
 
   function eventCard(s) {
     const who = (s.levels || []).length ? s.levels.join(", ") : (s.classes || []).join(", ");
+    const isDraft = (s.status || "draft") === "draft" && !s.approved;   /* an old draft is only deleted: it does not open the editor */
     const line = [dates(s), esc(who), esc(s.where || ""), `${s.n_going} going`].filter(Boolean).join(" · ");
     return `<div class="card scard"><div><span class="chip ev-kind">Event</span>
-      <a class="name" href="/events/${esc(s.id)}">${esc(s.name)}</a><span class="muted small"> · teacher in charge ${esc(s.in_charge || "")}</span><br>
+      ${isDraft ? `<b class="name">${esc(s.name)}</b>` : `<a class="name" href="/events/${esc(s.id)}">${esc(s.name)}</a>`}<span class="muted small"> · teacher in charge ${esc(s.in_charge || "")}</span><br>
       <span class="muted small">${line}</span>${statusLines(s, true)}</div>
-      <div><span class="chip ${chipClass(s)}">${esc(s.label || "Draft")}</span>${(s.status || "draft") === "draft" && !s.approved ? ` <button type="button" class="danger" data-act="evDelete" data-a="${esc(s.id)}">Delete</button>` : ""}</div></div>`;
+      <div><span class="chip ${chipClass(s)}">${esc(s.label || "Draft")}</span>${isDraft ? ` <button type="button" class="danger" data-act="evDelete" data-a="${esc(s.id)}">Delete</button>` : ""}</div></div>`;
   }
 
-  /* events from before special timetables: folded away, each opens its page as before; a draft one can only be deleted from here */
+  /* events from before special timetables: folded away, each opens its page as before; a draft one has Delete only and does not open */
   function oldEventsHTML(events) {
     if (!events.length) return "";
     return `<details class="fold"><summary>Old events (before special timetables) (${events.length})</summary>${events.map(eventCard).join("")}</details>`;
