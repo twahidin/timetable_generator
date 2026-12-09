@@ -356,7 +356,7 @@
   /* ---------------------------------------------------------------- Planned by me */
   function plannedRow(r) {
     const cover = (r.lessons || []).filter(x => x.needed && !x.stopped), k = cover.filter(x => R.approvedOf(x).length || (x.covers || []).some(c => c.planned)).length;
-    const changedNow = !r.cancelled && (r.lessons || []).some(x => x.changed && x.date >= RF.today());
+    const changedNow = !r.cancelled && (r.lessons || []).some(x => x.changed && !x.stopped && x.date >= RF.today());   /* a lesson that made way wholly is not happening, not changed (R30) */
     let chip;
     if (r.cancelled) chip = `<span class="chip st-off">${esc(`Cancelled${r.cancelled.by === "app" ? "" : ` by ${who(r.cancelled.by)}`}: ${r.cancelled.why}`)}</span>`;
     else if (r.acknowledged) chip = `<span class="chip st-ok">✓ acknowledged${cover.length && cover.every(hasWork) ? ", work set" : ""}</span>`;

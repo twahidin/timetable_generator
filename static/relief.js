@@ -205,7 +205,7 @@
       const cover = x.needed && !x.stopped && !r.cancelled, now = editable && x.date >= RF.today();   /* a past lesson keeps what it has */
       const side = !cover ? "" : opts.side ? opts.side(r, x) || ""
         : reliefLines(x);
-      const changed = x.changed && !r.cancelled && x.date >= RF.today() ? `<div class="ab-changed">The lesson has changed since this was planned</div>` : "";
+      const changed = x.changed && !x.stopped && !r.cancelled && x.date >= RF.today() ? `<div class="ab-changed">The lesson has changed since this was planned</div>` : "";   /* a lesson that made way wholly is not happening (stop), not changed (R30) */
       const stop = x.stopped && !r.cancelled ? `<div class="ab-changed">${esc("Not happening: " + x.stopped)}</div>` : "";   /* an approved exam or event stops it */
       const head = `<div class="rf-head"><div><b>${esc(RF.title(x))}</b> <span class="muted">· ${esc(RF.when(x))}</span></div>${side ? `<div class="rf-side small">${side}</div>` : ""}</div>`;
       let body;

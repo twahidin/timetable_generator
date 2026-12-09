@@ -28,6 +28,8 @@ DUTY_CHANGED = "The duty changed."
 HANDLED_BY_EXAMS = "Handled by the exams committee."
 HANDLED_BY_IN_CHARGE = "Handled by the teacher in charge."
 WITHDRAWN = "The schedule was withdrawn."
+SPECIAL_CHANGED = "The special timetable changed."          # a special timetable's planned absence: DUTY_CHANGED's place
+SPECIAL_WITHDRAWN = "The special timetable was withdrawn."  # and WITHDRAWN's (stored text: an older app shows it as it is)
 SYNC_FAILED = "exams: relief sync failed"
 logger = logging.getLogger(__name__)
 
@@ -566,7 +568,8 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
     no lesson at all: "Handled by the exams committee." (or "...the teacher in charge." for an event) when every lesson that
     left went because it is now "Handled ourselves", else "The duty changed."); no backup yet: a new one (from_exams). A
     schedule without an approved copy (withdrawn): every lesson dated today or later goes, and a backup left with none is
-    cancelled "The schedule was withdrawn." (P12 as amended). A timetable with no periods or a calendar with no terms changes nothing. copies: the
+    cancelled "The schedule was withdrawn." (P12 as amended); a special timetable's say "The special timetable changed." and
+    "The special timetable was withdrawn.". A timetable with no periods or a calendar with no terms changes nothing. copies: the
     approved copies (schedules.on_site()), read here when None. A special timetable (kind "special") is read by
     specials.rules: its Links are over the exam schedules only (a special is not an exam window), its backups are by the
     teacher in charge, "At {name}", source dict(id, kind="special"), and it has no "Handled ourselves". Runs inside
@@ -589,10 +592,11 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
 
     special = _is_special(sched)
     ap = _approved_copy(sched)
+    changed = SPECIAL_CHANGED if special else DUTY_CHANGED
     if ap is None:
         for r in live:
             if _ahead(r, iso):
-                update(r, (), [], None, None, WITHDRAWN)
+                update(r, (), [], None, None, SPECIAL_WITHDRAWN if special else WITHDRAWN)
         return out
     model = (pub or {}).get("model") or {}
     if not (_days.bounds(model) if model else []) or not (cal or {}).get("terms"):
@@ -629,12 +633,12 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
         main = recs[0]
         for r in recs[1:]:          # one backup per person per schedule: another one (a race) gives up its lessons to come
             if _ahead(r, iso):
-                update(r, (), [], None, None, DUTY_CHANGED)
+                update(r, (), [], None, None, changed)
         if _ahead(main, iso) == keys and main.get("by") == by and main.get("reason_text") == text:
             continue
         held = {x.get("key") for x in main.get("lessons") or [] if isinstance(x, dict)}
         leaving = _ahead(main, iso) - keys
-        why = DUTY_CHANGED
+        why = changed
         if leaving and all("%s|%s" % (name, k) in handled for k in leaving):
             why = HANDLED_BY_IN_CHARGE if event else HANDLED_BY_EXAMS
         update(main, keys, [x for x in lessons if x["key"] not in held], by, text, why)

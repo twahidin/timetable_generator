@@ -149,7 +149,7 @@ def withdraw_cancels_backup():
     assert pub.copies == [] and pub.on(D5) is pub.main
     RL.sync_all(pub, CAL, TODAY)
     gone = AB.load(rid)["cancelled"]
-    assert gone["why"] == "The schedule was withdrawn." and gone["by"] == "app", gone
+    assert gone["why"] == "The special timetable was withdrawn." and gone["by"] == "app", gone   # M9: an exam's says "The schedule was withdrawn."
     assert AB.exams_records(s["id"]) == []
 
 
@@ -254,7 +254,7 @@ def special_lesson_left_out_sends_nothing():
         assert [y.get("special") for y in LS.on_date(pub, CAL, who, D5)] == [None], "the laid day leaves it out"
         RL.sync_all(pub, CAL, TODAY)
         gone = AB.load(rid)["cancelled"]
-        assert gone and gone["why"] == "The duty changed.", gone
+        assert gone and gone["why"] == "The special timetable changed.", gone   # M9: an exam's says "The duty changed."
         assert AB.exams_records(s["id"]) == []
     finally:
         publish_main()

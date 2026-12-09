@@ -89,6 +89,14 @@ t("Changed by: under the stamp, the last change's who and when", async () => {
   for (const changes of [undefined, null, [], "x", [{}], [null]]) assert.ok(!(await shown([record({ changes })])).includes("Changed by"), JSON.stringify(changes));
 });
 
+t("R30: a lesson that made way wholly does not flag the row changed; one that changed and still happens does", async () => {
+  const L = { key: "k5", date: "2026-10-13", p: 5, n: 2, classes: ["1A"], subject: "Science", group: "", needed: true, changed: true, stopped: "1A is on Orientation week", work: {}, covers: [] };
+  const made = await shown([record({ lessons: [L] })]);
+  assert.ok(!made.includes("The lesson has changed since this was planned"), made);
+  const changed = await shown([record({ lessons: [Object.assign({}, L, { stopped: "" })] })]);
+  assert.ok(changed.includes("The lesson has changed since this was planned"), changed);
+});
+
 /* ---------------------------------------------------------------- Edit, on the Relief page itself (tests/dom.js) */
 const { open } = require("./dom.js");
 const ok = data => ({ status: 200, data });

@@ -150,7 +150,7 @@ def checked_again_after_publish():
         assert [x for x in OV.day_lessons(pub.on(ISO), ISO) if x.get("special")] == [], "the laid model leaves it out"
         RL.sync_all(pub, CAL, TODAY)
         gone = AB.load(rid)["cancelled"]
-        assert gone and gone["why"] == "The duty changed.", gone
+        assert gone and gone["why"] == "The special timetable changed.", gone
         # a class gone from the setup
         m3 = copy.deepcopy(m2)
         m3["classes"] = [c for c in m3["classes"] if c["name"] != "3A"]

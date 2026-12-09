@@ -56,7 +56,7 @@
   function row(r) {
     const all = r.lessons || [], cover = all.filter(x => x.needed && !x.stopped), n = cover.length;
     const work = cover.filter(hasWork).length;
-    const changed = !r.cancelled && all.some(x => x.changed && x.date >= RF.today());
+    const changed = !r.cancelled && all.some(x => x.changed && !x.stopped && x.date >= RF.today());   /* a lesson that made way wholly is not happening, not changed (R30) */
     const when = RF.dayRuns(r.dates, d => (d === RF.today() ? "Today" : day(d)));
     const how = r.via === "telegram" ? "asked on Telegram" : r.how === "planned" ? "planned · app" : "for themselves · app";
     let tail;
