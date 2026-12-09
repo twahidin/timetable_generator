@@ -14,8 +14,8 @@ function cut(name) {
 const line = name => { const m = new RegExp(`^\\s*const ${name} = .*;\\s*$`, "m").exec(SRC); assert(m, name); return m[0]; };
 const load = (consts, fns, out) => new Function(`${consts.map(line).join("\n")}\n${fns.map(cut).join("\n")}\nreturn {${out.join(",")}};`)();
 const H = load(["WEEK", "MONTHS", "NO_CALENDAR", "MAIN_BACK", "READ_ONLY", "STRONG_NEEDED", "NOBODY_APPROVES", "NEEDS_NOTE", "SAVING", "ENTIRE"], ["esc", "fmtDate", "plural", "chipClass", "rowHTML", "listHTML", "periodOptions", "whoHTML", "newFormHTML", "lastFor",
-  "cellAction", "mainsHTML", "mainsKey", "runOf", "sel", "isWhole", "formFromMain", "formFromLesson", "formFromEmpty", "gridHTML", "groupChoices", "groupOptions", "lessonFormHTML", "boxHTML", "sendLabel", "sendShown", "actionsHTML", "daysHTML", "approvalHTML", "reliefLine", "canDelete", "enter", "saveRequest"],
-  ["formFromMain", "formFromLesson", "formFromEmpty", "lastFor", "esc", "fmtDate", "rowHTML", "listHTML", "newFormHTML", "periodOptions", "cellAction", "gridHTML", "groupChoices", "lessonFormHTML", "boxHTML", "sendShown", "sendLabel", "actionsHTML", "daysHTML", "approvalHTML", "canDelete", "enter", "saveRequest", "SAVING"]);
+  "cellAction", "mainsHTML", "mainsKey", "runOf", "sel", "isWhole", "formFromMain", "formFromLesson", "formFromEmpty", "gridHTML", "groupChoices", "groupOptions", "lessonFormHTML", "boxHTML", "sendLabel", "sendShown", "actionsHTML", "daysHTML", "approvalHTML", "reliefLine", "canDelete", "enter", "saveRequest", "dayState", "dayBack"],
+  ["formFromMain", "formFromLesson", "formFromEmpty", "lastFor", "esc", "fmtDate", "rowHTML", "listHTML", "newFormHTML", "periodOptions", "cellAction", "gridHTML", "groupChoices", "lessonFormHTML", "boxHTML", "sendShown", "sendLabel", "actionsHTML", "daysHTML", "approvalHTML", "canDelete", "enter", "saveRequest", "SAVING", "dayState", "dayBack"]);
 
 let n = 0; const t = (name, f) => { try { f(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; } n++; };
 const row = (o) => Object.assign({ id: "ab12cd34ef56", name: "Orientation week", in_charge: "Ms Test Maker", first: "2027-01-04", last: "2027-01-08", who: "Sec 3", periods: "periods 1 to 6",
@@ -481,15 +481,77 @@ t("W7: Not on this day asks first when the day holds special lessons, naming the
   assert.strictEqual(W.offAsk("2026-12-14", 1), "Mon 14 Dec holds 1 special lesson. Take it out?");
   const day = SRC.slice(SRC.indexOf("async function onOneChange"), SRC.indexOf("function startOne"));
   assert(/const held = \(SP\.d\.special\.lessons \|\| \[\]\)\.filter\(x => x\.date === SP\.date\)\.length;/.test(day), "the day's special lessons are counted: " + day);
-  assert(/if \(el\.value === "off" && held > 0 && !confirm\(offAsk\(SP\.date, held\)\)\) \{ drawOne\(\); return; \}/.test(day), "asked before the save; No draws the day again: " + day);
+  assert(/if \(el\.value === "off" && held > 0 && !confirm\(offAsk\(SP\.date, held\)\)\) \{ back\(\); return; \}/.test(day), "asked before the save; No puts the day controls back: " + day);
+  assert(!/drawOne/.test(day), "a day change that does not go ahead redraws nothing");
   assert(day.indexOf("confirm(offAsk") < day.indexOf('await save("POST", "/day"'), "asked before anything is saved");
   assert(day.indexOf("confirm(offAsk") < day.indexOf("a.disabled = z.disabled = true"), "asked before the periods are turned off");
   // the day's saves are one saving step at a time, as the buttons are (enter, SP.busy)
   assert(W.SAVING.includes("spday"), "a change of one day is a saving step");
-  assert.strictEqual((day.match(/if \(!enter\(SP, "spday"\)\) return;/g) || []).length, 2, "both /day saves wait their turn: " + day);
+  assert.strictEqual((day.match(/if \(!enter\(SP, "spday"\)\) \{/g) || []).length, 2, "both /day saves wait their turn: " + day);
   assert.strictEqual((day.match(/finally \{ SP\.busy = false; \}/g) || []).length, 2, "and let go, whatever the answer");
   const st = { busy: true }; assert.strictEqual(W.enter(st, "spday"), false);
 });
+/* W9: a free stretch (no main lesson) is never one wide cell: each period keeps its own Change, starting at length 1 */
+t("W9: 4 free kept periods are 4 cells each with Change n=1; a 3-period run of one lesson still merges; a grey run with no lessons still merges", () => {
+  const h = H.gridHTML(runRow([cell({ mains: [] }), cell({ mains: [] }), cell({ mains: [] }), cell({ mains: [] })]), { lessons: [] });
+  assert.strictEqual(tdsOf(h).length, 4, tdsOf(h).join("\n"));
+  assert.strictEqual((h.match(/data-act="change"[^>]*data-n="1"/g) || []).length, 4, h);
+  assert(!/colspan/.test(h) && !/data-n="[2-9]/.test(h), h);
+  const free = cell({}); delete free.mains;
+  assert.strictEqual(tdsOf(H.gridHTML(runRow([free, Object.assign({}, free)]), { lessons: [] })).length, 2, "no mains list at all is free too");
+  const m = () => [withId(9, "Maths", ["Mr Lee"])];
+  const k = H.gridHTML(runRow([cell({ mains: m() }), cell({ mains: m() }), cell({ mains: m() })]), { lessons: [] });
+  assert(/colspan="3"/.test(k) && /data-n="3"/.test(k) && tdsOf(k).length === 1, k);
+  const out = { space: false, kept: false };
+  const g = H.gridHTML(runRow([cell(Object.assign({ mains: [] }, out)), cell(Object.assign({ mains: [] }, out)), cell(Object.assign({ mains: [] }, out))]), { lessons: [] });
+  assert(/colspan="3"/.test(g) && tdsOf(g).length === 1, g);
+});
+/* W10 / Minors 2, 3: a day change that does not go ahead puts the day controls back to the saved day, and touches nothing else */
+t("W10: dayState gives the saved day's kind; dayBack puts radio, selects and disabled back", () => {
+  assert.deepStrictEqual(H.dayState([0, 5], 5), { kind: "whole", a: 0, z: 5 });
+  assert.deepStrictEqual(H.dayState([1, 3], 5), { kind: "some", a: 1, z: 3 });
+  assert.strictEqual(H.dayState(undefined, 5).kind, "off");
+  assert.strictEqual(H.dayState(null, 5).kind, "off");
+  const mk = (value) => ({ value, checked: false });
+  const radios = [mk("whole"), mk("some"), mk("off")], a = { value: "0", disabled: true }, z = { value: "5", disabled: true };
+  const root = { querySelectorAll: () => radios, querySelector: s => (s.includes("from") ? a : z) };
+  radios[2].checked = true;
+  H.dayBack(root, { kind: "some", a: 1, z: 3 });
+  assert.deepStrictEqual(radios.map(r => r.checked), [false, true, false]);
+  assert.deepStrictEqual([a.value, z.value, a.disabled, z.disabled], ["1", "3", false, false]);
+  H.dayBack(root, { kind: "whole", a: 0, z: 5 });
+  assert.deepStrictEqual(radios.map(r => r.checked), [true, false, false]);
+  assert.deepStrictEqual([a.value, z.value, a.disabled, z.disabled], ["0", "5", true, true]);
+});
+const pending = [];
+pending.push((async () => {
+  const body = cut("onOneChange");
+  const run = (confirmAnswer, busy, rng) => {
+    const log = { drawn: 0, saved: 0, msg: [] };
+    const radios = ["whole", "some", "off"].map(v => ({ value: v, checked: v === "off" }));
+    const a = { value: "0", disabled: true }, z = { value: "5", disabled: true };
+    const root = { querySelectorAll: () => radios, querySelector: s => (s.includes("from") ? a : z) };
+    const formInput = { value: "typed by hand" };
+    const SP = { d: { times: [1, 2, 3, 4, 5, 6], special: { lessons: [{ date: "2026-12-14" }], days: { "2026-12-14": rng } } }, date: "2026-12-14", busy, form: { name: "x" } };
+    const fn = new Function("SP", "$", "confirm", "enter", "offAsk", "save", "oneMsg", "droppedText", "onChange", "refreshGroups", "drawOne", "dayState", "dayBack",
+      `return async ${body};`)(SP, () => root, () => confirmAnswer, (st, act) => { if (st.busy) return false; st.busy = true; return true; }, () => "ask?",
+      async () => { log.saved++; return { dropped: [] }; }, m => log.msg.push(m), () => "", () => {}, () => {}, () => { log.drawn++; }, H.dayState, H.dayBack);
+    const el = { value: "off", matches: s => s === 'input[name="spday"]', closest: () => null };
+    return fn({ target: el }).then(() => ({ log, radios, a, z, SP, formInput }));
+  };
+  await Promise.all([run(false, false, [1, 3]), run(true, true, [1, 3]), run(true, true, [0, 5])]).then(([c, r, w]) => {
+    assert.strictEqual(c.log.drawn, 0, "Cancel does not redraw the page"); assert.strictEqual(c.log.saved, 0);
+    assert.deepStrictEqual(c.radios.map(x => x.checked), [false, true, false], "Cancel: the radio is back on Periods");
+    assert.deepStrictEqual([c.a.value, c.z.value, c.a.disabled, c.z.disabled], ["1", "3", false, false]);
+    assert.strictEqual(c.SP.busy, false, "Cancel leaves busy clear");
+    assert.strictEqual(r.log.saved, 0); assert.strictEqual(r.SP.busy, true, "a refusal leaves the other save's busy as it was");
+    assert.deepStrictEqual(r.radios.map(x => x.checked), [false, true, false], "refused: the radio is back");
+    assert.deepStrictEqual([r.a.disabled, r.z.disabled], [false, false]);
+    assert.strictEqual(r.log.drawn, 0);
+    assert.deepStrictEqual(w.radios.map(x => x.checked), [true, false, false], "refused on a whole day: back on Whole day");
+    assert.strictEqual(w.a.disabled, true);
+  });
+})().catch(e => { e.message = "W10: Cancel/refused day change: " + e.message; throw e; }));
 t("M4: the checked-again box draws its lines once: the first is its heading", () => {
   const lines = ["Checked again for the timetable published on Wed 30 Sep:", "Welcome talk on Mon 5 Oct, period 3: 3C is no longer on the timetable.", "Quiz on Tue 6 Oct, period 12: no longer lesson time for 3A."];
   const h = E.stateHTML({ special: { checked: { published_at: "30 Sep 2026, 10:00", lines } } });
@@ -576,4 +638,4 @@ t("W5: changes waiting: for the committee 'Changes waiting for you', for anyone 
   assert.strictEqual(C.changesHTML(page(work(x => { x.status = "waiting"; }), { approver: true })), "", "a first approval: the tiles say it");
   assert(/\$\{editHTML\(d, SP\.edit\)\}\$\{changesHTML\(d\)\}\$\{approvalHTML\(/.test(SRC), "drawn on the page, outside approvalHTML");
 });
-console.log(`${n} specials page tests passed`);
+Promise.all(pending).then(() => { n += pending.length; console.log(`${n} specials page tests passed`); }, e => { console.error(e); process.exit(1); });

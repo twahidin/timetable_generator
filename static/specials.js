@@ -126,6 +126,7 @@
   function runOf(periods, q) {
     const x = periods[q], act = cellAction(x);
     if (x.slot === false || (act !== "change" && act !== "none")) return 1;
+    if (act === "change" && !(x.mains || []).length) return 1;      // W9: a free period is its own cell, with its own Change
     let k = 1;
     while (q + k < periods.length) {
       const y = periods[q + k];
@@ -517,6 +518,21 @@
     return { lessons: d.special.lessons || [], times: d.times || [], readonly: !d.can_change || d.readonly, sel: SP.form && SP.form.id != null ? SP.form.id : null, range: rng };
   }
 
+  /* the saved day for a date as the day controls show it: rng is [first, last period] or nothing (not on this day); last is the day's last
+     period -> {kind: "whole"|"some"|"off", a, z} (the two period selects' values) */
+  function dayState(rng, last) {
+    if (!rng) return { kind: "off", a: 0, z: last };
+    if (rng[0] === 0 && rng[1] === last) return { kind: "whole", a: 0, z: last };
+    return { kind: "some", a: rng[0], z: rng[1] };
+  }
+  /* put the day controls (root = #spDayCtl) back to a dayState, without drawing anything else */
+  function dayBack(root, st) {
+    Array.from(root.querySelectorAll('input[name="spday"]')).forEach(r => { r.checked = r.value === st.kind; });
+    const a = root.querySelector('[data-dp="from"]'), z = root.querySelector('[data-dp="to"]');
+    a.value = String(st.a); z.value = String(st.z);
+    a.disabled = z.disabled = st.kind !== "some";
+  }
+
   function dayControlHTML(d) {
     if (!d.can_change || d.readonly) return "";
     const rng = (d.special.days || {})[SP.date], times = d.times || [], last = Math.max(times.length - 1, 0);
@@ -723,9 +739,10 @@
       const a = root.querySelector('[data-dp="from"]'), z = root.querySelector('[data-dp="to"]');
       if (el.value === "some") { a.disabled = z.disabled = false; return; }
       const held = (SP.d.special.lessons || []).filter(x => x.date === SP.date).length;
-      if (el.value === "off" && held > 0 && !confirm(offAsk(SP.date, held))) { drawOne(); return; }      // W7: No puts the radio back
+      const back = () => dayBack(root, dayState((SP.d.special.days || {})[SP.date], last));      // a day change that does not go ahead: the controls show the saved day again, nothing else is drawn
+      if (el.value === "off" && held > 0 && !confirm(offAsk(SP.date, held))) { back(); return; }      // W7: No puts the radio back
+      if (!enter(SP, "spday")) { back(); return; }
       a.disabled = z.disabled = true;
-      if (!enter(SP, "spday")) return;
       try {
         const j = await save("POST", "/day", { date: SP.date, periods: el.value === "off" ? null : [0, last] });
         if (j) oneMsg(droppedText(j.dropped));
@@ -733,7 +750,7 @@
     } else if (el.matches("[data-dp]")) {
       const root = $("#spDayCtl"), a = +root.querySelector('[data-dp="from"]').value, z = +root.querySelector('[data-dp="to"]').value;
       if (a > z) { oneMsg("Pick periods the day has."); return; }
-      if (!enter(SP, "spday")) return;
+      if (!enter(SP, "spday")) { dayBack(root, dayState((SP.d.special.days || {})[SP.date], Math.max((SP.d.times || []).length - 1, 0))); return; }
       try {
         const j = await save("POST", "/day", { date: SP.date, periods: [a, z] });
         if (j) oneMsg(droppedText(j.dropped));
