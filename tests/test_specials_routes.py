@@ -546,6 +546,26 @@ def one_special_timetable_page_opens_for_the_teacher_in_charge_and_the_committee
 
 
 @t
+def a_lesson_is_checked_at_the_route_before_anything():
+    """I3: wrong periods are BAD_PERIODS, a wrong shape (a group that is not a string, a name too long, too many teachers, a room
+    that is not a string) is SPECIAL_WRONG, all 400, and nothing is saved"""
+    fresh()
+    s = make()
+    u = f"/api/specials/{s['id']}/lessons"
+    for bad in (dict(n=-1), dict(n=0), dict(p=-1), dict(p=M["NP"] - 1, n=2), dict(n=10 ** 9), dict(p=True), dict(n="2")):
+        r = maker.post(u, json=dict(rev=cur(s), lesson=talk(**bad)))
+        assert r.status_code == 400 and r.get_json() == {"error": "Pick periods the day has."}, (bad, r.get_json())
+    r = maker.post(u, json=dict(rev=cur(s), lesson=talk(), frees=dict(date=D5, classes=["3A"], p=0, n=-3)))
+    assert r.status_code == 400 and r.get_json() == {"error": "Pick periods the day has."}, r.get_json()
+    for bad in (dict(group={"x": 1}), dict(group=5), dict(name="N" * 121), dict(teachers=["Mr %d" % i for i in range(250)]), dict(room=["Hall"]), dict(room="R" * 121)):
+        r = maker.post(u, json=dict(rev=cur(s), lesson=talk(**bad)))
+        assert r.status_code == 400 and r.get_json() == {"error": A.SPECIAL_WRONG}, (bad, r.get_json())
+    assert SF.load(s["id"])["lessons"] == [] and SF.load(s["id"])["rev"] == cur(s), "nothing saved"
+    r = maker.post(u, json=dict(rev=cur(s), lesson=talk(name="N" * 120, group="3CS1")))
+    assert r.status_code == 200 and r.get_json()["special"]["lessons"][0]["group"] == "3CS1", r.get_json()
+
+
+@t
 def a_review_that_fails_answers_null_and_the_page_still_opens():
     """I2/R31: a fault in the review (a lesson no page could make: its teachers are not a list, written straight to the file) answers
     review null, and the special's GET still answers with its rev, as a draft and when approved"""

@@ -37,6 +37,8 @@ NO_IN_CHARGE = "Pick the teacher in charge."
 ENTIRE = "Entire Class"
 SCHOOL_DAYS = "{n} school days"
 SCHOOL_DAY = "1 school day"
+TEXT_MAX = 120          # a special lesson's name (the page's box holds 120), a teacher's, its room and its group
+TEACHERS_MAX = 200      # teachers at one special lesson: every teacher of a school fits
 
 
 # ------------------------------------------------------------------------------------------------ who and when
@@ -283,33 +285,72 @@ def set_cells(sp, model, cal, iso, cls, periods, kept) -> None:
     _tidy(sp)
 
 
-def put_lesson(sp, model, cal, lesson, frees=None) -> int:
-    """add (no id) or replace (with id) a special lesson; its cells become changed, and so do the cells frees names (a main
-    lesson moved here). Returns the lesson's id"""
-    name = str(lesson.get("name") or "").strip()
-    if not name:
-        raise ValueError(NO_NAME_LESSON)
-    p, n = lesson["p"], lesson.get("n") or 1
-    asked = list(dict.fromkeys(lesson.get("classes") or []))
+def _text(x, most=TEXT_MAX) -> str:
+    """x when it is a string of at most `most` characters, else a TypeError: a request no page sends (the route answers it with its
+    "could not be read" sentence)"""
+    if not isinstance(x, str) or len(x) > most:
+        raise TypeError("not a short text")
+    return x
+
+
+def _span(model, p, n):
+    """p, n when both are plain whole numbers (not True or False) with 0 <= p, 1 <= n and p + n <= NP; else BAD_PERIODS"""
+    if not all(isinstance(x, int) and not isinstance(x, bool) for x in (p, n)) or p < 0 or n < 1 or p + n > model["NP"]:
+        raise ValueError(BAD_PERIODS)
+    return p, n
+
+
+def _classes(asked, sp, date, p) -> list:
+    """the classes asked for (a list of strings), each once, in the order asked; one the special timetable does not hold is
+    OUTSIDE, so what follows is never larger than its classes"""
+    if not isinstance(asked, list) or not all(isinstance(c, str) for c in asked):
+        raise TypeError("not a list of classes")
+    asked = list(dict.fromkeys(asked))
     for c in asked:
         if c not in sp["classes"]:
-            raise ValueError(OUTSIDE.format(cls=c, date=nice(lesson["date"]), p=p + 1))
+            raise ValueError(OUTSIDE.format(cls=c, date=nice(date), p=p + 1))
+    return asked
+
+
+def put_lesson(sp, model, cal, lesson, frees=None) -> int:
+    """add (no id) or replace (with id) a special lesson; its cells become changed, and so do the cells frees names (a main
+    lesson moved here). Returns the lesson's id. What it is given is checked before any cell is made (I3): the periods
+    (BAD_PERIODS), then the shapes and lengths (a TypeError), then the classes (OUTSIDE)"""
+    if not isinstance(lesson, dict) or (frees is not None and not isinstance(frees, dict)):
+        raise TypeError("not a lesson")
+    name = lesson.get("name")
+    name = _text(name).strip() if name is not None else ""
+    if not name:
+        raise ValueError(NO_NAME_LESSON)
+    p, n = _span(model, lesson.get("p"), 1 if lesson.get("n") is None else lesson.get("n"))
+    date = _text(lesson.get("date"), 10)
+    teachers = lesson.get("teachers") if lesson.get("teachers") is not None else []
+    if not isinstance(teachers, list) or len(teachers) > TEACHERS_MAX:
+        raise TypeError("not a list of teachers")
+    teachers = list(dict.fromkeys(_text(x).strip() for x in teachers if _text(x).strip()))
+    room = _text(lesson.get("room") or "").strip()
+    group = _text(lesson.get("group") or ENTIRE)
+    lid = lesson.get("id")
+    if lid is not None and (not isinstance(lid, int) or isinstance(lid, bool)):
+        raise ValueError(NO_LESSON)
+    fp = fn = None
+    if frees:
+        fp, fn = _span(model, frees.get("p"), frees.get("n"))
+        fdate = _text(frees.get("date"), 10)
+    asked = _classes(lesson.get("classes") if lesson.get("classes") is not None else [], sp, date, p)
     classes = [c for c in sp["classes"] if c in asked]
     if not classes:
-        raise ValueError(OUTSIDE.format(cls="No class", date=nice(lesson["date"]), p=p + 1))
-    cells = [(lesson["date"], c, q) for c in classes for q in range(p, p + n)]
+        raise ValueError(OUTSIDE.format(cls="No class", date=nice(date), p=p + 1))
     free = []
     if frees:
-        free = [(frees["date"], c, q) for c in frees["classes"] for q in range(frees["p"], frees["p"] + frees["n"])]
+        free = [(fdate, c, q) for c in _classes(frees.get("classes"), sp, fdate, fp) for q in range(fp, fp + fn)]
+    cells = [(date, c, q) for c in classes for q in range(p, p + n)]
     _check_cells(sp, model, cal, cells + free)
-    lid = lesson.get("id")
     if lid is not None and not any(x["id"] == lid for x in sp["lessons"]):
         raise ValueError(NO_LESSON)
     if lid is None:
         lid = _take_id(sp)
-    row = dict(id=lid, date=lesson["date"], p=p, n=n, name=name, classes=classes,
-               teachers=list(dict.fromkeys(str(x) for x in lesson.get("teachers") or [] if str(x).strip())),
-               room=str(lesson.get("room") or "").strip(), group=lesson.get("group") or ENTIRE)
+    row = dict(id=lid, date=date, p=p, n=n, name=name, classes=classes, teachers=teachers, room=room, group=group)
     if lesson.get("id") is None:
         sp["lessons"].append(row)
     else:

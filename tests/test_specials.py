@@ -99,7 +99,7 @@ def put_lesson_marks_cells():
     assert [x["id"] for x in s["lessons"]] == [1, 2] and 8 in s["changed"][D5]["3A"], "its cells stay changed"
     raises(R.OUTSIDE.format(cls="4A", date="Mon 5 Oct", p=1), lambda: R.put_lesson(s, M, CAL, lesson(D5, 0, classes=("4A",))))
     raises(R.OUTSIDE.format(cls="3A", date="Mon 12 Oct", p=1), lambda: R.put_lesson(s, M, CAL, lesson("2026-10-12", 0)))
-    raises(R.OUTSIDE.format(cls="3A", date="Mon 5 Oct", p=27), lambda: R.put_lesson(s, M, CAL, lesson(D5, 25, 2)))
+    raises(R.BAD_PERIODS, lambda: R.put_lesson(s, M, CAL, lesson(D5, 25, 2)))   # I3: past the day's last period, refused first
 
 
 @t
@@ -323,6 +323,40 @@ def files_round_trip():
     assert SF.DIR == os.path.join(store.DATA, "specials")
     import specials.rules as rr
     assert "open(" not in open(rr.__file__).read() and "import os" not in open(rr.__file__).read()
+
+
+def wrong(f):
+    """a request no page sends: a TypeError, which the route answers with its SPECIAL_WRONG sentence"""
+    try: f()
+    except TypeError: return
+    raise AssertionError("did not raise TypeError")
+
+
+@t
+def put_lesson_checks_what_it_is_given_first():
+    """I3: p and n plain ints with 0 <= p, 1 <= n and p + n <= NP (BAD_PERIODS), the same for frees; group, name, teachers and room
+    strings of a bounded length, teachers a list of a bounded length (TypeError: SPECIAL_WRONG); nothing is saved, and a huge n
+    or a long list of classes builds nothing before it is refused"""
+    s = sp(PUB, start="main")
+    NP = M["NP"]
+    for p, n in ((-1, 1), (0, 0), (0, -3), (NP - 1, 2), (0, NP + 1), ("2", 1), (2, "1"), (True, 1), (2, True), (2.0, 1), (None, 1), (0, 10 ** 12)):
+        raises(R.BAD_PERIODS, lambda: R.put_lesson(s, M, CAL, dict(lesson(D5, 0), p=p, n=n)))
+    for fp, fn in ((-1, 1), (0, 0), (0, -3), (NP - 1, 2), ("0", 1), (0, False), (0, 10 ** 12)):
+        raises(R.BAD_PERIODS, lambda: R.put_lesson(s, M, CAL, lesson(D5, 4), frees=dict(date=D5, classes=["3A"], p=fp, n=fn)))
+    raises(R.OUTSIDE.format(cls="9Z", date="Mon 5 Oct", p=1), lambda: R.put_lesson(s, M, CAL, lesson(D5, 4), frees=dict(date=D5, classes=["9Z"] * 10 ** 6 + ["3A"], p=0, n=1)))
+    for k, v in (("group", {"x": 1}), ("group", 5), ("group", "G" * 121), ("name", 5), ("name", "N" * 121), ("teachers", "Mr A"), ("teachers", [5]),
+                 ("teachers", ["T" * 121]), ("teachers", ["Mr %d" % i for i in range(R.TEACHERS_MAX + 1)]), ("room", 5), ("room", ["Hall"]), ("room", "R" * 121),
+                 ("classes", "3A"), ("classes", [["3A"]]), ("date", 5), ("date", ["2026-10-05"])):
+        wrong(lambda: R.put_lesson(s, M, CAL, dict(lesson(D5, 0), **{k: v})))
+    for frees in ("x", dict(date=5, classes=["3A"], p=0, n=1), dict(date=D5, classes="3A", p=0, n=1), dict(date=D5, classes=[5], p=0, n=1)):
+        wrong(lambda: R.put_lesson(s, M, CAL, lesson(D5, 4), frees=frees))
+    wrong(lambda: R.put_lesson(s, M, CAL, "not a lesson"))
+    raises(R.NO_LESSON, lambda: R.put_lesson(s, M, CAL, dict(lesson(D5, 0), id=True)))
+    assert s["lessons"] == [] and s["changed"] == {}, "nothing was saved"
+    i = R.put_lesson(s, M, CAL, dict(lesson(D5, 0, name="N" * 120, teachers=["Mr %d" % i for i in range(R.TEACHERS_MAX)], room="R" * 120), group="G" * 120, n=2))
+    x = s["lessons"][0]
+    assert i == 1 and len(x["name"]) == 120 and len(x["teachers"]) == R.TEACHERS_MAX and x["group"] == "G" * 120, "at the caps: kept"
+    assert R.put_lesson(s, M, CAL, dict(lesson(D5, 25, 1), classes=["3A"])) == 2, "the last period, p + n == NP"
 
 
 print(f"{COUNT} special timetable tests passed")
