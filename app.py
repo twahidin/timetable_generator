@@ -12,7 +12,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
-from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, renamed_teachers
+from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules
 import access, checks, compare, draft, history, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
@@ -20,6 +20,7 @@ from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
 import exams.relief_links as exams_relief_links
+from specials import files as special_files, review as special_review, rules as special_rules
 from plan import ai as plan_ai, steps as plan_steps, web as plan_web
 from ttgen import choices
 import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
@@ -614,21 +615,37 @@ def _bar_subs():
     """the pages of the Relief and Exams switches that this session may open"""
     relief = [dict(key="relief", label="Relief", href="/relief")] if has("relief") else []
     if has("committee") or has("relief.save"): relief.append(dict(key="rsettings", label="Relief settings", href="/relief/settings"))
-    exams = []
-    if has("exams") or has("committee"):
-        exams.append(dict(key="exams", label="Exams and events", href="/exams"))
+    exams, writes = [], has("exams") or has("committee")
+    if writes: exams.append(dict(key="exams", label="Exam timetable", href="/exams"))
+    if via() != "personal" and (who() is not None or has("committee")): exams.append(dict(key="specials", label="Special timetable", href="/specials"))   # anyone signed in by name, or the committee right
+    if writes:
         if plan_ai.enabled(): exams.append(dict(key="plan", label="Plan with AI", href="/plan"))
         exams.append(dict(key="esettings", label="Exam settings", href="/exams/settings"))
     return dict(relief=relief, exams=exams)
 
+_specials_waiting_seen = dict(stamp=None, n=0)   # the folder's stamp (a directory scan, no file read) and what it held then
+
+def _specials_waiting():
+    """how many special timetables wait for the Exams and Events committee ("waiting" or "changes"): counted again only when the
+    folder changed, so a page with the bar reads no file while nothing was saved"""
+    seen, stamp = _specials_waiting_seen, special_files.stamp()
+    if seen["stamp"] != stamp:
+        seen.update(stamp=stamp, n=sum(1 for s in special_files.all_saved() if s.get("status") in ("waiting", "changes")))
+    return seen["n"]
+
 def _bar_waiting():
-    """how many exams, tests and events wait for the committee (the filter the committee page's Exams button used), or None
-    when this session is not the committee's, nothing is published or it cannot be counted"""
+    """how many exams, tests and events wait for the committee (the filter the committee page's Exams button used), plus, for
+    the Exams and events right, the special timetables waiting or with changes waiting; None when this session has neither
+    right, nothing is published or it cannot be counted"""
     try:
         pub = store.published()
-        if not has("committee") or not pub: return None
-        rows = exams_schedules.listing(_exams_today(), lambda sc: exams_make.published_at(pub, sc), kinds=("exam", "test", "event"))
-        return sum(1 for x in rows if x["status"] in ("waiting", "changes"))
+        if not pub or not (has("committee") or has("exams")): return None
+        n = None
+        if has("committee"):
+            rows = exams_schedules.listing(_exams_today(), exams_make.published_at(pub), kinds=("exam", "test", "event"))
+            n = sum(1 for x in rows if x["status"] in ("waiting", "changes"))
+        if has("exams"): n = (n or 0) + _specials_waiting()
+        return n
     except Exception as e:
         print(f"WARNING: the top bar could not count what waits ({type(e).__name__})", file=sys.stderr, flush=True)
         return None
@@ -1071,22 +1088,6 @@ def draft_decide():
     except ValueError as e: return {"error": str(e)}, 400
     except LookupError: return {"error": NO_SETUP}, 409
 
-@app.post("/api/draft/purpose")
-@need("committee")
-def draft_purpose():
-    """say what step 8's draft is for: {"kind": "main" | "temporary", "name", "from_main"}. "temporary" needs a name (as a timetable for some dates is named); from_main
-    starts the draft from the main timetable as published. The draft as it was is kept as a version first. Answers {info, purpose, kept} (400 with the sentence when refused)"""
-    body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
-    done = {}
-    def build():
-        done.update(draft.set_purpose(body.get("kind"), body.get("name") or "", by=by()["as"], from_main=body.get("from_main") is True))
-        return dict(info=draft.info() or {"draft": None}, purpose=done["purpose"], kept=done["kept"])
-    r = _checked(build, sentences=True)
-    if _worked(r):
-        p = done["purpose"]
-        _draft_entry("purpose", f"The draft is for a temporary timetable: {p['name']}" if p["kind"] == "temporary" else "The draft is for the main timetable")
-    return r
-
 @app.get("/api/draft/grid")
 @need("committee")
 def draft_grid():
@@ -1229,8 +1230,6 @@ def draft_download():
         return send_file(data, as_attachment=True, download_name=safe_name(f"{m['school']['name']} {m['school']['timetable']}") + " - draft.sqlite", mimetype="application/vnd.sqlite3")
     finally: shutil.rmtree(work, ignore_errors=True)
 
-VERSION_NAMED = "This copy is what a published timetable opens on step 8, so it cannot be deleted."
-
 def _version_error(e):
     """a ValueError from versions.* as a sentence: 404 for a version that is not there, else 400"""
     return {"error": str(e)}, (404 if str(e) == "There is no such version." else 400)
@@ -1241,9 +1240,8 @@ def draft_versions():
     """the saved versions of the draft, newest first, with the draft's own counts and the published timetable's"""
     try:
         j = draft.info(); summary = None
-        if j: summary = dict(source=j.get("source"), fixes=len(j.get("fixes") or []), critical=j["critical"], warnings=sum(1 for w in j["warnings"] if draft.counted(w)))   # as the versions' own counts: information is not a warning
-        named = store.version_ids()   # named: a published timetable opens it on step 8, so it cannot be deleted
-        return jsonify(versions=[dict(v, named=v["id"] in named) for v in versions.listing()], draft=summary, published=compare.published_counts())
+        if j: summary = dict(source=j.get("source"), fixes=len(j.get("fixes") or []), critical=j["critical"], warnings=sum(1 for w in j["warnings"] if not w.get("decision") and not w.get("crit")))
+        return jsonify(versions=versions.listing(), draft=summary, published=compare.published_counts())
     except LookupError: return {"error": NO_SETUP}, 409
     except Exception as e:
         app.logger.exception("listing the versions"); return {"error": f"Could not list the versions: {e}"}, 400
@@ -1270,11 +1268,7 @@ def draft_version_open(vid):
 @app.delete("/api/draft/versions/<vid>")
 @need("committee")
 def draft_version_delete(vid):
-    try:
-        with draft._lock:   # the lock a publish keeps its version under: a version it is naming meanwhile is never deleted
-            versions.folder(vid)   # one that is not there: 404, as before
-            if vid in store.version_ids(): return {"error": VERSION_NAMED}, 400
-            v = versions.delete(vid)
+    try: v = versions.delete(vid)
     except ValueError as e: return _version_error(e)
     _draft_entry("version", f"Deleted version “{v['name']}”")
     return jsonify(deleted=v)
@@ -1515,124 +1509,73 @@ _PUBLISHING = threading.Lock()   # one publish at a time from working out the re
 @app.post("/api/draft/publish")
 @need("committee")
 def draft_publish():
-    """publish the draft: as the main timetable, or with "for": {"name", "first", "last"} in the body for those dates only (a
-    timetable for some dates beside the main one: draft.publish's temp; a "for" that is not an object is refused by the
-    rules, never taken for the main timetable). The rules of a timetable for some dates, and the
-    main timetable's period times against those that have not ended, refuse with their sentence (409) before anything is
-    written. Each renamed teacher with an account or a Telegram link (_rename_pairs) needs a choice in the body
+    """publish the draft. Each renamed teacher with an account or a Telegram link (_rename_pairs) needs a choice in the body
     ({"renames": [{"old", "new", "choice": "same" | "different"}, ...]}, a choice for the pair as shown): without it, or
-    without an admin for an account, nothing is published (409). After the publish every other timetable that has not
-    ended takes the teachers renamed on step 4 (_rename_on_others), the accounts and links follow
-    (_apply_renames, once, against the timetable just published, which keeps the lines), then the exams-to-relief sync, as
-    before. _PUBLISHING is held from working out the pairs until their lines are kept, so two publishes at once never apply
-    one pair twice; the sync runs after it is let go (it takes the exams' own lock, and nothing here holds both). The answer
-    is draft.publish's (with `published_as`, the one just published); it carries `renamed` only when there are lines"""
+    without an admin for an account, nothing is published (409). After the publish the accounts and links follow
+    (_apply_renames), then the exams-to-relief sync, as before. _PUBLISHING is held from working out the pairs until their
+    lines are kept, so two publishes at once never apply one pair twice; the sync runs after it is let go (it takes the
+    exams' own lock, and nothing here holds both). The answer carries `renamed` only when there are lines"""
     body = request.get_json(force=True, silent=True)
     choices = renames.read_choices(body.get("renames") if isinstance(body, dict) else None)
-    temp = body.get("for") if isinstance(body, dict) else None   # absent or null: the main timetable; anything else goes to the rules, which refuse what is not dates
-    if temp is not None: temp = dict(name=temp.get("name"), first=temp.get("first"), last=temp.get("last")) if isinstance(temp, dict) else dict(name=None, first=None, last=None)
     with _PUBLISHING:
         pairs = _rename_pairs()
         why = renames.refusal(pairs, choices, has("admin"))
         if why: return {"error": why, "renames": _renames_shown(pairs)}, 409
         try:
-            got = draft.publish(temp=temp, by=by()["as"], today=relief_lessons.today().isoformat())
-            made = got.get("published_as") if isinstance(got, dict) else None
-            vid = made.get("id") if isinstance(made, dict) else None
-            _draft_entry("publish", f"Published {made['name']} for {timetables.span_text(made['first'], made['last'])}" if vid else "Published the timetable", "Step 9 · Publish")
+            got = draft.publish(by=by()["as"])
+            _draft_entry("publish", "Published the timetable", "Step 9 · Publish")
         except FileNotFoundError: return {"error": "There is no draft to publish."}, 404
-        except timetables.Refused as e: return {"error": str(e)}, 409   # a ValueError, but a sentence of the rules, not a file that cannot be read
         except draft.Critical as e: return {"error": str(e), "critical": e.count}, 409
         except draft.NamesTwice as e: return {"error": str(e)}, 409
         except draft.NotPlaced as e: return {"error": str(e), "unplaced": e.count}, 409
+        except draft.TempDraft as e: return {"error": str(e)}, 409   # a draft started for some dates is never the main timetable
         except ValueError as e: return {"error": f"Could not read the files: {e}"}, 400
         except Exception as e:
             if type(e) is LookupError: return {"error": NO_SETUP}, 409   # no setup saved (a KeyError or IndexError is a fault, said below)
             app.logger.exception("publishing the draft"); return {"error": f"Could not publish the timetable: {e}"}, 500
         pub = store.published()
-        just = ((pub.version(vid) or {}).get("pub") if pub else None) if vid else pub   # the timetable just published
-        if just and _rename_on_others(vid, just): pub = store.published()   # the sync below reads the new names
-        lines = _apply_renames(pairs, choices, just) if pairs and just else []
-        try: store.published_note("renamed", lines, vid=vid)   # an empty list too, so an older list never lingers
+        lines = _apply_renames(pairs, choices, pub) if pairs and pub else []
+        try: store.published_note("renamed", lines)   # an empty list too, so an older list never lingers
         except Exception as e: print(f"WARNING: what followed the renamed teachers could not be kept ({type(e).__name__})", file=sys.stderr, flush=True)
     if lines and isinstance(got, dict): got = dict(got, renamed=lines)   # no lines: the publish's own answer, as before renames
-    if pub:      # a lesson that moved into (or out of) a duty or an event window goes to (or leaves) relief at once
-        with exams_schedules.editing(): _relief_sync(pub)
+    if pub: _after_publish(pairs, choices)
     return jsonify(got)
 
-TEMP_MOVED = "Days before today keep the timetable they had."
+def _same_pairs(pairs, choices, on):
+    """the (old, new) renames a special timetable follows: the choice is "same" (the same person; "different" means another person
+    took over, so the old name stays as written, as relief forgets it) and, as _apply_renames, the new name is on the timetable
+    just published and the old one is not"""
+    return [(p["old"], p["new"]) for p in pairs or [] if choices.get((p["old"], p["new"])) == "same" and p["new"] in on and p["old"] not in on]
 
-def _days_used(cal, days, first, last):
-    """the timetable days the school days first..last are, each once, in date order (relief.calendar.school_day)"""
-    names, d, end = [], datetime.date.fromisoformat(first), datetime.date.fromisoformat(last)
-    while d <= end:
-        n = relief_calendar.school_day(cal, days, d)
-        if n is not None and n not in names: names.append(n)
-        d += datetime.timedelta(days=1)
-    return names
-
-@app.get("/api/timetables")
-@need("committee")
-def api_timetables():
-    """what is published, for step 9: {"timetables": store.timetable_list (the main timetable, then each timetable for some
-    dates with its name and dates, live ones first, ended ones last), "calendar": the main timetable's school calendar
-    warning, "" when none}"""
-    pub, today = store.published(), relief_lessons.today().isoformat()
-    return jsonify(timetables=store.timetable_list(today), calendar=timetables.main_calendar_warning(_exam_cal(pub), today))
-
-@app.get("/api/timetables/check")
-@need("committee")
-def api_timetables_check():
-    """what step 9 says before the draft is published -> {"error", "replaces", "replaces_today", "moved", "gaps", "days", "periods", "stay"},
-    each "" when there is nothing to say. With name, first and last in the query (for some dates): the rules' refusal
-    (error, and nothing else), or the timetable of that name it replaces (and, when one of that name is running and the new
-    dates do not go on from it, that from today the main timetable is in use: ruling 29), the first date moved to today, the weekdays not
-    in any term of the school calendar, the timetable days its dates use (a main timetable of more than 5 days only) and
-    the draft's period times against the main timetable's. With no name (the main timetable): a new lesson on the draft, or a
-    draft for a temporary timetable (draft.main_refusal, as error and nothing else), else the draft's period times against each timetable for some dates that
-    has not ended, and those that stay in place. The rules and the period
-    sentences are timetables.plan_publish's and store.periods_refusal's: what publishing would say"""
-    out = dict(error="", replaces="", replaces_today="", moved="", gaps="", days="", periods="", stay="")
-    pub, today = store.published(), relief_lessons.today().isoformat()
-    try: m = draft.model_now()[0] if draft.exists() else None   # the draft's periods; none to compare without a draft or a setup
-    except Exception: m = None
-    name, plain = request.args.get("name"), store.plain_versions(pub)
-    if name is None:
-        if m is not None:   # a new lesson, or a draft for a temporary timetable, refuses the main timetable (draft.main_refusal), said alone as the version case says a refusal
-            try: why = draft.main_refusal()
-            except Exception: why = ""
-            if why: return jsonify(dict(out, error=why))
-        if pub:
-            if m is not None: out["periods"] = store.periods_refusal(m, today)
-            stay = [r for r in timetables.current(plain, today) if not r["ended"]]
-            if stay: out["stay"] = "These stay in place: %s." % ", ".join(f"{r['name']} ({timetables.span_text(r['first'], r['last'])})" for r in stay)
-        return jsonify(out)
-    try: plan = timetables.plan_publish(plain, pub is not None, name, request.args.get("first"), request.args.get("last"), today)
-    except timetables.Refused as e: return jsonify(dict(out, error=str(e)))
-    cal, days = _exam_cal(pub), pub["model"]["days"]
-    out.update(replaces=plan["replaces"], replaces_today=plan["replaces_today"], moved=TEMP_MOVED if plan["moved"] else "",
-               gaps=timetables.gaps_warning(timetables.calendar_gaps(cal, plan["first"], plan["last"])))
-    if len(days) > 5: out["days"] = timetables.days_sentence(plan["first"], plan["last"], _days_used(cal, days, plan["first"], plan["last"]))
-    if m is not None: out["periods"] = store.periods_refusal(m, today, temp=True)
-    return jsonify(out)
-
-@app.post("/api/timetables/take-off")
-@need("committee")
-def api_timetables_take_off():
-    """take the timetable for some dates of a name off ({"name"}): before its first date it is removed, during its dates it
-    ends yesterday (store.take_off) -> {"done": what that does, in words}; 409 {"error"} when nothing of that name is left to
-    take off, 400 without a name. A History line "{name}: taken off" (no Put back: publishing it again brings it back);
-    relief follows at once"""
-    body = request.get_json(force=True, silent=True)
-    name = body.get("name") if isinstance(body, dict) else None
-    if not isinstance(name, str) or not name.strip(): return {"error": timetables.NO_NAME}, 400
-    try: plan = store.take_off(name, relief_lessons.today().isoformat())
-    except timetables.Refused as e: return {"error": str(e)}, 409
-    _draft_entry("take-off", f"{plan['name']}: taken off", "Step 9 · Publish")
-    pub = store.published()
-    if pub:      # the lessons of its days that are now the main timetable's go to (or leave) relief at once
-        with exams_schedules.editing(): _relief_sync(pub)
-    return jsonify(done=plan["text"])
+def _after_publish(pairs, choices):
+    """what follows a main publish, once _PUBLISHING is let go. The special timetables' lock is taken alone: a renamed teacher
+    follows into every record (specials.files.rename_teachers), then each approved copy is checked again against the new
+    timetable (its `checked`: the new stamp and what no longer fits). Then a fresh read of the published timetables (one read
+    before the saves would lay the old names) and, holding the specials' lock and then the exams' (the order the special routes
+    take them in; the reverse would deadlock), the exams-and-specials-to-relief sync, so a lesson that moved into (or out of) a
+    duty, an event window or a special lesson goes to (or leaves) relief at once. The publish has happened: a fault here (a record
+    that cannot be renamed or checked, each tried on its own; the fresh read; the sync) is a WARNING line, never a failed publish"""
+    warn = lambda what, e: print(f"WARNING: {what} after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
+    with special_files.editing():
+        try:
+            pub = store.published()
+            if not pub: return
+            on = {x["name"] for x in relief_people.people(pub, [])}      # as _apply_renames: a pair counts only when the new name is on the timetable just published and the old one is not
+            special_files.rename_teachers(_same_pairs(pairs, choices, on))   # one record at a time: one that fails is logged there
+            cal, stamp = _exam_cal(pub), (pub.get("meta") or {}).get("published_at")
+            saved = special_files.all_saved()
+        except Exception as e:    # nothing to check again, but relief is still brought in step below (R37)
+            warn("the special timetables could not be read", e)
+            saved = []
+        for sp in saved:
+            if not sp.get("approved"): continue
+            try: special_files.save(dict(sp, checked=dict(published_at=stamp, lines=special_review.checked_again(sp, pub, cal))), "app")
+            except Exception as e: warn("a special timetable could not be checked again", e)
+        try:
+            fresh = store.published()
+            if fresh:
+                with exams_schedules.editing(): _relief_sync(fresh)
+        except Exception as e: warn("relief could not be brought in step", e)
 
 @app.post("/api/draft/printouts")
 @need("committee")
@@ -1874,74 +1817,77 @@ def _narrow():
 
 _ME = "__the viewer's own name__"   # in the cached staff page, in place of the teacher's name
 
-def _my_teacher(pub=None):
-    """the signed-in person's name when it is a teacher on the published timetable (pub: the one a page shows), else None
-    (an executive, a shared code)"""
-    p, pub = who(), store.published() if pub is None else pub
+def _my_teacher():
+    """the signed-in person's name when it is a teacher on the published timetable, else None (an executive, a shared code)"""
+    p, pub = who(), store.published()
     return p["name"] if p is not None and pub and p["name"] in pub["model"]["teacher_ix"] else None
 
-NOT_PUBLISHED = "That timetable is not published."
+BAD_ON = "Use a date like 2027-01-04."
 
-def _shown(pub, today):
-    """the timetable a main-site request shows, by its ?t=: "main", or the id of a timetable for some dates (an ended one
-    too: it shows what ran on its dates); without it (or empty) the timetable in use today (an ISO date). (vid, its dict),
-    vid None for the main timetable; None when t names no published timetable. A plain dict pub (a sample) is the main
-    timetable"""
-    t = request.args.get("t") or None
-    if t is None:
-        shown = store.at(pub, today)
-        return next((v["id"] for v in getattr(pub, "versions", []) if v["pub"] is shown), None), shown
-    if t == "main": return None, getattr(pub, "main", pub)
-    v = pub.version(t) if isinstance(pub, store.Timetables) else None
-    return None if v is None else (v["id"], v["pub"])
-
-def _own_t(pub, vid, today):
-    """the t a page carries in its links (PDFs, files, dates): the one asked for; else, while a timetable for some dates
-    has not ended, its own ("main" or vid), so a page left open across a first or last day keeps its own timetable; None
-    with none live and no t (today's page, as before)"""
-    t = request.args.get("t") or None
-    if t: return t
-    return (vid or "main") if any(v["last"] >= today for v in getattr(pub, "versions", [])) else None
-
-def _not_published():
-    """the answer to a ?t= that names no timetable shown on the main site: 404 with its sentence (a page, or JSON on the
-    /api/, /pdf/ and /files/ paths)"""
-    if _api(): return {"error": NOT_PUBLISHED}, 404
+def _bad_on():
+    """the 400 for an ?on= that is not a date: JSON on the /api/, /pdf/ and /files/ paths, else a page in the house style"""
+    if _api(): return app.make_response(({"error": BAD_ON}, 400))
     back = "/me" if request.path == "/me" else "/timetable"
-    return page("Timetable", f"<main class='login'><h1>{NOT_PUBLISHED}</h1><p><a href='{back}'>Back to today's timetable</a></p></main>"), 404
+    return app.make_response((page("Timetable", f"<main class='login'><h1>{BAD_ON}</h1><p><a href='{back}'>Back to today's timetable</a></p></main>"), 400))
 
-def _with_t(href, t):
-    """href with the page's t added (?t= or &t=); href as it is when t is None"""
-    return href if not t else href + ("&" if "?" in href else "?") + "t=" + urllib.parse.quote(t, safe="")
+def _on_asked():
+    """the date a main-site request asks for with ?on= (an ISO date), None when it has none (or an empty one): today's timetable.
+    Any other value stops the request with the 400 sentence"""
+    raw = request.args.get("on")
+    if not raw: return None
+    try:
+        if datetime.date.fromisoformat(raw).isoformat() == raw: return raw
+    except ValueError: pass
+    abort(_bad_on())
 
-def _timetable_lines(pub, shown, today, base="/timetable"):
-    """the lines above a main-site page: "You are looking at …" when the page is not the timetable in use today, "Main
-    timetable back on …" when it is a timetable for some dates in use today, and "{name} timetable · {span} · See it" for
-    each other one that has not ended (an ended one is never listed). shown: the page's ?t= ("main", a version id, an
-    ended one's too) or None (today's timetable); today: an ISO date; base: the page the links open. "" when none has not
-    ended and t is not given"""
-    every = list(getattr(pub, "versions", []))
-    vs = [v for v in every if v["last"] >= today]
-    if not vs and shown is None: return ""
-    now = store.at(pub, today)
-    if shown is None: page_pub = now
-    elif shown == "main": page_pub = getattr(pub, "main", pub)
-    else:
-        page_pub = next((v["pub"] for v in every if v["id"] == shown), None)
-        if page_pub is None: return ""
-    mine = next((v for v in every if v["pub"] is page_pub), None)   # the one for some dates the page shows; None: the main one
-    span = lambda v: timetables.span_text(v["first"], v["last"], year=False)
-    link = lambda t, text: f'<a href="{esc(_with_t(base, t))}">{text}</a>'
-    lines = []
-    if page_pub is not now:
-        what = f"{esc(mine['name'])} ({span(mine)})" if mine else "the main timetable"
-        lines.append(f"You are looking at {what}. · " + link(None, "Back to today's timetable"))
-    elif mine is not None:
-        lines.append(f"Main timetable back on {exams_days.nice(timetables.next_weekday(mine['last']))} · " + link("main", "See it"))
-    lines += [f"{esc(v['name'])} timetable · {span(v)} · " + link(v["id"], "See it") for v in vs if v is not mine]
-    return '<div class="banner ttlines">' + "".join(f"<div>{x}</div>" for x in lines) + "</div>" if lines else ""
+def _default_day():
+    """the date whose week a main-site page shows when it has no ?on=: today (the school's date); on a Saturday or Sunday the next Monday, as the
+    page's own day list opens on Monday at weekends"""
+    d = relief_lessons.today()
+    return d + datetime.timedelta(days=7 - d.weekday()) if d.weekday() >= 5 else d
+
+def _shown(pub):
+    """(the timetable a main-site request shows, its ?on= or None): the one in use on ?on=, else today (the school's date). A plain dict
+    pub is the main timetable. Which people may see what never depends on it: rights read the main timetable"""
+    on = _on_asked()
+    return store.at(pub, on or _default_day().isoformat()), on
+
+def _own_on(pub, shown, on):
+    """the on a page carries in its links (PDFs, dates, own periods): its week's Monday, when the page shows another timetable than
+    today's; None for today's page (no on, as before)"""
+    if on is None or shown is store.at(pub, _default_day().isoformat()): return None
+    from specials import overlay
+    return overlay.week_of(on)[0].isoformat()
+
+def _timetable_lines(pub, shown, on, base="/timetable", cls=None):
+    """the lines above a main-site page: one "Special timetable: …" line for each special timetable laid on the shown week (in date
+    order), then "You are looking at the week of …" with its way back when the page's week is not today's. cls: a student's class, whose page
+    lists only the special timetables that hold it. "" when there are none"""
+    from specials import overlay
+    out = []
+    laid = (shown.get("meta") or {}).get("specials") or {}
+    if laid:
+        copies = {c["id"]: c for c in getattr(pub, "copies", [])}
+        first = {}
+        for iso in sorted(laid):
+            for x in laid[iso]:
+                if cls is None or cls in x.get("classes", ()): first.setdefault(x["id"], iso)
+        NP = shown["model"]["NP"]
+        for sid in sorted(first, key=lambda i: (first[i], (copies.get(i) or {}).get("name") or "", i)):
+            c = copies.get(sid)
+            if c is None: continue
+            out.append('<div class="banner sp">' + esc(f"Special timetable: {c['name']} · {special_rules.who_text(c['who'])}, {special_rules.periods_text(c, NP)}, "
+                       f"{timetables.span_text(c['first'], c['last'], year=False)}. The rest of the day is the main timetable.") + "</div>")
+    if on and overlay.week_of(on)[0] != overlay.week_of(_default_day())[0]:
+        out.append(f"<div class=\"banner\">You are looking at the week of {exams_days.nice(overlay.week_of(on)[0].isoformat())}. · <a href=\"{esc(base)}\">Back to today's timetable</a></div>")
+    return '<div class="ttlines">' + "".join(out) + "</div>" if out else ""
 
 _PAGE_HEAD = '<header class="top">'   # the published page's own header: the lines go right above it, below the top bar
+
+def _laid_stamp(book, shown):
+    """the shown timetable's published_at when it has special timetables laid on it (not the main one), else None: what /api/today and
+    a page drawn for that week (its app.laid) both carry, so the page knows when today's week is laid otherwise than it was drawn"""
+    return None if shown is getattr(book, "main", book) else str((shown.get("meta") or {}).get("published_at") or "")
 
 def _with_lines(text, lines):
     return text.replace(_PAGE_HEAD, lines + _PAGE_HEAD, 1) if lines and text.count(_PAGE_HEAD) == 1 else text
@@ -1950,13 +1896,10 @@ def _with_lines(text, lines):
 @need("timetable")
 def timetable():
     from ttgen.export import render_html
-    pub = store.published()
-    if not pub:
+    book = store.published()
+    if not book:
         return page("Timetable", "<main class='login'><h1>Not published yet</h1><p class='muted'>The timetable committee has not published the timetable yet. Please check again later.</p><p><a href='/logout'>Sign out</a></p></main>")
-    today = relief_lessons.today().isoformat(); t = request.args.get("t") or None
-    got = _shown(pub, today)
-    if got is None: return _not_published()
-    book, pub = pub, got[1]   # pub: the page's timetable (its model, stamp and kept pages); book: every timetable, for the lines
+    pub, on = _shown(book)   # pub: the page's timetable (its model, stamp and kept pages); book: every timetable, for the lines and the links
     # the committee sees every tab; the shared student code what a student sees; everyone else what a teacher sees, a
     # person with the way back to their tiles (a relief stage 1 session: to Relief). Each kept apart, by mode and way back
     if has("committee"): r, home, label = "committee", "/", "Committee page"
@@ -1966,26 +1909,27 @@ def timetable():
     else: r, home, label = "teacher", "/home", "Home"
     me, tabs = None, TABS[r]
     if r == "teacher" and _narrow():   # staff codes off: a teacher's own timetable and the classes, the way back as a teacher's
-        r = "staff"; me = _my_teacher(pub); tabs = [x for x in TABS[r] if x != "teachers" or me]
-    # one staff page for each way back and whether it has a My timetable; the viewer's name is put in as it is served.
-    # A page that carries a t (asked for, or while a timetable for some dates is live) is kept apart by it: its PDFs,
-    # files and dates follow it. With none live and no t, today's page as before
-    own = _own_t(book, got[0], today)
+        r = "staff"; me = _my_teacher(); tabs = [x for x in TABS[r] if x != "teachers" or me]
+    # one staff page for each way back and whether it has a My timetable; the viewer's name is put in as it is served. A page for
+    # another week than today's carries its week (on): its PDFs, dates and own periods follow it, and it is kept apart by it
+    own = _own_on(book, pub, on)
     key = ("view", r, home, me is not None) if r == "staff" else ("view", r, home)
-    if own: key += ("t", own)
+    if own: key += ("on", own)
     if key not in pub["views"]:
         view = {"student": "student", "staff": "staff"}.get(r, "full")
-        app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=[[a, _with_t(h, own)] for a, h in files_for(r)], dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
+        app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=files_for(r), dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
                        placeholder="Search a class" if r in ("student", "staff") else None, home=home, homeLabel=label, topbar=dict(area="timetable", page=""))   # the shared top bar: drawn per person by /static/topbar.js, so the kept page stays one per kind of viewer
         if r == "staff": app_cfg["me"] = _ME if me is not None else None
-        if own: app_cfg["t"] = own
-        pub["views"][key] = render_html(pub["model"], view, app=app_cfg)
-    text = pub["views"][key]
+        if own: app_cfg["on"] = own
+        if _laid_stamp(book, pub) is not None: app_cfg["laid"] = _laid_stamp(book, pub)   # only for a laid week: a page left open over the week's edge reloads
+        text = render_html(pub["model"], view, app=app_cfg)
+        if len(pub["views"]) < 64: pub["views"][key] = text   # a made-up date cannot fill the memory
+    else: text = pub["views"][key]
     if r == "staff" and me is not None:   # escaped as render_html escapes the page's data
         mark = '"me":' + json.dumps(_ME)
         if text.count(mark) != 1: abort(500)
         text = text.replace(mark, '"me":' + json.dumps(me, ensure_ascii=False).replace("</", "<\\/"))
-    return Response(_with_lines(text, _timetable_lines(book, t, today)), mimetype="text/html")
+    return Response(_with_lines(text, _timetable_lines(book, pub, on)), mimetype="text/html")
 
 @app.get("/draft/preview")
 @need("committee")
@@ -2005,21 +1949,16 @@ def me():
     if not pub or sid not in {s["id"] for s in pub["model"]["students"]}:   # the code is the main timetable's
         session.clear()
         return page("Timetable", "<main class='login'><h1>Code no longer valid</h1><p class='muted'>Your timetable is not in the published timetable. Ask your form teacher for a new code.</p><p><a href='/login'>Back</a></p></main>")
-    today = relief_lessons.today().isoformat(); t = request.args.get("t") or None
-    got = _shown(pub, today)
-    if got is None or sid not in {s["id"] for s in got[1]["model"]["students"]}: return _not_published()
+    shown, on = _shown(pub)
     app_cfg = dict(mode="personal", tabs=[], pdf=True, logout="/logout", exams=True, topbar=dict(area="timetable", page=""))
-    own = _own_t(pub, got[0], today)
-    if own: app_cfg["t"] = own
-    return Response(_with_lines(render_html(got[1]["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, t, today, base="/me")), mimetype="text/html")
+    own = _own_on(pub, shown, on)
+    if own: app_cfg["on"] = own
+    if _laid_stamp(pub, shown) is not None: app_cfg["laid"] = _laid_stamp(pub, shown)   # as /timetable's
+    return Response(_with_lines(render_html(shown["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, shown, on, base="/me", cls=next(x["cls"] for x in pub["model"]["students"] if x["id"] == sid))), mimetype="text/html")
 
 def _pdf(m, v, name):
     from ttgen.export import pdf_bytes, safe_name
     return send_file(io.BytesIO(pdf_bytes(m, v)), as_attachment=True, download_name=safe_name(name) + ".pdf", mimetype="application/pdf")
-
-def _shown_now(pub):
-    """_shown for today (None: the 404)"""
-    return _shown(pub, relief_lessons.today().isoformat())
 
 @app.get("/pdf/me")
 @need("own")
@@ -2027,9 +1966,7 @@ def pdf_me():
     from ttgen.export import student_view
     pub = store.published(); sid = session.get("sid")
     if not pub: abort(404)
-    got = _shown_now(pub)
-    if got is None: return _not_published()
-    m = got[1]["model"]
+    m = _shown(pub)[0]["model"]   # the timetable in use on ?on= (today when absent)
     s = next((x for x in m["students"] if x["id"] == sid), None)
     if not s: abort(404)
     return _pdf(m, student_view(m, s), f"{s['name']} timetable")
@@ -2040,9 +1977,7 @@ def pdf_custom():
     from ttgen.export import custom_view, group_options
     pub = store.published()
     if not pub: abort(404)
-    got = _shown_now(pub)
-    if got is None: return _not_published()
-    m = got[1]["model"]; cls = request.args.get("cls", "")
+    m = _shown(pub)[0]["model"]; cls = request.args.get("cls", "")
     if cls not in m["class_ix"]: abort(404)
     allowed = {g for gs in group_options(m, cls).values() for g in gs}
     groups = [g for g in (request.args.get("groups") or "").split(",") if g in allowed]
@@ -2054,11 +1989,9 @@ def pdf_one(kind, key):
     from ttgen.export import class_view, teacher_view, room_view, student_view
     pub = store.published()
     if not pub: abort(404)
-    got = _shown_now(pub)
-    if got is None: return _not_published()
-    m = got[1]["model"]
     if shared() == "student" and kind != "classes": abort(403)   # the shared student code: class timetables only
-    if _narrow() and kind != "classes" and not (kind == "teachers" and key == _my_teacher(got[1])): abort(403)   # a teacher: the classes and their own
+    if _narrow() and kind != "classes" and not (kind == "teachers" and key == _my_teacher()): abort(403)   # a teacher: the classes and their own
+    m = _shown(pub)[0]["model"]   # the timetable in use on ?on= (this week's when absent), after the guards: a refused request lays no week
     if kind == "classes" and key in m["class_ix"]: return _pdf(m, class_view(m, key), f"Class {key}")
     if kind == "teachers" and key in m["teacher_ix"]: return _pdf(m, teacher_view(m, key), key)
     if kind == "rooms" and key in m["room_ix"]: return _pdf(m, room_view(m, key), f"Room {key}")
@@ -2073,20 +2006,14 @@ def pdf_one(kind, key):
 def files(what, kind=None):
     pub = store.published()
     if not pub: abort(404)
-    got = _shown_now(pub)
-    if got is None: return _not_published()
-    try: folder = store.folder_of(got[0])   # each timetable's own files, in its own folder
-    except ValueError: return _not_published()
-    f = got[1]["meta"].get("files", {}); r = "committee" if has("committee") else "staff" if _narrow() else "teacher"
-    from ttgen.export import safe_name
-    named = (lambda n: n) if got[0] is None else (lambda n: f"{safe_name(pub.version(got[0])['name'])} - {n}")   # a version's files are named after it
+    f = pub["meta"].get("files", {}); r = "committee" if has("committee") else "staff" if _narrow() else "teacher"
     if what == "book":
         allowed = {"committee": ("classes", "teachers", "rooms", "students"), "teacher": ("classes", "teachers", "rooms"), "staff": ("classes",)}[r]
         if kind not in allowed or kind not in f.get("books", {}): abort(404)
-        return send_file(os.path.join(folder, f["books"][kind]), as_attachment=True, download_name=named(os.path.basename(f["books"][kind])))
+        return send_file(os.path.join(store.PUB, f["books"][kind]), as_attachment=True, download_name=os.path.basename(f["books"][kind]))
     if r != "committee": abort(403)
     if what in ("excel", "zip", "html", "db") and f.get(what):
-        return send_file(os.path.join(folder, f[what]), as_attachment=True, download_name=named(f[what]))
+        return send_file(os.path.join(store.PUB, f[what]), as_attachment=True, download_name=f[what])
     abort(404)
 
 # ------------------------------------------------------------------------------------------------ staff: relief
@@ -2876,14 +2803,9 @@ def _pub_names(pub):
     rows = (((pub or {}).get("model") or {}).get("setup") or {}).get("teachers") or []
     return {str(t.get("name") or "").strip() for t in rows if isinstance(t, dict)} - {""}
 
-def _live_pubs(pub):
-    """the published timetables that have not ended today, the main one first: [(None, main)] then (id, dict) of each
-    timetable for some dates (store.Timetables.live); a plain dict is the main one alone"""
-    return pub.live(relief_lessons.today().isoformat()) if isinstance(pub, store.Timetables) else [(None, pub)]
-
 def _rename_pairs():
-    """renames.pairs for the setup as it is now against the names on every timetable published now that has not ended,
-    for the person signed in; [] when nothing is published, accounts are off or the accounts file cannot be read"""
+    """renames.pairs for the setup as it is now against the timetable published now, for the person signed in; [] when
+    nothing is published, accounts are off or the accounts file cannot be read"""
     pub = store.published()
     if not pub or not accounts_on(): return []
     data, ok = people._read()
@@ -2893,49 +2815,7 @@ def _rename_pairs():
         print(f"WARNING: the Telegram links could not be read for a rename ({type(e).__name__})", file=sys.stderr, flush=True); linked = set()
     spec, _ = store.load_setup()
     p = who()
-    names = set().union(*(_pub_names(x) for _, x in _live_pubs(pub)))
-    return renames.pairs(names, spec, data, linked, me=p["name"] if p else None)
-
-def _model_names(pub):
-    """every teacher's name on a published timetable: its teachers (lessons' teachers too) and its setup's teacher rows"""
-    return {str(t.get("name")) for t in ((pub or {}).get("model") or {}).get("teachers") or [] if isinstance(t, dict) and t.get("name")} | _pub_names(pub)
-
-RENAME_OTHER_FAILED = "WARNING: a renamed teacher could not be renamed on another published timetable ({})"
-
-def _rename_on_others(vid, just):
-    """after a publish (vid: None for the main timetable, else the id of the one for some dates just published): each
-    teacher renamed on step 4 in the setup it was published with (ttgen.spec.renamed_teachers: a row's earlier_names, so
-    a teacher with no account or Telegram link too) whose new name is on it is renamed on every other published timetable
-    that has not ended and still holds the earlier name but not the new one: its model swapped for
-    store.rename_teachers' under store._publishing (one hold for all, read inside it), its checks in meta.json, its
-    files made again by the students' files thread. An ended timetable never changes. A failure is told on stderr by its
-    type and never fails the publish -> how many timetables were renamed"""
-    try:
-        moves = renamed_teachers((just.get("model") or {}).get("setup"))
-        here = _model_names(just)
-        moves = {o: n for o, n in moves.items() if n in here and o not in here}
-        if not moves: return 0
-        done = 0
-        with store._publishing:
-            book = store.published()
-            for v, p in (_live_pubs(book) if book else []):
-                if v == vid: continue
-                try:
-                    have = _model_names(p)
-                    pairs = [dict(old=o, new=n) for o, n in moves.items() if o in have and n not in have]
-                    if not pairs: continue
-                    m = store.rename_teachers(p["model"], pairs)
-                    ch = m.get("checks") if isinstance(m.get("checks"), dict) else None
-                    store.swap_model(m, vid=v, files_behind=True, **(dict(ok=ch["ok"], problems=ch["problems"][:20]) if ch else {}))
-                    done += 1
-                except Exception as e: print(RENAME_OTHER_FAILED.format(type(e).__name__), file=sys.stderr, flush=True)
-        if done:
-            try: students.schedule_files()
-            except Exception as e: print(RENAME_OTHER_FAILED.format(type(e).__name__), file=sys.stderr, flush=True)
-        return done
-    except Exception as e:
-        print(RENAME_OTHER_FAILED.format(type(e).__name__), file=sys.stderr, flush=True)
-        return 0
+    return renames.pairs(_pub_names(pub), spec, data, linked, me=p["name"] if p else None)
 
 def _renames_shown(pairs):
     """the pairs as the page gets them: an account's details (who is the last admin, whether the new name has a sign-in of their
@@ -3365,6 +3245,7 @@ NO_EVENT = "That event is not there any more."
 NO_PROGRAMME = "This event has no programme."
 ONLY_IN_CHARGE = "Only the teacher in charge and the timetable committee can open this event."
 PICK_IN_CHARGE = "Pick the teacher in charge."
+NO_NEW_EVENTS = "New events are made as special timetables now."
 ONLY_GIVES = "Only the timetable committee can change the teacher in charge."
 EVENT_KEEPS = ("id", "kind", "in_charge", "created_at", "created_by", "status", "approved", "approved_at", "approved_by", "sent_at",
                "sent_by", "sent_fp", "note", "log", "handled", "stand_ins", "published_at")   # stand_ins and published_at: changed only by their own routes
@@ -3532,6 +3413,24 @@ def exams_home():
     if _exams_rights(store.published()) is None: return redirect("/")
     return app.send_static_file("exams.html")
 
+@app.get("/specials")
+@need("committee", "timetable")
+def specials_page():
+    """the special timetables list and the New special timetable form: anyone signed in by name, or the committee right (as the list
+    API); a shared teacher, head or student code is nobody's"""
+    if who() is None and not has("committee"): return redirect("/")      # their own page, as /exams does for a code that is nobody's
+    return app.send_static_file("specials.html")
+
+@app.get("/specials/<id>")
+@need("committee", "timetable")
+def specials_one_page(id):
+    """one special timetable's page: the teacher in charge and the Exams and events right change it, the committee right reads it;
+    anyone else gets a 404 whether or not it exists (as the API's GET)"""
+    if who() is None and not has("committee"): return redirect("/")      # a shared code is nobody's: its own page, as /specials does
+    pub, name, every, sp, err = _special_open(id)
+    if err: return "That special timetable is not there.", 404
+    return app.send_static_file("specials.html")
+
 @app.get("/exams/settings")
 @need("exams", "committee")
 def exams_settings_page():
@@ -3590,7 +3489,7 @@ def exams_list():
     pub, who, err = _exams_gate()
     if err: return err
     m = pub["model"]
-    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), lambda sc: exams_make.published_at(pub, sc), kinds=("exam", "test")), pub), levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
+    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), exams_make.published_at(pub), kinds=("exam", "test")), pub), levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
                    calendar_ok=bool(_exam_cal(pub).get("terms")), plan=plan_ai.enabled())   # plan: the page shows its Plan with AI button
 
 @app.post("/api/exams")
@@ -3835,9 +3734,8 @@ def exams_print(id, what):
 def exams_day():
     pub = store.published()
     if not pub: return {"error": NO_EXAMS_PUB}, 409
-    today = relief_lessons.today().isoformat(); got = _shown(pub, today)   # the asking page's own timetable (its t): the stamp and the rows are its
-    if got is None: return _not_published()
-    stamp = exams_make.published_at(got[1])
+    shown = _shown(pub)[0]   # the asking page's own timetable (its on): the stamp and the rows are its
+    stamp = exams_make.published_at(shown)
     seen = request.args.get("published_at")   # the publish the asking page was drawn from: another one would draw wrong cells
     if seen is not None and seen != (stamp or ""): return {"error": REPUBLISHED, "published_at": stamp}, 409
     raw = request.args.get("date") or ""
@@ -3846,26 +3744,24 @@ def exams_day():
     except ValueError: return {"error": BAD_DATE}, 400
     cal = _exam_cal(pub)
     if not cal.get("terms"): return {"error": NO_DAY_CAL}, 409
-    on = store.at(pub, raw)
-    if on is not got[1]:   # another timetable (an ended one too: what ran that day): the page goes there
-        v = next((v for v in getattr(pub, "versions", []) if v["pub"] is on), None)
-        oid = v["id"] if v else "main"
-        return jsonify(other=dict(id=oid, name=v["name"] if v else store.MAIN_NAME), href=f"/timetable?t={oid}&on={raw}")
+    if store.at(pub, raw) is not shown: return jsonify(href=f"/timetable?on={raw}")   # that date is in another timetable than the page's: the page goes there
     reader = _published_reader()
-    return jsonify(dict(exams_published.day(pub, cal, exams_schedules.on_site(), raw, reader == "full",
+    return jsonify(dict(exams_published.day(shown, cal, exams_schedules.on_site(), raw, reader == "full",
                                                 only=who()["name"] if reader == "staff" and who() else None), published_at=stamp))
 
 @app.get("/api/today")
 @need("timetable", "own")
 def api_today():
-    """the school's date and which day of the published timetable it is: nothing else, so a student's own code may ask"""
+    """the school's date and which day of the published timetable it is: nothing else, so a student's own code may ask. When today's
+    week (the page's, _default_day: a weekend's is the coming one; whatever ?on= asks) has a special timetable laid on it, also its
+    published_at, so a page left open into another week can tell (_laid_stamp); with none laid the answer is as it always was"""
     pub = store.published()
     if not pub: return {"error": NO_EXAMS_PUB}, 409
     cal = _exam_cal(pub); today = _exams_today()
-    got = _shown(pub, today.isoformat())
-    if got is None: return _not_published()
-    day = relief_calendar.school_day(cal, got[1]["model"]["days"], today) if cal.get("terms") else None
-    return jsonify(date=today.isoformat(), day=day, calendar=bool(cal.get("terms")))
+    day = relief_calendar.school_day(cal, _shown(pub)[0]["model"]["days"], today) if cal.get("terms") else None
+    laid = _laid_stamp(pub, store.at(pub, _default_day().isoformat()))
+    if laid is None: return jsonify(date=today.isoformat(), day=day, calendar=bool(cal.get("terms")))
+    return jsonify(date=today.isoformat(), day=day, calendar=bool(cal.get("terms")), published_at=laid)
 
 @app.get("/api/published/exams")
 @need("timetable")
@@ -3908,9 +3804,7 @@ def timetable_my_periods():
     pub = store.published(); rights = _exams_rights(pub)
     if rights is None: return {"error": ONLY_OWN_PERIODS}, 403
     if not pub: return jsonify(staff=[], lines=[])
-    got = _shown_now(pub)
-    if got is None: return _not_published()
-    m = got[1]["model"]; me = rights[1]
+    m = _shown(pub)[0]["model"]; me = rights[1]
     return jsonify(staff=[[c["teacher"], c["d"], c["p"], c["n"], c["name"], c["place"], c["t0"], c["t1"], c["before"], c["after"], c["m0"], c["m1"]] for c in export.staff_cells(m, me)],
                    lines=export.staff_lines(m, me))
 
@@ -4170,7 +4064,7 @@ def _programme_view(pub, cal, s, people):
         days.append(dict(date=e["date"], day=e["day"], rows=rows, team=exams_programme.team_on(s, e["date"]), summary=exams_programme.summary(s, e["date"], model)))
     st, ap = s.get("status") or "draft", s.get("approved")
     read = ap if st in ("approved", "changes") and ap else s   # as the listing reads it: a copy approved as one block has no times of its own
-    retimed = st in ("waiting", "approved", "changes") and exams_programme.is_programme(read) and exams_approval.retimed(read, exams_make.published_at(pub, s))
+    retimed = st in ("waiting", "approved", "changes") and exams_programme.is_programme(read) and exams_approval.retimed(read, exams_make.published_at(pub))
     out = dict(runs="programme", programme_days=days, stand_ins=s.get("stand_ins") or {}, retimed=bool(retimed),
                vanished=exams_programme.vanished(s, model, [p["name"] for p in people], cal))
     if retimed: out["republished"] = exams_approval.REPUBLISHED
@@ -4195,28 +4089,320 @@ def events_list():
     pub, who, _, every, err = _event_gate()
     if err: return err
     m = pub["model"]
-    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), lambda sc: exams_make.published_at(pub, sc), ("event",), None if every else who, cal=_exam_cal(pub), model=m), pub),
+    return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), exams_make.published_at(pub), ("event",), None if every else who, cal=_exam_cal(pub), model=m), pub),
                    levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
                    calendar_ok=bool(_exam_cal(pub).get("terms")), people=[p["name"] for p in relief_staff(pub)] if every else [])
 
 @app.post("/api/events")
 @need("committee", "timetable")
-def events_create():
-    pub, who, _, every, err = _event_gate()
-    if err: return err
-    if not _exam_cal(pub).get("terms"): return {"error": exams_schedules.NO_CALENDAR}, 409
-    b = _exam_json()
-    in_charge = b.get("in_charge")
-    if every:
-        try: _may_be_in_charge(pub, in_charge)
+def events_create(): return {"error": NO_NEW_EVENTS}, 410   # an old event still opens, changes and deletes; a new one is a special timetable
+
+# ------------------------------------------------------------------------------------------------ special timetables
+# A special timetable is made by a teacher for some classes, dates and periods, approved by the Exams and Events committee and
+# laid over the main timetable (specials/). The routes only check rights and carry the rules' sentences; the rules live there.
+ONLY_EE = "Only the Exams and Events committee can approve, send back, withdraw or hand it over."
+STRONG_NEEDED = "Sign in with your password to approve."
+READ_ONLY = "Read-only: the Exams and Events committee approves special timetables."
+REV_CONFLICT = "Someone changed it since you opened it. Reload the page."
+NO_SPECIAL = "That special timetable is not there any more."
+ONLY_OWN_SPECIALS = "Sign in with your own code or password to make a special timetable."
+SPECIAL_WRONG = "Something in the request could not be read. Reload the page and try again."
+SPAN_TOO_LONG = "Pick dates no more than a year apart."
+WITH_COMMITTEE = "It is with the Exams and Events committee: ask them to send it back or delete it."
+
+def _special_gate():
+    """-> (pub, who, every, err): who is the person's name (the shared committee code is "Timetable committee"); every is the
+    Exams and events right (it changes and approves every special timetable). Signed in by name, or the committee right (which
+    only reads); anyone else is refused before any record is read"""
+    pub = store.published()
+    if not pub: return None, None, None, ({"error": NO_EXAMS_PUB}, 409)
+    p = who()
+    if p is None and not has("committee"): return None, None, None, ({"error": ONLY_OWN_SPECIALS}, 403)
+    return pub, (p["name"] if p else "Timetable committee"), has("exams"), None
+
+def _special_access(sp, name, every):
+    """"change" for the teacher in charge and the Exams and events right, "read" for the committee right, else None"""
+    if every or (who() is not None and sp.get("in_charge") == name): return "change"
+    return "read" if has("committee") else None
+
+def _special_ee():
+    """None when this session may approve, send back, withdraw or hand over: the Exams and events right and a password or Google
+    sign-in; else the refusal. Asked before the record is read, so it says nothing about whether a record exists"""
+    if not has("exams"): return {"error": ONLY_EE}, 403
+    if via() not in rights_table.STRONG: return {"error": STRONG_NEEDED}, 403
+
+def _special_open(id, may="read"):
+    """-> (pub, who, every, the record, None), or (None, None, None, None, the refusing answer): a record this session may not
+    see is a 404 whether or not it exists; may "change" refuses the committee's read-only look with READ_ONLY"""
+    pub, name, every, err = _special_gate()
+    if err: return None, None, None, None, err
+    sp = special_files.load(id)
+    got = _special_access(sp, name, every) if sp else None
+    if not got: return None, None, None, None, ({"error": NO_SPECIAL}, 404)
+    if may == "change" and got != "change": return None, None, None, None, ({"error": READ_ONLY}, 403)
+    return pub, name, every, sp, None
+
+def _rev_given(b):
+    got = b.get("rev", request.args.get("rev"))
+    if isinstance(got, str) and got.isdecimal(): got = int(got)     # M7: isdigit() takes "²", which int() refuses
+    return got
+
+def _special_sync(saved):
+    """relief's planned absences in step with the saved record: a fresh read of the published timetables (a pub read before the
+    save lays nothing new), under the special timetables' lock (held by the caller) and then the exams lock"""
+    fresh = store.published()
+    with exams_schedules.editing(): _relief_sync(fresh, saved)
+
+def _special_do(id, act, may="change", ee=False, what=None, sync=False):
+    """one change to a special timetable: load it under the folder's lock, check the page's rev, run
+    act(pub, record, who, now, body) -> extra answer fields (a ValueError is its sentence as a 400), save, write the history
+    line (what: the entry's kind of step; its words are the record's log line) and answer {special, label, **extra}. Approved
+    ones (and sync) then run the relief sync"""
+    with special_files.editing():
+        pub, name, every, err = _special_gate()
+        if err: return err
+        if ee and _special_ee(): return _special_ee()
+        pub, name, every, sp, err = _special_open(id, may)
+        if err: return err
+        b = _exam_json()
+        got = _rev_given(b)
+        if not isinstance(got, int) or isinstance(got, bool) or got != sp.get("rev"): return {"error": REV_CONFLICT}, 409   # every route that saves needs the page's rev (the approver sees what they approve)
+        try: extra = act(pub, sp, name, special_files._now(), b) or {}
         except ValueError as e: return {"error": str(e)}, 400
-    else: in_charge = who
-    try: sched = exams_schedules.new_event(b["name"], b["levels"], b.get("classes") or [], b["start"], b["end"], who, in_charge, runs=b.get("runs", "block"))
+        except BAD_INPUT + (OverflowError,): return {"error": SPECIAL_WRONG}, 400
+        saved = special_files.save(sp, name)
+        if what:
+            line = (saved.get("log") or [{}])[-1]
+            _exams_entry(what, f"{saved['name']}: {line.get('what')}" + (f" ({line['detail']})" if line.get("detail") else ""), saved["id"], f"/specials/{saved['id']}")
+        if sync or saved.get("status") in ("approved", "changes"): _special_sync(saved)
+    return jsonify(dict(special=saved, label=special_rules.label(saved, _exams_today().isoformat()), **extra))
+
+def _check_span(first, last):
+    try: a, b = datetime.date.fromisoformat(str(first)), datetime.date.fromisoformat(str(last))
+    except ValueError: return    # the rules say it is not a date
+    if (b - a).days > 366: raise ValueError(SPAN_TOO_LONG)
+
+def _special_others(sp):
+    """the other special timetables a send or an approval is held against: a waiting one as it is now, any other as approved"""
+    out = []
+    for o in special_files.all_saved():
+        if o.get("id") == sp["id"]: continue
+        got = special_rules.as_laid(o) if o.get("status") == "waiting" else special_rules.as_approved(o)
+        if got: out.append(got)
+    return out
+
+def _special_relief_counts():
+    """{special id: lessons held in its live planned absences in relief}"""
+    out = {}
+    for r in relief_absences.all_records():
+        e = r.get("exams")
+        if r.get("cancelled") or not isinstance(e, dict) or e.get("kind") != "special": continue
+        out[e.get("id")] = out.get(e.get("id"), 0) + sum(1 for x in r.get("lessons") or [] if isinstance(x, dict))
+    return out
+
+def _special_state(pub, sp, name, every):
+    """what every page of a special timetable needs about the asker"""
+    can = _special_access(sp, name, every) == "change"
+    return dict(can_change=can, approver=has("exams"), strong=via() in rights_table.STRONG, nobody_approves=not _exams_committee(pub))
+
+@app.get("/api/specials")
+@need("committee", "timetable")
+def specials_list():
+    pub, name, every, err = _special_gate()
+    if err: return err
+    m, today = pub["model"], _exams_today().isoformat()
+    mine = [s for s in special_files.all_saved() if _special_access(s, name, every)]
+    counts = _special_relief_counts() if any(s.get("approved") for s in mine) else {}
+    rows = [dict(id=s["id"], name=s["name"], in_charge=s.get("in_charge"), first=s["first"], last=s["last"], who=special_rules.who_text(s["who"]),
+                 periods=special_rules.periods_text(s, m["NP"]), lessons=len(s.get("lessons") or []),
+                 relief=counts.get(s["id"], 0) if s.get("approved") else 0, label=special_rules.label(s, today), status=s.get("status"),
+                 can_change=_special_access(s, name, every) == "change") for s in sorted(mine, key=lambda s: (s["first"], s["name"]))]
+    state = _special_state(pub, {}, name, every)
+    return jsonify(specials=rows, can_make=who() is not None, approver=state["approver"], strong=state["strong"], nobody_approves=state["nobody_approves"],
+                   levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
+                   teachers=[p["name"] for p in relief_staff(pub)], times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(m)],
+                   calendar_ok=bool(_exam_cal(pub).get("terms")))
+
+@app.get("/api/specials/school-days")
+@need("committee", "timetable")
+def specials_school_days():
+    pub, name, every, err = _special_gate()
+    if err: return err
+    first, last = request.args.get("first", ""), request.args.get("last", "")
+    try: _check_span(first, last)
     except ValueError as e: return {"error": str(e)}, 400
-    except BAD_INPUT: return {"error": exams_schedules.EVENT_WRONG}, 400
-    with exams_schedules.editing():
-        saved, bad = _save_exam(sched, pub, who, "create", "created", event=True)
-    return bad or jsonify(saved)
+    dates = special_rules.school_dates(pub["model"], _exam_cal(pub), first, last)
+    return jsonify(dates=dates, text=special_rules.school_days_text(len(dates)))
+
+@app.post("/api/specials")
+@need("committee", "timetable")
+def specials_create():
+    pub, name, every, err = _special_gate()
+    if err: return err
+    if who() is None: return {"error": ONLY_OWN_SPECIALS}, 403
+    cal = _exam_cal(pub)
+    if not cal.get("terms"): return {"error": exams_schedules.NO_CALENDAR}, 409
+    b = _exam_json()
+    try:
+        in_charge = name
+        if every and b.get("in_charge") not in (None, ""):
+            _may_be_in_charge(pub, b.get("in_charge"))
+            in_charge = b["in_charge"]
+        _check_span(b.get("first"), b.get("last"))
+        sp = special_rules.new(b.get("name"), b.get("who"), b.get("first"), b.get("last"), b.get("periods"), b.get("start"), name, in_charge, pub["model"], cal, special_files._now())
+    except ValueError as e: return {"error": str(e)}, 400
+    except BAD_INPUT: return {"error": SPECIAL_WRONG}, 400
+    return jsonify(special_files.save(sp, name)), 201
+
+def _special_grid(pub, sp, iso):
+    """one date as the page draws it: per class (the special timetable's classes first, then the model's others), per period, the
+    main lesson there, whether the cell is in the special timetable (space), kept (the main lesson stays), the special lesson's id
+    there (or None) and whether it is lesson time (slot)"""
+    m, cal = pub["model"], _exam_cal(pub)
+    d = special_rules.day_index(m, cal, iso)
+    sc = special_rules.space(sp, m, cal, iso)
+    changed = (sp.get("changed") or {}).get(iso) or {}
+    held = {(c, q): x["id"] for x in sp.get("lessons") or [] if x["date"] == iso for c in x["classes"] for q in range(x["p"], x["p"] + x["n"])}
+    main = {}     # (class, period) -> every main lesson there, in model order (a split cell holds several)
+    for x in m["lessons"] if d is not None else ():
+        if x["d"] == d:
+            for c in x["classes"]:
+                for q in range(x["p"], x["p"] + (x.get("n") or 1)): main.setdefault((c, q), []).append(x)
+    ours = set(sp.get("classes") or [])     # its classes first, whatever the date
+    order = [c for c in m.get("classes") or [] if c["name"] in ours] + [c for c in m.get("classes") or [] if c["name"] not in ours]
+    classes = []
+    for c in order:
+        slots = special_rules.lesson_slots(m, c["name"], d) if d is not None else set()
+        cells = []
+        for q in range(m["NP"]):
+            xs = main.get((c["name"], q)) or []
+            inside = q in sc.get(c["name"], ())
+            cells.append(dict(mains=[dict(id=x["id"], subject=x["subject"], teachers=x["teachers"], room=x["room"], group=x["group"]) for x in xs],   # id: the page merges periods in a row of the same lessons (R39)
+                              space=inside, kept=inside and q not in (changed.get(c["name"]) or []), lesson=held.get((c["name"], q)), slot=q in slots))
+        classes.append(dict(name=c["name"], level=c["level"], in_space=c["name"] in ours, periods=cells))
+    return dict(date=iso, day=m["days"][d] if d is not None else None, classes=classes)
+
+def _special_review(pub, sp):
+    """what approving it would do to the main timetable (specials.review): laid with the other special timetables as they are laid
+    (or waiting). Writes nothing. A fault gives None (one WARNING line): the page still opens, with its rev, to change or withdraw it"""
+    try: return special_review.review(sp, pub, _exam_cal(pub), _special_others(sp))
+    except Exception as e:
+        print(f"WARNING: what a special timetable changes could not be worked out ({type(e).__name__})", file=sys.stderr, flush=True)
+        return None
+
+@app.get("/api/specials/<id>")
+@need("committee", "timetable")
+def specials_get(id):
+    pub, name, every, sp, err = _special_open(id)
+    if err: return err
+    iso = request.args.get("date") or (sorted(sp["days"]) or [sp["first"]])[0]
+    try: datetime.date.fromisoformat(iso)
+    except ValueError: return {"error": BAD_DATE}, 400
+    st = _special_state(pub, sp, name, every)
+    unsent = sp.get("status") == "approved" and bool(sp.get("approved")) and special_rules.fp(sp) != special_rules.fp(sp["approved"])   # W5: Send's test (M8)
+    return jsonify(special=sp, rev=sp.get("rev"), label=special_rules.label(sp, _exams_today().isoformat()), review=_special_review(pub, sp), unsent=unsent,
+                   grid=_special_grid(pub, sp, iso), readonly=not st["can_change"],
+                   teachers=[p["name"] for p in relief_staff(pub)], rooms=[r["name"] for r in pub["model"].get("rooms") or []],
+                   times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(pub["model"])],
+                   levels=pub["model"].get("levels") or [], classes=[[c["name"], c["level"]] for c in pub["model"].get("classes") or []], **st)   # levels, classes: the Change form's ticks (as the list's)
+
+def _sp_put(pub, sp, name, now, b):
+    for k in ("name", "first", "last"):
+        if b.get(k) is not None and not isinstance(b[k], str): raise ValueError(SPECIAL_WRONG)
+    _check_span(b.get("first") or sp["first"], b.get("last") or sp["last"])
+    periods = ([0, pub["model"]["NP"] - 1] if b["periods"] is None else b["periods"]) if "periods" in b else None   # null: whole days; absent: keep each date's
+    return dict(dropped=special_rules.set_space(sp, pub["model"], _exam_cal(pub), b.get("name"), b.get("who"), b.get("first"), b.get("last"), periods))
+
+@app.put("/api/specials/<id>")
+@need("committee", "timetable")
+def specials_put(id): return _special_do(id, _sp_put)
+
+def _sp_day(pub, sp, name, now, b):
+    return dict(dropped=special_rules.set_day(sp, pub["model"], _exam_cal(pub), b.get("date"), b.get("periods")))
+
+@app.post("/api/specials/<id>/day")
+@need("committee", "timetable")
+def specials_day(id): return _special_do(id, _sp_day)
+
+def _sp_lesson_add(pub, sp, name, now, b):
+    if not isinstance(b.get("lesson"), dict) or not isinstance(b.get("frees") or {}, dict): raise ValueError(SPECIAL_WRONG)
+    return dict(lesson=special_rules.put_lesson(sp, pub["model"], _exam_cal(pub), b["lesson"], b.get("frees") or None))
+
+@app.post("/api/specials/<id>/lessons")
+@need("committee", "timetable")
+def specials_lessons_add(id): return _special_do(id, _sp_lesson_add)
+
+@app.delete("/api/specials/<id>/lessons/<lid>")
+@need("committee", "timetable")
+def specials_lesson_delete(id, lid):
+    def act(pub, sp, name, now, b):
+        n = int(lid) if lid.isdigit() else None
+        if not any(x["id"] == n for x in sp["lessons"]): raise ValueError(special_rules.NO_LESSON)
+        special_rules.drop_lesson(sp, n)
+    return _special_do(id, act)
+
+def _sp_cells(pub, sp, name, now, b):
+    if not isinstance(b.get("kept"), bool) or not isinstance(b.get("periods"), list): raise ValueError(SPECIAL_WRONG)
+    special_rules.set_cells(sp, pub["model"], _exam_cal(pub), b.get("date"), b.get("class"), b["periods"], b["kept"])
+
+@app.post("/api/specials/<id>/cells")
+@need("committee", "timetable")
+def specials_cells(id): return _special_do(id, _sp_cells)
+
+def _sp_copy_day(pub, sp, name, now, b):
+    if not isinstance(b.get("to"), list): raise ValueError(SPECIAL_WRONG)
+    special_rules.copy_day(sp, pub["model"], _exam_cal(pub), b.get("from"), b["to"])
+
+@app.post("/api/specials/<id>/copy-day")
+@need("committee", "timetable")
+def specials_copy_day(id): return _special_do(id, _sp_copy_day)
+
+def _sp_send(pub, sp, name, now, b):
+    special_rules.send(sp, name, now, special_rules.refusals(sp, pub["model"], _exam_cal(pub), _special_others(sp)))
+
+@app.post("/api/specials/<id>/send")
+@need("committee", "timetable")
+def specials_send(id): return _special_do(id, _sp_send, what="send")
+
+def _sp_approve(pub, sp, name, now, b):
+    special_rules.approve(sp, name, now, special_rules.refusals(sp, pub["model"], _exam_cal(pub), _special_others(sp)))
+
+@app.post("/api/specials/<id>/approve")
+@need("committee", "timetable")
+def specials_approve(id): return _special_do(id, _sp_approve, ee=True, what="approve")
+
+def _sp_send_back(pub, sp, name, now, b): special_rules.send_back(sp, b.get("note"), name, now)
+
+@app.post("/api/specials/<id>/send-back")
+@need("committee", "timetable")
+def specials_send_back(id): return _special_do(id, _sp_send_back, ee=True, what="send-back")
+
+def _sp_withdraw(pub, sp, name, now, b): special_rules.withdraw(sp, name, now)
+
+@app.post("/api/specials/<id>/withdraw")
+@need("committee", "timetable")
+def specials_withdraw(id): return _special_do(id, _sp_withdraw, ee=True, what="withdraw", sync=True)
+
+def _sp_in_charge(pub, sp, name, now, b):
+    _may_be_in_charge(pub, b.get("name"))
+    special_rules.set_in_charge(sp, b["name"], name, now)
+
+@app.post("/api/specials/<id>/in-charge")
+@need("committee", "timetable")
+def specials_in_charge(id): return _special_do(id, _sp_in_charge, ee=True, what="in-charge", sync=True)
+
+@app.delete("/api/specials/<id>")
+@need("committee", "timetable")
+def specials_delete(id):
+    with special_files.editing():
+        pub, name, every, sp, err = _special_open(id, "change")
+        if err: return err
+        if request.args.get("rev") != str(sp.get("rev")): return {"error": REV_CONFLICT}, 409
+        if sp.get("approved"): return {"error": special_rules.WITHDRAW_FIRST}, 409
+        if not every and sp.get("status") not in ("draft", "withdrawn"): return {"error": WITH_COMMITTEE}, 403   # a sent one is the committee's until it is sent back
+        special_files.delete(id)
+    _exams_entry("delete", f"{sp['name']}: deleted", sp["id"], "/specials")   # M3: as an exam's or event's; it is gone, so the entry links to the list
+    return {"ok": True}
 
 @app.get("/api/events/<id>")
 @need("committee", "timetable")
@@ -4286,7 +4472,7 @@ EVENT_FILLS = {"form teachers": "the form teachers", "teachers then": "the teach
 
 def _event_send(pub, s, by, now, b):
     others, busy = _event_others(pub, s)
-    if exams_programme.is_programme(s): s["published_at"] = exams_make.published_at(pub, s)   # the publish the programme is sent for: without it every sent programme would read as published again
+    if exams_programme.is_programme(s): s["published_at"] = exams_make.published_at(pub)   # the publish the programme is sent for: without it every sent programme would read as published again
     exams_approval.send(s, pub["model"], by, now, False, exams_events.send_errors(pub, _exam_cal(pub), s, busy, others))
 
 def _event_free(pub, s, away=None, dates=()):

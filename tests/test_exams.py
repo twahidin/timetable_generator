@@ -7,6 +7,7 @@ os.environ.pop("HEADS_CODE", None)
 os.environ.update(DATA_DIR=DATA, SECRET_KEY=KEY, AI_PROVIDER="anthropic", AI_API_KEY="", COMMITTEE_CODE=secrets.token_hex(4), TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
 sys.path.insert(0, ROOT)
 import app as A, access, store  # noqa: E402
+import old_events; old_events.install(A)   # a new event is a special timetable now: the old event tests put back the route that made one
 from relief import calendar as C  # noqa: E402
 from exams import settings as ES, fake as F, days as D, schedules as SC, papers as P  # noqa: E402
 from exams import seating as SE, invigilate as IV, make as MK, approval as AP, printouts as PR  # noqa: E402
@@ -3250,7 +3251,7 @@ def a_committee_put_cannot_change_in_charge():
 @t
 def the_exams_pages_carry_the_event_words():
     js = _page("exams.js")
-    for words in ("Exams, tests and events", "+ New event", "New event", "Teacher in charge", "Venues in school",
+    for words in ("Exam timetable", "Old events", "teacher in charge", "Venues in school",
                   "Venues ticked here are taken: exams and other events cannot use them then.", "Who goes", "Form teachers of ",
                   "Teachers who'd teach them then", "A department", "Pick people", " off the list", "+ Add a duty", "Clashes",
                   "Lessons that use a venue taken", "Venues freed: ", "My exam and event duties", "You have no exam or event duties on the main site.",

@@ -77,9 +77,8 @@ def nice(iso) -> str:
 
 
 def last_stamp(stamp) -> str:
-    """the publish stamp to name in a sentence: of a joined stamp (exams.make.published_at's " | ", the main timetable's and those
-    for some dates over a schedule's days) its last part that is not empty, the timetable that changed (ruling 31); a plain stamp
-    as it is (so with no timetable for some dates nothing changes); "" for none. nice(last_stamp(x)) writes it as nice writes a stamp"""
+    """the publish stamp to name in a sentence: of stamps joined with " | " its last part that is not empty; a plain stamp as
+    it is, never cut short; "" for none. nice(last_stamp(x)) writes it as nice writes a stamp"""
     return next((p.strip() for p in reversed(str(stamp or "").split(" | ")) if p.strip()), "")
 
 

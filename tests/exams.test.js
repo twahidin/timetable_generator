@@ -1006,4 +1006,48 @@ t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's
   if (bad.length) { console.error(`delete: ${bad.length} of ${dc.length} failed\n  ${bad.join("\n  ")}`); process.exit(1); }
   console.log(`delete cases passed (${dc.length})`);
 })().catch(e => { console.error(e); process.exit(1); });
+t("the exams list has no New event button and folds the old events", () => {
+  const html = { v: "" }, ev = (id, name, status) => ({ id, name, status, start: "2026-10-05", end: "2026-10-06", levels: ["Sec 3"], n_going: 0, in_charge: "Ms Test Maker" });
+  const S = { list: { schedules: [], calendar_ok: true }, evl: { schedules: [ev("e1", "Learning Journey", "draft"), ev("e2", "Sports Day", "approved")], calendar_ok: true },
+    nf: { open: false }, ne: { open: false }, listNote: "", home: "/home" };
+  const draw = new Function("S", "$", "esc", "examCard", "eventCard", "newForm", "dutiesCard", "NO_CALENDAR", "oldEventsHTML", `${cut("drawList")}; return drawList;`);
+  const old = new Function("S", "esc", "eventCard", `${cut("oldEventsHTML")}; return oldEventsHTML;`);
+  const esc = x => String(x);
+  const eventCard = x => `<div class="evcard">${x.name}</div>`;
+  const run = S2 => { draw(S2, () => ({ set innerHTML(v) { html.v = v; } }), esc, () => "", eventCard, () => "", () => "", "no calendar", ev2 => old(S2, esc, eventCard)(ev2))(); return html.v; };
+  const h = run(S);
+  assert(!h.includes("New event") && !h.includes("evOpen"), h);
+  assert(h.includes("New exam or test"), "the exam button stays");
+  const at = h.indexOf("<details");
+  assert(at >= 0 && h.indexOf("Old events") > at && h.indexOf("Learning Journey") > at && h.indexOf("Sports Day") > at, h);
+  assert(!/<details[^>]* open/.test(h), "folded");
+  S.evl.schedules = [];
+  assert(!run(S).includes("Old events"), "no old events, no fold");
+});
+t("a draft old event has Delete and no link, any other opens and has no Delete", () => {
+  const card = new Function("esc", "KINDS", "dates", "fmtDate", "statusLines", "chipClass", `${cut("eventCard")}; return eventCard;`)(x => String(x), {}, () => "", () => "", () => "", () => "draft");
+  const ev = { id: "e1", name: "N", status: "draft", levels: [], classes: [], in_charge: "", n_going: 0 };
+  assert(card(ev).includes('data-act="evDelete"') && card(ev).includes('data-a="e1"') && !card(ev).includes("/events/e1") && !card(ev).includes("<a "), card(ev));
+  for (const st of ["waiting", "approved", "changes", "withdrawn"]) {
+    const h = card(Object.assign({}, ev, { status: st, approved: st === "approved" ? {} : null }));
+    assert(h.includes('href="/events/e1"') && !h.includes("evDelete"), st + h);
+  }
+});
+t("evDelete asks first, takes a 404 as gone, says so on the list, and shows a refusal", () => { (async () => {
+  const run = async (answer, ok) => {
+    const log = { calls: [], store: {}, drawn: 0, started: 0 };
+    const S = { evl: { schedules: [{ id: "e1", name: "Trip" }] }, deleting: false, listNote: "x", listErr: "" };
+    const api = async (m, u) => { log.calls.push(m + " " + u); return ok; };
+    const f = new Function("S", "confirm", "api", "sessionStorage", "drawList", "startList", `${cutA("evDelete")}; return evDelete;`)(S, () => answer, api, { setItem: (k, v) => { log.store[k] = v; } }, () => { log.drawn++; }, () => { log.started++; });
+    await f("e1"); return { log, S };
+  };
+  let r = await run(false, { ok: true, status: 200, j: {} });
+  assert.deepStrictEqual(r.log.calls, [], "no is no");
+  r = await run(true, { ok: true, status: 200, j: {} });
+  assert.deepStrictEqual(r.log.calls, ["DELETE /api/events/e1"]); assert.strictEqual(r.log.store.examsListNote, 'Deleted "Trip".'); assert.strictEqual(r.log.started, 1);
+  r = await run(true, { ok: false, status: 404, j: {} });
+  assert.strictEqual(r.log.store.examsListNote, 'Deleted "Trip".', "gone already counts");
+  r = await run(true, { ok: false, status: 409, j: { error: "On the main site." } });
+  assert.strictEqual(r.S.listErr, "On the main site."); assert.strictEqual(r.log.drawn, 1); assert.strictEqual(r.log.started, 0);
+})().catch(e => { console.error("evDelete: " + e.message); process.exit(1); }); });
 console.log(`${n} exams page tests passed`);

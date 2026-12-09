@@ -23,7 +23,7 @@ def _key(date, day, p, n, classes, subject, group):
 def on_date(pub, cal, teacher, date, periods=None):
     """the teacher's lessons that date in time order; periods = (from, to) 0-based inclusive, None for the whole day"""
     if not cal.get("terms"): raise ValueError(NO_CALENDAR)
-    pub = store.at(pub, date)       # the timetable in use that date (a temporary one for its dates)
+    pub = store.at(pub, date)       # the timetable in use that date: the main one, with any special timetable laid on its week
     model = (pub or {}).get("model") or {}
     days = model.get("days") or []
     day = school_day(cal, days, date)
@@ -40,6 +40,7 @@ def on_date(pub, cal, teacher, date, periods=None):
                         start=hhmm(s) if s is not None else "", end=hhmm(e) if e is not None else "", classes=classes,
                         subject=L.get("subject") or "", group=L.get("group") or "", room=L.get("room") or "",
                         others=[x for x in L.get("teachers") or [] if x != teacher], level=L.get("level") or ""))
+        if L.get("special"): out[-1]["special"] = L["special"]    # a special timetable's lesson: its id (left out of main lessons, so their answers are as ever)
     out.sort(key=lambda x: (x["p"], x["key"]))
     return out
 

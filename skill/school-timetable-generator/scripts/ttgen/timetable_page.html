@@ -74,7 +74,7 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .cell:hover{filter:brightness(.97);z-index:2;outline:2px solid color-mix(in srgb,var(--a) 50%,transparent)}
 .cell.dim{opacity:.22;filter:grayscale(1)}
 .cell.x{opacity:.5;filter:grayscale(.7)}.cell.x b,.cell.x span{text-decoration:line-through}
-.cell.exam{--t:#F1EAFA;--a:#6b3fa0;cursor:default}.cell.exam b{color:#4A2873}
+.cell.sp,:root:not([data-theme="light"]) .cell.sp,:root[data-theme="dark"] .cell.sp{--t:#e3edfb;--a:#9db4cf;background:#e3edfb}.cell.sp b,.cell.sp .t{color:#1d1d1f}.cell.sp .m{color:#3b4a5e}.cell.exam{--t:#F1EAFA;--a:#6b3fa0;cursor:default}.cell.exam b{color:#4A2873}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .cell.exam,:root:not([data-theme="light"]) .dlist .it.exam{--a:#9C7BD6}:root:not([data-theme="light"]) .cell.exam b,:root:not([data-theme="light"]) .dlist .it.exam b{color:#E6DAF8}}
 :root[data-theme="dark"] .cell.exam,:root[data-theme="dark"] .dlist .it.exam{--a:#9C7BD6}:root[data-theme="dark"] .cell.exam b,:root[data-theme="dark"] .dlist .it.exam b{color:#E6DAF8}
 /* the phone's day list (shown only under 700px, below): the time at the left, the lesson's box in its subject's colour, a break as a striped strip */
@@ -85,14 +85,14 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .dlist .tm{font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;padding-top:7px;white-space:nowrap}.dlist .tm.q{color:var(--muted);font-weight:600;padding-top:5px}
 .dlist .it{min-width:0;border-radius:8px;border:1px solid color-mix(in srgb,var(--a) 70%,transparent);border-left:4px solid var(--a);background:var(--t);padding:6px 9px;font-size:12.5px;color:var(--sub);overflow-wrap:anywhere;cursor:pointer}
 .dlist .it b{display:block;font-size:14px;color:var(--ink)}.dlist .it span:not(:last-child)::after{content:"\00a0·"}.dlist .it span + span::before{content:" "}
-.dlist .it.x{opacity:.5;filter:grayscale(.7)}.dlist .it.x b,.dlist .it.x span{text-decoration:line-through}.dlist .it.exam{--t:#F1EAFA;--a:#6b3fa0;cursor:default}.dlist .it.exam b{color:#4A2873}
+.dlist .it.x{opacity:.5;filter:grayscale(.7)}.dlist .it.x b,.dlist .it.x span{text-decoration:line-through}.dlist .it.sp,:root:not([data-theme="light"]) .dlist .it.sp,:root[data-theme="dark"] .dlist .it.sp{--t:#e3edfb;--a:#9db4cf;background:#e3edfb}.dlist .it.sp b{color:#1d1d1f}.dlist .it.sp span{color:#3b4a5e}.dlist .it.exam{--t:#F1EAFA;--a:#6b3fa0;cursor:default}.dlist .it.exam b{color:#4A2873}
 .dlist .bkr{border-radius:8px;padding:5px 9px;color:var(--muted);font-size:12.5px;background:repeating-linear-gradient(135deg,var(--stripe) 0 6px,var(--stripe2) 6px 12px)}.dlist .empty{grid-column:1/-1;padding:20px 0}
 .datepick{display:flex;align-items:center;gap:6px}.datepick input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .onmsg{padding:8px 20px;font-size:13px;color:var(--bad);background:var(--panel);border-bottom:1px solid var(--line)}
 .onday{margin:0 0 12px;padding:7px 10px;border-radius:8px;font-size:13px;background:color-mix(in srgb,#6b3fa0 12%,transparent);border-left:3px solid #6b3fa0}
 .myexams{margin-bottom:14px}.myexams h2{font-size:18px;margin:0 0 6px}.myexams h3,.exams h3{font-size:14px;margin:14px 0 6px}.exams h2{font-size:17px;margin:18px 0 2px}.exams h2 small{font-weight:400;font-size:12.5px;color:var(--muted);margin-left:8px}.exams .evl{margin:4px 0 6px;font-size:13px}
 .banner{background:#FFF4D6;color:#5C4400;padding:8px 20px;font-size:13px;font-weight:600;border-bottom:1px solid #E8D9A8}
-.ttlines a{color:inherit;text-decoration:underline}
+.ttlines a{color:inherit;text-decoration:underline}.ttlines .banner.sp{background:#e3edfb;color:#1d1d1f;border-bottom:1px solid #9db4cf}
 .lsw{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 12px}.lsw button{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:5px 12px;cursor:pointer;font-size:13px;color:var(--sub)}
 .lsw button.on{background:var(--accent);border-color:var(--accent);color:var(--panel)}.lsw .count{margin:0 0 0 6px}
 .llevel{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px}
@@ -173,6 +173,8 @@ if (APP) document.documentElement.classList.add("inapp");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const NP = D.NP, DAYS = D.days, ND = DAYS.length, WEEKS = D.school.weeks || 1, PER_WEEK = Math.max(1, Math.floor(ND / WEEKS));
 const ENTIRE = "Entire Class", BREAK = { F: "Assembly", R: "Recess", U: "Lunch" };
+const SPECIAL = new Set(D.special || []), LEFT = D.left || {}, TOUCHED = D.touched || {};   /* a special timetable's lessons, the classes that left a main lesson (lesson id -> classes), and per date each special timetable laid on it and whom it touches (W2): top-level, absent on a page with none */
+const forStudent = (x, cls) => !(LEFT[x.id] || []).includes(cls) && (!SPECIAL.has(x.id) || x.classes.includes(cls));   /* as ttgen/export.py _for_student: a lesson is not for a student whose class left it, nor a special lesson of other classes */
 const L = D.lessons.map((r, i) => ({ id: r[0], d: r[1], p: r[2], n: r[3], level: r[4], block: r[5], classes: r[6], subject: r[7], group: r[8], teachers: r[9], room: r[10], ext: !!r[11], rain: r[12] || "", i }));   /* i: the row in D.lessons, the published model's row, as the exams answers name it */
 const roomLine = x => x.rain ? `${x.room} (rain ${x.rain})` : x.room;   // a PE lesson's rain room: its class's home room, kept free
 const CLS = D.classes.map(r => ({ name: r[0], level: r[1], size: r[2], home: r[3], parents: r[4] || [] }));   // an older page's data has no fifth element
@@ -197,7 +199,7 @@ const when = x => `${DAYS[x.d]} ${time(x.p)[0]}–${time(x.p + x.n - 1)[1]}`;
 /* exams: the date choice (dates) and the Exams tab and banner (exams) are for the signed-in site; personal mode asks only /api/me/exams */
 const DATES = !!(APP && APP.dates) && MODE !== "personal";
 const EXAMS = !!(APP && APP.exams) && MODE !== "personal";
-const withT = u => APP && APP.t ? `${u}${u.includes("?") ? "&" : "?"}t=${encodeURIComponent(APP.t)}` : u;   /* a page asked for by ?t= (a timetable for some dates, or the main one while another is in use): its PDFs, dates and own periods follow it; today's page has no t */
+const withOn = u => APP && APP.on ? `${u}${u.includes("?") ? "&" : "?"}on=${encodeURIComponent(APP.on)}` : u;   /* a page drawn for a week other than today's (?on=, a special timetable laid on it): its PDFs, dates and own periods follow that week; today's page has no on */
 const WKD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function niceDate(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); if (!m) return String(iso || ""); const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return `${WKD[t.getUTCDay()]} ${t.getUTCDate()} ${MON[t.getUTCMonth()]}`; }   /* "Mon 5 Oct", as the server writes dates */
 const mins = t => { const m = /^(\d{1,2})[.:](\d{2})$/.exec(String(t || "").trim()); return m ? +m[1] * 60 + +m[2] : null; };
@@ -255,7 +257,7 @@ function codesFor(levels) {
 }
 
 // ------------------------------------------------------------------ views
-function cellOf(xs, title, lines) { const x0 = xs[0], [a, b] = edge(x0.p, x0.n); return { d: x0.d, p: x0.p, n: x0.n, a, b, title, lines: lines.filter(Boolean), color: colorOf(x0.subject), ext: xs.some(x => x.ext), id: x0.id, ix: xs.map(x => x.i) }; }
+function cellOf(xs, title, lines) { const x0 = xs[0], [a, b] = edge(x0.p, x0.n); return { d: x0.d, p: x0.p, n: x0.n, a, b, title, lines: lines.filter(Boolean), color: colorOf(x0.subject), ext: xs.some(x => x.ext), sp: xs.some(x => SPECIAL.has(x.id)), id: x0.id, ix: xs.map(x => x.i) }; }
 function classView(c) {
   const info = cIx.get(c), rows = L.filter(x => x.classes.includes(c)), bg = {};
   rows.forEach(x => { if (x.block) (bg[x.block] = bg[x.block] || new Set()).add(x.group); });
@@ -307,7 +309,7 @@ function roomView(r) {
     legend: [...ent.values()].map(e => ({ color: colorOf(e.x.subject), label: short(e.x.subject), text: `${e.x.group !== ENTIRE ? e.x.group : e.x.classes.join(", ")} · ${tshort(e.x.teachers)}`, count: `${e.periods} periods` })), lt: "Used by", rows };
 }
 function personalView(cls, groups, head) {
-  const gs = new Set(groups), rows = L.filter(x => (x.group === ENTIRE && x.classes.includes(cls)) || (x.group !== ENTIRE && gs.has(x.group))), cells = [], used = new Set(), ent = new Map();
+  const gs = new Set(groups), rows = L.filter(x => ((x.group === ENTIRE && x.classes.includes(cls)) || (x.group !== ENTIRE && gs.has(x.group))) && forStudent(x, cls)), cells = [], used = new Set(), ent = new Map();
   for (const [, xs] of byId(rows)) {
     const x0 = xs[0]; for (let q = x0.p; q < x0.p + x0.n; q++) used.add(x0.d * NP + q);
     cells.push(cellOf(xs, uniq(xs.map(x => short(x.subject))).join(" + "), [roomLine(x0), tfull(x0.teachers)]));
@@ -346,8 +348,20 @@ function dated(v) {
     v.cells.push({ d: only, p: +it.p || 0, n: +it.n || 0, a, b, title, lines: lines.filter(Boolean), exam: true, when: `${nd} (${on.day}) ${clk(a)}–${clk(b)}` });
   });
   if (v.cells.length) v.span = [Math.min(...(v.span ? [v.span[0]] : []), ...v.cells.map(c => c.a)), Math.max(...(v.span ? [v.span[1]] : []), ...v.cells.map(c => c.b))];   /* a view with no lessons still has its exams' span */
-  v.onLine = ex.banner ? `On ${nd} (${on.day}): ${ex.banner}. Lessons that don't happen are crossed out.` : `On ${nd} (${on.day}): no exams, tests or events. This is the usual ${on.day} timetable.`;
+  const sps = touchedBy(v, on.date), spLine = !sps.length ? "" : sps.length === 1 ? `The special timetable ${sps[0]} changes some lessons.` : `The special timetables ${andList(sps)} change some lessons.`;
+  v.onLine = ex.banner ? `On ${nd} (${on.day}): ${ex.banner}. Lessons that don't happen are crossed out.${spLine ? " " + spLine : ""}`
+    : spLine ? `On ${nd} (${on.day}): no exams, tests or events. ${spLine}` : `On ${nd} (${on.day}): no exams, tests or events. This is the usual ${on.day} timetable.`;
   return v;
+}
+const andList = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+/* the special timetables laid on a date that touch this view (W2/R40): a class in its space; a teacher or room with one of its special
+   lessons or a main lesson that made way for it, wholly or in part (a room: as relatedRooms counts one space); a student whose class and
+   group had one. [] on a page with no TOUCHED (nothing laid), so the line is as it was */
+function touchedBy(v, date) {
+  const cls = v.kind === "student" ? (v.cls || (sIx.get(v.key) || {}).cls) : null, gs = v.kind === "student" ? (v.groups || (sIx.get(v.key) || {}).groups || []) : [];
+  const hit = x => v.kind === "class" ? x.classes.includes(v.key) : v.kind === "teacher" ? x.teachers.includes(v.key) : v.kind === "room" ? relatedRooms(v.key).some(r => x.rooms.includes(r))
+    : v.kind === "student" ? x.groups.some(([c, g]) => c === cls && (g === ENTIRE || gs.includes(g))) : false;
+  return uniq((TOUCHED[date] || []).filter(hit).map(x => x.name));
 }
 
 // ------------------------------------------------------------------ grid
@@ -375,8 +389,8 @@ function gridHTML(v) {
     if (v.only != null) h += ruler(""); else if (d % PER_WEEK === 0) h += ruler(WEEKS > 1 && wk ? `${wk.toUpperCase()} WEEK` : "");   /* an hour row above each week */
     for (const x of bandsOf(v, d)) if (x.b > a0 && x.a < b1) inner += `<div class="bk${x.b - x.a < 40 ? " v" : ""}" style="left:${pc(x.a)};width:${wd(x.a, x.b)}"><span>${esc(x.name)}</span></div>`;
     for (const c of v.cells.filter(c => c.d === d)) {
-      const [i, n] = ln.get(c) || [0, 1], [t, a] = c.exam ? [] : pal(c.color);   /* an exam takes its colours from .cell.exam */
-      inner += `<div class="cell${c.dim ? " dim" : ""}${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.b - c.a < 40 ? " s" : ""}"${c.exam || c.staff ? "" : ` data-id="${c.id}"`} tabindex="0" style="left:${pc(c.a)};width:calc(${wd(c.a, c.b)} - 2px);top:calc(${+(i / n * 100).toFixed(3)}% + 2px);height:calc(${+(100 / n).toFixed(3)}% - 4px)${c.exam || c.staff ? "" : `;--t:#${t};--a:#${a}`}" title="${esc((c.staff ? [c.title, c.time, ...c.lines] : [c.title, ...c.lines, c.when || when(c)]).join("\n"))}"><span class="t"><span class="tf">${esc(cellTime(c))}</span><span class="ts">${esc(cellStart(c))}</span></span><b>${esc(c.title)}</b>${c.lines.length ? `<span class="m">${esc(c.lines.join(" · "))}</span>` : ""}</div>`;
+      const [i, n] = ln.get(c) || [0, 1], [t, a] = c.exam || c.sp ? [] : pal(c.color);   /* an exam takes its colours from .cell.exam, a special lesson from .cell.sp */
+      inner += `<div class="cell${c.dim ? " dim" : ""}${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.sp ? " sp" : ""}${c.b - c.a < 40 ? " s" : ""}"${c.exam || c.staff ? "" : ` data-id="${c.id}"`} tabindex="0" style="left:${pc(c.a)};width:calc(${wd(c.a, c.b)} - 2px);top:calc(${+(i / n * 100).toFixed(3)}% + 2px);height:calc(${+(100 / n).toFixed(3)}% - 4px)${c.exam || c.staff || c.sp ? "" : `;--t:#${t};--a:#${a}`}" title="${esc((c.staff ? [c.title, c.time, ...c.lines] : [c.title, ...c.lines, c.when || when(c)]).join("\n"))}"><span class="t"><span class="tf">${esc(cellTime(c))}</span><span class="ts">${esc(cellStart(c))}</span></span><b>${esc(c.title)}</b>${c.lines.length ? `<span class="m">${esc(c.lines.join(" · "))}</span>` : ""}</div>`;
     }
     h += `<div class="row"><div class="dl">${wk ? `<small>${esc(wk)}</small>` : ""}${esc(dn)}</div><div class="track" style="--h:${most[d] > 1 ? 48 * most[d] : 62}px">${inner}</div></div>`;
   }
@@ -394,8 +408,8 @@ function dayListHTML(v) {
   if (v.only == null) { const last = wk === WEEKS - 1 ? ND : (wk + 1) * PER_WEEK; let b = ""; for (let i = wk * PER_WEEK; i < last; i++) b += `<button data-pd="${i}"${on(i === d)}>${esc(weekDay(DAYS[i])[1])}</button>`; h += `<div class="seg pdy">${b}</div>`; }
   const items = dayItems(v, d).map(x => { const c = x.c;
     if (!c) return `<div class="tm q">${esc(cellTime(x))}</div><div class="bkr">${esc(x.name)}</div>`;
-    const [t, a] = c.exam || c.staff ? [] : pal(c.color);   /* an exam or event takes its colours from .it.exam, a teacher-only period from .it.staff (no lesson id: a tap opens nothing) */
-    return `<div class="tm">${esc(cellTime(c))}</div><div class="it${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}"${c.exam || c.staff ? "" : ` data-id="${esc(c.id)}" tabindex="0" style="--t:#${esc(t)};--a:#${esc(a)}"`}><b>${esc(c.title)}</b>${c.lines.map(l => `<span>${esc(l).replace(/ · /g, "\u00a0· ")}</span>`).join("")}</div>`; }).join("");
+    const [t, a] = c.exam || c.staff || c.sp ? [] : pal(c.color);   /* a special lesson takes its colours from .it.sp; an exam or event takes its colours from .it.exam, a teacher-only period from .it.staff (no lesson id: a tap opens nothing) */
+    return `<div class="tm">${esc(cellTime(c))}</div><div class="it${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.sp ? " sp" : ""}"${c.exam || c.staff ? "" : ` data-id="${esc(c.id)}" tabindex="0"${c.sp ? "" : ` style="--t:#${esc(t)};--a:#${esc(a)}"`}`}><b>${esc(c.title)}</b>${c.lines.map(l => `<span>${esc(l).replace(/ · /g, "\u00a0· ")}</span>`).join("")}</div>`; }).join("");
   return h + `<div class="dlist">${items || `<div class="empty">No lessons this day.</div>`}</div></div>`;
 }
 /* the list's buttons: set the day, the week (the same weekday) or Whole week, then draw the view again as it is now */
@@ -419,19 +433,31 @@ function startDay(today, wd) {
 }
 let todayAsked = false, askedOn = "", askNo = 0;
 function dateKey() { const n = new Date(); return n.getFullYear() + "-" + n.getMonth() + "-" + n.getDate(); }
-/* the app's answer for today, asked once a day on a narrow screen; any failure falls back to the device's weekday, with no message */
-function loadToday() {
-  if (!APP || todayAsked || !NARROW.matches) return;
+/* a page left open into another week: the app's answer for today has published_at only when today's week has a special timetable
+   laid on it, and the page has APP.laid only when it was drawn so; when they differ (laid and not, or another stamp) the page is out of
+   date. A page for another week (APP.on) or a saved copy (no APP) stays as it is; no answer says nothing */
+function weekMoved(app, a) {
+  if (!app || app.on || !a || typeof a !== "object" || !("calendar" in a)) return false;
+  return String(app.laid || "") !== String(a.published_at || "");
+}
+/* the app's answer for today, asked once a day on a narrow screen, and on every screen when the date has changed (changed): then a
+   page whose week moved under it (weekMoved) is drawn again. Any failure falls back to the device's weekday, with no message */
+function loadToday(changed) {
+  if (!APP || todayAsked || (!changed && !NARROW.matches)) return;
   todayAsked = true; askedOn = dateKey(); const mine = ++askNo;
-  const done = a => { if (S.pdBy || mine !== askNo) return; const d = startDay(a, deviceDay()); if (d !== S.pd) { S.pd = d; redraw(true); } };
-  fetch(withT("/api/today"), { credentials: "same-origin", cache: "no-store" })
+  const done = a => {
+    if (mine !== askNo) return;
+    if (changed && weekMoved(APP, a)) { location.reload(); return; }
+    if (S.pdBy) return; const d = startDay(a, deviceDay()); if (d !== S.pd) { S.pd = d; redraw(true); }
+  };
+  fetch(withOn("/api/today"), { credentials: "same-origin", cache: "no-store" })
     .then(r => r.status === 200 ? r.json() : null)
     .then(a => done(a && typeof a === "object" && "calendar" in a ? a : null), () => done(null));
 }
-/* a tab kept open over midnight: shown again on a new date, forget the old choice and ask again */
+/* a tab kept open over midnight: shown again on a new date, forget the old choice and ask again (on every screen) */
 function dayChanged() {
   if (dateKey() === askedOn) return;
-  askedOn = dateKey(); S.pdBy = false; S.pd = startDay(null, deviceDay()); todayAsked = false; ++askNo; redraw(true); loadToday();
+  askedOn = dateKey(); S.pdBy = false; S.pd = startDay(null, deviceDay()); todayAsked = false; ++askNo; redraw(true); loadToday(true);
 }
 function viewHTML(v, extra = "") {
   const stats = COMMITTEE && v.stats.length ? `<div class="stats">${v.stats.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join("")}</div>` : "";
@@ -450,7 +476,7 @@ function pdfLink(v) {
   if (MODE === "personal") href = "/pdf/me";
   else if (v.key === "custom") href = `/pdf/custom?cls=${enc(v.cls)}&groups=${(v.groups || []).map(enc).join(",")}`;
   else href = `/pdf/${{ class: "classes", teacher: "teachers", room: "rooms", student: "students" }[v.kind]}/${enc(v.key)}`;
-  return `<a class="btn primary" href="${withT(href)}" download>Download PDF</a>`;
+  return `<a class="btn primary" href="${withOn(href)}" download>Download PDF</a>`;
 }
 
 // ------------------------------------------------------------------ state, tabs, lists
@@ -713,13 +739,13 @@ function pickDate(iso) {
   const stamp = APP && APP.published_at;   /* the timetable this page was drawn from: an answer for another publish would draw wrong cells */
   const done = j => {
     if (S.onWant !== iso) return;   /* a later choice is on its way */
-    if (j && !j.error && j.other && typeof j.href === "string" && j.href.startsWith("/timetable?")) { location.href = j.href + (location.hash || ""); return; }   /* the date is in another timetable: its page, on that date, on the same view */
+    if (j && !j.error && typeof j.href === "string" && j.href.startsWith("/timetable?")) { location.href = j.href + (location.hash || ""); return; }   /* the date is in another week (a special timetable laid on it, or not): that week's page, on that date, on the same view */
     if (j && !j.error && j.exams && stamp && j.published_at !== stamp) j = { error: REPUB };
     if (j && !j.error && j.exams) S.on = j;
     else { S.on = null; onMsg((j && j.error) || DAYFAIL); }
     show(S.tab, S.key);
   };
-  fetch(withT("/api/day?date=" + encodeURIComponent(iso) + (stamp ? "&published_at=" + encodeURIComponent(stamp) : "")), { credentials: "same-origin" }).then(r => r.json()).then(done, () => done(null));
+  fetch(withOn("/api/day?date=" + encodeURIComponent(iso) + (stamp ? "&published_at=" + encodeURIComponent(stamp) : "")), { credentials: "same-origin" }).then(r => r.json()).then(done, () => done(null));
 }
 
 // ------------------------------------------------------------------ personal mode: my exam timetable (/api/me/exams only)
@@ -847,7 +873,7 @@ if (APP) {
     $("#onUsual").onclick = () => { $("#onDate").value = ""; pickDate(""); };
   }
   if (EXAMS) loadExams();
-  if (MODE === "staff") fetch(withT("/api/timetable/my-periods"), { credentials: "same-origin" }).then(r => r.json()).then(j => {   /* a teacher's own teacher-only periods; a failed answer leaves the page as it was */
+  if (MODE === "staff") fetch(withOn("/api/timetable/my-periods"), { credentials: "same-origin" }).then(r => r.json()).then(j => {   /* a teacher's own teacher-only periods; a failed answer leaves the page as it was */
     if (!j || j.error || !Array.isArray(j.staff) || !j.staff.length) return;
     STAFF = j.staff; STAFF_LINES = { [APP.me]: Array.isArray(j.lines) ? j.lines : [] };
     if (S.tab === "teachers" && S.key) show("teachers", S.key);
@@ -860,7 +886,7 @@ S.pd = startDay(null, deviceDay()); askedOn = dateKey();   /* the device's weekd
 route();
 { const on = /[?&]on=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(location.search || ""); if (on && DATES && $("#onDate")) { $("#onDate").value = on[1]; pickDate(on[1]); } }   /* a page opened on a date (another timetable's date box sent it here): that date */
 const NARROW = matchMedia("(max-width:700px)");
-if (NARROW.addEventListener) NARROW.addEventListener("change", loadToday);
+if (NARROW.addEventListener) NARROW.addEventListener("change", () => loadToday());
 loadToday();
 if (window.addEventListener) window.addEventListener("pageshow", dayChanged);
 if (document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") dayChanged(); });

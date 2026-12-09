@@ -4,16 +4,7 @@ import collections, copy, re
 from ttgen.export import ENTIRE, _split_list, abbrev, block_label
 from ttgen import spec as spec_mod, verify
 
-KINDS = ("move", "swap", "teacher", "trade", "room", "rain", "add", "delete", "lift", "place", "new")
-NUMBERED = ("add", "new")   # the kinds that put a lesson on the timetable: each takes the next id when the fixes are applied again, applied or skipped
-
-# a new lesson (kind "new"): a lesson step 5 does not have, on a draft for a temporary timetable only
-NEW_ONLY = "A new lesson can only be added to a draft for a temporary timetable."
-NEW_NAME, NEW_NAME_LONG, NEW_NAME_MAX = "Give the lesson a name.", "A lesson name can be at most 60 characters.", 60
-NEW_CLASSES = "Pick at least one class."
-NEW_ON_MAIN = "This draft has new lessons, which only a timetable for some dates can have. Delete them first, then use it for the main timetable."
-NEW_ON_MAIN_PUBLISH = "This draft has new lessons, which only a timetable for some dates can have. Delete them first, then publish it as the main timetable."   # step 9: a main publish refused (draft.main_refusal)
-TEMP_ON_MAIN_PUBLISH = "This draft is for a timetable for some dates. On step 8, use it for the main timetable first."   # step 9: a main publish of a draft for a temporary timetable refused (draft.main_refusal, ruling 28)
+KINDS = ("move", "swap", "teacher", "trade", "room", "rain", "add", "delete", "lift", "place")
 
 def what(x):
     """a lesson row in words: '{subject} for {class}' for an entire-class lesson, 'group {code}' otherwise"""
@@ -75,35 +66,6 @@ def _room(room, spec):
     if r not in {spec_mod.clean_name(v.get("room")) for v in spec.get("venues") or []}: raise ValueError(f"{room} is not on the setup's list of rooms.")
     return r
 
-def _new_name(v):
-    """a new lesson's name as kept (runs of spaces made one, ends trimmed), or ValueError(sentence)"""
-    name = spec_mod.clean_name(v) if isinstance(v, str) else ""
-    if not name: raise ValueError(NEW_NAME)
-    if len(name) > NEW_NAME_MAX: raise ValueError(NEW_NAME_LONG)
-    return name
-
-def _new_classes(v, spec):
-    """a new lesson's classes, each a class of the setup, once each in the order given, or ValueError(sentence)"""
-    if not isinstance(v, (list, tuple)) or not v: raise ValueError(NEW_CLASSES)
-    known = {str(c.get("class")) for c in spec.get("classes") or []}
-    for c in v:
-        if not isinstance(c, str) or c not in known: raise ValueError(f"{c} is not a class of the setup.")
-    return list(dict.fromkeys(v))
-
-def _new_teachers(v, spec):
-    """a new lesson's teachers (none is allowed), each on the setup's staff list, once each in the order given, or ValueError(sentence)"""
-    if not isinstance(v, (list, tuple)): raise ValueError("The fix is not complete.")
-    known = {t.get("name") for t in spec.get("teachers") or []}
-    for t in v:
-        if not isinstance(t, str) or t not in known: raise ValueError(f"{t} is not on the staff list.")
-    return list(dict.fromkeys(v))
-
-def new_words(fix, spec, days):
-    """the words of a new lesson fix after "Added " (its done text) or "Add " (helper.say): "a new lesson, {name} for {classes}, on {when} ({n} period[s])
-    {in room|with no room}", the name, classes and room as they are kept; ValueError(sentence) as apply_one checks them"""
-    name, classes, room, n = _new_name(fix.get("name")), _new_classes(fix.get("classes"), spec), _room(fix.get("room") or "", spec), fix["n"]
-    return f"a new lesson, {name} for {', '.join(classes)}, on {when(days, fix['d'], fix['p'])} ({n} period{'' if n == 1 else 's'}) {'in ' + room if room else 'with no room'}"
-
 def _rain(rain, spec):
     """a rain fix's wet-weather rooms (a list, in class order) as the setup names them, each through _room (TBC, no room kept for that class, stays
     as it is); ValueError(sentence) when one is not on the setup's list of rooms, or the list is not a list of names"""
@@ -112,11 +74,11 @@ def _rain(rain, spec):
 
 def apply_one(lessons, fix, spec, days, new_id=None, touched=None, was=None, pool=None):
     """change lessons (a list the caller owns) in place and return the sentence for the committee; ValueError(sentence) when the
-    fix cannot apply (every kind checks before it changes anything). new_id: the id an add or a new lesson takes (default 1 + the highest in
+    fix cannot apply (every kind checks before it changes anything). new_id: the id an add takes (default 1 + the highest in
     lessons and pool); touched: a set the ids of lessons changed, added, lifted or placed are put into; was: a list that copies
     of the rows as they were just before a fix changed, deleted, lifted or placed them are appended to; pool: a list the caller
     owns holding the rows of the lessons that are not placed (each keeps the d and p it left). A lesson id is wholly in
-    lessons or wholly in pool. out (on a move, a place, an add or a new lesson): the ids of lessons lifted into the pool first, in order:
+    lessons or wholly in pool. out (on a move, a place or an add): the ids of lessons lifted into the pool first, in order:
     only those on the timetable with a row that shares a class with the lesson's rows and a period with where it goes (a fix
     replayed after an earlier one was skipped never lifts a lesson that is no longer in the way); the sentence names them."""
     if not isinstance(fix, dict): raise ValueError("it is not complete.")
@@ -214,16 +176,6 @@ def apply_one(lessons, fix, spec, days, new_id=None, touched=None, was=None, poo
                  teachers=list(dict.fromkeys(t for r in e["rows"] for t in r.get("teachers") or [])), room=room, ext=False, rain="")
         x["ext"] = _after(spec, days, [x], x["d"], x["p"], x["n"]); pushed = push(out, [x], x["d"], x["p"], x["n"]); lessons.append(x); touched.add(x["id"])
         return f"Added {what(x)} on {when(days, x['d'], x['p'])} ({x['n']} period{'' if x['n'] == 1 else 's'}) {'in ' + x['room'] if x['room'] else 'with no room'}." + pushed
-    if kind == "new":   # a lesson step 5 does not have: whole classes, any name, teachers from the staff list (none is allowed), a room or none
-        name, classes, teachers = _new_name(fix.get("name")), _new_classes(fix.get("classes"), spec), _new_teachers(fix.get("teachers"), spec)
-        _slot(spec, days, fix["d"], fix["p"], fix["n"])
-        room = _room(fix.get("room") or "", spec)
-        i = new_id if new_id is not None else 1 + max([y["id"] for y in lessons + pool], default=0); out = _out(fix, i)
-        level = next((str(c.get("level") or "") for c in spec.get("classes") or [] if str(c.get("class")) == classes[0]), "")
-        x = dict(id=i, d=fix["d"], p=fix["p"], n=fix["n"], level=level, block="", classes=classes, subject=name, group=ENTIRE,
-                 teachers=teachers, room=room, ext=False, rain="", new=True)   # only a new lesson carries new
-        x["ext"] = _after(spec, days, [x], x["d"], x["p"], x["n"]); pushed = push(out, [x], x["d"], x["p"], x["n"]); lessons.append(x); touched.add(x["id"])
-        return f"Added {new_words(fix, spec, days)}." + pushed
     if kind == "delete":
         side = pool if pooled(fix["id"]) else lessons
         rows = [x for x in _rows(side, fix["id"]) if fix.get("group") is None or x["group"] == fix["group"]]
@@ -244,8 +196,8 @@ def apply(lessons, fixes, spec, days):
     of the lessons not placed after every fix (no id is in both lessons and pool); rainable is the (id, group) keys of the rows of lessons (as given, before
     any fix: the uploaded timetable) that have wet-weather rooms, so a row a fix left with none can be given one again. A fix that cannot apply
     (the file or the setup changed since, or it is malformed) is skipped and named in problems; touched is the ids of lessons
-    a fix changed or added; was is the rows as they were just before each fix changed or deleted them (a row changed twice appears twice). An add or a new lesson (NUMBERED) takes 1 + the highest id as read from the file, plus one per add or new lesson before it, applied
-    or skipped: its id depends only on its place among them, so a later fix made for "the second add" still finds it."""
+    a fix changed or added; was is the rows as they were just before each fix changed or deleted them (a row changed twice appears twice). An add takes 1 + the highest id as read from the file, plus one per add before it, applied or skipped: an
+    add's id depends only on its place among the adds, so a later fix made for "the second add" still finds it."""
     L, texts, problems, touched, was, pool = copy.deepcopy(lessons), [], [], set(), [], []
     had = {(x["id"], x["group"]) for x in L if _split_list(x.get("rain"))}   # before any fix
     nxt = 1 + max([x["id"] for x in L], default=0)
@@ -258,7 +210,7 @@ def apply(lessons, fixes, spec, days):
                 if f.get("kind") == "trade" and isinstance(f.get(k), str): f[k] = names_now.get(f[k], f[k])
         try: texts.append(apply_one(L, f, spec, days, new_id=nxt, touched=touched, was=was, pool=pool))
         except Exception as e: problems.append(f"A fix could not be applied: {e if isinstance(e, ValueError) else 'it is not complete.'}")
-        if isinstance(f, dict) and f.get("kind") in NUMBERED: nxt += 1
+        if isinstance(f, dict) and f.get("kind") == "add": nxt += 1
     return dict(lessons=L, texts=texts, problems=problems, touched=touched, was=was, pool=pool, rainable=had)
 
 def editor(fixes, out):
@@ -685,7 +637,7 @@ def _allowance(v):
     try: return float(str(v))
     except ValueError: return None
 
-def judge(m, spec, days, fix, ctx=None, pool=(), saved=None, out=(), temporary=False):
+def judge(m, spec, days, fix, ctx=None, pool=(), saved=None, out=()):
     """how a fix would leave the timetable -> dict(state, why, must, prefer): "na" it cannot go there, "no" a clash, a period
     count away from the plan or a Must rule broken anew, "prefer" only a Prefer rule or a teacher's allowance gives, else "ok".
     Broken anew: a rule warning about a subject (rule_subjects) that had none before.
@@ -696,22 +648,18 @@ def judge(m, spec, days, fix, ctx=None, pool=(), saved=None, out=(), temporary=F
     A lift is "ok" when it can apply; a place is judged as a move of the lesson from nowhere (no "changes nothing", no count
     against the plan); the lessons a fix pushes out (out) are off the timetable before and after, so they neither clash with
     it nor count for a rule. For the periods against the plan and a teacher's load a lesson in the pool counts as timetabled,
-    pushed out by this fix or waiting already: only a delete takes periods away and only an add brings them.
-    temporary (or m["temporary"], set for a draft that is for a temporary timetable): step 5 is not that timetable's plan, so the period count against it is not checked,
-    and a new lesson (kind "new") may be added; on any other draft a new lesson is "na" (NEW_ONLY). A new lesson is judged as an add is"""
-    temporary = temporary or bool(m.get("temporary"))
+    pushed out by this fix or waiting already: only a delete takes periods away and only an add brings them"""
     c = _ctx(m, ctx); b = c["busy"]
     res = lambda state, why="", must=(), prefer=(): dict(state=state, why=why, must=list(must), prefer=list(prefer))
     if not isinstance(fix, dict): return res("na", "That fix is not complete.")
     kind = fix.get("kind")
-    if kind == "new" and not temporary: return res("na", NEW_ONLY)
     try:
         if kind == "teacher":
             key = _key(fix["key"]); ids = {x["id"] for x in rows_of_key(m["lessons"], key)} | {x["id"] for x in rows_of_key(pool, key)}
         elif kind == "trade":   # both keys' lessons are changed at once, so each is checked against the other as it is after the change
             ids = {x["id"] for k in (_key(fix["a"]), _key(fix["b"])) for x in rows_of_key(m["lessons"], k) + rows_of_key(pool, k)}
         else: ids = {fix[k] for k in {"swap": ("a", "b")}.get(kind, ("id",) if kind in ("move", "room", "rain", "delete", "lift", "place") else ())}
-        gone = {i for i in fix.get("out") or () if i in b.ids} - ids if kind in ("move", "place", "add", "new") and isinstance(fix.get("out"), (list, tuple)) else set()
+        gone = {i for i in fix.get("out") or () if i in b.ids} - ids if kind in ("move", "place", "add") and isinstance(fix.get("out"), (list, tuple)) else set()
         old = [x for i in ids - gone for x in b.ids.get(i, ())]; new = [dict(x, teachers=list(x["teachers"]), classes=list(x["classes"])) for x in old]
         p0 = [x for x in pool if x["id"] in ids]; p1 = [dict(x, teachers=list(x["teachers"]), classes=list(x["classes"])) for x in p0]   # the pooled rows the fix can reach
         apply_one(new, fix, spec, days, new_id=max([c["next_id"]] + [1 + x["id"] for x in pool]), pool=p1)
@@ -748,7 +696,7 @@ def judge(m, spec, days, fix, ctx=None, pool=(), saved=None, out=(), temporary=F
             if not why and len(after) > 1: why = Busy(m, [y for j, r in after.items() if j != i for y in r], base=b).clash(cand, x["d"], x["p"], x["n"])
             if not why and kind == "room": why = _own_room(b, m, rows, before[i], i, changed, out)
             if why: return res("no", why)
-    if kind in ("add", "delete") and not temporary:
+    if kind in ("add", "delete"):
         ko, kn, kp = _keys(old + p0), _keys(new + p1), _keys(pool)   # a pooled lesson counts as timetabled, before and after
         for k in sorted(set(ko) | set(kn)):
             was = c["placed"].get(k, 0) + kp[k]; now, want = was - ko[k] + kn[k], m["planned"].get(k, 0)
@@ -790,7 +738,7 @@ def judge(m, spec, days, fix, ctx=None, pool=(), saved=None, out=(), temporary=F
         L1 += [x for x in new if x["id"] not in put]
         for k, w in rule_subjects(m, sp, L1).items():
             if k not in s0: (must if w["strength"] == "Must" else prefer).append(w.get("staff") or w["text"])   # a teacher-only period: the board's short sentence
-    if kind in ("teacher", "trade", "add", "delete", "new"):
+    if kind in ("teacher", "trade", "add", "delete"):
         by = lambda rows: {i: [x for x in rows if x["id"] == i] for i in dict.fromkeys(x["id"] for x in rows)}
         b0, b1, inpool = by(old + p0), by(new + p1), by(pool)
         for t in sorted({t for x in seen + p0 + p1 for t in x["teachers"]}):
@@ -860,7 +808,7 @@ def marks(busy, rows, pool=False):
     if pool: return ["notplaced"]
     m, a = busy.m, rows[0]; own, d, Q = a["id"], a["d"], range(a["p"], a["p"] + a["n"]); out = []
     others = lambda key: {y["id"] for y in busy.at.get(key, ()) if y["id"] != own}
-    if any(not x["teachers"] and not x.get("new") for x in rows): out.append("noteacher")   # a new lesson may have no teacher (verify does not count it)
+    if any(not x["teachers"] for x in rows): out.append("noteacher")
     if busy.lesson_time(rows, d, a["p"], a["n"]): out.append("break")
     if 0 <= d < len(m["days"]) and a["p"] >= 0 and a["p"] + a["n"] <= m["NP"]:
         if d not in (m.get("double") or ()) and any(others(("t", t, d, q)) for x in rows for t in x["teachers"] for q in Q): out.append("teacher")

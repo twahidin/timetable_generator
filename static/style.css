@@ -765,23 +765,81 @@ table.sv-grid td.clash small{display:none}
 #bdBox.bdfull .rlist{height:auto}   /* full screen: the list takes the rest of the height */
 @media (max-width:899px){.rlist{height:72vh;flex:none}}
 @media (max-width:699px){.rltg{grid-template-columns:22px minmax(0,1fr)}.rlcells,.rlset{grid-column:2}.rlhint{display:none}}
-/* step 8 for a temporary timetable: the banner and the Start form at the top of the step, information in the warnings, Add a new lesson in the Not placed tab */
-.tpbanner{margin-top:12px;padding:10px 12px;border-radius:8px;background:#eef3fb;border-left:4px solid var(--accent)}.tpbanner p{margin:0 0 6px}
-.tpstart{margin-top:10px}.tpform{display:flex;flex-direction:column;gap:8px;margin-top:12px;max-width:460px}.tpform input[type=text]{width:100%}
-.tptick,.nltick{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;cursor:pointer}
-.chip.info{background:#eef3fb;color:var(--accent)}li.warn.info .wt{color:var(--muted)}
-.nlbox{margin:0 0 8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
-.nlform{display:flex;flex-direction:column;gap:6px}.nlform h3{margin:0;font-size:13px}.nlform input[type=text]{width:100%}.nlform select{max-width:100%}
-.nlform fieldset{border:0;margin:0;padding:0;min-width:0}.nlform legend{font-size:12.5px;color:var(--muted);padding:0;margin-bottom:2px}.nlform #nlFor{margin:2px 0 0}
-.nlrow{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;margin:2px 0}.nlwhen select{max-width:none}
-/* step 9: the choice before Publish (as the main timetable, or for some dates with a name and dates) and the Published list with Ended folded */
-.pbchoice{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}.pbchoice h3{margin:0 0 6px}.pbchoice label.radio{display:block;margin:4px 0}
-.pbdates{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}.pbdates label.radio{display:inline-block}
-.pbf{display:inline-flex;align-items:center;gap:6px;font-size:13px}.pbf input[type=text]{width:220px;max-width:60vw}
-#pbCheck{margin:8px 0}#pbCheck p{margin:4px 0}
-#pbList[hidden]{display:none}
-.pblist{list-style:none;margin:6px 0;padding:0}
-.pbrow{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 12px;padding:6px 0;border-bottom:1px solid var(--line)}
-.pbwhat{flex:1 1 280px;padding-top:3px}.pbbtns{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}
-.pbdl summary{cursor:pointer;color:var(--accent);font-size:13px;padding:4px 2px}.pbdl .links{margin:4px 0 0}
-.pbended>summary{cursor:pointer;margin-top:10px;font-weight:600}
+
+/* the Special timetable list and its New special timetable form (static/specials.html) */
+.sptt{max-width:1180px;margin:0 auto;padding:20px}
+.sptt .head{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 10px}
+.sptt .head h2{margin:0}
+.sptt .msg{font-size:13px}
+.sptt .msg.bad{color:var(--warn);font-weight:600}
+.sptt .scard{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:12px 14px;margin-bottom:10px}
+.sptt .scard a.name{font-weight:700;color:var(--navy);text-decoration:none}
+.sptt .scard a.name:hover{text-decoration:underline}
+.sptt .kind{background:#e3f4ec;color:#1d6b46}
+.sptt .chip.draft{background:var(--chip);color:var(--ink)}
+.sptt .chip.waiting{background:#fff4d6;color:#7a5a00}
+.sptt .chip.approved{background:var(--ok-bg);color:var(--ok)}
+.sptt .chip.ended{background:var(--chip);color:var(--muted)}
+.sptt .chip.withdrawn{background:var(--warn-bg);color:var(--warn)}
+.sptt .relief{color:#9a5b00;font-weight:600}
+.sptt details.fold{margin:10px 0}
+.sptt details.fold>summary{font-size:14px;margin:0 0 8px}
+.sptt .form .line{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px;align-items:start;padding:8px 0;border-top:1px solid var(--line)}
+.sptt .form h2+.line{border-top:0}
+.sptt .form .line>b{font-weight:600}
+.sptt .form input[type=text]{width:100%;max-width:340px;box-sizing:border-box}
+.sptt .tick{display:inline-flex;align-items:center;gap:4px;background:var(--chip);border-radius:999px;padding:3px 10px;font-size:13px;cursor:pointer;margin:0 6px 6px 0}
+.sptt .tick input{width:auto;margin:0}
+.sptt .classes{margin:6px 0 0}
+.sptt .classes .grp{margin:0 0 6px}
+.sptt .classes .grp>b{display:block;font-size:12px;color:var(--muted);font-weight:600;margin:0 0 3px}
+.sptt .plain{display:block;margin:0 0 4px;font-size:14px}
+.sptt .plain input{width:auto;margin:0 6px 0 0}
+@media (max-width:640px){.sptt{padding:12px}.sptt .form .line{grid-template-columns:minmax(0,1fr);gap:4px}}
+/* one special timetable's page: the date tabs, the grid, the side form and the box under it */
+.sptt .days{margin:10px 0;display:flex;gap:6px;flex-wrap:wrap}
+.sptt .days .day{border-radius:8px;padding:5px 11px;font-size:13px}
+.sptt .days .day.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600}
+.sptt .days .day.off{opacity:.55;border-style:dashed}
+.sptt .dayctl{margin:0 0 10px;font-size:13px;gap:10px}
+.sptt .cols{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+/* R39: the grid scrolls sideways in its own box (the page never does), the class column stays in view, and each period is at least 72px
+   wide, wider when a word needs it: a name breaks between words only */
+.sptt .gridbox{overflow-x:auto;max-width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:2px}
+.sptt table.grid{border-collapse:separate;border-spacing:3px;width:100%;font-size:12.5px;table-layout:auto}
+.sptt .grid th{font-weight:600;color:var(--muted);font-size:12px;text-align:left;padding:2px 4px}
+.sptt .grid thead th{width:72px;min-width:72px}
+.sptt .grid thead th:first-child,.sptt .grid tbody th{position:sticky;left:0;z-index:2;background:var(--panel);width:44px;min-width:44px}
+.sptt .grid td{background:#f3f5f8;border-radius:7px;padding:5px 6px;vertical-align:top;height:38px;overflow-wrap:normal;word-break:normal}
+.sptt .grid td.main{color:#6b7482}
+.sptt .grid td.out{color:#a2a9b4}
+.sptt .grid td .w{font-size:11px;color:var(--muted)}
+.sptt .grid td.sp{background:#e3edfb;border:1px solid #9db4cf;color:var(--ink);cursor:pointer}
+.sptt .grid td.sp.sel{outline:2px solid var(--accent)}
+.sptt .grid td.br{background:repeating-linear-gradient(135deg,#f0f1f4 0 5px,#e6e8ed 5px 10px);color:#8a93a1;text-align:center}
+.sptt .grid td.empty{background:#fff;border:1px dashed #c9d2de;color:#8a93a1;cursor:pointer}
+.sptt .grid td.empty .plus{display:block;font-size:15px}
+.sptt button.small{font-size:11px;padding:2px 7px;margin-top:3px}
+.sptt .side{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px}
+.sptt .side h3{margin:0 0 8px;font-size:15px}
+.sptt .side label{display:block;margin:8px 0 3px;font-size:13px;color:var(--muted)}
+.sptt .side label.tick{display:inline-flex;color:var(--ink);margin:0 6px 6px 0}
+.sptt .side input[type=text],.sptt .side select{width:100%;box-sizing:border-box}
+.sptt .side select[multiple]{height:auto}
+.sptt .side .row select{width:auto}
+.sptt .info{font-size:13px;background:#f7f9fc;border:1px solid #e3e8ef;border-radius:9px;padding:8px 10px;margin-top:10px}
+.sptt .info ul{margin:4px 0 0 18px;padding:0}
+.sptt .info li{margin:2px 0}
+.sptt .info li.warn{color:#9a5b00}
+.sptt .info li.refused{color:var(--warn);font-weight:600}
+.sptt .info.changes{margin:10px 0}.sptt .info.changes p{margin:4px 0}   /* W5: changes not sent yet, or waiting */
+.sptt .notice{background:#fff4d6;border:1px solid #ecd48a;border-radius:9px;padding:8px 12px;font-size:13px;margin:8px 0}
+@media (max-width:1100px){.sptt .cols{grid-template-columns:minmax(0,1fr)}}   /* too narrow for both: the lesson form goes under the grid, never squeezing it (R39) */
+/* approving: the four tiles, the relief list and the buttons */
+.sptt .sum{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.sptt .sum>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:13px;color:var(--muted);min-width:110px}
+.sptt .sum>div>b{display:block;font-size:22px;color:var(--ink)}
+.sptt .appr{font-size:14px;margin:10px 0}
+.sptt .appr ul{margin:4px 0 6px 18px;padding:0}
+.sptt .appr textarea{display:block;width:100%;max-width:520px;box-sizing:border-box;margin:4px 0 8px}
+.sptt .appr label{display:block;font-size:13px;color:var(--muted)}

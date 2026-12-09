@@ -8,6 +8,7 @@ os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="
                   TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
 sys.path.insert(0, ROOT)
 import app as A, store  # noqa: E402
+import old_events; old_events.install(A)   # a new event is a special timetable now: the old event tests put back the route that made one
 from exams import fake as F, days as D, schedules as SC, approval as AP  # noqa: E402
 from exams import events as EV, relief_links as RL  # noqa: E402
 import exams.published as PB  # noqa: E402
@@ -985,7 +986,7 @@ def a_programme_with_no_team_asks_for_the_team():
     assert EV.send_errors(_PUB, _CAL, _ev(going=[], duties=[]), [], []) == ["Add at least one person going with the classes."]
 
 @t
-def checked_again_names_the_last_part_of_a_joined_stamp():   # ruling 31: a timetable for some dates over the programme's days changed it
+def checked_again_names_the_last_part_of_a_joined_stamp():   # a stamp with more than one part (the main timetable's, then a special timetable laid on top): the last part names what changed
     p = _prog_ok(published_at="30 Sep 2026, 10:00")
     p["published_at"] = "30 Sep 2026, 10:00 | 1 Oct 2026, 09:00"
     assert [c["text"] for c in AP.changes(p, _M)] == ["Checked again for the timetable published on 1 Oct 2026, 09:00."], AP.changes(p, _M)

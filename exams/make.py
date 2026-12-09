@@ -22,18 +22,9 @@ def _now():
     return _schedules._now()
 
 
-def published_at(pub, sched=None):
-    """when the published timetable was published (None for a sample); the one reading behind made and the review. With a
-    schedule and timetables for some dates that overlap its dates (start to last date), the main stamp and each such
-    timetable's, in first-date order, joined with " | ": a new temporary timetable over its days makes it read as retimed"""
-    main = (pub.get("meta") or {}).get("published_at")
-    if sched is None or not isinstance(pub, store.Timetables):
-        return main
-    first, last = sched.get("start") or "", _approval.last_date(sched)
-    over = [v for v in pub.versions if v["first"] <= last and v["last"] >= first]
-    if not over:
-        return main
-    return " | ".join([main or ""] + [v.get("published_at") or ((v["pub"].get("meta") or {}).get("published_at")) or "" for v in over])
+def published_at(pub):
+    """when the published timetable was published (None for a sample); the one reading behind made and the review"""
+    return (pub.get("meta") or {}).get("published_at")
 
 
 def fingerprint(sched, xset, model) -> str:
@@ -238,7 +229,7 @@ def make(pub, cal, sched, xset, only=None, elsewhere=None) -> dict:
     if only and keys - redo and old.get("fingerprint") != fp:
         fp = old.get("fingerprint")   # the kept sittings were made from what was there before: still stale
     sched["made"] = dict(seats=seats, unseated=unseated, duties=duties, gone=gone, made_at=_now(), fingerprint=fp,
-                       published_at=published_at(pub, sched))
+                       published_at=published_at(pub))
     return sched
 
 

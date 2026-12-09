@@ -1,15 +1,14 @@
 """A saved student follows onto the published timetable: after a save names student rows, those students' records on
 the published timetable are brought up to date at once, and nothing else in it changes. Students are matched by
 student ID (the published records have no row id). A student who cannot follow is left as the published timetable
-has them, with the reason in words. A change follows onto the main timetable first, then onto each timetable for some
-dates that has not ended (one whose group has no lessons that week still follows onto it); an ended one never changes."""
+has them, with the reason in words."""
 import collections, copy, hashlib, json, math, sys, threading, time
 import history, store
 from ttgen import export as E
 
 KIND = "students-published"
 FILES_WAIT = 60   # seconds with no student change before the files to download are made again (a test lowers it)
-_files = dict(last=0.0, pending=False, running=False)   # the last change, a remake wanted (of every folder that is behind), the one thread alive
+_files = dict(last=0.0, pending=False, running=False)   # the last change, a remake wanted, the one thread alive
 _files_lock = threading.Lock()
 
 def key(row):
@@ -20,16 +19,14 @@ def record(row):
     return dict(id=str(row.get("id") or row.get("name")), name=str(row.get("name") or row.get("id")), cls=str(row.get("class") or ""),
                 level=str(row.get("level") or ""), groups=[str(g) for g in row.get("groups") or []])
 
-def why_not(row, model, counts, strict=True):
-    """why this setup row cannot follow onto the published model, or None when it can. strict=False (a timetable for
-    some dates): a group the model has no lesson of is no reason"""
+def why_not(row, model, counts):
+    """why this setup row cannot follow onto the published model, or None when it can"""
     k = key(row)
     if not k: return "no student ID or name"
     if counts.get(k, 0) > 1: return "this ID is on the list twice"
     cls = str(row.get("class") or "")
     if not cls.strip(): return "no class"
     if cls not in model["class_ix"]: return f"class {cls} is not on the published timetable"
-    if not strict: return None
     have = {L["group"] for L in model["lessons"]}
     missing = [str(g) for g in row.get("groups") or [] if str(g) not in have]
     if len(missing) == 1: return f"group {missing[0]} is not on the published timetable"
@@ -68,10 +65,9 @@ def _setup_copy(setup, changed, rows_now):
     out["students"] = rows
     return out
 
-def _commit(model, new_students, updated, added, removed, rows_now, vid=None):
-    """put a new model (the old one is not changed) in the published folder (the main one, or the one for some dates vid)
-    when any student was updated, added or removed: its setup rows kept in step, the checks worked out again, one
-    swap_model (the caller holds store._publishing)"""
+def _commit(model, new_students, updated, added, removed, rows_now):
+    """put a new model (the old one is not changed) in the published folder when any student was updated, added or removed:
+    its setup rows kept in step, the checks worked out again, one swap_model (the caller holds store._publishing)"""
     if not (updated or added or removed): return
     changed = {str(s["id"]).strip() for s in updated + added + removed}
     new = dict(model); new["students"] = new_students
@@ -82,7 +78,7 @@ def _commit(model, new_students, updated, added, removed, rows_now, vid=None):
     if new.get("choice_problems"): checks["problems"] = list(checks["problems"]) + list(new["choice_problems"])
     checks["ok"] = not checks["problems"]
     new["checks"] = checks
-    store.swap_model(new, vid=vid, students=len(new["students"]), ok=checks["ok"], problems=checks["problems"][:20], students_at=store.now(), files_behind=True)
+    store.swap_model(new, students=len(new["students"]), ok=checks["ok"], problems=checks["problems"][:20], students_at=store.now(), files_behind=True)
     try: schedule_files()
     except Exception as e: print("warning: the files to download could not be scheduled (" + type(e).__name__ + ")", file=sys.stderr)   # the update is made
 
@@ -109,31 +105,9 @@ def _bring(model, waiting, extra=()):
         new_students = [s for s in new_students if id(s) not in gone]
     return new_students, updated, added, removed
 
-def _today():
-    """the school's date, an ISO string (relief.lessons.today(), read at each call)"""
-    from relief import lessons as relief_lessons
-    return relief_lessons.today().isoformat()
-
-def _live(book):
-    """[(None, the main dict)] then (id, dict) of each timetable for some dates that has not ended today (Timetables.live);
-    a plain dict is the main timetable alone"""
-    return book.live(_today()) if isinstance(book, store.Timetables) else [(None, book)]
-
-def _each(book, fn):
-    """fn(vid, model) for each timetable for some dates that has not ended (the caller holds store._publishing). One that
-    fails is told on stderr by the error's type and the others go on: the main timetable's change stands"""
-    try: others = _live(book)[1:]
-    except Exception as e:
-        print("warning: the timetables for some dates could not be read for a student change (" + type(e).__name__ + ")", file=sys.stderr); return
-    for vid, pub in others:
-        try: fn(vid, pub["model"])
-        except Exception as e: print("warning: a student change could not be put on a timetable for some dates (" + type(e).__name__ + ")", file=sys.stderr)
-
-def _write(model, new_students, updated, added, removed, rows_now, text, by, batch, more=None):
-    """the new model in the published folder (when anything changed), then more() (the timetables for some dates), and
-    one History line (when there are words)"""
+def _write(model, new_students, updated, added, removed, rows_now, text, by, batch):
+    """the new model in the published folder (when anything changed) and its History line (when there are words)"""
     _commit(model, new_students, updated, added, removed, rows_now)
-    if more: more()
     if text:
         try: history.add(dict(kind=KIND, text=text, where="Students", of=batch, **by))
         except Exception as e: store._warn(e)   # the update is made: a history failure never undoes it
@@ -142,33 +116,19 @@ def _result(updated, added, removed, left, held, text):
     return dict(updated=[s["id"] for s in updated], added=[s["id"] for s in added], removed=[s["id"] for s in removed],
                 left=left, held=held, text=text)
 
-def _stale():
-    """the ids (None: the main one) of the published timetables that have not ended whose files are behind
-    (store.files_stale); an ended one is never made again"""
-    book = store.published()
-    return [] if book is None else [vid for vid, pub in _live(book) if store.files_stale(pub["meta"])]
-
-def _remake(vid):
-    return store.remake_files() if vid is None else store.remake_files(vid)
-
 def _files_run():
-    """the one background thread: waits until FILES_WAIT seconds have passed since the last change, remakes the files of
-    every timetable that has not ended and is behind (the main one first), and goes again while a change arrived
-    meanwhile; an error is told by its type alone, the other timetables' files are still made, and the thread stops"""
+    """the one background thread: waits until FILES_WAIT seconds have passed since the last change, remakes the files,
+    and goes again while a change arrived meanwhile; an error is told by its type alone and the thread stops"""
     try:
         while True:
             with _files_lock:
                 if not _files["pending"]: _files["running"] = False; return
             while time.time() - _files["last"] < FILES_WAIT: time.sleep(0.2)   # FILES_WAIT read on every poll
             with _files_lock: _files["pending"] = False
-            failed = False
-            for vid in _stale():                  # none when a publish made fresh files meanwhile
-                try: done = _remake(vid)
-                except Exception as e:
-                    print("warning: the files to download could not be made (" + type(e).__name__ + ")", file=sys.stderr); failed = True; continue
-                if done is False:
-                    with _files_lock: _files["pending"] = True
-            if failed: break
+            pub = store.published()
+            if pub is None or not store.files_stale(pub["meta"]): continue   # a publish made fresh files meanwhile
+            if store.remake_files() is False:
+                with _files_lock: _files["pending"] = True
     except BaseException as e:
         print("warning: the files to download could not be made (" + type(e).__name__ + ")", file=sys.stderr)
     with _files_lock: _files["running"] = False
@@ -184,38 +144,19 @@ def schedule_files():
         with _files_lock: _files["running"] = False
         raise
 
-def files_now(vid=None):
-    """remake the files to download at once (for tests): store.remake_files() (vid: the timetable for some dates)"""
-    return _remake(vid)
+def files_now():
+    """remake the files to download at once (for tests): store.remake_files()"""
+    return store.remake_files()
 
 def resume_files():
-    """at start: the files are made again when a published timetable that has not ended says they are behind a student
-    change or were made by an older look of the printouts (store.files_stale)"""
-    if _stale(): schedule_files()
-
-def _follow_one(model, order, rows_now, counts, may_remove, single_gone, renamed, strict=True):
-    """follow's work on one model (not changed): (new students, updated, added, removed, left)"""
-    at = _at(model)
-    new_students = list(model["students"])
-    updated, added, removed, left, made = [], [], [], [], set()
-    for k in order:
-        if k in rows_now:
-            row = rows_now[k][0]; why = why_not(row, model, counts, strict)
-            if why: left.append(_left(k, row, why)); continue
-            rec = record(row); made.add(k)   # it follows: an old ID renamed to it may go, even when its record was already equal
-            if k not in at: at[k] = len(new_students); new_students.append(rec); added.append(rec)
-            elif new_students[at[k]] != rec: new_students[at[k]] = rec; updated.append(rec)
-        elif k in may_remove and k in at and (k in single_gone or renamed.get(k) in made):   # a re-numbered row whose new ID did not follow stays
-            removed.append(new_students[at[k]])
-    if removed:
-        out = {id(s) for s in removed}
-        new_students = [s for s in new_students if id(s) not in out]
-    return new_students, updated, added, removed, left
+    """at start: the files are made again when the published timetable says they are behind a student change or were
+    made by an older look of the printouts (store.files_stale)"""
+    pub = store.published()
+    if pub and store.files_stale(pub["meta"]): schedule_files()
 
 def follow(pairs, by, batch=None):
     """bring the students these (before, after) rows name up to date on the published timetable, reading the setup as
-    it is now, then on each timetable for some dates that has not ended (where a group with no lessons is no reason to
-    stay behind); the answer and the one History line are the main timetable's. None when nothing is published"""
+    it is now; None when nothing is published"""
     keys, may_remove, gone_keys = touched(pairs)
     renamed = {key(b): key(a) for b, a in pairs if b is not None and a is not None and key(b) != key(a)}
     gone = [key(b) for b, a in pairs if a is None and b is not None]
@@ -227,24 +168,34 @@ def follow(pairs, by, batch=None):
         rows_now, counts = _rows_by_key(store.setup_record()["spec"].get("students"))
         at = _at(model)
         held = sum(1 for k in gone_keys if k and k in at and k not in rows_now)   # held back: still published and off the list
+        new_students = list(model["students"])
+        updated, added, removed, left, made = [], [], [], [], set()
         order = [k for k in list(dict.fromkeys(keys)) + sorted(may_remove - set(keys)) if k]   # the rows after the save first, then the old keys; a blank row is ignored
-        new_students, updated, added, removed, left = _follow_one(model, order, rows_now, counts, may_remove, single_gone, renamed)
+        for k in order:
+            if k in rows_now:
+                row = rows_now[k][0]; why = why_not(row, model, counts)
+                if why: left.append(_left(k, row, why)); continue
+                rec = record(row); made.add(k)   # it follows: an old ID renamed to it may go, even when its record was already equal
+                if k not in at: at[k] = len(new_students); new_students.append(rec); added.append(rec)
+                elif new_students[at[k]] != rec: new_students[at[k]] = rec; updated.append(rec)
+            elif k in may_remove and k in at and (k in single_gone or renamed.get(k) in made):   # a re-numbered row whose new ID did not follow stays
+                removed.append(new_students[at[k]])
+        if removed:
+            out = {id(s) for s in removed}
+            new_students = [s for s in new_students if id(s) not in out]
         text = _text(updated + added, removed, left, held)
-        def one(vid, m):
-            ns, u, a, r, _ = _follow_one(m, order, rows_now, counts, may_remove, single_gone, renamed, strict=False)
-            _commit(m, ns, u, a, r, rows_now, vid=vid)
-        _write(model, new_students, updated, added, removed, rows_now, text, by, batch, lambda: _each(pub, one))
+        _write(model, new_students, updated, added, removed, rows_now, text, by, batch)
         return _result(updated, added, removed, left, held, text)
 
-def _compare(model, setup_rows, strict=True):
+def _compare(model, setup_rows):
     """the setup's student rows set against the published model: (rows_now by key, left, waiting, extra)
     where left is [(key, row, why)], waiting [(key, row, record, published index or None)], extra [published index];
-    blank rows are ignored and a repeated ID counts once. strict: as why_not"""
+    blank rows are ignored and a repeated ID counts once"""
     rows_now, counts = _rows_by_key(setup_rows)
     at = _at(model)
     left, waiting = [], []
     for k, rs in rows_now.items():
-        why = why_not(rs[0], model, counts, strict)
+        why = why_not(rs[0], model, counts)
         if why: left.append((k, rs[0], why)); continue
         rec = record(rs[0])
         if k not in at or model["students"][at[k]] != rec: waiting.append((k, rs[0], rec, at.get(k)))
@@ -286,10 +237,8 @@ def status():
 def update_all(by, expect=None):
     """bring the whole list into step with the published timetable: students who can follow are updated or added,
     published students not on the list are removed, students who cannot follow are left; None when nothing is published.
-    Then the same on each timetable for some dates that has not ended (a group with no lessons is no reason to stay
-    behind); the answer and the one History line are the main timetable's.
-    expect: the counts {change, add, remove} the member was asked about (the main timetable's); when the counts now differ
-    nothing is written and the answer is {"changed": True}"""
+    expect: the counts {change, add, remove} the member was asked about; when the counts now differ nothing is written
+    and the answer is {"changed": True}"""
     with store._publishing:
         pub = store.published()
         if pub is None: return None
@@ -303,33 +252,23 @@ def update_all(by, expect=None):
         text = ""
         if updated or added or removed:
             text = f"Published timetable brought into step with the list: {len(updated)} changed, {len(added)} added, {len(removed)} removed."
-        def one(vid, m):
-            _, _, w, x = _compare(m, setup_rows, strict=False)
-            _commit(m, *_bring(m, w, x), rows_now, vid=vid)
-        _write(model, new_students, updated, added, removed, rows_now, text, by, None, lambda: _each(pub, one))   # no "of": no save made this line
+        _write(model, new_students, updated, added, removed, rows_now, text, by, None)   # no "of": no save made this line
         return _result(updated, added, removed, [_left(k, r, w) for k, r, w in left], 0, text)
 
-def catch_up(vid=None, by=None):
+def catch_up(by=None):
     """after a full publish: every listed student who can follow and whose published record differs or is absent is put
     on it (a save that landed while the publish was being made, which the publish read too early); nobody is removed
-    and nothing is written when all agree; by the app when by is None; None when nothing is published.
-    vid: on that timetable for some dates alone, as follow puts students on it (a group with no lessons is no reason),
-    with no History line (the save's own line told it); None when it is not published or has ended"""
+    and nothing is written when all agree; by the app when by is None; None when nothing is published"""
     with store._publishing:
         pub = store.published()
         if pub is None: return None
-        if vid is None: model = pub["model"]
-        else:
-            v = pub.version(vid) if isinstance(pub, store.Timetables) else None
-            if v is None or v["last"] < _today(): return None   # an ended timetable never changes
-            model = v["pub"]["model"]
         setup_rows = _setup_students()
         if setup_rows is None: return _result([], [], [], [], 0, "")
-        rows_now, left, waiting, extra = _compare(model, setup_rows, strict=vid is None)
+        model = pub["model"]
+        rows_now, left, waiting, extra = _compare(model, setup_rows)
         new_students, updated, added, _ = _bring(model, waiting)
         text = _text(updated + added, [], [], 0)
-        if vid is None: _write(model, new_students, updated, added, [], rows_now, text, by or history.by_of(None, "app"), None)
-        else: _commit(model, new_students, updated, added, [], rows_now, vid=vid)
+        _write(model, new_students, updated, added, [], rows_now, text, by or history.by_of(None, "app"), None)
         return _result(updated, added, [], [_left(k, r, w) for k, r, w in left], 0, text)
 
 def people_stamp(pub):

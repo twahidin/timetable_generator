@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Special timetables: mockup</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:#e9eef5; color:#1d1d1f; margin:0; padding:24px; line-height:1.4; }
+  .note { max-width:1100px; margin:0 auto 18px; font-size:14px; color:#4a5463; }
+  .note b { color:#1d1d1f; }
+  .shot { max-width:1100px; margin:0 auto 34px; }
+  .shot > h2 { font-size:17px; margin:0 0 4px; }
+  .shot > p.why { font-size:13px; color:#5b6472; margin:0 0 10px; }
+  .page { background:#f6f8fb; border:1px solid #d4d9e1; border-radius:14px; padding:16px 20px 20px; }
+  .bar { display:flex; align-items:center; gap:16px; font-size:14px; color:#33404f; border-bottom:1px solid #dde3eb; padding-bottom:10px; margin-bottom:14px; flex-wrap:wrap; }
+  .bar .on { color:#1f4f86; font-weight:600; border:1px solid #9db4cf; border-radius:8px; padding:3px 8px; background:#fff; }
+  .bar .sp { flex:1; }
+  .head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
+  .head h1 { font-size:22px; margin:0; }
+  .head p { margin:2px 0 0; font-size:13px; color:#5b6472; }
+  .seg { display:inline-flex; background:#fff; border:1px solid #d4d9e1; border-radius:10px; overflow:hidden; }
+  .seg span { padding:6px 13px; font-size:14px; cursor:pointer; }
+  .seg span.on { background:#1f3f66; color:#fff; font-weight:600; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .card { background:#fff; border:1px solid #dde3eb; border-radius:12px; padding:12px 14px; margin-top:10px; }
+  .item { display:flex; justify-content:space-between; gap:12px; align-items:center; }
+  .item .t { font-weight:600; color:#1f4f86; }
+  .item .s { font-size:13px; color:#5b6472; }
+  .chip { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; background:#eef1f5; color:#33404f; }
+  .chip.wait { background:#fff3d6; color:#7a5300; }
+  .chip.ok { background:#dff3e4; color:#1d6b35; }
+  .chip.draft { background:#eef1f5; }
+  .chip.end { background:#f0f1f4; color:#8a93a1; }
+  .kind { font-size:12px; color:#1d6b35; background:#e6f5ea; border-radius:6px; padding:1px 6px; margin-right:6px; }
+  button { font:inherit; font-size:14px; border:1px solid #c9d2de; background:#fff; border-radius:9px; padding:6px 12px; cursor:pointer; }
+  button.primary { background:#2563eb; border-color:#2563eb; color:#fff; }
+  button.ghost { border-color:transparent; background:transparent; color:#1f4f86; }
+  h2.sec { font-size:19px; margin:18px 0 6px; }
+  .form .line { display:grid; grid-template-columns:150px 1fr; gap:10px; align-items:start; padding:7px 0; border-top:1px solid #f0f2f5; font-size:14px; }
+  .form .line:first-of-type { border-top:0; }
+  .form b { color:#33404f; font-weight:600; }
+  input[type=text], input[type=date], select { font:inherit; font-size:14px; border:1px solid #c9d2de; border-radius:8px; padding:5px 8px; background:#fff; }
+  .tick { margin-right:12px; white-space:nowrap; }
+  .muted { color:#6b7482; font-size:13px; }
+  .grid { border-collapse:separate; border-spacing:3px; width:100%; font-size:12.5px; }
+  .grid th { font-weight:600; color:#5b6472; font-size:12px; text-align:left; padding:2px 4px; }
+  .grid td { background:#f3f5f8; border-radius:7px; padding:5px 6px; vertical-align:top; height:38px; }
+  .grid td.main { background:#f3f5f8; color:#8a93a1; }
+  .grid td.sp { background:#e3edfb; border:1px solid #9db4cf; color:#1d1d1f; cursor:pointer; }
+  .grid td.sp.sel { outline:2px solid #2563eb; }
+  .grid td.br { background:repeating-linear-gradient(135deg,#f0f1f4 0 5px,#e6e8ed 5px 10px); color:#8a93a1; text-align:center; }
+  .grid td.empty { background:#fff; border:1px dashed #c9d2de; color:#8a93a1; cursor:pointer; }
+  .grid td .w { font-size:11px; color:#5b6472; }
+  .grid td.main .w { color:#a2a9b4; }
+  .cols { display:grid; grid-template-columns: 1fr 300px; gap:14px; align-items:start; }
+  .side { background:#fff; border:1px solid #dde3eb; border-radius:12px; padding:12px 14px; font-size:14px; }
+  .side h3 { margin:0 0 8px; font-size:15px; }
+  .side label { display:block; margin:8px 0 3px; font-size:13px; color:#5b6472; }
+  .side input, .side select { width:100%; box-sizing:border-box; }
+  .info { font-size:13px; background:#f7f9fc; border:1px solid #e3e8ef; border-radius:9px; padding:8px 10px; margin-top:10px; }
+  .info li { margin:2px 0; }
+  .warn { color:#8c2b20; }
+  .days { margin:8px 0; }
+  .days span { font-size:13px; padding:4px 10px; border-radius:8px; border:1px solid #d4d9e1; background:#fff; margin-right:4px; cursor:pointer; }
+  .days span.on { background:#1f3f66; color:#fff; border-color:#1f3f66; }
+  .sum { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin:10px 0; }
+  .sum div { background:#fff; border:1px solid #dde3eb; border-radius:10px; padding:8px 10px; font-size:13px; color:#5b6472; }
+  .sum b { display:block; font-size:20px; color:#1d1d1f; }
+  .ribbon { background:#e3edfb; border:1px solid #9db4cf; border-radius:10px; padding:8px 12px; font-size:14px; margin-bottom:10px; }
+  .tt { border-collapse:separate; border-spacing:3px; font-size:13px; width:100%; }
+  .tt td { background:#fff; border:1px solid #e3e8ef; border-radius:8px; padding:6px 8px; }
+  .tt td.sp { background:#e3edfb; border-color:#9db4cf; }
+  .tt th { font-size:12px; color:#5b6472; text-align:left; font-weight:600; width:110px; }
+  .hide { display:none; }
+  @media (max-width: 820px) { .cols { grid-template-columns:1fr; } .sum { grid-template-columns:repeat(2,1fr); } .form .line { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+
+<p class="note"><b>Special timetables: mockup (8 December 2026).</b> Made-up school, classes and people. Nothing here is built yet. The
+buttons on this page only switch between pictures; the design document beside it says what each part does.</p>
+
+<!-- 1 ─────────────────────────────────────────────────────────────── -->
+<section class="shot">
+  <h2>1. The Exams and Events page: two tabs</h2>
+  <p class="why">"Exam timetable" is today's exams, with certain classes added. "Special timetable" takes the place of events. Plan with AI and Exam settings stay where they are.</p>
+  <div class="page">
+    <div class="bar"><span>Home</span><span>Timetable Committee</span><span>Timetable</span><span>Relief</span><span class="on">Create Exams and Events Timetable</span><span>Admin</span><span>History</span><span class="sp"></span><span>Ms Rao</span></div>
+    <div class="head">
+      <div><h1>Exams and special timetables</h1><p>Exam timetables, and special timetables laid over the main timetable for some dates.</p></div>
+      <div class="seg" id="t1seg"><span data-t1="ex">Exam timetable</span><span class="on" data-t1="sp">Special timetable</span><span>Plan with AI</span><span>Exam settings</span></div>
+    </div>
+
+    <div id="t1sp">
+      <div class="row" style="justify-content:space-between;margin-top:14px"><h2 class="sec" style="margin:0">Special timetables</h2><button class="primary">+ New special timetable</button></div>
+      <div class="card item"><div><span class="kind">Special</span><span class="t">Orientation week</span> <span class="s">· teacher in charge Ms Rao</span><br><span class="s">Mon 4 Jan to Fri 8 Jan · Sec 1 · periods 1 to 6 · 46 special lessons · 3 lessons need relief</span></div><span class="chip wait">Waiting for approval</span></div>
+      <div class="card item"><div><span class="kind">Special</span><span class="t">Sec 4 revision fortnight</span> <span class="s">· teacher in charge Mr Ong</span><br><span class="s">Mon 12 Apr to Fri 23 Apr · Sec 4 · whole days · started from the main timetable · 18 lessons changed</span></div><span class="chip draft">Draft</span></div>
+      <div class="card item"><div><span class="kind">Special</span><span class="t">Sports day</span> <span class="s">· teacher in charge Mr Lim</span><br><span class="s">Fri 26 Feb · whole school · periods 1 to 8 · 1 special lesson for every class</span></div><span class="chip ok">Approved, laid on top</span></div>
+      <p class="muted" style="margin-top:10px">Ended (2) ▸ &nbsp; · &nbsp; Old events (before special timetables) ▸</p>
+    </div>
+
+    <div id="t1ex" class="hide">
+      <div class="row" style="justify-content:space-between;margin-top:14px"><h2 class="sec" style="margin:0">Exam timetables</h2><button class="primary">+ New exam or test</button></div>
+      <div class="card item"><div><span class="kind" style="background:#e8eefc;color:#1f4f86">Exam</span><span class="t">Sec 3 Common Test 1</span><br><span class="s">Wed 10 Mar · Sec 3 · 4 papers · seats and invigilators done</span></div><span class="chip ok">Approved</span></div>
+      <div class="card item"><div><span class="kind" style="background:#e8eefc;color:#1f4f86">Exam</span><span class="t">Spelling test</span><br><span class="s">Thu 14 Jan · 1A, 1C only · 1 paper</span></div><span class="chip draft">Draft</span></div>
+      <p class="muted" style="margin-top:10px">Who: whole school, levels, or certain classes (new: "Some classes…").</p>
+    </div>
+  </div>
+</section>
+
+<!-- 2 ─────────────────────────────────────────────────────────────── -->
+<section class="shot">
+  <h2>2. New special timetable</h2>
+  <p class="why">Who, which dates, which periods, and where its lessons start from. Any teacher signed in by name can make one; they are its teacher in charge.</p>
+  <div class="page">
+    <div class="card form" style="margin-top:0">
+      <h2 style="margin:0 0 8px;font-size:18px">New special timetable</h2>
+      <div class="line"><b>Name</b><input type="text" value="Orientation week" style="max-width:320px"></div>
+      <div class="line"><b>Who</b><div><label class="tick"><input type="checkbox"> Whole school</label><label class="tick"><input type="checkbox" checked> Sec 1</label><label class="tick"><input type="checkbox"> Sec 2</label><label class="tick"><input type="checkbox"> Sec 3</label><label class="tick"><input type="checkbox"> Sec 4</label><label class="tick"><input type="checkbox"> Some classes…</label><div class="muted">Sec 1: 1A, 1B, 1C, 1D (4 classes)</div></div></div>
+      <div class="line"><b>Dates</b><div class="row"><input type="date" value="2027-01-04"> to <input type="date" value="2027-01-08"><span class="muted">5 school days</span></div></div>
+      <div class="line"><b>Periods</b><div><label class="tick"><input type="radio" name="p"> Whole days</label><label class="tick"><input type="radio" name="p" checked> Periods</label> <select><option>1</option></select> to <select><option>6</option></select><div class="muted">7.40 to 11.00 on Sec 1's days. Recess stays where it is.</div></div></div>
+      <div class="line"><b>Start from</b><div><label class="tick"><input type="radio" name="s"> The main timetable's lessons in these periods</label><br><label class="tick"><input type="radio" name="s" checked> Empty</label></div></div>
+      <div class="line"><b>Teacher in charge</b><div>You (Ms Rao)</div></div>
+      <div class="row" style="margin-top:8px"><button class="primary">Make it</button><button>Cancel</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- 3 ─────────────────────────────────────────────────────────────── -->
+<section class="shot">
+  <h2>3. Putting in its lessons</h2>
+  <p class="why">One day at a time. Classes down the side, periods across. Inside the special timetable's periods, a cell is kept (the main lesson runs, as when you start from the main timetable) or changed (a special lesson, or empty, as here: this one started empty). Outside them, the main timetable's lessons show in grey and cannot be changed here.</p>
+  <div class="page">
+    <div class="row" style="justify-content:space-between"><div><b style="font-size:18px">Orientation week</b> <span class="chip draft">Draft</span><div class="muted">Sec 1 · Mon 4 Jan to Fri 8 Jan · periods 1 to 6</div></div>
+      <div class="row"><button>Copy this day to…</button><button class="primary">Send for approval</button></div></div>
+    <div class="days"><span class="on">Mon 4 Jan</span><span>Tue 5 Jan</span><span>Wed 6 Jan</span><span>Thu 7 Jan</span><span>Fri 8 Jan</span></div>
+    <div class="cols">
+      <div>
+        <table class="grid">
+          <tr><th></th><th>1<br>7.40</th><th>2<br>8.10</th><th>3<br>8.40</th><th>Recess</th><th>4<br>9.30</th><th>5<br>10.00</th><th>6<br>10.30</th><th>7<br>11.00</th><th>8<br>11.30</th></tr>
+          <tr><th>1A</th><td class="sp sel" colspan="3">Welcome assembly<div class="w">Hall · Mr Lim, Ms Rao</div></td><td class="br">R</td><td class="sp" colspan="2">CCA fair<div class="w">Hall · Mr Ong</div></td><td class="sp">Form time<div class="w">1A room · Ms Goh</div></td><td class="main">English<div class="w">Ms Goh</div></td><td class="main">Maths<div class="w">Mr Lee</div></td></tr>
+          <tr><th>1B</th><td class="sp" colspan="3">Welcome assembly<div class="w">Hall · Mr Lim, Ms Rao</div></td><td class="br">R</td><td class="sp" colspan="2">CCA fair<div class="w">Hall · Mr Ong</div></td><td class="empty">+</td><td class="main">Science<div class="w">Mr Koh</div></td><td class="main">Chinese<div class="w">Ms Wu</div></td></tr>
+          <tr><th>1C</th><td class="sp" colspan="3">Welcome assembly<div class="w">Hall · Mr Lim, Ms Rao</div></td><td class="br">R</td><td class="sp" colspan="2">Campus tour<div class="w">Ms Ng</div></td><td class="sp">Form time<div class="w">1C room · Mr Lee</div></td><td class="main">Maths<div class="w">Mr Lee</div></td><td class="main">History<div class="w">Ms Ng</div></td></tr>
+          <tr><th>1D</th><td class="sp" colspan="3">Welcome assembly<div class="w">Hall · Mr Lim, Ms Rao</div></td><td class="br">R</td><td class="sp" colspan="2">Campus tour<div class="w">Ms Ng</div></td><td class="empty">+</td><td class="main">Art<div class="w">Mr Das</div></td><td class="main">English<div class="w">Ms Goh</div></td></tr>
+        </table>
+        <div class="info"><b>What it changes on Mon 4 Jan</b><ul style="margin:4px 0 0 18px;padding:0">
+          <li>17 main lessons of Sec 1 make way; 9 teachers are free then.</li>
+          <li class="warn">Mr Lee: Form time with 1C in period 6, and 3B Maths on the main timetable then: relief needed.</li>
+          <li class="warn">Ms Ng: Campus tour in periods 4 and 5, and 2A History in period 5: relief needed.</li>
+          <li>1B and 1D have nothing in period 6: the class is free (fill it, or leave it).</li>
+        </ul></div>
+      </div>
+      <div class="side">
+        <h3>Special lesson</h3>
+        <label>Name</label><input type="text" value="Welcome assembly">
+        <label>Classes</label><div><label class="tick"><input type="checkbox" checked> 1A</label><label class="tick"><input type="checkbox" checked> 1B</label><label class="tick"><input type="checkbox" checked> 1C</label><label class="tick"><input type="checkbox" checked> 1D</label></div>
+        <label>Periods</label><div class="row"><select><option>1</option></select> to <select><option>3</option></select></div>
+        <label>Teachers (optional)</label><input type="text" value="Mr Lim, Ms Rao">
+        <label>Room (optional)</label><select><option>Hall</option></select>
+        <div class="row" style="margin-top:10px"><button class="primary">Save</button><button>Delete</button><button class="ghost">Cancel</button></div>
+        <p class="muted">A clash (a teacher or room in two special lessons at once) must be sorted before it can be sent. A main lesson elsewhere is not a clash: it goes to relief.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 ─────────────────────────────────────────────────────────────── -->
+<section class="shot">
+  <h2>4. Approving it (Exams and Events committee)</h2>
+  <p class="why">The committee sees what it changes before saying yes. Once approved, it is laid over the main timetable on its dates, for everyone.</p>
+  <div class="page">
+    <div class="row" style="justify-content:space-between"><div><b style="font-size:18px">Orientation week</b> <span class="chip wait">Waiting for approval</span><div class="muted">Sent by Ms Rao on Tue 15 Dec · Sec 1 · Mon 4 Jan to Fri 8 Jan · periods 1 to 6</div></div>
+      <div class="row"><button>Send back with a note</button><button class="primary">Approve</button></div></div>
+    <div class="sum"><div><b>46</b>special lessons</div><div><b>85</b>main lessons make way</div><div><b>3</b>lessons need relief</div><div><b>0</b>clashes</div></div>
+    <div class="card" style="font-size:14px"><b>Needs relief</b> (relief plans them as for anyone away): Mr Lee, 3B Maths, Mon period 6 · Ms Ng, 2A History, Mon period 5 · Mr Ong, 4C Physics, Wed period 4<br>
+    <b>Rooms</b>: Hall, periods 1 to 6, Mon to Wed. <span class="muted">Hall is not used by the main timetable then.</span></div>
+  </div>
+</section>
+
+<!-- 5 ─────────────────────────────────────────────────────────────── -->
+<section class="shot">
+  <h2>5. On the main site, Mon 4 Jan, class 1A</h2>
+  <p class="why">On its dates, the special lessons show in place of the main ones, for students, teachers, PDFs, relief and the Telegram bot. The rest of the day is the main timetable as usual.</p>
+  <div class="page">
+    <div class="ribbon"><b>Special timetable: Orientation week</b> · Sec 1, periods 1 to 6, Mon 4 Jan to Fri 8 Jan. The rest of the day is the main timetable.</div>
+    <table class="tt">
+      <tr><th>7.40 – 9.10</th><td class="sp">Welcome assembly · Hall · Mr Lim, Ms Rao</td></tr>
+      <tr><th>9.10 – 9.30</th><td>Recess</td></tr>
+      <tr><th>9.30 – 10.30</th><td class="sp">CCA fair · Hall · Mr Ong</td></tr>
+      <tr><th>10.30 – 11.00</th><td class="sp">Form time · 1A room · Ms Goh</td></tr>
+      <tr><th>11.00 – 11.30</th><td>English · 1A room · Ms Goh</td></tr>
+      <tr><th>11.30 – 12.00</th><td>Maths · 1A room · Mr Lee</td></tr>
+    </table>
+  </div>
+</section>
+
+<script>
+  document.getElementById("t1seg").addEventListener("click", e => {
+    const t = e.target.dataset.t1; if (!t) return;
+    for (const s of e.currentTarget.children) s.classList.toggle("on", s.dataset.t1 === t);
+    document.getElementById("t1sp").classList.toggle("hide", t !== "sp");
+    document.getElementById("t1ex").classList.toggle("hide", t !== "ex");
+  });
+  document.querySelectorAll(".days span").forEach(s => s.addEventListener("click", () => {
+    s.parentNode.querySelectorAll("span").forEach(x => x.classList.toggle("on", x === s));
+  }));
+</script>
+</body>
+</html>

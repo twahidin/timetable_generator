@@ -46,10 +46,10 @@ def _on(w, ws):
     k = helper._base(w["key"]); return any(helper._base(x["key"]) == k and (w["kind"] == "deployment" or x.get("where") == w.get("where")) for x in ws)
 
 def _make(lessons, fx, spec, days, nxt):
-    """helper._apply of a part of the list, its adds (and new lessons) numbered from nxt as in the whole list (an added lesson never takes the number of one deleted
+    """helper._apply of a part of the list, its adds numbered from nxt as in the whole list (an added lesson never takes the number of one deleted
     before it) -> (dict(lessons, touched, was), the next number). ValueError when a fix cannot be made"""
     L, touched, was = list(lessons), set(), []
-    for f in fx: helper._own(L, f); fixes.apply_one(L, f, spec, days, new_id=nxt, touched=touched, was=was); nxt += f["kind"] in fixes.NUMBERED
+    for f in fx: helper._own(L, f); fixes.apply_one(L, f, spec, days, new_id=nxt, touched=touched, was=was); nxt += f["kind"] == "add"
     return dict(lessons=L, touched=touched, was=was), nxt
 
 class _Plan:

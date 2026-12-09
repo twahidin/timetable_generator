@@ -588,4 +588,29 @@ t("a card's lesson that is over: no Relief not needed, no Needed after all", asy
   assert.ok(of("k9").includes("Relief not needed") && of("k3").includes("Needed after all"), [of("k9"), of("k3")]);
 });
 
+/* R30: a lesson that made way wholly for a special timetable is not happening; it has not "changed" */
+const MADE_WAY = "1A is on Orientation week", CHANGED = "The lesson has changed since this was planned";
+t("R30: a card's lesson that made way wholly says Not happening, and never that it changed", async () => {
+  const x = lesson("k5", TODAY, 5, 2, { changed: true, stopped: MADE_WAY });
+  const p = await mine([rec({ id: "a1", lessons: [x] })]);
+  const card = p.text(p.card("a1"));
+  assert.ok(card.includes("Not happening: " + MADE_WAY) && !card.includes(CHANGED), card);
+  const q = await mine([rec({ id: "a1", lessons: [Object.assign({}, x, { stopped: "" })] })]);
+  assert.ok(q.text(q.card("a1")).includes(CHANGED), "a lesson that changed and still happens says so");
+});
+t("R30: Planned by me flags a request changed only by a lesson that still happens", async () => {
+  for (const [stopped, want] of [[MADE_WAY, false], ["", true]]) {
+    const planned = rec({ id: "a1", how: "planned", by: GRACE, teacher: EVE, lessons: [lesson("k5", TODAY, 5, 2, { changed: true, stopped })] });
+    const p = open("relief.html", { now: NOW, hash: "#plan", server: call => {
+      if (call.url === "/api/relief/me") return ok({ name: GRACE, depts: ["Science"], published: true, today: TODAY, can_team: false, can_plan: true, can_settings: false });
+      if (call.url === "/api/relief/absences/planned") return ok({ absences: [planned] });
+      if (call.url === "/api/relief/people") return ok([]);
+      return serve(p, call) || ok({ absences: [], lessons: [], periods: [] });
+    } });
+    p.run("relief-form.js", "relief-dates.js", "relief-change.js", "relief.js", "relief-plan.js");
+    await p.settle();
+    assert.strictEqual(p.text("#plPlannedList").includes("A lesson has changed since this was planned"), want, `${JSON.stringify(stopped)}: ${p.text("#plPlannedList")}`);
+  }
+});
+
 run(all);

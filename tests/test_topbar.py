@@ -185,21 +185,36 @@ def answer_for_each_kind():
     a = answer("admin by password")
     assert keys(a["tabs"]) == ["home", "committee", "timetable", "relief", "exams", "admin", "history"] and keys(a["more"]) == ["codes"], a
     assert [i["label"] for i in a["tabs"]] == ["Home", "Timetable Committee", "Timetable", "Relief", "Create Exams and Events Timetable", "Admin", "History"], a["tabs"]
-    assert keys(a["subs"]["relief"]) == ["relief", "rsettings"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a["subs"]
+    assert keys(a["subs"]["relief"]) == ["relief", "rsettings"] and keys(a["subs"]["exams"]) == ["exams", "specials", "esettings"], a["subs"]
     me = a["me"]
     assert me["name"] == ADA and me["initials"] == "AK" and me["password"] is True and me["via"] == "Signed in with your password", me
     assert me["line"] == A._group_label(P.find(ADA, store.published(), P.load())) and a["badge"] is None and a["home"] == "/home", me
     a = answer("hod by code")
     assert [i["grey"] for i in a["tabs"] if i["key"] == "committee"] == [GREY] and a["me"]["password"] is False and a["me"]["via"] == "Signed in with your code", a
     a = answer("teacher whose exams ended yesterday")
-    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam duties"] and a["subs"]["exams"] == [], a
+    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam duties"] and keys(a["subs"]["exams"]) == ["specials"], a
     a = answer("teacher on exams until tomorrow")
-    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Create Exams and Events Timetable"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a
+    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Create Exams and Events Timetable"] and keys(a["subs"]["exams"]) == ["exams", "specials", "esettings"], a
     for kind in KINDS:
         if kind == "nobody": continue
-        want = 0 if kind in ("shared committee", "committee by password", "admin by password") else None
+        want = 0 if kind in ("shared committee", "committee by password", "admin by password", "teacher on exams until tomorrow") else None   # the Exams and events right counts the special timetables waiting
         assert answer(kind)["waiting"] == want, (kind, answer(kind)["waiting"])
         assert answer(kind)["school"], kind
+
+@t
+def special_timetable_in_the_exams_switch():
+    subs = lambda kind: [(i["key"], i["label"], i["href"]) for i in answer(kind)["subs"]["exams"]]
+    assert subs("teacher by code") == [("specials", "Special timetable", "/specials")], subs("teacher by code")
+    assert subs("shared committee")[:2] == [("exams", "Exam timetable", "/exams"), ("specials", "Special timetable", "/specials")]
+    assert subs("shared student") == [] and subs("shared teacher") == [] and subs("personal student") == []
+    real = A.plan_ai.enabled
+    try:
+        for ai in (False, True):
+            with_plan(ai)
+            got = subs("admin by password")
+            want = [("exams", "Exam timetable", "/exams"), ("specials", "Special timetable", "/specials")] + ([("plan", "Plan with AI", "/plan")] if ai else []) + [("esettings", "Exam settings", "/exams/settings")]
+            assert got == want, (ai, got)
+    finally: A.plan_ai.enabled = real
 
 @t
 def initials():
@@ -245,10 +260,10 @@ def nobody_gets_no_answer():
 PAGES = [("admin by password", "/home", "home", ""), ("admin by password", "/student-codes", "codes", ""), ("hod by password", "/staff-reset", "reset", ""),
          ("admin by password", "/", "committee", ""), ("admin by password", "/compare", "committee", ""),
          ("admin by password", "/relief", "relief", "relief"), ("admin by password", "/relief/settings", "relief", "rsettings"),
-         ("admin by password", "/exams", "exams", "exams"), ("admin by password", "/events/x", "exams", "exams"),
+         ("admin by password", "/exams", "exams", "exams"), ("admin by password", "/specials", "exams", "specials"), ("admin by password", "/events/x", "exams", "exams"),
          ("admin by password", "/exams/settings", "exams", "esettings"), ("admin by password", "/plan", "exams", "plan"),
          ("admin by password", "/admin", "admin", ""), ("admin by password", "/history", "history", "")]
-STATIC = ("/", "/compare", "/relief", "/relief/settings", "/exams", "/events/x", "/exams/settings", "/plan", "/admin", "/history")   # served from static/ with style.css, which has no dark mode: no data-dark
+STATIC = ("/", "/compare", "/relief", "/relief/settings", "/exams", "/specials", "/events/x", "/exams/settings", "/plan", "/admin", "/history")   # served from static/ with style.css, which has no dark mode: no data-dark
 
 @t
 def pages_carry_the_bar():

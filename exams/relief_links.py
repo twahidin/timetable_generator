@@ -1,7 +1,9 @@
 """What approved exams and events mean for relief on a date: which lessons do not run, who is busy and when. Only approved
 copies count (as on the main site). Every answer is "", [] or 0 when the date is not a school day or there are no periods.
-And the backups: the lessons of the people on an approved schedule's duties (or going with the event) that still run, sent
-to relief as planned absences (backups, sync, sync_all) and marked on the exams page (mark)."""
+A main lesson that made way for an approved special timetable laid on its date is read as an exam stops one, under its own
+key. And the backups: the lessons of the people on an approved schedule's duties (or going with the event, or teaching at a
+special timetable's lesson) that still run, sent to relief as planned absences (backups, sync, sync_all) and marked on the
+exams page (mark)."""
 import datetime, logging
 
 import store
@@ -13,15 +15,21 @@ from exams import schedules as _schedules
 from relief import absences as _absences
 from relief import lessons as _lessons
 from relief.calendar import school_day
+from specials import files as _special_files
+from specials import rules as _special_rules
 
 INVIGILATING = "Invigilating: %s"
 AT_EVENT = "At event: %s"
+AT_SPECIAL = "At %s"                # the special timetable's name: one reason fits every lesson of its one backup per person
+SPECIAL = "special"                 # a special timetable's kind (specials.rules): never an exam window
 EXAMS_BY = "Exams committee"
 EXAMS_COMMITTEE = "the exams committee"
 DUTY_CHANGED = "The duty changed."
 HANDLED_BY_EXAMS = "Handled by the exams committee."
 HANDLED_BY_IN_CHARGE = "Handled by the teacher in charge."
 WITHDRAWN = "The schedule was withdrawn."
+SPECIAL_CHANGED = "The special timetable changed."          # a special timetable's planned absence: DUTY_CHANGED's place
+SPECIAL_WITHDRAWN = "The special timetable was withdrawn."  # and WITHDRAWN's (stored text: an older app shows it as it is)
 SYNC_FAILED = "exams: relief sync failed"
 logger = logging.getLogger(__name__)
 
@@ -41,11 +49,27 @@ def _names(items):
     return ", ".join(items[:-1]) + " and " + items[-1] if len(items) > 1 else (items[0] if items else "")
 
 
+def _is_special(s) -> bool:
+    return isinstance(s, dict) and s.get("kind") == SPECIAL
+
+
+def _approved_copy(s):
+    """the approved copy of a schedule (as a schedule: exams.approval) or of a special timetable (specials.rules); None when it
+    has none"""
+    return _special_rules.as_approved(s) if _is_special(s) else _approval.as_schedule(s)
+
+
+def _made_why(x) -> str:
+    """"3A is on Orientation week" for a made-way entry (specials.overlay): the classes that left, joined as _why joins them"""
+    left = list(x.get("left") or [])
+    return "%s %s on %s" % (", ".join(left), "is" if len(left) == 1 else "are", x.get("special") or "")
+
+
 class Links:
     def __init__(self, pub, cal, scheds, unread=False):
         self.pub, self.cal = pub, cal or {}
         self.model = (pub or {}).get("model") or {}
-        self.scheds = [dict(s, status="approved") for s in scheds or []]
+        self.scheds = [dict(s, status="approved") for s in scheds or [] if not _is_special(s)]     # a special is no exam window
         self.bnds = _days.bounds(self.model) if self.model else []
         self._days, self._weeks = {}, {}
         self._duties = None
@@ -80,16 +104,27 @@ class Links:
             return self._days[iso]
         self._days[iso] = dict(day=None, stopped={}, runs={}, wins=[])
         d = self._date(date)
-        if d is None or not self.bnds or not self.scheds or not self.model.get("days"):
+        if d is None or not self.bnds or not self.model.get("days"):
             return self._days[iso]
-        if not any(str(s.get("start") or "") <= iso <= str(s.get("end") or "") for s in self.scheds) and iso not in self._by_name():
-            return self._days[iso]          # no schedule that date: every lesson runs and nobody is on a duty
+        if store.unlaid(self.pub, iso):
+            self._dates.add(iso)    # its week could not be laid (the site shows the main timetable then): what stops then is not known
+        held = bool(self.scheds) and (any(str(s.get("start") or "") <= iso <= str(s.get("end") or "") for s in self.scheds)
+                                      or iso in self._by_name())
         try:
+            if not held and not self._made_way(iso):
+                return self._days[iso]      # no schedule and no special timetable that date: every lesson runs, nobody is on a duty
             self._days[iso] = self._read_day(iso, d)
         except Exception:
             logger.exception("exams: relief links could not read %s", iso)        # once a date: the answer is kept
             self._dates.add(iso)
         return self._days[iso]
+
+    def _made_way(self, iso) -> list:
+        """the main lessons that made way that date for an approved special timetable (specials.overlay's made_way); none when
+        none is laid on it. With nothing approved store.at gives the main timetable itself, whose meta has none: no week is laid
+        and no file read"""
+        pub = store.at(self.pub, iso)
+        return (((pub or {}).get("meta") or {}).get("made_way") or {}).get(iso) or []
 
     def _read_day(self, iso, d):
         out = dict(day=school_day(self.cal, self.model["days"], d), stopped={}, runs={}, wins=[], holds=[])
@@ -108,6 +143,16 @@ class Links:
             out["runs"][key] = {p for p in periods if not any(a <= self.bnds[p][0] and self.bnds[p][1] <= b for a, b in r["stopped"])}
             if not r["running"] and r["stopped"]:
                 out["stopped"][key] = self._why(r["classes"], r["stopped"], out["wins"])
+        # a main lesson that made way for a special timetable, under its own key (a relief record made before the approval keeps
+        # it), as exams register a lesson they stop: it runs in its runs; with none left it does not run. The laid runs' own keys
+        # are above: what relief lists from now on, and one of them wins a key it shares (a special lesson with the subject,
+        # group, periods and classes of the lesson it replaces is on the timetable)
+        for x in self._made_way(iso):
+            if x["key"] in out["runs"]:
+                continue
+            out["runs"][x["key"]] = set(x.get("runs") or ())
+            if x.get("whole"):
+                out["stopped"][x["key"]] = _made_why(x)
         return out
 
     def _why(self, classes, spans, wins):
@@ -244,6 +289,11 @@ class Links:
         return total
 
 
+def _overlaps(span, a, z) -> bool:
+    """span (start, end) or None meets the window a..z"""
+    return span is not None and span[0] < z and a < span[1]
+
+
 def _minutes(bnds, periods):
     """(start, end) minutes of periods [from, to] (0-based, inclusive), or of the whole day when None"""
     if not bnds:
@@ -377,7 +427,20 @@ def away_on(sched, model, records, today) -> list:
 
 def _windows_of(ap, model):
     """[(name, ISO date, start, end)] of an approved copy: each name on an exam duty over the duty, each person going with
-    an event over the event's window that date"""
+    an event over the event's window that date, each teacher of a special timetable's lesson over the lesson (exams.days.bounds)"""
+    if _is_special(ap):
+        bnds = _days.bounds(model) if model else []
+        out = []
+        for x in ap.get("lessons") or []:
+            try:
+                p, n, iso = int(x["p"]), max(int(x.get("n") or 1), 1), _iso(x["date"])
+                if not 0 <= p < len(bnds) or iso not in (ap.get("days") or {}):
+                    continue
+                a, z = bnds[p][0], bnds[min(p + n, len(bnds)) - 1][1]
+                out += [(t, iso, a, z) for t in x.get("teachers") or [] if isinstance(t, str)]
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+        return sorted(out)
     if ap.get("kind") == _schedules.EVENT:
         try:
             rows = _schedules.event_busy(dict(ap, status="approved"), model)
@@ -452,16 +515,19 @@ def backups(pub, cal, sched, links, records, today) -> dict:
     later, not "Handled ourselves" ({name}|{key} in sched["handled"]), not while they are away in an absence of their own, and
     not already in another schedule's live backup of theirs (records: relief's; one lesson is sent once). A lesson that does
     not run (links.stopped: its classes are on this or another approved schedule) needs none. {} when the schedule has no
-    approved copy."""
-    ap = _approval.as_schedule(sched) if sched else None
+    approved copy. A special timetable (kind "special": links over the exam schedules only) has no "Handled ourselves"; its
+    windows are its lessons that the timetable in use that date lays (a lesson a main publish left out holds nobody), and
+    its own lessons are never sent."""
+    ap = _approved_copy(sched) if sched else None
     model = (pub or {}).get("model") or {}
     bnds = _days.bounds(model) if model else []
     if not ap or not bnds:
         return {}
     iso_today = _iso(today)
-    handled = {x for x in sched.get("handled") or [] if isinstance(x, str)}
+    sid, special = sched.get("id"), _is_special(sched)
+    handled = set() if special else {x for x in sched.get("handled") or [] if isinstance(x, str)}
     away = _away_spans(bnds, records)
-    elsewhere = _held_elsewhere(records, sched.get("id"), links)
+    elsewhere = _held_elsewhere(records, sid, links)
     out, seen = {}, set()
     for name, iso, a, z in _windows_of(ap, model):
         if iso < iso_today:
@@ -470,8 +536,12 @@ def backups(pub, cal, sched, links, records, today) -> dict:
             mine = _lessons.on_date(pub, cal, name, datetime.date.fromisoformat(iso))
         except ValueError:          # not a school day, or no calendar
             continue
+        if special and not any(x.get("special") == sid and _overlaps(links._span(x["p"], x["n"]), a, z) for x in mine):
+            continue                # the lesson is not laid that date: its teacher is not at it
         runs = links._day(iso)["runs"]
         for x in mine:
+            if special and x.get("special") == sid:
+                continue            # the special lesson itself
             if (name, x["key"]) in seen or (name, x["key"]) in elsewhere or "%s|%s" % (name, x["key"]) in handled or links.stopped(x):
                 continue
             periods = runs.get(x["key"], range(x["p"], x["p"] + x["n"]))
@@ -498,9 +568,12 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
     no lesson at all: "Handled by the exams committee." (or "...the teacher in charge." for an event) when every lesson that
     left went because it is now "Handled ourselves", else "The duty changed."); no backup yet: a new one (from_exams). A
     schedule without an approved copy (withdrawn): every lesson dated today or later goes, and a backup left with none is
-    cancelled "The schedule was withdrawn." (P12 as amended). A timetable with no periods or a calendar with no terms changes nothing. copies: the
-    approved copies (schedules.on_site()), read here when None. Runs inside exams.schedules.editing(); relief.absences takes
-    its own lock. -> dict(sent: backups made or given a lesson, cancelled)"""
+    cancelled "The schedule was withdrawn." (P12 as amended); a special timetable's say "The special timetable changed." and
+    "The special timetable was withdrawn.". A timetable with no periods or a calendar with no terms changes nothing. copies: the
+    approved copies (schedules.on_site()), read here when None. A special timetable (kind "special") is read by
+    specials.rules: its Links are over the exam schedules only (a special is not an exam window), its backups are by the
+    teacher in charge, "At {name}", source dict(id, kind="special"), and it has no "Handled ourselves". Runs inside
+    exams.schedules.editing(); relief.absences takes its own lock. -> dict(sent: backups made or given a lesson, cancelled)"""
     out = dict(sent=0, cancelled=0)
     sid = (sched or {}).get("id")
     if not sid:
@@ -517,25 +590,35 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
         elif add and {x.get("key") for x in got.get("lessons") or [] if isinstance(x, dict)} & {x["key"] for x in add}:
             out["sent"] += 1
 
-    ap = _approval.as_schedule(sched)
+    special = _is_special(sched)
+    ap = _approved_copy(sched)
+    changed = SPECIAL_CHANGED if special else DUTY_CHANGED
     if ap is None:
         for r in live:
             if _ahead(r, iso):
-                update(r, (), [], None, None, WITHDRAWN)
+                update(r, (), [], None, None, SPECIAL_WITHDRAWN if special else WITHDRAWN)
         return out
     model = (pub or {}).get("model") or {}
     if not (_days.bounds(model) if model else []) or not (cal or {}).get("terms"):
         return out
-    links = Links(pub, cal, [s for s in (_schedules.on_site() if copies is None else copies) if s.get("id") != sid] + [ap])
+    others = [s for s in (_schedules.on_site() if copies is None else copies) if s.get("id") != sid]
+    links = Links(pub, cal, others if special else others + [ap])
     want = backups(pub, cal, sched, links, records, today)
-    if any(d in links._dates for d in {d for _, d, _, _ in _windows_of(ap, model)} | {k.split("/", 1)[0] for r in live for k in _ahead(r, iso)}):
-        logger.error("exams: relief sync of %s left as it is: a date could not be read", sid)     # what stops then is not known
+    # what stops then is not known: a date that could not be read, or one whose week the special timetables could not be laid on
+    # (the site shows the main timetable that week, so a special's lessons look gone and made-way lessons look back): the
+    # backups stay as they are until a sync can read it
+    held = {d for _, d, _, _ in _windows_of(ap, model)} | {k.split("/", 1)[0] for r in live for k in _ahead(r, iso)}
+    if any(d in links._dates or (d >= iso and store.unlaid(pub, d)) for d in held):
+        logger.error("exams: relief sync of %s left as it is: a date could not be read", sid)
         return out
     event = ap.get("kind") == _schedules.EVENT
-    by = (ap.get("in_charge") or sched.get("in_charge") or "") if event else EXAMS_BY
-    text = (AT_EVENT if event else INVIGILATING) % ap.get("name")
-    source = dict(id=sid, kind=sched.get("kind"))
-    handled = {x for x in sched.get("handled") or [] if isinstance(x, str)}
+    if special:
+        by, text = ap.get("in_charge") or sched.get("in_charge") or "", AT_SPECIAL % ap.get("name")
+    else:
+        by = (ap.get("in_charge") or sched.get("in_charge") or "") if event else EXAMS_BY
+        text = (AT_EVENT if event else INVIGILATING) % ap.get("name")
+    source = dict(id=sid, kind=SPECIAL if special else sched.get("kind"))
+    handled = set() if special else {x for x in sched.get("handled") or [] if isinstance(x, str)}
     mine = {}
     for r in live:
         mine.setdefault(r["teacher"], []).append(r)
@@ -550,12 +633,12 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
         main = recs[0]
         for r in recs[1:]:          # one backup per person per schedule: another one (a race) gives up its lessons to come
             if _ahead(r, iso):
-                update(r, (), [], None, None, DUTY_CHANGED)
+                update(r, (), [], None, None, changed)
         if _ahead(main, iso) == keys and main.get("by") == by and main.get("reason_text") == text:
             continue
         held = {x.get("key") for x in main.get("lessons") or [] if isinstance(x, dict)}
         leaving = _ahead(main, iso) - keys
-        why = DUTY_CHANGED
+        why = changed
         if leaving and all("%s|%s" % (name, k) in handled for k in leaving):
             why = HANDLED_BY_IN_CHARGE if event else HANDLED_BY_EXAMS
         update(main, keys, [x for x in lessons if x["key"] not in held], by, text, why)
@@ -563,8 +646,9 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
 
 
 def to_sync(sid, scheds, records, today) -> list:
-    """the schedules other than sid whose backups a sync may change: those with an approved copy that has a date today or
-    later, and those with a live backup holding a lesson dated today or later (any other sync would change nothing)"""
+    """the schedules (and special timetables) other than sid whose backups a sync may change: those with an approved copy that
+    has a date today or later, and those with a live backup holding a lesson dated today or later (any other sync would
+    change nothing)"""
     iso = _iso(today)
     held = {r["exams"].get("id") for r in _live_backups(records) if _ahead(r, iso)}
     out = []
@@ -572,14 +656,15 @@ def to_sync(sid, scheds, records, today) -> list:
         if not isinstance(s, dict) or not s.get("id") or s["id"] == sid:
             continue
         ap = s.get("approved")
-        if s["id"] in held or (isinstance(ap, dict) and _approval.last_date(ap) >= iso):
+        last = _special_rules.last_date if _is_special(s) else _approval.last_date
+        if s["id"] in held or (isinstance(ap, dict) and last(ap) >= iso):
             out.append(s)
     return out
 
 
 def sync_all(pub, cal, today, first=None) -> None:
-    """relief's backups in step with every approved schedule: first (the schedule acted on) when given, then every other one
-    a sync may change (to_sync), so a lesson one schedule gives up or stops goes to (or leaves) another at once. Called after
+    """relief's backups in step with every approved schedule and special timetable: first (the one acted on) when given, then
+    every other one a sync may change (to_sync), so a lesson one schedule gives up or stops goes to (or leaves) another at once. Called after
     every approval action and "Handled ourselves" change that saved, after relief's own create and cancel (once their call has
     returned and relief's lock is released) and after a publish. Each sync is idempotent; one failing never stops the others
     and this never raises: each failure is one log line (SYNC_FAILED) and the next sync puts it right. The caller holds
@@ -595,7 +680,7 @@ def sync_all(pub, cal, today, first=None) -> None:
         except Exception:
             logger.exception(SYNC_FAILED)
     try:
-        others = to_sync((first or {}).get("id"), _schedules.all_saved(), _absences.all_records(), today)
+        others = to_sync((first or {}).get("id"), _schedules.all_saved() + _special_files.all_saved(), _absences.all_records(), today)
     except Exception:
         logger.exception(SYNC_FAILED)
         return
