@@ -1537,10 +1537,16 @@ def draft_publish():
         try: store.published_note("renamed", lines)   # an empty list too, so an older list never lingers
         except Exception as e: print(f"WARNING: what followed the renamed teachers could not be kept ({type(e).__name__})", file=sys.stderr, flush=True)
     if lines and isinstance(got, dict): got = dict(got, renamed=lines)   # no lines: the publish's own answer, as before renames
-    if pub: _after_publish(pairs)
+    if pub: _after_publish(pairs, choices)
     return jsonify(got)
 
-def _after_publish(pairs):
+def _same_pairs(pairs, choices, on):
+    """the (old, new) renames a special timetable follows: the choice is "same" (the same person; "different" means another person
+    took over, so the old name stays as written, as relief forgets it) and, as _apply_renames, the new name is on the timetable
+    just published and the old one is not"""
+    return [(p["old"], p["new"]) for p in pairs or [] if choices.get((p["old"], p["new"])) == "same" and p["new"] in on and p["old"] not in on]
+
+def _after_publish(pairs, choices):
     """what follows a main publish, once _PUBLISHING is let go. The special timetables' lock is taken alone: a renamed teacher
     follows into every record (specials.files.rename_teachers), then each approved copy is checked again against the new
     timetable (its `checked`: the new stamp and what no longer fits). Then a fresh read of the published timetables (one read
@@ -1553,7 +1559,7 @@ def _after_publish(pairs):
             pub = store.published()
             if not pub: return
             on = {x["name"] for x in relief_people.people(pub, [])}      # as _apply_renames: a pair counts only when the new name is on the timetable just published and the old one is not
-            special_files.rename_teachers([(p["old"], p["new"]) for p in pairs or [] if p["new"] in on and p["old"] not in on])
+            special_files.rename_teachers(_same_pairs(pairs, choices, on))
             cal, stamp = _exam_cal(pub), (pub.get("meta") or {}).get("published_at")
             for sp in special_files.all_saved():
                 if sp.get("approved"):

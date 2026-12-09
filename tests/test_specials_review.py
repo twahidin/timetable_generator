@@ -249,7 +249,7 @@ def a_main_publish_checks_approved_ones_and_follows_renames():
     A.renames.refusal = lambda *a, **k: None
     A._apply_renames = lambda *a, **k: []
     try:
-        r = committee.post("/api/draft/publish", json={})
+        r = committee.post("/api/draft/publish", json=dict(renames=[dict(old=WHO, new=NEW, choice="same"), dict(old="Ms Ghost Old", new="Ms Ghost New", choice="same")]))
         assert r.status_code == 200, r.get_json()
     finally:
         A.draft.publish, A._rename_pairs, A.renames.refusal, A._apply_renames = real
@@ -263,6 +263,28 @@ def a_main_publish_checks_approved_ones_and_follows_renames():
     assert [(b["teacher"], b["by"]) for b in live] == [(NEW, NEW)], live
     assert not any(y.get("special") for y in live[0]["lessons"]), "the special lesson itself is never sent"
     assert [y["key"] for y in live[0]["lessons"]] == [RL.key_of(M, MATHS_4A, ISO, DAY)], live[0]["lessons"]
+
+
+@t
+def different_person_keeps_the_name():
+    """a "different" choice leaves the special lesson's teacher and in_charge as written; "same" renames them"""
+    on = {"Ms New", "Mr Other New"}
+    pairs = [dict(old="Ms Old", new="Ms New"), dict(old="Mr Other Old", new="Mr Other New"), dict(old="Ms Gone", new="Ms Nowhere")]
+    choices = {("Ms Old", "Ms New"): "same", ("Mr Other Old", "Mr Other New"): "different", ("Ms Gone", "Ms Nowhere"): "same"}
+    assert A._same_pairs(pairs, choices, on) == [("Ms Old", "Ms New")]
+    assert A._same_pairs(pairs, {}, on) == [] and A._same_pairs([], choices, on) == []
+    _fresh()
+    s = sp(PUB, first=ISO, last=ISO, in_charge="Mr Other Old")
+    R.put_lesson(s, M, CAL, dict(date=ISO, p=2, n=1, name="Welcome talk", classes=["3A"], teachers=["Mr Other Old"], room="Hall"))
+    approve_now(s)
+    SF.save(s, MAKER)
+    assert SF.rename_teachers(A._same_pairs(pairs, choices, on)) == 0
+    got = SF.load(s["id"])
+    assert got["lessons"][0]["teachers"] == ["Mr Other Old"] and got["in_charge"] == "Mr Other Old", got
+    assert got["approved"]["lessons"][0]["teachers"] == ["Mr Other Old"]
+    assert SF.rename_teachers(A._same_pairs(pairs, {**choices, ("Mr Other Old", "Mr Other New"): "same"}, on)) == 1
+    got = SF.load(s["id"])
+    assert got["lessons"][0]["teachers"] == ["Mr Other New"] and got["in_charge"] == "Mr Other New"
 
 
 _fresh()
