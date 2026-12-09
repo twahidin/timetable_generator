@@ -1169,6 +1169,16 @@ def html_data(m, view="full", student_id=None, app=None):
         d["classes"] = [c[:2] + [""] + c[3:] for c in d["classes"]]
         d["lessons"] = [x[:11] + [0] + x[12:] for x in d["lessons"]]
         d["checks"] = dict(d["checks"], after=[], notes=[])
+    # a special timetable's week: which lessons are the special timetable's, and which classes left a main lesson. Top-level, so the rows stay as they
+    # are, and there only when a lesson shown has them (the page of a week with none is byte for byte as it was). The page's own student timetables
+    # use them as _for_student does (ids that are laid per week; a band's rows share an id, so its classes that left are the rows' together)
+    shown, special, left = {x[0] for x in d["lessons"]}, [], {}
+    for x in m["lessons"]:
+        if x["id"] in shown:
+            if x.get("special") and x["id"] not in special: special.append(x["id"])
+            if x.get("left"): left[x["id"]] = sorted(set(left.get(x["id"], ())) | set(x["left"]))
+    if special: d["special"] = special
+    if left: d["left"] = left
     return d
 
 TOPBAR = '<link rel="stylesheet" href="/static/topbar.css"><script defer src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="{area}" data-page="{page}" data-dark></header>'

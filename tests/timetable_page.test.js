@@ -924,44 +924,73 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     P.run('show("students", "__build")');
     assert(P.view().includes("3CS1 · Combined Science · Ms Grace Yeo") && !P.view().includes("GraX"), P.view());
   });
-  await t("a page's own t: its PDFs, dates, today and own periods carry it; today's page has none", async () => {
-    const VID = "0123456789ab", TODAY = [200, { date: "2026-10-05", day: "Odd Mon", calendar: true }];
+  await t("a page's own on: its PDFs, dates, today and own periods carry it; today's page has none", async () => {
+    const ON = "2026-10-05", TODAY = [200, { date: "2026-10-05", day: "Odd Mon", calendar: true }];
     let P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY], "/api/today": TODAY }, APP, null, true);
     await P.tick(); P.run('show("classes", "3A")');
-    assert(P.view().includes('href="/pdf/classes/3A" download'), "no t on today's page");
+    assert(P.view().includes('href="/pdf/classes/3A" download'), "no on on today's page");
     await P.pick("2026-10-05");
     assert.deepStrictEqual(P.fetched.filter(u => !u.startsWith("/api/published")), ["/api/today", "/api/day?date=2026-10-05&published_at=" + encodeURIComponent(STAMP)]);
-    P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY], "/api/today": TODAY }, Object.assign({}, APP, { t: VID }), null, true);
+    P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY], "/api/today": TODAY }, Object.assign({}, APP, { on: ON }), null, true);
     await P.tick(); P.run('show("classes", "3A")');
-    assert(P.view().includes(`href="/pdf/classes/3A?t=${VID}" download`), P.view().slice(0, 300));
+    assert(P.view().includes(`href="/pdf/classes/3A?on=${ON}" download`), P.view().slice(0, 300));
     await P.pick("2026-10-05");
-    assert.deepStrictEqual(P.fetched.filter(u => !u.startsWith("/api/published")), [`/api/today?t=${VID}`, `/api/day?date=2026-10-05&published_at=${encodeURIComponent(STAMP)}&t=${VID}`]);
+    assert.deepStrictEqual(P.fetched.filter(u => !u.startsWith("/api/published")), [`/api/today?on=${ON}`, `/api/day?date=2026-10-05&published_at=${encodeURIComponent(STAMP)}&on=${ON}`]);
     assert(P.view().includes("Sec 3 English Paper 1"), "the day is drawn");
     P.run('show("students", "__build", { build: { cls: "3A", groups: [] } })');
-    assert(P.el("bview")._html.includes(`/pdf/custom?cls=3A&groups=&t=${VID}`), P.el("bview")._html.slice(0, 300));
-    const me = boot({ "/api/me/exams": [200, { schedules: [] }] }, { mode: "personal", tabs: [], pdf: true, logout: "/logout", exams: true, t: "main" }); await me.tick();
-    assert(me.view().includes('href="/pdf/me?t=main" download'), me.view().slice(0, 300));
-    const ST = boot({ "/api/published/exams": LIST, "/api/exams/my-duties": [200, { schedules: [] }], [`/api/timetable/my-periods?t=${VID}`]: [200, { staff: [], lines: [] }] },
-      Object.assign({}, APP, { mode: "staff", tabs: ["classes", "teachers", "exams"], me: "Ms Aisha Rahman", t: VID }));
-    await ST.tick(); assert(ST.fetched.includes(`/api/timetable/my-periods?t=${VID}`), ST.fetched.join(" "));
+    assert(P.el("bview")._html.includes(`/pdf/custom?cls=3A&groups=&on=${ON}`), P.el("bview")._html.slice(0, 300));
+    const me = boot({ "/api/me/exams": [200, { schedules: [] }] }, { mode: "personal", tabs: [], pdf: true, logout: "/logout", exams: true, on: ON }); await me.tick();
+    assert(me.view().includes(`href="/pdf/me?on=${ON}" download`), me.view().slice(0, 300));
+    const ST = boot({ "/api/published/exams": LIST, "/api/exams/my-duties": [200, { schedules: [] }], [`/api/timetable/my-periods?on=${ON}`]: [200, { staff: [], lines: [] }] },
+      Object.assign({}, APP, { mode: "staff", tabs: ["classes", "teachers", "exams"], me: "Ms Aisha Rahman", on: ON }));
+    await ST.tick(); assert(ST.fetched.includes(`/api/timetable/my-periods?on=${ON}`), ST.fetched.join(" "));
   });
 
-  await t("a date of another timetable opens that timetable's page on that date, on the same view; a page opened with on= shows that date", async () => {
-    const VID = "0123456789ab", OTHER = [200, { other: { id: VID, name: "Orientation week" }, href: `/timetable?t=${VID}&on=2027-01-04` }];
-    let P = boot({ "/api/published/exams": LIST, "/api/day?date=2027-01-04": OTHER }, Object.assign({}, APP, { t: "main" }));
+  await t("a date of another week opens that week's page on that date, on the same view; a page opened with on= shows that date", async () => {
+    const OTHER = [200, { href: "/timetable?on=2027-01-04" }];
+    let P = boot({ "/api/published/exams": LIST, "/api/day?date=2027-01-04": OTHER }, Object.assign({}, APP, { on: "2026-10-05" }));
     await P.tick(); P.run('show("classes", "3A")'); const hash = P.run("location.hash");
     await P.pick("2027-01-04");
-    assert.strictEqual(P.run("location.href"), `/timetable?t=${VID}&on=2027-01-04` + hash, "the stamp check does not refuse it");
+    assert.strictEqual(P.run("location.href"), "/timetable?on=2027-01-04" + hash, "the stamp check does not refuse it");
     assert.strictEqual(P.el("onmsg").hidden, true, "no refusal shown");
-    P = boot({ "/api/published/exams": LIST, "/api/day?date=2027-01-04": [200, { other: { id: "x" }, href: "https://elsewhere.example/" }] }, APP);
+    P = boot({ "/api/published/exams": LIST, "/api/day?date=2027-01-04": [200, { href: "https://elsewhere.example/" }] }, APP);
     await P.tick(); await P.pick("2027-01-04");
     assert.strictEqual(P.run("location.href"), "http://x/timetable", "only a /timetable? page");
-    P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY] }, Object.assign({}, APP, { t: VID }), null, false, { search: `?t=${VID}&on=2026-10-05` });
+    P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY] }, Object.assign({}, APP, { on: "2026-10-05" }), null, false, { search: "?on=2026-10-05" });
     await P.tick();
-    assert(P.fetched.includes(`/api/day?date=2026-10-05&published_at=${encodeURIComponent(STAMP)}&t=${VID}`), P.fetched.join(" "));
+    assert(P.fetched.includes(`/api/day?date=2026-10-05&published_at=${encodeURIComponent(STAMP)}&on=2026-10-05`), P.fetched.join(" "));
     assert.strictEqual(P.el("onDate").value, "2026-10-05"); assert.strictEqual(P.el("onUsual").hidden, false);
     P.run('show("classes", "3A")'); assert(P.view().includes("Sec 3 English Paper 1"), "drawn on that date");
     P = boot({ "/api/published/exams": LIST }, APP, null, false, { search: "?on=2026-10-5" });
     await P.tick(); assert(!P.fetched.some(u => u.startsWith("/api/day")), "a malformed on= is left alone");
+  });
+
+  await t("a special lesson's cell and list item have class sp, in the grid and the day list; a main lesson has none", async () => {
+    const tweak = d => { d.lessons.push([900, 0, 12, 2, "Sec 3", "", ["3A"], "Welcome talk", "Entire Class", ["Mr Ben Ong"], "Hall", 0]); d.special = [900]; };
+    const P = boot({ "/api/published/exams": LIST }, APP, tweak); await P.tick();
+    P.run('show("classes", "3A")');
+    const g = grid(P.view()), l = list(P.view());
+    assert(/<div class="cell sp"[^>]*data-id="900"/.test(g) && count(g, "cell sp") === 1, "the special cell alone: " + g.slice(0, 600));
+    assert(/<div class="cell"[^>]*data-id="0"/.test(g), "the main lesson keeps its own colours");
+    assert(/<div class="it sp"[^>]*data-id="900"/.test(l) && count(l, "it sp") === 1, "the day list item: " + l.slice(0, 600));
+    const M = boot({ "/api/published/exams": LIST }, APP); await M.tick(); M.run('show("classes", "3A")');
+    assert(!grid(M.view()).includes("cell sp") && !list(M.view()).includes("it sp"), "a page with no special field marks nothing");
+  });
+
+  await t("a student's own timetable leaves out a lesson their class left, and a special lesson of other classes", async () => {
+    /* lesson 2 is the 3CS1 band of 3A and 3B; a special timetable lifted 3B out of it (left) and laid 3CS1 lessons: 901 and 902 for 3A, 903 for both */
+    const tweak = d => {
+      d.lessons.push([901, 1, 2, 2, "Sec 3", "", ["3A"], "Special Science", "3CS1", ["Ms Grace Yeo"], "3-02", 0]);
+      d.lessons.push([902, 1, 6, 2, "Sec 3", "", ["3A"], "Special Maths", "3CS1", ["Mr Ben Ong"], "3-01", 0]);
+      d.lessons.push([903, 2, 2, 2, "Sec 3", "", ["3A", "3B"], "Special Talk", "3CS1", ["Mr Ben Ong"], "Hall", 0]);
+      d.special = [901, 902, 903]; d.left = { 2: ["3B"] };
+    };
+    const P = boot({ "/api/published/exams": LIST }, APP, tweak); await P.tick();
+    const seen = id => P.run(`studentView("${id}").cells.map(c => c.id).sort((a, b) => a - b).join(",")`);
+    assert.strictEqual(seen("3A-01"), "0,2,901,902,903", "3A keeps its band lesson and every special lesson");
+    assert.strictEqual(seen("3B-01"), "903", "3B left lesson 2 and is not in 901 or 902: only the lesson that holds 3B");
+    assert.strictEqual(P.run('personalView("3B", ["3CS1"], { key: "custom" }).cells.map(c => c.id).join(",")'), "903", "the builder follows the same rule");
+    const N = boot({ "/api/published/exams": LIST }, APP, d => { tweak(d); delete d.special; delete d.left; }); await N.tick();
+    assert.strictEqual(N.run('studentView("3B-01").cells.map(c => c.id).sort((a, b) => a - b).join(",")'), "2,901,902,903", "with no marks every group lesson is the group's, as before");
   });
 })().then(() => console.log(`${n} published page tests passed`), e => { console.error(e); process.exit(1); });
