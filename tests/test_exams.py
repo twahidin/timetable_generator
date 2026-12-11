@@ -913,12 +913,12 @@ def exams_tile_on_the_home_page():
         c, r = signed_in(access.staff_code("Ms Grace Yeo"))
         assert r.status_code == 302 and r.headers["Location"] == "/home", r.headers
         page = c.get("/home").data.decode()
-        assert 'href="/exams"' in page and "My exam and event duties" in page and "Exams and events" not in page and 'href="/relief"' in page, "no Exams and events extra: her own duties and events only"
+        assert 'href="/exams"' in page and "My exam and event duties" in page and "Exam timetable" not in page and 'href="/relief"' in page, "no Exams and events extra: her own duties and events only"
         exams_until("Ms Grace Yeo", LATER)
         try:
             page = c.get("/home").data.decode()
             d = _dt.date.fromisoformat(LATER)
-            assert 'href="/exams"' in page and "Exams and events" in page and f"Until {d.day} {d.strftime('%b %Y')}" in page, page
+            assert 'href="/exams"' in page and "<b>Exam timetable</b>" in page and f"Until {d.day} {d.strftime('%b %Y')}" in page, page
         finally: exams_until("Ms Grace Yeo", None)
         _, r = signed_in(os.environ["TEACHER_CODE"])
         assert r.status_code == 302 and r.headers["Location"] == "/timetable", r.headers
@@ -2163,7 +2163,6 @@ def the_exams_pages_carry_the_approval_words():
         assert words in js, words
     assert "g.includes(` is on ${m[1]} then`)" not in js and "f.includes(` is on ${m[1]} then`)" in js, "a takes line goes only when a free line names that schedule, with or without a room"
     assert "S.abMsg" in js, "a refusal shows beside the Approval buttons"
-    assert "Exams · " in _page("topbar.js"), "the top bar counts the schedules waiting"
 
 
 # ---- the final review's fix wave
@@ -3251,7 +3250,7 @@ def a_committee_put_cannot_change_in_charge():
 @t
 def the_exams_pages_carry_the_event_words():
     js = _page("exams.js")
-    for words in ("Exam timetable", "Old events", "teacher in charge", "Venues in school",
+    for words in ("Exams and tests", "Old events", "teacher in charge", "Venues in school",
                   "Venues ticked here are taken: exams and other events cannot use them then.", "Who goes", "Form teachers of ",
                   "Teachers who'd teach them then", "A department", "Pick people", " off the list", "+ Add a duty", "Clashes",
                   "Lessons that use a venue taken", "Venues freed: ", "My exam and event duties", "You have no exam or event duties on the main site.",

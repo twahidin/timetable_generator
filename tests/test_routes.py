@@ -518,7 +518,7 @@ def an_executive_does_not_reach_relief():
     c = client(person(EVE, "code"))
     assert to_login(c.get("/relief")) and c.get("/api/relief/me").get_json() == AGAIN and c.get("/api/relief/me").status_code == 401
     r = c.get("/home"); page = r.get_data(as_text=True)              # no Relief tile: Timetables, her own exam duties and her own History
-    assert r.status_code == 200 and re.findall(r'<a class="tile" href="([^"]+)"', page) == ["/timetable", "/student-codes", "/exams", "/history"] and "My exam and event duties" in page, page[-600:]
+    assert r.status_code == 200 and re.findall(r'<a class="tile" href="([^"]+)"', page) == ["/timetable", "/student-codes", "/exams", "/specials", "/history"] and "My exam and event duties" in page, page[-600:]
     assert kept(c)["who"] == EVE
 
 @t
@@ -545,36 +545,36 @@ def tiles(c):
 @t
 def home_shows_exactly_the_tiles_of_the_table():
     shown, greyed, page = tiles(client(person(TINA, "code")))
-    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("History", "/history")] and greyed == [], (shown, greyed)
-    assert "Exams and events" not in page, "no Exams and events extra: her own exam duties only"
+    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")] and greyed == [], (shown, greyed)
+    assert "Exam timetable" not in page, "no Exams and events extra: her own exam duties only"
     assert "Your own changes" in page and "Who changed what, and when" not in page
     assert f"Hello, {TINA}" in page and "Signed in with your code" not in page and "Sign out" not in page and 'id="topbar"' in page   # that line moved into the bar
     shown, greyed, page = tiles(client(person(ADA, "password")))
-    assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exams and events", "/exams"), ("Admin", "/admin"), ("History", "/history")], shown
+    assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Admin", "/admin"), ("History", "/history")], shown
     assert greyed == [] and "Signed in with your password" not in page and "Change password" not in page
     assert "Who changed what, and when" in page and "Your own changes" not in page
-    assert "Until" not in page.split("Exams and events")[1].split("</a>")[0], "the committee's tile has no end date"
+    assert "Until" not in page.split("<b>Exam timetable</b>")[1].split("</a>")[0], "the committee's tile has no end date"
     shown, greyed, _ = tiles(client(person(ADA, "code")))           # the committee's code: all but the setup and the admin page
-    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("History", "/history")], shown   # their own history
+    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")], shown   # their own history
     assert greyed == [("Committee page", "/login/password"), ("Admin", "/login/password")], greyed
     shown, greyed, _ = tiles(client(person(CORA, "code")))          # no Admin extra: no Admin tile, greyed or not
     assert greyed == [("Committee page", "/login/password")], greyed
     shown, greyed, _ = tiles(client(person(HAL, "code")))
-    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("History", "/history")] and greyed == [("Committee page", "/login/password"), ("Reset a password", "/login/password")], (shown, greyed)
+    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")] and greyed == [("Committee page", "/login/password"), ("Reset a password", "/login/password")], (shown, greyed)
     shown, greyed, _ = tiles(client(person(HAL, "password")))
-    assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Reset a password", "/staff-reset"), ("My exam and event duties", "/exams"), ("History", "/history")] and greyed == [], shown
+    assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Reset a password", "/staff-reset"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")] and greyed == [], shown
     shown, greyed, _ = tiles(client(person(LEE, "password")))
-    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("History", "/history")] and greyed == [], shown
+    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")] and greyed == [], shown
     # Exams and events: the exams pages are on the app now; the tile only while they are
     assert any(r.rule == "/exams" for r in A.app.url_map.iter_rules())
     shown, _, page = tiles(client(person(ELI, "code")))
-    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exams and events", "/exams"), ("History", "/history")], shown
+    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("History", "/history")], shown
     d = datetime.date.fromisoformat(TOMORROW); assert f"Until {d.day} {d.strftime('%b %Y')}" in page
     real = A._route_exists
     A._route_exists = lambda path: path != "/exams" and real(path)
     try:
-        shown, _, _ = tiles(client(person(ELI, "code"))); assert [x for x, _ in shown] == ["Timetables", "Relief", "Student codes", "History"], shown
-        shown, _, _ = tiles(client(person(TINA, "code"))); assert [x for x, _ in shown] == ["Timetables", "Relief", "Student codes", "History"], shown
+        shown, _, _ = tiles(client(person(ELI, "code"))); assert [x for x, _ in shown] == ["Timetables", "Relief", "Student codes", "Special timetable", "History"], shown
+        shown, _, _ = tiles(client(person(TINA, "code"))); assert [x for x, _ in shown] == ["Timetables", "Relief", "Student codes", "Special timetable", "History"], shown
     finally: A._route_exists = real
 
 @t
@@ -588,7 +588,7 @@ def an_exams_extra_opens_exams_until_its_end_date():
     assert max_.get("/exams").status_code == 200 and max_.get("/api/exams").status_code == 401 and to_login(max_.get("/exams/settings"))
     assert max_.get("/api/exams/me").get_json() == dict(name=MAX, can_use=False, can_approve=False, home="/home"), "his own exam duties only"
     assert MAX not in [n for n, _ in j["lists"]["committee"]]
-    assert "Exams and events" not in max_.get("/home").get_data(as_text=True)
+    assert "Exam timetable" not in max_.get("/home").get_data(as_text=True)
     assert kept(max_)["who"] == MAX, "an ended extra ends no session"
 
 @t
@@ -772,10 +772,10 @@ def the_plan_with_ai_tile_is_there_only_with_an_ai_and_the_exams_rights():
     PAI.enabled = lambda: True
     try:
         shown, greyed, page = tiles(client(person(ELI, "code")))     # the Exams and events extra until tomorrow
-        assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exams and events", "/exams"), PLAN_TILE, ("History", "/history")], shown
+        assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), PLAN_TILE, ("History", "/history")], shown
         assert "Plan an exam or a common test by talking it through" in page and greyed == []
         shown, greyed, _ = tiles(client(person(ADA, "password")))    # the timetable committee
-        assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exams and events", "/exams"), PLAN_TILE,
+        assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), PLAN_TILE,
                          ("Admin", "/admin"), ("History", "/history")] and greyed == [], shown
         for keys in (person(TINA, "code"), person(MAX, "code"), person(ADA, "code"), person(HAL, "password")):   # no exams right: no tile, never greyed
             shown, greyed, page = tiles(client(keys))

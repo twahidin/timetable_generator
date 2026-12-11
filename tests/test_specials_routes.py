@@ -522,20 +522,20 @@ def badge():
             A.session.update(keys)
             return A._bar_waiting()
     s = make()
-    assert waiting(person(APPROVER, "password")) == 0 and waiting(person(MAKER, "password")) is None, "a draft does not wait"
+    assert waiting(person(APPROVER, "password")) == {"specials": 0} and waiting(person(MAKER, "password")) is None, "a draft does not wait"
     send(maker, s)
-    assert waiting(person(APPROVER, "password")) == 1 and waiting(person(APPROVER, "code")) == 1
-    assert waiting(person(MAKER, "password")) is None and waiting(person(OTHER, "password")) is None and waiting(dict(role="committee")) == 0
-    assert approver.get("/api/topbar").get_json()["waiting"] == 1 and maker.get("/api/topbar").get_json()["waiting"] is None
+    assert waiting(person(APPROVER, "password")) == {"specials": 1} and waiting(person(APPROVER, "code")) == {"specials": 1}
+    assert waiting(person(MAKER, "password")) is None and waiting(person(OTHER, "password")) is None and waiting(dict(role="committee")) == {"exams": 0}
+    assert approver.get("/api/topbar").get_json()["waiting"] == {"specials": 1} and maker.get("/api/topbar").get_json()["waiting"] is None
     s2 = make(name="Second", who={"classes": ["4A"]})
     send(maker, s2)
-    assert waiting(person(APPROVER, "password")) == 2
+    assert waiting(person(APPROVER, "password")) == {"specials": 2}
     approver.post(f"/api/specials/{s['id']}/approve", json=dict(rev=cur(s)))
-    assert waiting(person(APPROVER, "password")) == 1
+    assert waiting(person(APPROVER, "password")) == {"specials": 1}
     c = SF.load(s["id"])
     other_changes = lesson(maker, c)
     send(maker, other_changes)
-    assert waiting(person(APPROVER, "password")) == 2, "changes waiting count too"
+    assert waiting(person(APPROVER, "password")) == {"specials": 2}, "changes waiting count too"
 
 
 @t
@@ -563,7 +563,7 @@ def no_new_events():
 def the_specials_page_opens_for_a_name_or_the_committee():
     for c in (maker, other, approver, approver_code, committee):
         r = c.get("/specials"); h = r.get_data(as_text=True); r.close()
-        assert r.status_code == 200 and "/static/specials.js" in h and 'data-area="exams"' in h and 'data-page="specials"' in h, (r.status_code, h[:300])
+        assert r.status_code == 200 and "/static/specials.js" in h and 'data-area="specials"' in h, (r.status_code, h[:300])
     for c, to in ((client(dict(role="student")), "/"), (client(dict(role="teacher")), "/"), (client(dict(role="head")), "/"), (client({}), "/login")):
         r = c.get("/specials"); r.close()
         assert r.status_code == 302 and r.headers["Location"].endswith(to) and "/specials" not in r.headers["Location"], (r.status_code, r.headers.get("Location"))
@@ -589,7 +589,7 @@ def one_special_timetable_page_opens_for_the_teacher_in_charge_and_the_committee
     s = make()
     for c in (maker, approver, committee):
         r = c.get(f"/specials/{s['id']}"); h = r.get_data(as_text=True); r.close()
-        assert r.status_code == 200 and "/static/specials.js" in h and 'data-page="specials"' in h, (r.status_code, h[:200])
+        assert r.status_code == 200 and "/static/specials.js" in h and 'data-area="specials"' in h, (r.status_code, h[:200])
     r = other.get(f"/specials/{s['id']}"); r.close()
     assert r.status_code == 404, r.status_code
     r = maker.get("/specials/aaaaaaaaaaaa"); r.close()

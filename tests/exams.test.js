@@ -440,11 +440,12 @@ const named = fn => assert(fn, "function missing");
   }
   { /* r3p: opening a schedule sets what the page knows the server holds, so the first action merges against it */
     const sched = { id: "x1", name: "E", papers: [], rev: 1 }, S = { base: "/api/exams", tabs: null, tab: "when", chain: Promise.resolve() };
-    const reply = j => ({ ok: true, status: 200, j }), doc = { title: "" };
-    const open = new Function("S", "api", "links", "dropNote", "fail", "render", "paintSave", "document", "sessionStorage", "EV_TABS", "ex", `const copyOf = v => JSON.parse(JSON.stringify(v));\n${cutA("startOne")}; return startOne;`)(
+    const reply = j => ({ ok: true, status: 200, j }), doc = { title: "" }, heads = [];
+    const open = new Function("S", "api", "links", "dropNote", "fail", "render", "paintSave", "document", "sessionStorage", "EV_TABS", "ex", "ownHead", `const copyOf = v => JSON.parse(JSON.stringify(v));\n${cutA("startOne")}; return startOne;`)(
       S, async (m, u) => reply(u === "/api/exams/x1" ? sched : u.endsWith("/view") ? {} : u === "/api/exams/me" ? { can_use: true } : { schedules: [], levels: [], classes: [] }),
-      () => {}, () => {}, e => { throw new Error(e); }, () => {}, () => {}, doc, { getItem: () => null, removeItem: () => {} }, [], null);
+      () => {}, () => {}, e => { throw new Error(e); }, () => {}, () => {}, doc, { getItem: () => null, removeItem: () => {} }, [], null, me => heads.push(me.can_use));
     S.tabs = []; await open("x1", false);
+    assert.deepStrictEqual(heads, [true], "the title row is set for whoever opens it");
     assert.deepStrictEqual(S.known, sched); assert.notStrictEqual(S.known, S.sched, "a copy, not the page's own object");
   }
   console.log("round 3 cases passed");
@@ -1006,6 +1007,16 @@ t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's
   if (bad.length) { console.error(`delete: ${bad.length} of ${dc.length} failed\n  ${bad.join("\n  ")}`); process.exit(1); }
   console.log(`delete cases passed (${dc.length})`);
 })().catch(e => { console.error(e); process.exit(1); });
+t("the title row: Exam duties for someone who cannot use exams, on the list and on an old event; left alone for anyone else", () => {
+  const els = {}, $ = k => els[k] || (els[k] = { textContent: "as it was" });
+  const head = new Function("$", `${cut("ownHead")}; return ownHead;`)($);
+  head({ can_use: true });
+  assert.deepStrictEqual(Object.keys(els).map(k => els[k].textContent).filter(x => x !== "as it was"), []);
+  head({ can_use: false });
+  assert.strictEqual(els["#title"].textContent, "Exam duties");
+  assert.strictEqual(els["#titlesub"].textContent, "Your duties, your events and the lessons that don't happen.");
+  for (const f of ["startList", "startOne"]) { const at = SRC.indexOf(`async function ${f}(`); assert(at >= 0 && SRC.slice(at, at + 1500).includes("ownHead(me.j);"), f); }
+});
 t("the exams list has no New event button and folds the old events", () => {
   const html = { v: "" }, ev = (id, name, status) => ({ id, name, status, start: "2026-10-05", end: "2026-10-06", levels: ["Sec 3"], n_going: 0, in_charge: "Ms Test Maker" });
   const S = { list: { schedules: [], calendar_ok: true }, evl: { schedules: [ev("e1", "Learning Journey", "draft"), ev("e2", "Sports Day", "approved")], calendar_ok: true },

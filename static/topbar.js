@@ -13,10 +13,11 @@ var TopBar = (function () {
     });
   }
 
-  // "Exams · 2 waiting": the committee's count rides on the Exams tab, only while something waits
+  // "Exam Timetable · 2 waiting": waiting holds a count by tab key (exams, specials); a tab shows its own, only while something waits
   function tabLabel(item, waiting) {
     var label = item && item.label != null ? String(item.label) : "";
-    return item && item.key === "exams" && waiting > 0 ? label + " · " + waiting + " waiting" : label;
+    var n = item && waiting && Object.prototype.hasOwnProperty.call(waiting, item.key) ? waiting[item.key] : 0;
+    return n > 0 ? label + " · " + n + " waiting" : label;
   }
 
   // when the tabs do not fit on one line the bar steps down, fewest steps first (topbar.css): the school's name goes,

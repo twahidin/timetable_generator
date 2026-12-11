@@ -112,7 +112,7 @@ def t(f):
     return f
 
 TILE_KEYS = {"Committee page": "committee", "Timetables": "timetable", "Relief": "relief", "Student codes": "codes", "Reset a password": "reset",
-             "Exams and events": "exams", "My exam and event duties": "exams", "Plan with AI": "plan", "Admin": "admin", "History": "history"}
+             "Exam timetable": "exams", "My exam and event duties": "exams", "Special timetable": "specials", "Plan with AI": "plan", "Admin": "admin", "History": "history"}
 MORE_KEYS = ["codes", "reset"]
 
 def answer(kind):
@@ -175,7 +175,7 @@ def every_link_opens():
 @t
 def answer_for_each_kind():
     a = answer("shared committee")
-    assert a["home"] is None and keys(a["tabs"]) == ["committee", "timetable", "relief", "exams", "history"] and a["more"] == [], a["tabs"]
+    assert a["home"] is None and keys(a["tabs"]) == ["committee", "timetable", "relief", "exams", "specials", "history"] and a["more"] == [], a["tabs"]
     assert a["tabs"][2]["href"] == "/relief/settings" and a["me"] is None and a["badge"] == "Shared committee code" and keys(a["subs"]["relief"]) == ["rsettings"], a
     assert keys(answer("shared head")["tabs"]) == ["committee", "timetable"]
     for kind in ("shared teacher", "shared student"):
@@ -183,43 +183,70 @@ def answer_for_each_kind():
     a = answer("personal student")
     assert a["tabs"] == [dict(key="timetable", label="Your timetable", href="/me", grey=None)] and a["badge"] == "Student" and a["me"] is None and a["home"] is None, a
     a = answer("admin by password")
-    assert keys(a["tabs"]) == ["home", "committee", "timetable", "relief", "exams", "admin", "history"] and keys(a["more"]) == ["codes"], a
-    assert [i["label"] for i in a["tabs"]] == ["Home", "Timetable Committee", "Timetable", "Relief", "Create Exams and Events Timetable", "Admin", "History"], a["tabs"]
-    assert keys(a["subs"]["relief"]) == ["relief", "rsettings"] and keys(a["subs"]["exams"]) == ["exams", "specials", "esettings"], a["subs"]
+    assert keys(a["tabs"]) == ["home", "committee", "timetable", "relief", "exams", "specials", "admin", "history"] and keys(a["more"]) == ["codes"], a
+    assert [i["label"] for i in a["tabs"]] == ["Home", "Timetable Committee", "Timetable", "Relief", "Exam Timetable", "Special Timetable", "Admin", "History"], a["tabs"]
+    assert keys(a["subs"]["relief"]) == ["relief", "rsettings"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a["subs"]
     me = a["me"]
     assert me["name"] == ADA and me["initials"] == "AK" and me["password"] is True and me["via"] == "Signed in with your password", me
     assert me["line"] == A._group_label(P.find(ADA, store.published(), P.load())) and a["badge"] is None and a["home"] == "/home", me
     a = answer("hod by code")
     assert [i["grey"] for i in a["tabs"] if i["key"] == "committee"] == [GREY] and a["me"]["password"] is False and a["me"]["via"] == "Signed in with your code", a
     a = answer("teacher whose exams ended yesterday")
-    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam duties"] and keys(a["subs"]["exams"]) == ["specials"], a
+    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam duties"] and a["subs"]["exams"] == [], a
     a = answer("teacher on exams until tomorrow")
-    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Create Exams and Events Timetable"] and keys(a["subs"]["exams"]) == ["exams", "specials", "esettings"], a
+    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam Timetable"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a
     for kind in KINDS:
         if kind == "nobody": continue
-        want = 0 if kind in ("shared committee", "committee by password", "admin by password", "teacher on exams until tomorrow") else None   # the Exams and events right counts the special timetables waiting
+        want = {"exams": 0} if kind in ("shared committee", "committee by password", "admin by password") else {"specials": 0} if kind == "teacher on exams until tomorrow" else None   # the committee counts exams, the Exams and events right special timetables
         assert answer(kind)["waiting"] == want, (kind, answer(kind)["waiting"])
         assert answer(kind)["school"], kind
 
 @t
-def special_timetable_in_the_exams_switch():
+def special_timetable_has_its_own_tab():
+    """a teacher makes special timetables, so whoever may open /specials has a tab that leads there: the switch under a page's
+    title is drawn only for two or more pages, so a page found there alone had no link at all for a teacher"""
+    for kind, (keys_, _) in KINDS.items():
+        if kind == "nobody": continue
+        r = client(keys_).get("/specials"); may = r.status_code == 200; r.close()
+        a = answer(kind)
+        got = [(i["label"], i["href"], i["grey"]) for i in a["tabs"] if i["key"] == "specials"]
+        assert got == ([("Special Timetable", "/specials", None)] if may else []), (kind, may, got)
+        assert may == (bool(keys_.get("who")) or kind == "shared committee"), (kind, may)
+        assert "specials" not in keys(a["subs"]["exams"]) and "specials" not in a["subs"], (kind, a["subs"])
+
+@t
+def the_exams_switch():
     subs = lambda kind: [(i["key"], i["label"], i["href"]) for i in answer(kind)["subs"]["exams"]]
-    assert subs("teacher by code") == [("specials", "Special timetable", "/specials")], subs("teacher by code")
-    assert subs("shared committee")[:2] == [("exams", "Exam timetable", "/exams"), ("specials", "Special timetable", "/specials")]
-    assert subs("shared student") == [] and subs("shared teacher") == [] and subs("personal student") == []
+    for kind in ("teacher by code", "hod by password", "shared student", "shared teacher", "personal student"): assert subs(kind) == [], (kind, subs(kind))
     real = A.plan_ai.enabled
     try:
         for ai in (False, True):
             with_plan(ai)
-            got = subs("admin by password")
-            want = [("exams", "Exam timetable", "/exams"), ("specials", "Special timetable", "/specials")] + ([("plan", "Plan with AI", "/plan")] if ai else []) + [("esettings", "Exam settings", "/exams/settings")]
-            assert got == want, (ai, got)
+            want = [("exams", "Exam timetable", "/exams")] + ([("plan", "Plan with AI", "/plan")] if ai else []) + [("esettings", "Exam settings", "/exams/settings")]
+            for kind in ("admin by password", "shared committee", "teacher on exams until tomorrow"): assert subs(kind) == want, (ai, kind, subs(kind))
     finally: A.plan_ai.enabled = real
+
+@t
+def each_page_says_what_it_is():
+    c = client(KINDS["admin by password"][0])
+    for path, title in (("/exams", "Exam timetable"), ("/specials", "Special timetable")):
+        r = c.get(path); h = r.get_data(as_text=True); r.close()
+        assert f"<title>{title}</title>" in h and f'id="title">{title}</h1>' in h and "Exams and special timetables" not in h, (path, h[:900])
 
 @t
 def initials():
     for name, want in (("Ms Ada Koh", "AK"), ("Mdm Eve Sim", "ES"), ("Dr. Lee", "L"), ("Cher", "C"), ("", "?")):
         assert A._initials(name) == want, (name, A._initials(name))
+
+@contextlib.contextmanager
+def store_specials(*saved):
+    """the special timetables the bar counts, for the time being"""
+    real, seen = (A.special_files.all_saved, A.special_files.stamp), dict(A._specials_waiting_seen)
+    A.special_files.all_saved, A.special_files.stamp = lambda: list(saved), lambda: ("made up", len(saved))
+    try: yield
+    finally:
+        A.special_files.all_saved, A.special_files.stamp = real
+        A._specials_waiting_seen.clear(); A._specials_waiting_seen.update(seen)
 
 @t
 def waiting_count():
@@ -229,7 +256,13 @@ def waiting_count():
             asked.append(k.get("kinds", a[2] if len(a) > 2 else None))
             return [dict(status="waiting"), dict(status="changes"), dict(status="approved"), dict(status="draft")]
         A.exams_schedules.listing = rows
-        assert answer("committee by password")["waiting"] == 2
+        assert answer("committee by password")["waiting"] == {"exams": 2}
+        was = P.load()["people"][CORA]["extras"]["exams"]
+        P.update(lambda d: d["people"][CORA]["extras"].update(exams=TOMORROW))
+        try:     # both rights: each tab has its own count
+            with store_specials(dict(status="waiting"), dict(status="changes"), dict(status="draft"), dict(status="approved"), dict(status="waiting")):
+                assert answer("committee by password")["waiting"] == {"exams": 2, "specials": 3}
+        finally: P.update(lambda d: d["people"][CORA]["extras"].update(exams=was))
         assert asked and all(k is not None and "event" in k for k in asked), asked    # the lead's waiting count takes in events too
         def boom(*a, **k): raise RuntimeError("no")
         A.exams_schedules.listing = boom
@@ -260,7 +293,7 @@ def nobody_gets_no_answer():
 PAGES = [("admin by password", "/home", "home", ""), ("admin by password", "/student-codes", "codes", ""), ("hod by password", "/staff-reset", "reset", ""),
          ("admin by password", "/", "committee", ""), ("admin by password", "/compare", "committee", ""),
          ("admin by password", "/relief", "relief", "relief"), ("admin by password", "/relief/settings", "relief", "rsettings"),
-         ("admin by password", "/exams", "exams", "exams"), ("admin by password", "/specials", "exams", "specials"), ("admin by password", "/events/x", "exams", "exams"),
+         ("admin by password", "/exams", "exams", "exams"), ("admin by password", "/specials", "specials", ""), ("admin by password", "/events/x", "exams", "exams"),
          ("admin by password", "/exams/settings", "exams", "esettings"), ("admin by password", "/plan", "exams", "plan"),
          ("admin by password", "/admin", "admin", ""), ("admin by password", "/history", "history", "")]
 STATIC = ("/", "/compare", "/relief", "/relief/settings", "/exams", "/specials", "/events/x", "/exams/settings", "/plan", "/admin", "/history")   # served from static/ with style.css, which has no dark mode: no data-dark
