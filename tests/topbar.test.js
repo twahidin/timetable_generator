@@ -14,7 +14,7 @@ const LEAD = {
           exams: [{ key: "exams", label: "Exams and events", href: "/exams" }, { key: "plan", label: "Plan with AI", href: "/plan" },
                   { key: "esettings", label: "Exam settings", href: "/exams/settings" }] },
   me: { name: "Ada Koh", initials: "AK", line: "SH · Timetable committee, Admin", via: "Signed in with your password", password: true },
-  badge: null, waiting: 2 };
+  badge: null, waiting: { exams: 2 } };
 const here = (area, page) => ({ area, page: page || area });
 const onTabs = html => (html.match(/<a class="[^"]*\bon\b[^"]*"[^>]*>/g) || []);
 
@@ -47,12 +47,16 @@ t("a greyed item goes to the password sign-in with the words as its tooltip", ()
   assert.ok(/<a class="[^"]*\bgrey\b[^"]*" href="\/login\/password" title="Sign in with your password to open this\."[^>]*>Committee/.test(h));
   assert.ok(!h.includes('href="/"'));
 });
-t("tabLabel: the waiting count shows on Exams only", () => {
-  assert.strictEqual(TopBar.tabLabel(I("exams", "Exams", "/exams"), 2), "Exams · 2 waiting");
-  assert.strictEqual(TopBar.tabLabel(I("exams", "Exams", "/exams"), 0), "Exams");
-  assert.strictEqual(TopBar.tabLabel(I("exams", "Exams", "/exams"), null), "Exams");
-  assert.strictEqual(TopBar.tabLabel(I("exams", "Exam duties", "/exams"), 3), "Exam duties · 3 waiting");
-  assert.strictEqual(TopBar.tabLabel(I("relief", "Relief", "/relief"), 5), "Relief");
+t("tabLabel: each tab shows its own waiting count, and no other's", () => {
+  const E = I("exams", "Exam Timetable", "/exams"), S = I("specials", "Special Timetable", "/specials"), both = { exams: 2, specials: 1 };
+  assert.strictEqual(TopBar.tabLabel(E, both), "Exam Timetable · 2 waiting");
+  assert.strictEqual(TopBar.tabLabel(S, both), "Special Timetable · 1 waiting");
+  assert.strictEqual(TopBar.tabLabel(E, { specials: 3 }), "Exam Timetable");
+  assert.strictEqual(TopBar.tabLabel(S, { exams: 3 }), "Special Timetable");
+  assert.strictEqual(TopBar.tabLabel(E, { exams: 0 }), "Exam Timetable");
+  assert.strictEqual(TopBar.tabLabel(E, null), "Exam Timetable");
+  assert.strictEqual(TopBar.tabLabel(I("relief", "Relief", "/relief"), both), "Relief");
+  assert.strictEqual(TopBar.tabLabel(I("constructor", "Odd", "/x"), both), "Odd");
 });
 t("a shared code: logo is not a link, the badge shows, no person button", () => {
   const ans = { school: "Test School", home: null, tabs: [I("timetable", "Timetable", "/timetable")], more: [], subs: { relief: [], exams: [] },
@@ -199,7 +203,7 @@ const state = pg => ["more", "me", "menu"].filter(k => pg.node(k) && pg.node(k).
 
   /* a refresh with a menu open leaves it alone; with none open it redraws and keeps the focus in the bar */
   assert.ok(pg.hasTimer());
-  const fresh = JSON.parse(JSON.stringify(ANS)); fresh.waiting = 7;
+  const fresh = JSON.parse(JSON.stringify(ANS)); fresh.waiting = { exams: 7 };
   pg = page([ANS, fresh, fresh]); await tick(); await tick();
   pg.click(pg.node("me")); const before = pg.el.html, g = pg.el.gen;
   pg.refresh(); await tick(); await tick();

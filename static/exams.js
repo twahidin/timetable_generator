@@ -155,7 +155,7 @@
     const rows = L ? L.schedules.slice().sort((x, y) => String(y.saved_at || "9").localeCompare(String(x.saved_at || "9"))).map(examCard).join("") : "";
     const old = oldEventsHTML(E.schedules.slice().sort((x, y) => String(y.saved_at || "9").localeCompare(String(x.saved_at || "9"))));
     const cal = !L || L.calendar_ok ? "" : `<p class="notice">${esc(NO_CALENDAR)} <a href="/relief/settings">Relief settings</a></p>`;
-    $("#main").innerHTML = `<div class="head"><h1>${use ? "Exam timetable" : "Your events"}</h1>
+    $("#main").innerHTML = `<div class="head"><h1>${use ? "Exams and tests" : "Your events"}</h1>
       <div class="row">${use ? `<button type="button" class="primary" data-act="newOpen" ${L.calendar_ok && !nf.open ? "" : "disabled"}>+ New exam or test</button>` : ""}</div></div>
       ${S.listNote ? `<p class="msg ok" role="status">${esc(S.listNote)}</p>` : ""}${S.listErr ? `<p class="msg bad" role="status">${esc(S.listErr)}</p>` : ""}${cal}${nf.open ? newForm() : ""}${dutiesCard()}
       ${rows || (use || old ? "" : `<div class="card"><p class="muted">You are not in charge of an event yet.</p></div>`)}${use && !rows ? `<div class="card"><p class="muted">No exams or tests yet.</p></div>` : ""}${old}${use ? "" : `<p><a href="${esc(S.home || "/home")}">Back to Home</a></p>`}`;
@@ -249,6 +249,15 @@
     return `<div class="card"><h2>My exam and event duties</h2>${D.schedules.map(dutyBlock).join("") || `<p class="muted">You have no exam or event duties on the main site.</p>`}${lessons}</div>`;
   }
 
+  /* someone who cannot use exams (their own duties, or an old event they are in charge of): the title row says what the tab and
+     the Home tile say */
+  function ownHead(me) {
+    if (me.can_use) return;
+    const tt = $("#title"), ts = $("#titlesub");
+    if (tt) tt.textContent = "Exam duties";
+    if (ts) ts.textContent = "Your duties, your events and the lessons that don't happen.";
+  }
+
   async function startList() {
     try { S.listNote = sessionStorage.getItem("examsListNote") || ""; sessionStorage.removeItem("examsListNote"); } catch (e) { S.listNote = ""; }
     const me = await api("GET", "/api/exams/me");
@@ -257,11 +266,7 @@
     const du = await api("GET", "/api/exams/my-duties");
     S.duties = du.ok ? du.j : null; S.myName = me.j.name || "";
     S.home = me.j.home || "/home";   /* a person's way back is their home page */
-    if (!me.j.can_use) {   /* a teacher's title row says what the tab and the Home tile say */
-      const tt = $("#title"), ts = $("#titlesub");
-      if (tt) tt.textContent = "Exam duties";
-      if (ts) ts.textContent = "Your duties, your events and the lessons that don't happen.";
-    }
+    ownHead(me.j);
     const ev = await api("GET", "/api/events");
     if (ev.status === 401 || ev.status === 403) return;
     if (!ev.ok) { fail(ev.j.error || "Something went wrong.", me.j.can_use ? "" : S.home); return; }
@@ -1891,6 +1896,7 @@
     S.me = me.j; S.label = ((l.j.schedules || []).find(x => x.id === id) || {}).label || "Draft"; S.plan = l.j.plan === true;
     S.sched = r.j; S.known = copyOf(r.j); S.view = v.j; S.levels = l.j.levels || []; S.classes = l.j.classes || [];
     document.title = r.j.name + (ev ? " · Events" : " · Exams");
+    ownHead(me.j);
     render();
     try {
       const n = sessionStorage.getItem("examsNote");

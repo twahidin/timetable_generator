@@ -491,13 +491,14 @@ TILES = (("Committee page", "Set up, check and publish the timetable", "/", ("se
          ("Relief", "Ask for relief, your reliefs", "/relief", ("relief", "relief.settings")),
          ("Student codes", "Look up a student's forgotten code", "/student-codes", ("codes.look",)),
          ("Reset a password", "A new temporary password for staff in your department", "/staff-reset", ("staff.reset",)),
-         ("Exams and events", "", "/exams", ("exams", "committee")),
+         ("Exam timetable", "Exams and tests: dates, papers, rooms and invigilators", "/exams", ("exams", "committee")),
+         ("Special timetable", "Different lessons for some classes on some dates", "/specials", ("timetable",)),
          ("Plan with AI", "Plan an exam or a common test by talking it through", "/plan", ("exams", "committee")),
          ("Admin", "Staff, students and sign-in settings", "/admin", ("admin",)),
          ("History", "Who changed what, and when", "/history", ("history", "history.dept", "history.own")))
 OWN_HISTORY = "Your own changes"
 GREYED = ("Committee page", "Admin", "Reset a password")   # signed in with a code, these wait for the password
-DUTIES_TILE = ("My exam and event duties", "Your duties, your events and the lessons that don't happen")   # in place of Exams and events for everyone else
+DUTIES_TILE = ("My exam and event duties", "Your duties, your events and the lessons that don't happen")   # in place of Exam timetable for everyone else
 TO_PASSWORD = "Sign in with your password to open this."
 _HOW = {"code": "Signed in with your code", "password": "Signed in with your password"}
 
@@ -507,7 +508,7 @@ def _route_exists(path):
 def _tiles(p):
     """the tiles for the person p, in order, as (title, line, link, greyed): those they may open, and greyed those only
     their password opens (a committee member's or a head's code opens all but the setup and the admin page). Without the
-    exams rights, Exams and events is My exam and event duties: the same page shows them only their own duties (exams stage
+    exams rights, Exam timetable is My exam and event duties: the same page shows them only their own duties (exams stage
     2) and the events they are in charge of, where they may start one (stage 4)"""
     mine, strong = rights(), (rights_table.rights(p, "password") if via() == "code" else frozenset())
     out = []
@@ -576,12 +577,12 @@ def home():
 
 # ------------------------------------------------------------------------------------------------ the top bar
 # One answer for the bar every page shows: what this session may open, worked out from TILES and _tiles(p) (the Home
-# tiles), so the bar and Home never disagree. Plan with AI is not a tab: it is in the Exams switch.
+# tiles), so the bar and Home never disagree. Plan with AI is not a tab: it is in the Exam Timetable switch.
 _BAR_LABEL = {"/": "Timetable Committee", "/timetable": "Timetable", "/relief": "Relief", "/student-codes": "Student codes", "/staff-reset": "Reset a password",
-              "/exams": "Create Exams and Events Timetable", "/admin": "Admin", "/history": "History"}
+              "/exams": "Exam Timetable", "/specials": "Special Timetable", "/admin": "Admin", "/history": "History"}
 _BAR_GREYED = {title: link for title, _, link, _ in TILES if title in GREYED}    # a greyed tile's link is the sign-in page: found by title
 _BAR_KEY = {"/": "committee", "/timetable": "timetable", "/relief": "relief", "/student-codes": "codes", "/staff-reset": "reset",
-            "/exams": "exams", "/admin": "admin", "/history": "history"}
+            "/exams": "exams", "/specials": "specials", "/admin": "admin", "/history": "history"}
 _BAR_MORE = ("codes", "reset")      # the keys that sit under More
 _HONORIFICS = frozenset({"mr", "ms", "mrs", "mdm", "miss", "dr", "mx"})
 
@@ -608,6 +609,7 @@ def _bar_items():
     for title, _, link, need_ in TILES:
         if link == "/plan" or not mine & set(need_): continue
         if link == "/exams" and _exams_rights(store.published()) is None: continue
+        if link == "/specials" and "committee" not in mine: continue      # a shared head, teacher or student code is nobody's (specials_page)
         out.append(dict(_bar_item(link), href="/relief/settings") if link == "/relief" and "relief" not in mine else _bar_item(link))
     return out
 
@@ -617,7 +619,6 @@ def _bar_subs():
     if has("committee") or has("relief.save"): relief.append(dict(key="rsettings", label="Relief settings", href="/relief/settings"))
     exams, writes = [], has("exams") or has("committee")
     if writes: exams.append(dict(key="exams", label="Exam timetable", href="/exams"))
-    if via() != "personal" and (who() is not None or has("committee")): exams.append(dict(key="specials", label="Special timetable", href="/specials"))   # anyone signed in by name, or the committee right
     if writes:
         if plan_ai.enabled(): exams.append(dict(key="plan", label="Plan with AI", href="/plan"))
         exams.append(dict(key="esettings", label="Exam settings", href="/exams/settings"))
@@ -634,18 +635,17 @@ def _specials_waiting():
     return seen["n"]
 
 def _bar_waiting():
-    """how many exams, tests and events wait for the committee (the filter the committee page's Exams button used), plus, for
-    the Exams and events right, the special timetables waiting or with changes waiting; None when this session has neither
-    right, nothing is published or it cannot be counted"""
+    """what waits for this session, by the key of the tab that shows it: "exams", the exams, tests and events waiting (the filter
+    the committee page's Exams button used), with the committee right; "specials", the special timetables waiting or with changes
+    waiting, with the Exams and events right. None when this session has neither right, nothing is published or it cannot be counted"""
     try:
-        pub = store.published()
+        pub, out = store.published(), {}
         if not pub or not (has("committee") or has("exams")): return None
-        n = None
         if has("committee"):
             rows = exams_schedules.listing(_exams_today(), exams_make.published_at(pub), kinds=("exam", "test", "event"))
-            n = sum(1 for x in rows if x["status"] in ("waiting", "changes"))
-        if has("exams"): n = (n or 0) + _specials_waiting()
-        return n
+            out["exams"] = sum(1 for x in rows if x["status"] in ("waiting", "changes"))
+        if has("exams"): out["specials"] = _specials_waiting()
+        return out
     except Exception as e:
         print(f"WARNING: the top bar could not count what waits ({type(e).__name__})", file=sys.stderr, flush=True)
         return None
