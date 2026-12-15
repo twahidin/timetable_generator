@@ -924,23 +924,31 @@ def _follow_students(told):
 PT_NONE = "There is no timetable yet. Upload one on step 8 first."
 PT_STALE = "The setup or the timetable changed since these hours were chosen. Choose again."
 
+def _pt_stamp(v):
+    """(kind, stamp) of the timetable the rule would read now with the setup at version v, or None with none: 12 hex over [v, kind, the draft's stamp or the published_at]"""
+    meta = store.read_json(draft._p("meta.json"), {}) if draft.exists() else None
+    if meta is not None and not draft.started_for_some_dates(meta): kind, part = "draft", draft.stamp(meta, dict(v=v))
+    else:
+        pub = store.published()
+        if pub is None: return None
+        kind, part = "published", (pub.main.get("meta") or {}).get("published_at")
+    return kind, hashlib.sha1(json.dumps([v, kind, part]).encode()).hexdigest()[:12]
+
 def _pt_read(rec):
     """what the rule reads, or None with no timetable: dict(kind, text, lessons, days, unplaced, stamp). The draft with its fixes applied, unless it was
     started for some dates; else the main published timetable (its teachers matched to the setup's names of now, as publish does). A special timetable never"""
     spec = rec["spec"]
     if not isinstance(spec, dict) or not spec.get("school"): return None
-    meta = store.read_json(draft._p("meta.json"), {}) if draft.exists() else None
-    if meta is not None and not draft.started_for_some_dates(meta):
-        m, rec, fx = draft.model_now(rec)
-        return dict(kind="draft", text=f"the draft on step 8 (uploaded {versions.when(meta.get('uploaded_at'))})", lessons=m["lessons"], days=m["days"], unplaced=draft._count(fx["pool"]),
-                    stamp=hashlib.sha1(json.dumps([rec["v"], "draft", draft.stamp(meta, rec)]).encode()).hexdigest()[:12])
-    pub = store.published()
-    if pub is None: return None
-    m, at = pub.main["model"], (pub.main.get("meta") or {}).get("published_at")
+    got = _pt_stamp(rec["v"])
+    if got is None: return None
+    kind, stamp = got
+    if kind == "draft":
+        meta = store.read_json(draft._p("meta.json"), {}); m, rec, fx = draft.model_now(rec)
+        return dict(kind=kind, text=f"the draft on step 8 (uploaded {versions.when(meta.get('uploaded_at'))})", lessons=m["lessons"], days=m["days"], unplaced=draft._count(fx["pool"]), stamp=stamp)
+    pub = store.published(); m, at = pub.main["model"], (pub.main.get("meta") or {}).get("published_at")
     now = renamed_teachers(spec)
     lessons = [dict(l, teachers=renamed_names(l.get("teachers") or [], now)) for l in m["lessons"]] if now else m["lessons"]
-    return dict(kind="published", text=f"the published timetable (published {versions.when(at)})", lessons=lessons, days=m["days"], unplaced=0,
-                stamp=hashlib.sha1(json.dumps([rec["v"], "published", at]).encode()).hexdigest()[:12])
+    return dict(kind=kind, text=f"the published timetable (published {versions.when(at)})", lessons=lessons, days=m["days"], unplaced=0, stamp=stamp)
 
 def _pt_n(n): return f"{n} teacher{'' if n == 1 else 's'}"
 
@@ -953,11 +961,7 @@ def personal_time_get():
     rows = [r for r in staff_rows(spec) if personal.is_personal(r)] if spec.get("school") else []
     out = dict(teachers=len({r["teachers"][0].strip() for r in rows}), together=0, clashes=[], source=dict(kind=None, text=PT_NONE))
     if src:
-        c = personal._ctx(spec, src["lessons"], src["days"]); occ = {}
-        for i in c.pers:
-            for x in c.by_row[i]:
-                for cell in c.cells(x): occ.setdefault(cell, set()).add(x["teacher"])
-        out.update(together=max((len(v) for v in occ.values()), default=0), clashes=personal.clashes(spec, src["lessons"], src["days"]), source=dict(kind=src["kind"], text=src["text"]))
+        out.update(together=personal.together(spec, src["lessons"], src["days"]), clashes=personal.clashes(spec, src["lessons"], src["days"]), source=dict(kind=src["kind"], text=src["text"]))
     return jsonify(out)
 
 @app.post("/api/personal-time/choose")
@@ -987,10 +991,11 @@ def personal_time_save():
         ops = personal.remove_all(spec); n = len({owner.get(o[2]) for o in ops}); sentence = f"Removed Personal Time for {_pt_n(n)}"
     else:
         p = personal.choose(spec, src["lessons"], src["days"], mode); ops = personal.ops(spec, p)
-        n = len({x["teacher"] for x in p["picks"]} | {owner.get(i) for i in p["remove"]} - {None})
+        n = len({x["teacher"] for x in p["picks"]} | ({owner.get(i) for i in p["remove"]} - {None}))
         sentence = f"Gave {_pt_n(n)} Personal Time" if not owner else f"Chose Personal Time again for {_pt_n(n)}"
     if not ops: return {"v": rec["v"], "sentence": "Nothing to change."}
-    same = lambda cur, o: None if cur == spec else PT_STALE    # the setup under the lock is the one the rows were chosen on
+    def same(cur, o):    # under the store's lock: the setup is the one the rows were chosen on, and the timetable (the draft's fixes live outside the lock) still has the stamp
+        return None if cur == spec and (_pt_stamp(rec["v"]) or (0, 0))[1] == src["stamp"] else PT_STALE
     try: v, _, mine = store.apply_changes(ops, client, check=same, since=rec["v"], by=by(), tag={"personal": sentence})
     except store.Replaced: return {"error": PT_STALE}, 409
     except store.Refused as e: return {"error": str(e)}, 409

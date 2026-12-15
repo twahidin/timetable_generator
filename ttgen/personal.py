@@ -38,6 +38,12 @@ def _rule_on(d, r):
     return r.get("week") in (None, "", "Both", _wk(d)) and (r.get("day") in (None, "", "All") or _wd(d) == staff_day(str(r.get("day"))))
 
 
+def _whole(x, default):
+    """a period number from a rule: a number or numeric text ("3", 3.0, "3.0") as its whole number; anything else (blank, words) as absent"""
+    try: return int(float(x)) if x not in (None, "") and not isinstance(x, bool) else default
+    except (TypeError, ValueError, OverflowError): return default
+
+
 def _ctx(spec, lessons, days):
     """everything the rule reads, once: grids of lesson time, recess, who is busy with what, and the Personal Time rows sorted into kinds"""
     sc = spec["school"]; P = int(sc["periods_per_day"]); pl = int(sc["period_minutes"]); ds = spec.get("day_structure") or {}
@@ -60,8 +66,7 @@ def _ctx(spec, lessons, days):
                         if 0 <= p < P: lb[who.strip()][days[l["d"]]][p] = True
     for r in spec.get("rules") or []:
         if isinstance(r, dict) and r.get("rule") == "Not available" and r.get("scope") == "Teacher" and r.get("target") in nb and "staff" not in r:
-            a = int(r["from"]) if r.get("from") not in (None, "") else 0
-            b = int(r["to"]) if r.get("to") not in (None, "") else P - 1
+            a = _whole(r.get("from"), 0); b = _whole(r.get("to"), P - 1)
             for d in days:
                 if _rule_on(d, r):
                     for p in range(max(0, a), min(b, P - 1) + 1): nb[r["target"]][d][p] = True
@@ -118,6 +123,15 @@ def clashes(spec, lessons, days):
         if who not in c.names: out.append(dict(id=row.get("_id"), teacher=who, why="not on step 4"))
         elif i in ok and ok[i]["why"]: out.append(dict(id=row.get("_id"), teacher=who, why=ok[i]["why"]))
     return out
+
+
+def together(spec, lessons, days):
+    """the most teachers on Personal Time in any one period, with the rows as saved"""
+    c = _ctx(spec, lessons, days); occ = collections.defaultdict(set)
+    for i in c.pers:
+        for x in c.by_row[i]:
+            for cell in c.cells(x): occ[cell].add(x["teacher"])
+    return max((len(v) for v in occ.values()), default=0)
 
 
 def _norm_week(w): return w if w in ("Odd", "Even") else "Both"

@@ -191,6 +191,18 @@ def stale_is_refused():
     p = whole(); assert save("afresh", dict(stamp=p["stamp"])).status_code == 200           # chosen again, it saves
 
 @t
+def a_fix_landing_between_read_and_apply_is_refused():
+    fresh(); upload([lesson(1, 0, 0, ADA), lesson(2, 1, 0, BEN)]); p = whole(); real = store.apply_changes; v0 = version()
+    def late(*a, **k):
+        draft.fix(dict(kind="lift", id=2))             # a step 8 fix lands after the route read the draft, before the change is applied
+        return real(*a, **k)
+    store.apply_changes = late
+    try: r = save("afresh", dict(stamp=p["stamp"]))
+    finally: store.apply_changes = real
+    assert r.status_code == 409 and r.get_json() == dict(error=STALE), r.get_json()
+    assert personal_rows() == [] and version() == v0
+
+@t
 def choose_again_changes_in_place():
     first_save(); before = {x["teachers"][0]: dict(x) for x in personal_rows()}; v0 = version()
     x = before[ADA]; day = DAYS.index(next(d for d in DAYS if d[:3] == x["days"][0][:3]))

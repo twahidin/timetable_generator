@@ -112,6 +112,38 @@ def saved():
     return sp
 
 @t
+def free_now_means_the_same_with_saved_rows():
+    sp = saved(); bare = school()
+    assert PT.choose(sp, [], DAYS, "afresh")["stats"]["free_now"] == PT.choose(bare, [], DAYS, "afresh")["stats"]["free_now"] == 3
+    ls = only(A, win(BOTH_MON, 2) | win(BOTH_TUE, 6))
+    assert PT.choose(sp, ls, DAYS, "clash")["stats"]["free_now"] == PT.choose(bare, ls, DAYS, "clash")["stats"]["free_now"]
+
+@t
+def most_free_in_tightest_period_decides():
+    sp = school([A, B, C]); sp["day_structure"] = {"Sec2": {d: "XX" + "L" * 22 + "XX" for d in DAYS}}       # no recess: the first key ties
+    sp["staff_periods"] = [prow(1, B, days=("Fri",), p0=10), prow(2, C, days=("Fri",), p0=10)]            # B and C are on Personal Time on Friday, so the second key ties too
+    ls = only(A, win(BOTH_MON, 4) | win(BOTH_TUE, 4)) + [dict(d=d, p=p, n=1, teachers=[B]) for d, p in sorted(win(BOTH_MON, 4))]    # A has two hours; B is busy on Monday's
+    p = PT.choose(sp, ls, DAYS, "missing")["picks"]
+    assert [(x["teacher"], x["day"], x["times"][0]) for x in p] == [(A, "Tue", clk(4))]      # Tuesday has 3 teachers free, Monday 2: the earlier weekday only breaks a tie
+    ls = only(A, win(BOTH_MON, 4) | win(BOTH_TUE, 4))
+    assert [(x["day"], x["times"][0]) for x in PT.choose(sp, ls, DAYS, "missing")["picks"]] == [("Mon", clk(4))]     # equal free: the earlier weekday
+
+@t
+def a_rule_with_odd_numbers_does_not_break():
+    for frm, to, blocked in ((3.0, "6.0", True), ("3", 6, True), ("x", "y", True), (None, "", True), (True, 6, True)):
+        sp = school([A]); sp["rules"] = [dict(scope="Teacher", target=A, rule="Not available", week="Both", day="Mon", strength="Must", **{"from": frm, "to": to})]
+        res = PT.choose(sp, [], DAYS, "afresh"); assert len(res["picks"]) == 1, (frm, to)
+    sp = school([A]); sp["rules"] = [dict(scope="Teacher", target=A, rule="Not available", week="Both", day="Mon", strength="Must", **{"from": "2.0", "to": 4.0})]
+    p = PT.choose(sp, [], DAYS, "afresh")["picks"][0]; assert (p["day"], p["times"][0]) != ("Mon", clk(2)) and p["times"][0] != clk(2)    # 2..4 are blocked on Monday
+
+@t
+def together_counts_saved_rows():
+    sp = school(); assert PT.together(sp, [], DAYS) == 0
+    sp["staff_periods"] = [prow(1, A, p0=2), prow(2, B, p0=3), prow(3, C, days=("Tue",), p0=2)]
+    assert PT.together(sp, [], DAYS) == 2
+    sp["staff_periods"].append(prow(4, C, p0=3)); assert PT.together(sp, [], DAYS) == 3
+
+@t
 def mode_clash_keeps_the_rest():
     sp = saved(); ls = [dict(d=0, p=2, n=3, teachers=[A])]                                # A's Monday hour is now a lesson
     assert [x["id"] for x in PT.clashes(sp, ls, DAYS)] == ["r1"]
@@ -182,7 +214,8 @@ def ops_apply():
         have = {r["teachers"][0] for r in S.staff_rows(got) if PT.is_personal(r)}
         want = {A, B, C} | ({D} if mode in ("afresh", "missing") else set())
         assert want <= have and have <= {A, B, C, D}, (mode, have)
-        assert "Mr Gone" not in have and E in res["none"] if mode != "clash" else True
+        assert "Mr Gone" not in have
+        if mode != "clash": assert E in res["none"]
         assert len({r["_id"] for r in S.staff_rows(got)}) == len(S.staff_rows(got))
     res = PT.choose(school(), [], DAYS, "afresh"); empty = school(); assert sync.apply(empty, PT.ops(empty, res)) == 0 and len(empty["staff_periods"]) == 3
     assert PT.clashes(empty, [], DAYS) == []
