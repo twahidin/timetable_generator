@@ -91,5 +91,21 @@ t("one line for a new hour or a changed one", () => {
   assert.strictEqual(SP.changeLine({ teacher: "A", week: "Both", day: "Mon", times: ["10:40", "11:40"], id: null, was: null }), "Mon 10.40\u201311.40");
   assert.strictEqual(SP.changeLine({ teacher: "A", week: "Both", day: "Thu", times: ["12:40", "13:40"], id: "r1", was: { week: "Both", days: ["Tue"], times: ["08:00", "09:00"] } }), "Tue 8.00\u20139.00 \u2192 Thu 12.40\u20131.40");
   assert.strictEqual(SP.changeLine({ day: "Fri", times: ["00:00", "01:00"], id: "r1", was: { days: [], times: [] } }), "Fri 12.00\u20131.00");
+  assert.strictEqual(SP.changeLine({ day: "Mon", times: ["12:30", "13:30"], id: "r1", was: { week: "Both", days: ["Mon", "Tue"], times: ["12:30", "13:30"] } }), "Mon, Tue 12.30\u20131.30 \u2192 Mon 12.30\u20131.30");
+});
+t("teachers counted once, and the lines for no hour, a gone teacher and Remove all", () => {
+  const r = { name: "Personal Time", all: false, depts: [], teachers: ["Mr Arjun Rao"], week: "Odd", days: ["Mon"], times: ["10:40", "11:40"], place: "" };
+  assert.deepStrictEqual(SP.owners([r, { ...r, week: "Even" }, { ...r, teachers: [" Mr Farhan Aziz "] }, ZONE, null]), ["Mr Arjun Rao", "Mr Farhan Aziz"]);
+  assert.deepStrictEqual(SP.owners(undefined), []);
+  assert.strictEqual(SP.clashCount([{ id: "a", teacher: "X", why: "lesson" }, { id: "b", teacher: "X", why: "lesson" }, { id: "c", teacher: "Y", why: "not on step 4" }]), 2);
+  assert.strictEqual(SP.clashCount(null), 0);
+  assert.strictEqual(SP.noneLine([]), "");
+  assert.strictEqual(SP.noneLine(["Ms A", "Mr B", "Ms C"]), "3 teachers could not be given an hour: Ms A, Mr B, Ms C.");
+  assert.strictEqual(SP.noneLine(["Ms A"]), "1 teacher could not be given an hour: Ms A.");
+  assert.strictEqual(SP.goneLine(0), "");
+  assert.strictEqual(SP.goneLine(1), "1 row names a teacher who is no longer on step 4");
+  assert.strictEqual(SP.goneLine(2), "2 rows name teachers who are no longer on step 4");
+  assert.strictEqual(SP.removeAsk(98), "Remove Personal Time for 98 teachers?");
+  assert.strictEqual(SP.removeAsk(1), "Remove Personal Time for 1 teacher?");
 });
 console.log(`${n} cases passed`);

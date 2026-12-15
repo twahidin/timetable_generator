@@ -148,10 +148,31 @@ var StaffPeriods = (function () {
   }
   function changeLine(pick) {
     var was = pick && pick.was, now = span(pick.day, pick.times);
-    return was && was.days && was.days[0] && was.times && was.times.length === 2 ? span(was.days[0], was.times) + " \u2192 " + now : now;
+    var wd = was && Array.isArray(was.days) ? was.days.map(day).filter(Boolean) : [];   // a row changed by hand may hold several days: all of them, so the change shows
+    return wd.length && was.times && was.times.length === 2 ? span(wd.join(", "), was.times) + " \u2192 " + now : now;
   }
 
+  function owners(rows) {   // the teachers with a Personal Time row, each once, as the server counts them
+    var out = [];
+    (Array.isArray(rows) ? rows : []).forEach(function (r) { if (isPersonal(r)) { var t = r.teachers[0].trim(); if (out.indexOf(t) < 0) out.push(t); } });
+    return out;
+  }
+  function clashCount(clashes) {   // teachers, not rows
+    var out = [];
+    (Array.isArray(clashes) ? clashes : []).forEach(function (c) { if (c && out.indexOf(c.teacher) < 0) out.push(c.teacher); });
+    return out.length;
+  }
+  function noneLine(names) {
+    names = slist(names);
+    return names.length ? count(names.length, "teacher", "teachers") + " could not be given an hour: " + names.join(", ") + "." : "";
+  }
+  function goneLine(n) {
+    return n > 0 ? (n === 1 ? "1 row names a teacher who is no longer on step 4" : n + " rows name teachers who are no longer on step 4") : "";
+  }
+  function removeAsk(n) { return "Remove " + PERSONAL + " for " + count(n, "teacher", "teachers") + "?"; }
+
   return { blank: blank, day: day, days: days, people: people, faults: faults, whoLine: whoLine, blocksLine: blocksLine, options: options,
-    isPersonal: isPersonal, split: split, cardText: cardText, groupLine: groupLine, modeLabels: modeLabels, sourceLine: sourceLine, statLines: statLines, changeLine: changeLine };
+    isPersonal: isPersonal, split: split, cardText: cardText, groupLine: groupLine, modeLabels: modeLabels, sourceLine: sourceLine, statLines: statLines, changeLine: changeLine,
+    owners: owners, clashCount: clashCount, noneLine: noneLine, goneLine: goneLine, removeAsk: removeAsk };
 })();
 if (typeof module !== "undefined") module.exports = StaffPeriods;
