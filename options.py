@@ -153,7 +153,9 @@ def to_draft(oid, spec, by):
     got = {}; work = tempfile.mkdtemp(prefix="tt-")
     try:
         with _lock:   # the database is copied while the option is known to be there: a delete after this cannot reach the draft's own copy
-            o = get(oid); path = os.path.join(work, _DB); shutil.copyfile(files(oid)[1], path)
+            o = get(oid); path = os.path.join(work, _DB)
+            try: shutil.copyfile(files(oid)[1], path)
+            except OSError: raise ValueError(UNREADABLE)   # the database is gone: never a server path in a sentence
         m = draft.save(None, path, o["name"], spec, by=by, out=got)
     finally: shutil.rmtree(work, ignore_errors=True)
     return m, got.get("kept")

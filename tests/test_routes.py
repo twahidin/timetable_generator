@@ -202,6 +202,8 @@ GUARDS = {
     "draft_lesson": ('committee',),
     "draft_options": ('committee',),
     "api_options": ('options',),
+    "options_list_page": ('options',),
+    "option_page": ('options',),
     "api_options_add": ('options.manage',),
     "api_options_draft": ('options.manage',),
     "api_options_rename": ('options.manage',),
@@ -557,15 +559,15 @@ def home_shows_exactly_the_tiles_of_the_table():
     assert "Your own changes" in page and "Who changed what, and when" not in page
     assert f"Hello, {TINA}" in page and "Signed in with your code" not in page and "Sign out" not in page and 'id="topbar"' in page   # that line moved into the bar
     shown, greyed, page = tiles(client(person(ADA, "password")))
-    assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Admin", "/admin"), ("History", "/history")], shown
+    assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Timetable options", "/options"), ("Admin", "/admin"), ("History", "/history")], shown
     assert greyed == [] and "Signed in with your password" not in page and "Change password" not in page
     assert "Who changed what, and when" in page and "Your own changes" not in page
     assert "Until" not in page.split("<b>Exam timetable</b>")[1].split("</a>")[0], "the committee's tile has no end date"
     shown, greyed, _ = tiles(client(person(ADA, "code")))           # the committee's code: all but the setup and the admin page
     assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")], shown   # their own history
-    assert greyed == [("Committee page", "/login/password"), ("Admin", "/login/password")], greyed
+    assert greyed == [("Committee page", "/login/password"), ("Timetable options", "/login/password"), ("Admin", "/login/password")], greyed
     shown, greyed, _ = tiles(client(person(CORA, "code")))          # no Admin extra: no Admin tile, greyed or not
-    assert greyed == [("Committee page", "/login/password")], greyed
+    assert greyed == [("Committee page", "/login/password"), ("Timetable options", "/login/password")], greyed
     shown, greyed, _ = tiles(client(person(HAL, "code")))
     assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")] and greyed == [("Committee page", "/login/password"), ("Reset a password", "/login/password")], (shown, greyed)
     shown, greyed, _ = tiles(client(person(HAL, "password")))
@@ -782,7 +784,7 @@ def the_plan_with_ai_tile_is_there_only_with_an_ai_and_the_exams_rights():
         assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), PLAN_TILE, ("History", "/history")], shown
         assert "Plan an exam or a common test by talking it through" in page and greyed == []
         shown, greyed, _ = tiles(client(person(ADA, "password")))    # the timetable committee
-        assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), PLAN_TILE,
+        assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Timetable options", "/options"), PLAN_TILE,
                          ("Admin", "/admin"), ("History", "/history")] and greyed == [], shown
         for keys in (person(TINA, "code"), person(MAX, "code"), person(ADA, "code"), person(HAL, "password")):   # no exams right: no tile, never greyed
             shown, greyed, page = tiles(client(keys))

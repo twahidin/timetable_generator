@@ -493,11 +493,12 @@ TILES = (("Committee page", "Set up, check and publish the timetable", "/", ("se
          ("Reset a password", "A new temporary password for staff in your department", "/staff-reset", ("staff.reset",)),
          ("Exam timetable", "Exams and tests: dates, papers, rooms and invigilators", "/exams", ("exams", "committee")),
          ("Special timetable", "Different lessons for some classes on some dates", "/specials", ("timetable",)),
+         ("Timetable options", "Look at and compare timetables that are not published", "/options", ("options",)),
          ("Plan with AI", "Plan an exam or a common test by talking it through", "/plan", ("exams", "committee")),
          ("Admin", "Staff, students and sign-in settings", "/admin", ("admin",)),
          ("History", "Who changed what, and when", "/history", ("history", "history.dept", "history.own")))
 OWN_HISTORY = "Your own changes"
-GREYED = ("Committee page", "Admin", "Reset a password")   # signed in with a code, these wait for the password
+GREYED = ("Committee page", "Admin", "Reset a password", "Timetable options")   # signed in with a code, these wait for the password
 DUTIES_TILE = ("My exam and event duties", "Your duties, your events and the lessons that don't happen")   # in place of Exam timetable for everyone else
 TO_PASSWORD = "Sign in with your password to open this."
 _HOW = {"code": "Signed in with your code", "password": "Signed in with your password"}
@@ -579,11 +580,11 @@ def home():
 # One answer for the bar every page shows: what this session may open, worked out from TILES and _tiles(p) (the Home
 # tiles), so the bar and Home never disagree. Plan with AI is not a tab: it is in the Exam Timetable switch.
 _BAR_LABEL = {"/": "Timetable Committee", "/timetable": "Timetable", "/relief": "Relief", "/student-codes": "Student codes", "/staff-reset": "Reset a password",
-              "/exams": "Exam Timetable", "/specials": "Special Timetable", "/admin": "Admin", "/history": "History"}
+              "/exams": "Exam Timetable", "/specials": "Special Timetable", "/options": "Timetable options", "/admin": "Admin", "/history": "History"}
 _BAR_GREYED = {title: link for title, _, link, _ in TILES if title in GREYED}    # a greyed tile's link is the sign-in page: found by title
 _BAR_KEY = {"/": "committee", "/timetable": "timetable", "/relief": "relief", "/student-codes": "codes", "/staff-reset": "reset",
-            "/exams": "exams", "/specials": "specials", "/admin": "admin", "/history": "history"}
-_BAR_MORE = ("codes", "reset")      # the keys that sit under More
+            "/exams": "exams", "/specials": "specials", "/options": "options", "/admin": "admin", "/history": "history"}
+_BAR_MORE = ("codes", "reset", "options")      # the keys that sit under More
 _HONORIFICS = frozenset({"mr", "ms", "mrs", "mdm", "miss", "dr", "mx"})
 
 def _initials(name):
@@ -1581,7 +1582,7 @@ def api_options_download(oid):
         e = options.get(oid); sp, db = options.files(oid)
         if which not in ("timetable", "setup"): return {"error": "Say which file: timetable or setup."}, 400
         path = db if which == "timetable" else sp
-        if not path or not os.path.isfile(path): return {"error": "This timetable option has no setup workbook."}, 404
+        if not path or not os.path.isfile(path): return {"error": options.UNREADABLE if which == "timetable" else "This timetable option has no setup workbook."}, 404
         with open(path, "rb") as f: data = io.BytesIO(f.read())
     except Exception as x: return _option_error(x)
     if which == "timetable": return send_file(data, as_attachment=True, download_name=safe_name(e["name"]) + ".sqlite", mimetype="application/vnd.sqlite3")
@@ -1597,6 +1598,12 @@ def api_options_work(oid):
     except Exception as x: return _option_error(x)
     _option_line("option", f"Made timetable option “{e['name']}” the draft on step 8" + (f"; the draft before is kept as version “{kept['name']}”" if kept else ""))
     return jsonify(kept=kept["name"] if kept else None)
+
+@app.get("/options")
+@need("options")
+def options_list_page():
+    """the Timetable options list: the page reads /api/options"""
+    return app.send_static_file("options.html")
 
 def _option_page(title, text):
     return page(title, f"<main class='login'><h1>{esc(title)}</h1><p class='muted'>{esc(text)}</p><p><a href='/options'>Back to the options</a></p></main>")
@@ -2878,7 +2885,7 @@ def admin_remove():
             item = _remove_refusal(d, store.published(), me, name)   # again, on the records and the timetable as they are now
             r = people.record(d, name)
             was = dict(role=people.LABELS.get(item["group"], item["group"]), timetable=r["extras"]["timetable"], relief=r["extras"]["relief"],
-                       exams=r["extras"]["exams"], admin=r["extras"]["admin"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])
+                       exams=r["extras"]["exams"], admin=r["extras"]["admin"], options=r["extras"]["options"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])
             d["people"].pop(name, None)
             d["removed"][name] = r["n"] + 1
             return was

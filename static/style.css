@@ -843,3 +843,25 @@ table.sv-grid td.clash small{display:none}
 .sptt .appr ul{margin:4px 0 6px 18px;padding:0}
 .sptt .appr textarea{display:block;width:100%;max-width:520px;box-sizing:border-box;margin:4px 0 8px}
 .sptt .appr label{display:block;font-size:13px;color:var(--muted)}
+
+/* the Timetable options page (/options): the add card, one card for each timetable, and the page's own question window (built on the Versions one: .vsov, .vspop, .vshead) */
+.opwrap{max-width:1100px;margin:0 auto;padding:20px}
+.opmsg{border-radius:10px;padding:9px 14px;margin:0 0 12px;font-size:13.5px;line-height:1.5;background:var(--warn-bg);color:var(--warn);font-weight:600}
+.opadd h2{margin:0 0 4px}
+.opadd .upboxes{margin-top:10px}
+.opname{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:12px}
+.opname label{flex:1 1 260px}.opname input{width:100%}
+.opdraft{margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.oprow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.oprow .opmain{flex:1 1 320px;min-width:0}
+.oprow .opmain b{overflow-wrap:anywhere}
+.optag{display:inline-block;font-size:12px;border-radius:999px;padding:1px 9px;margin-left:8px;background:var(--chip);color:var(--muted);vertical-align:1px}
+.optag.ok{background:var(--ok-bg);color:var(--ok)}.optag.warn{background:#fdf0cf;color:#7a5600}.optag.pub{background:#dfe9fb;color:var(--navy)}
+.opbtns{display:flex;gap:6px;flex-wrap:wrap}.opbtns a.filebtn,.opbtns button{padding:5px 10px;font-size:13px}
+.opfrom{overflow-wrap:anywhere}
+.opdlg{max-width:480px;margin-top:12vh}
+.opdlg p{margin:10px 0;overflow-wrap:anywhere}.opdlg input{width:100%}
+.opdlg .row{justify-content:flex-end;margin-top:14px}
+.opdlg .operr{color:var(--warn);font-weight:600}
+@media(max-width:700px){.opwrap{padding:12px 16px}.oprow .opbtns{width:100%}}
+.opov{padding:4vh 12px}.opdlg{min-height:0;border-radius:12px;margin-top:8vh}

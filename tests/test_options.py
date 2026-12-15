@@ -464,6 +464,54 @@ def test_opening_changes_nothing():
     for cl in (c, READER, c): assert cl.get(f"/options/{e['id']}").status_code == 200
     assert tree_hash(DATA) == snap
 
+# ------------------------------------------------------------------------------------------------ the list page, the tile and the bar
+import re  # noqa: E402
+def by_code(name, ticked):
+    """a person added by name, signed in with a code (no password): ticked for Timetable options or not"""
+    P.update(lambda d: d["people"].setdefault(name, {}).update(group="executive", added=True, extras=dict(timetable=False, relief=False, exams=None, admin=False, options=ticked)))
+    cl = A.app.test_client()
+    with cl.session_transaction() as s: s.update(who=name, via="code", n=0)
+    return cl
+def tile_of(cl):
+    h = cl.get("/home"); assert h.status_code == 200, h.status_code
+    return re.findall(r'<a class="tile( off)?" href="([^"]+)"><b>Timetable options</b>(?:<span[^>]*>([^<]*)</span>)?', h.get_data(as_text=True))
+def bar_of(cl):
+    r = cl.get("/api/topbar"); assert r.status_code == 200, r.status_code
+    j = r.get_json(); return [i for i in j["tabs"] + j["more"] if i["key"] == "options"], j
+
+def test_the_list_page_is_for_those_with_the_tick():
+    assert c.get("/options").status_code == 200 and READER.get("/options").status_code == 200
+    for cl in (TEACHER, STUDENT, NOSE): r = cl.get("/options"); assert r.status_code == 302, r.status_code
+    h = c.get("/options").get_data(as_text=True); assert "Timetable options" in h and "/static/options.js" in h and "/static/optionsview.js" in h and 'id="topbar"' in h
+
+def test_the_tile_and_the_bar_item():
+    got = bar_of(READER)[0]; assert [(i["label"], i["href"], i["grey"]) for i in got] == [("Timetable options", "/options", None)], got
+    assert bar_of(READER)[1]["more"][-1]["key"] == "options" and bar_of(c)[0], "More holds it"
+    assert bar_of(TEACHER)[0] == [] and not tile_of(TEACHER)
+    t = tile_of(READER); assert len(t) == 1 and t[0][0] == "" and t[0][1] == "/options", t
+    assert "Look at and compare timetables that are not published" in READER.get("/home").get_data(as_text=True)
+    assert len(tile_of(BOSS)) == 1 and bar_of(BOSS)[0], "a committee member has it with their password"
+
+def test_a_ticked_person_with_a_code_sees_it_greyed():
+    cl = by_code("Cody Coder", True); t = tile_of(cl)
+    assert len(t) == 1 and t[0][0] == " off" and t[0][1] == "/login/password" and t[0][2] == A.TO_PASSWORD, t
+    got = bar_of(cl)[0]; assert [(i["label"], i["href"], i["grey"]) for i in got] == [("Timetable options", "/login/password", A.TO_PASSWORD)], got
+    assert cl.get("/options").status_code == 302 and cl.get("/api/options").status_code == 401, "the code opens nothing of it"
+    none = by_code("Nina Noone", False); assert tile_of(none) == [] and bar_of(none)[0] == []
+
+def test_a_download_of_a_lost_database_says_so_in_its_own_words():
+    clear(); e = add_pair(ROWS, "x"); os.remove(options.files(e["id"])[1])
+    r = c.get(f"/api/options/{e['id']}/download?file=timetable"); assert r.status_code == 404 and r.get_json() == dict(error=options.UNREADABLE), (r.status_code, r.get_json())
+    r = c.get(f"/api/options/{e['id']}/download?file=setup"); assert r.status_code == 200, "the setup workbook is still there"
+    e2 = options.add_files(None, write_own_db(ROWS), "db", "own.sqlite", "T")
+    r = c.get(f"/api/options/{e2['id']}/download?file=setup"); assert r.status_code == 404 and "no setup workbook" in r.get_json()["error"]
+
+def test_work_on_a_lost_database_shows_no_server_path():
+    clear(); e = add_pair(ROWS, "x"); os.remove(options.files(e["id"])[1])
+    raises(ValueError, lambda: options.to_draft(e["id"], SPEC, "T"), options.UNREADABLE)
+    r = c.post(f"/api/options/{e['id']}/work"); j = r.get_json(); assert r.status_code == 400 and j == dict(error=options.UNREADABLE), (r.status_code, j)
+    assert DATA not in r.get_data(as_text=True) and "/" not in j["error"]
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for f in tests: f()

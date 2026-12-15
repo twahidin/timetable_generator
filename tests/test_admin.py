@@ -1004,7 +1004,7 @@ def a_removed_person_is_gone_and_signed_out():
     e = accounts()[0]
     assert e["what"] == "remove" and e["text"] == f"Removed {ZED}" and e["people"] == [ZED] and e["who"] == ALICIA, e
     assert all(s not in json.dumps(e) for s in SECRETS) and had["pw"] not in json.dumps(e) and "pw" not in json.dumps(e["changes"])
-    assert e["changes"] == [dict(name=ZED, field="removed", now=None, was=dict(role="Executive", timetable=False, relief=False, exams=None, admin=False,
+    assert e["changes"] == [dict(name=ZED, field="removed", now=None, was=dict(role="Executive", timetable=False, relief=False, exams=None, admin=False, options=False,
                                                                             depts=[], username="zed.added", note=had["note"], off=False))], e["changes"]
     assert back(c, e["id"]) == (409, {"error": cant_back_removed(ZED)})
     mine = [x for x in c.get("/api/history", query_string=dict(where="Admin")).get_json()["entries"] if x["id"] == e["id"]][0]
