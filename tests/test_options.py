@@ -180,6 +180,96 @@ def test_adding_and_deleting_touch_nothing_else():
     clear(); snap = tree_hash(DATA, skip="options"); e = add_pair(ROWS, "t"); options.get(e["id"]); options.rename(e["id"], "u"); options.delete(e["id"])
     assert tree_hash(DATA, skip="options") == snap
 
+# ------------------------------------------------------------------------------------------------ from the draft, and back to the draft
+L1 = SPEC["day_structure"][LEVEL][DAYS[0]].index("L")
+DROWS = [   # in lesson periods, so a lesson can be moved or lifted on step 8
+    dict(id=1, day=DAYS[0], p=L1, n=1, level=LEVEL, classes=[CLASSES[0]], subject=SUBJ, teachers=[TEACHERS[0]]),
+    dict(id=2, day=DAYS[1], p=L1, n=1, level=LEVEL, classes=[CLASSES[1]], subject=SUBJ2, teachers=[TEACHERS[1]]),
+    dict(id=3, day=DAYS[2], p=L1, n=1, level=LEVEL, classes=[CLASSES[0]], subject=SUBJ2, teachers=[TEACHERS[2]]),
+]
+OTHER_ROWS = [dict(DROWS[0], id=1, day=DAYS[1], p=L1 + 1), dict(DROWS[1], id=2, day=DAYS[0], p=L1 + 1)]
+def reset_live(): r = c.put("/api/setup", json=SPEC); assert r.status_code == 200, r.get_json()
+def save_draft(rows):
+    reset_live()
+    r = c.post("/api/draft", data=dict(setup=(io.BytesIO(setup_bytes(SPEC)), "setup.xlsx"), timetable=(io.BytesIO(workbook(rows)), "timetable.xlsx"), replace="1"), content_type="multipart/form-data")
+    assert r.status_code == 200, r.get_json()
+def remove_draft():
+    with draft._lock: shutil.rmtree(draft.DIR, ignore_errors=True); draft._cache.clear()
+def live_spec(): return c.get("/api/setup").get_json()["spec"]
+def live_teachers(): return [t["name"] for t in live_spec()["teachers"]]
+def live_setup_bytes(): return open(store.SETUP_FILE, "rb").read()
+def outside_options():
+    """a hash of everything in DATA but options/ (tree_hash's skip does not prune: sorted() runs the walk to its end first)"""
+    h = hashlib.sha1()
+    for d, ds, fs in os.walk(DATA):
+        ds[:] = sorted(x for x in ds if not (x == "options" and d == DATA))
+        for f in sorted(fs): h.update(os.path.join(d, f).encode()); h.update(open(os.path.join(d, f), "rb").read())
+    return h.hexdigest()
+def at(m, i): return [(x["d"], x["p"]) for x in m["lessons"] if x["id"] == i]
+
+def test_the_draft_becomes_an_option_with_the_setup_of_that_moment():
+    clear(); save_draft(DROWS); e = options.add_draft("With my changes", "Tester")
+    assert e["kind"] == "draft" and e["source"] == "The draft on step 8" and not e["has_workbook"] and e["by"] == "Tester" and e["left_out"] == 0
+    assert options.files(e["id"])[0] is None and options.get(e["id"]) == e and options.listing() == [e]
+    before = options.get(e["id"]); change_live_setup()
+    m = options.model(e["id"]); gone = TEACHERS[0]
+    assert gone not in live_teachers() and gone in [t["name"] for t in m["setup"]["teachers"]]
+    assert (options.get(e["id"])["critical"], options.get(e["id"])["warnings"]) == (before["critical"], before["warnings"])
+    assert draft.counts(m, None) == dict(critical=e["critical"], warnings=e["warnings"])
+    reset_live()
+
+def test_changes_made_on_step_8_are_in_the_option():
+    clear(); save_draft(DROWS); to = (1, L1 + 1)
+    f = dict(kind="move", id=1, d=to[0], p=to[1]); r = c.post("/api/draft/fix", json=f)
+    if r.status_code != 200: r = c.post("/api/draft/fix", json=dict(f, force=True, why=r.get_json()["error"]))
+    assert r.status_code == 200, r.get_json()
+    e = options.add_draft("Moved", "Tester"); assert at(options.model(e["id"]), 1) == [to] and at(direct_model(DROWS), 1) != [to]
+
+def test_lessons_in_not_placed_are_counted_as_left_out():
+    clear(); save_draft(DROWS); r = c.post("/api/draft/fix", json=dict(kind="lift", id=2)); assert r.status_code == 200, r.get_json()
+    e = options.add_draft("One waits", "Tester"); m = options.model(e["id"])
+    assert e["left_out"] == 1 and options.get(e["id"])["left_out"] == 1 and options.listing()[0]["left_out"] == 1
+    assert len(m["lessons"]) == len(direct_model(DROWS)["lessons"]) - 1 and at(m, 2) == []
+
+def test_answers_given_on_step_8_are_not_carried_over():
+    clear(); save_draft(DROWS); e = options.add_draft("Counted as it stands", "Tester")
+    assert not os.path.exists(os.path.join(options._dir(e["id"]), "decisions.json")) and sorted(os.listdir(options._dir(e["id"]))) == ["option.json", "timetable.sqlite"]
+
+def test_no_draft_is_said():
+    clear(); save_draft(DROWS); remove_draft()
+    raises(ValueError, lambda: options.add_draft("x", "T"), options.NO_DRAFT); assert options.NO_DRAFT == "There is no draft on step 8." and count_folders() == 0
+    save_draft(DROWS)
+
+def test_a_draft_option_follows_the_name_rules_and_the_limit():
+    clear(); save_draft(DROWS)
+    raises(ValueError, lambda: options.add_draft("  ", "T"), "Give the timetable a name."); assert options.add_draft(" A  b ", "T")["name"] == "A b"
+    fill_to(20); raises(ValueError, lambda: options.add_draft("one more", "T"), options.FULL); assert count_folders() == 20
+
+def test_work_on_this_one_replaces_the_draft_and_keeps_the_old_one():
+    clear(); save_draft(DROWS); n = versions.count(); e = add_pair(OTHER_ROWS, "Other"); was = live_setup_bytes()
+    m, kept = options.to_draft(e["id"], live_spec(), "Tester")
+    assert kept and versions.count() == n + 1 and draft.info()["source"] == "Other" and options.get(e["id"])   # the option stays
+    assert live_setup_bytes() == was and len(m["lessons"]) == len(direct_model(OTHER_ROWS)["lessons"])        # steps 1 to 7 untouched
+    assert at(draft.model_now()[0], 1) == at(direct_model(OTHER_ROWS), 1) and draft.model_now()[0]["draft_meta"]["fixes"] == []
+
+def test_a_draft_option_can_be_made_the_draft_again():
+    clear(); save_draft(DROWS); r = c.post("/api/draft/fix", json=dict(kind="lift", id=2)); assert r.status_code == 200
+    e = options.add_draft("Lifted", "Tester"); save_draft(DROWS); assert draft.info()["unplaced"] == 0
+    m, kept = options.to_draft(e["id"], live_spec(), "Tester"); assert kept and draft.info()["source"] == "Lifted" and at(m, 2) == []
+
+def test_work_on_this_one_with_no_draft_keeps_nothing():
+    clear(); save_draft(DROWS); e = add_pair(OTHER_ROWS, "Other"); remove_draft(); n = versions.count()
+    m, kept = options.to_draft(e["id"], live_spec(), "Tester"); assert kept is None and versions.count() == n and draft.exists()
+
+def test_an_option_that_cannot_be_read_never_replaces_the_draft():
+    clear(); save_draft(DROWS); e = add_pair(OTHER_ROWS, "Other"); open(options.files(e["id"])[1], "wb").write(b"garbage"); n = versions.count(); up = draft.summary()["upload_id"]
+    raises(ValueError, lambda: options.to_draft(e["id"], live_spec(), "Tester")); assert versions.count() == n and draft.summary()["upload_id"] == up
+    raises(options.Missing, lambda: options.to_draft("0" * 12, live_spec(), "T"), options.NO_OPTION)
+
+def test_making_an_option_changes_nothing_else():
+    clear(); save_draft(DROWS); snap = outside_options(); m = draft.model_now()[0]; lessons = [dict(x) for x in m["lessons"]]
+    e = options.add_draft("t", "Tester"); options.rename(e["id"], "u"); assert outside_options() == snap and draft.model_now()[0]["lessons"] == lessons
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for f in tests: f()

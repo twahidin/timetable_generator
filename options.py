@@ -12,6 +12,7 @@ FULL = f"There are {MAX} timetable options: delete one first."
 NEED_SETUP = "Add this timetable's setup workbook too."
 NO_OPTION = "There is no such timetable option."
 UNREADABLE = "This timetable could not be read."
+NO_DRAFT = "There is no draft on step 8."
 KINDS = ("upload", "draft")
 _ID = re.compile(r"[0-9a-f]{12}\Z")
 _JSON, _DB, _XLSX = "option.json", "timetable.sqlite", "setup.xlsx"
@@ -116,6 +117,37 @@ def add_files(setup_path, timetable_path, name, source, by):
             os.replace(tmp, _dir(oid))
         finally: shutil.rmtree(tmp, ignore_errors=True)   # nothing is left of an add that failed
     return _entry(o)
+
+def add_draft(name, by):
+    """keep the draft on step 8 as it stands (its changes applied, the setup as it is now kept inside it) as an option; ValueError with a sentence when refused.
+    Lessons waiting in Not placed are left out and counted in left_out. The counts are of the timetable as it stands: the answers given on step 8 are not carried over."""
+    name = _name(name)
+    with _lock:
+        if len(_all()) >= MAX: raise ValueError(FULL)
+        with draft._lock:
+            if not draft.exists(): raise ValueError(NO_DRAFT)
+            m, rec, fx = draft.model_now()   # the model is shared between requests: only read here
+        oid = secrets.token_hex(6); tmp = _dir(oid) + ".new"
+        os.makedirs(ODIR, exist_ok=True)
+        try:
+            os.makedirs(tmp); db = os.path.join(tmp, _DB)
+            write_db(m, db, spec=rec["spec"])
+            own = model_from_files(None, db)   # counted as any option is: read back, against the setup inside it
+            c = _counted(own) or dict(critical=None, warnings=None)
+            o = dict(id=oid, name=name, kind="draft", source="The draft on step 8", by=str(by or ""), added_at=store.now(), left_out=draft._count(fx.get("pool") or []),
+                     config_id=str(((own["setup"].get("school") or {}).get("config_id")) or "").strip(),
+                     checked=dict(code=versions.CHECKS, stamp=_stamp_of(db), **c), t=time.time_ns())
+            store.write_json(os.path.join(tmp, _JSON), o)
+            os.replace(tmp, _dir(oid))
+        finally: shutil.rmtree(tmp, ignore_errors=True)
+    return _entry(o)
+
+def to_draft(oid, spec, by):
+    """"Work on this one": the option becomes the draft on step 8 (read against spec, the live setup; nothing else of steps 1 to 7 changes). Returns (model, kept):
+    kept is the version the old draft was kept as, or None when there was none or it was already kept. The option stays. ValueError when the option cannot be read."""
+    got = {}; o = get(oid); path = files(oid)[1]
+    m = draft.save(None, path, o["name"], spec, by=by, out=got)
+    return m, got.get("kept")
 
 def rename(oid, name):
     """give an option another name; returns (the old name, the entry)"""
