@@ -8,7 +8,7 @@ os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="
 sys.path.insert(0, ROOT)
 import openpyxl  # noqa: E402
 import app as A, draft, history, store, sync  # noqa: E402
-from ttgen import personal as PT  # noqa: E402
+import personal as PT  # noqa: E402
 from ttgen.template import write_template  # noqa: E402
 
 COUNT = 0

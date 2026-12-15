@@ -188,7 +188,7 @@ it; department heads cannot (they cannot change teacher-only periods today).
 
 ## Parts
 
-- `ttgen/personal.py` (new): the rule as pure functions on a setup and a list of placed lessons. `choose(spec, lessons,
+- `personal.py` (new, in the repository root, not under `ttgen/`, which must stay equal to the skill's copy): the rule as pure functions on a setup and a list of placed lessons. `choose(spec, lessons,
   mode, keep)` returns the proposal and the counts; `clashes(spec, lessons)` returns the Personal Time rows that fall on
   a lesson or block-out. The script `personal_time.py` (kept outside the repository) is the reference for a first run:
   the tests in the repository fix the rule on the sample school; equality with the script is checked once by hand on the

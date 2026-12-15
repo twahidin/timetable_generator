@@ -10,6 +10,7 @@ no recess period of any level; the fewest teachers already on Personal Time in i
 period; the earlier weekday; the earlier time. No random choice."""
 import collections
 
+import sync
 from ttgen.spec import staff_rows, staff_items, staff_faults, staff_day, _clock_min
 
 NAME = "Personal Time"
@@ -206,7 +207,6 @@ def choose(spec, lessons, days, mode):
 
 def ops(spec, proposal):
     """the sync operations that save a proposal: set for a changed row, add (appended after the last row) for a new one, del for remove"""
-    import sync
     out = []; have = [r["_id"] for r in staff_rows(spec) if r.get("_id")]; after = have[-1] if have else ""
     for p in proposal["picks"]:
         if p["id"]:

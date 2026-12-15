@@ -6,6 +6,8 @@
 
 **Architecture:** A pure rule module (`ttgen/personal.py`) works on a setup and the placed lessons of a model. Two committee-only routes in `app.py` make a proposal and save it as ONE tagged change through `store.apply_changes`. The page (`static/staffperiods.js` helpers, `static/app.js` card/panel/folded group) only shows and asks; History draws a tagged save as one line.
 
+**Note (final fix wave):** the rule module now lives at `personal.py` in the repository root (beside `draft.py` and `sync.py`), not `ttgen/personal.py`: `ttgen/` must stay file-for-file equal to the skill's copy. Read `ttgen/personal.py` below as `personal.py`.
+
 **Tech Stack:** Python 3 / Flask (`app.py`), plain JS in `static/`, plain-assert tests (`tests/test_*.py` run with `.venv/bin/python tests/<name>.py`, `tests/*.test.js` run with `node`).
 
 **Spec:** `docs/superpowers/specs/2026-12-15-personal-time-button-design.md` (read it whole before any task).

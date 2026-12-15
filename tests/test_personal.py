@@ -2,7 +2,8 @@
 import copy, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path.insert(0, ROOT)
 import sync  # noqa: E402
-from ttgen import personal as PT, spec as S  # noqa: E402
+import personal as PT  # noqa: E402
+from ttgen import spec as S  # noqa: E402
 n = 0
 def t(f): global n; f(); n += 1
 

@@ -13,7 +13,7 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
-import access, checks, compare, draft, history, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
+import access, checks, compare, draft, history, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -22,7 +22,7 @@ from relief import links as relief_links
 import exams.relief_links as exams_relief_links
 from specials import files as special_files, review as special_review, rules as special_rules
 from plan import ai as plan_ai, steps as plan_steps, web as plan_web
-from ttgen import choices, personal
+from ttgen import choices
 import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -919,7 +919,7 @@ def _follow_students(told):
         print(f"students.status failed: {type(e).__name__}", file=sys.stderr)
         return {"outcome": out}
 
-# ---- Personal Time: one hour a week for each teacher (ttgen/personal.py), chosen from the timetable of the draft or the published one
+# ---- Personal Time: one hour a week for each teacher (personal.py), chosen from the timetable of the draft or the published one
 
 PT_NONE = "There is no timetable yet. Upload one on step 8 first."
 PT_STALE = "The setup or the timetable changed since these hours were chosen. Choose again."
