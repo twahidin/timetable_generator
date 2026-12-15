@@ -140,3 +140,10 @@ Three places where the build differs from the design. Please accept them or say 
 - **Tried in a browser after the fixes** (made-up data): uploading a timetable workbook with its setup workbook through the two boxes; Work on this one with a timetable that only partly fits (the message and its Go to step 8 button); landing on step 8 whatever step the browser last had open; the Timetable options chip on the admin list. This pass found one more fault, now fixed: the message was skipped and the page went straight to step 8.
 - **An older fault, not from this build:** a school name that holds a certain piece of the staff page's own data text would make a teacher's page fail to open. Nobody would type such a name by accident.
 - **Still not tried in a browser:** the Download buttons, the greyed tile for a person signed in with a code, Print and Download CSV on an opened option.
+
+## At the end (15 Dec 2026)
+
+- **Main moved while this was built.** Personal Time (pull request #140) was merged into main. Main has been brought into this branch. Only the import lines at the top of app.py clashed; both sides are kept.
+- **Every suite was run on the combined code.** All pass. One slow suite (test_helper with --full) failed once while the other suites were running beside it, then passed when run alone, on this branch and on main alone. It is a time-limited search, so a busy machine can tip it.
+- **One call made at the last check (R7).** The older blank-page place on the published timetable (a teacher's own name written like a page comment) was left as it was, because the build allows one round of fixes after the whole-branch review. It is one line to fix.
+- **Nothing is pushed.** The branch is local and waits for the lead's word.
