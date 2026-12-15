@@ -451,6 +451,32 @@ def test_a_name_with_markup_is_text():
         assert "</script><b>" not in html and "<\\/script><b>x&" in html and "<title>Option · &lt;/script>&lt;b>x&amp; · " in html   # in the data the "</" is written "<\\/"; the banner is drawn as text
         node_check(last_script(html))
 
+def data_script(html):
+    """the text of the page's data script, from its opening tag to the first </script> after it"""
+    i = html.index("<script>const DATA = ") + len("<script>"); return html[i:html.index("</script>", i)]
+def run_data(js):
+    """runs the data script under node with alert recording its calls: (calls, DATA.app.banner)"""
+    import json, subprocess
+    f = os.path.join(tempfile.mkdtemp(), "data.js")
+    open(f, "w", encoding="utf-8").write("const calls = []; function alert(x) { calls.push(String(x)); }\n" + js + "\nconsole.log(JSON.stringify({ calls, banner: DATA.app.banner }));\n")
+    r = subprocess.run(["node", f], capture_output=True, text=True, encoding="utf-8"); assert r.returncode == 0, r.stderr
+    j = json.loads(r.stdout); return j["calls"], j["banner"]
+
+def test_a_name_with_the_title_marker_runs_nothing():
+    clear(); e = add_pair(ROWS, "x"); bad = '__TITLE__"+alert(1)+"'; options.rename(e["id"], bad)
+    for cl in (c, READER):
+        html = cl.get(f"/options/{e['id']}").get_data(as_text=True)
+        assert run_data(data_script(html)) == ([], f"Timetable option “{bad}”. This is not the published timetable.")
+        assert f"<title>Option · {bad} · " in html
+        node_check(last_script(html))
+
+def test_a_name_with_a_comment_opening_cannot_blank_the_page():
+    clear(); e = add_pair(ROWS, "x"); bad = "<!--<script>x"; options.rename(e["id"], bad)
+    for cl in (c, READER):
+        html = cl.get(f"/options/{e['id']}").get_data(as_text=True); js = data_script(html)
+        assert "<!--" not in js, "inside a script, <!-- with <script> after it keeps the script from ending"
+        assert run_data(js) == ([], f"Timetable option “{bad}”. This is not the published timetable.")
+
 def test_open_needs_the_right_and_a_real_option():
     clear(); e = add_pair(ROWS, "x")
     for cl in (TEACHER, NOSE):
