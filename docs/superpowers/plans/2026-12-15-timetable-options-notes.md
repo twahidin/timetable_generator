@@ -124,7 +124,7 @@ These were made while designing and building, and nothing in the site depends on
 A final review of the whole branch found these. All are fixed, before anything was pushed.
 
 - **An option's name could run script.** A name typed in a certain way could have run script in the page of whoever opened that option. Nobody outside the committee can name an option, and it was found before anything was pushed. It is fixed: a name is now always shown as text. The same fix covers the published timetable page, so a name in an uploaded file cannot do it either.
-- **A name could blank a page.** A name with a certain mix of signs in it (the start of a page comment) made the whole page blank. Fixed, for option names and for every name in an uploaded file.
+- **A name could blank a page.** A name with a certain mix of signs in it (the start of a page comment) made the whole page blank. Fixed, for option names and for every name in an uploaded file. One older place is left as it was: on the published timetable, a teacher whose own name in the timetable is written that way would get a blank page when signed in. It runs nothing and touches only that teacher. It is one line to fix and was not part of this build.
 - **"Work on this one" now lands on step 8.** Before, it opened whichever step this browser had open last. If some of the option's lessons are on days or periods that steps 1 to 7 do not have, the page now says how many did not come across before you go on to step 8. If none of its lessons fit, it refuses and says why; the draft is not touched.
 - **The Admin page's list shows who has the tick.** A person with the Timetable options tick now has a "Timetable options" chip in the list.
 - A fault on the server no longer shows a folder name of the server in a sentence. It says "Could not do that. Try again." instead.
@@ -136,3 +136,5 @@ Three places where the build differs from the design. Please accept them or say 
 1. "Timetable options" sits under More in the top bar for everyone. The design put it in the Timetable Committee area for the committee.
 2. The history line for adding the draft reads: Added timetable option “X” (The draft on step 8).
 3. A database sent together with a setup workbook is stored with that workbook as its setup. It is not kept byte for byte as it came.
+- **The number of lessons that did not come across** after Work on this one is the option's lesson count less the draft's. It counts lessons on days steps 1 to 7 do not have. If each setup has days the other lacks, the number can be too low.
+- **Not tried in a browser after the fixes:** the message with the Go to step 8 button, and landing on step 8.
