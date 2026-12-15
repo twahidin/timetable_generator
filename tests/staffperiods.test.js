@@ -70,6 +70,9 @@ t("the card, the folded line and the mode labels", () => {
   assert.strictEqual(SP.cardText(98, 5, 7), "98 teachers \u00b7 7 now fall on a lesson");
   assert.strictEqual(SP.cardText(1, 1, 1), "1 teacher \u00b7 1 now falls on a lesson");
   assert.strictEqual(SP.cardText(1, 1, 0), "1 teacher \u00b7 at most 1 away together");
+  assert.strictEqual(SP.cardText(98, 0, 0, true), "98 teachers", "no timetable: the count alone");
+  assert.strictEqual(SP.cardText(1, 0, 0, true), "1 teacher");
+  assert.strictEqual(SP.cardText(0, 0, 0, true), "");
   assert.strictEqual(SP.groupLine(98), "Personal Time \u00b7 98 teachers");
   assert.strictEqual(SP.groupLine(1), "Personal Time \u00b7 1 teacher");
   assert.deepStrictEqual(SP.modeLabels(7, 3, 98), ["Only the 7 teachers whose hour now falls on a lesson", "Also the 3 teachers with no hour", "Everyone afresh (replaces all 98, also those changed by hand)"]);
@@ -92,6 +95,9 @@ t("one line for a new hour or a changed one", () => {
   assert.strictEqual(SP.changeLine({ teacher: "A", week: "Both", day: "Thu", times: ["12:40", "13:40"], id: "r1", was: { week: "Both", days: ["Tue"], times: ["08:00", "09:00"] } }), "Tue 8.00\u20139.00 \u2192 Thu 12.40\u20131.40");
   assert.strictEqual(SP.changeLine({ day: "Fri", times: ["00:00", "01:00"], id: "r1", was: { days: [], times: [] } }), "Fri 12.00\u20131.00");
   assert.strictEqual(SP.changeLine({ day: "Mon", times: ["12:30", "13:30"], id: "r1", was: { week: "Both", days: ["Mon", "Tue"], times: ["12:30", "13:30"] } }), "Mon, Tue 12.30\u20131.30 \u2192 Mon 12.30\u20131.30");
+  assert.strictEqual(SP.changeLine({ week: "Odd", day: "Tue", times: ["09:00", "10:00"], id: "r1", was: { week: "Even", days: ["Mon"], times: ["08:00", "09:00"] } }), "Even Mon 8.00\u20139.00 \u2192 Odd Tue 9.00\u201310.00", "each side has its own week");
+  assert.strictEqual(SP.changeLine({ week: "Even", day: "Wed", times: ["10:40", "11:40"], id: null, was: null }), "Even Wed 10.40\u201311.40");
+  assert.strictEqual(SP.changeLine({ week: "Both", day: "Thu", times: ["09:00", "10:00"], id: "r1", was: { week: "Odd", days: ["Thu"], times: ["09:00", "10:00"] } }), "Odd Thu 9.00\u201310.00 \u2192 Thu 9.00\u201310.00");
 });
 t("teachers counted once, and the lines for no hour, a gone teacher and Remove all", () => {
   const r = { name: "Personal Time", all: false, depts: [], teachers: ["Mr Arjun Rao"], week: "Odd", days: ["Mon"], times: ["10:40", "11:40"], place: "" };

@@ -66,11 +66,12 @@ def _ctx(spec, lessons, days):
                     for p in range(l["p"], l["p"] + l["n"]):
                         if 0 <= p < P: lb[who.strip()][days[l["d"]]][p] = True
     for r in spec.get("rules") or []:
-        if isinstance(r, dict) and r.get("rule") == "Not available" and r.get("scope") == "Teacher" and r.get("target") in nb and "staff" not in r:
+        who = str(r.get("target") or "").strip() if isinstance(r, dict) else ""                  # spaces around the name (an uploaded workbook) still match
+        if isinstance(r, dict) and r.get("rule") == "Not available" and r.get("scope") == "Teacher" and who in nb and "staff" not in r:
             a = _whole(r.get("from"), 0); b = _whole(r.get("to"), P - 1)
             for d in days:
                 if _rule_on(d, r):
-                    for p in range(max(0, a), min(b, P - 1) + 1): nb[r["target"]][d][p] = True
+                    for p in range(max(0, a), min(b, P - 1) + 1): nb[who][d][p] = True
     rows = staff_rows(spec); pers = {i for i, r in enumerate(rows) if is_personal(r)}
     cells = lambda x: [(d, p) for d in days if _wd(d) == x["day"] and x["week"] in ("Both", _wk(d)) and x["periods"] for p in range(x["periods"][0], x["periods"][1] + 1)]
     by_row = collections.defaultdict(list); who_has = collections.defaultdict(set)         # row index -> its items; (teacher, day, period) -> row indexes

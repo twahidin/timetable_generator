@@ -121,8 +121,9 @@ var StaffPeriods = (function () {
     return out;
   }
   function count(n, one, many) { return n + " " + (n === 1 ? one : many); }
-  function cardText(n, together, clashes) {
+  function cardText(n, together, clashes, noTimetable) {   // noTimetable: no draft and nothing published, so there is nothing to count against: the teachers alone
     if (!(n > 0)) return "";
+    if (noTimetable) return count(n, "teacher", "teachers");
     return count(n, "teacher", "teachers") + " \u00b7 " + (clashes > 0 ? clashes + (clashes === 1 ? " now falls" : " now fall") + " on a lesson" : "at most " + together + " away together");
   }
   function groupLine(n) { return PERSONAL + " \u00b7 " + count(n, "teacher", "teachers"); }
@@ -146,10 +147,11 @@ var StaffPeriods = (function () {
     if (unplaced > 0) out.push(["", unplaced === 1 ? "1 lesson is not placed yet: its teacher's hour may clash once it is placed." : unplaced + " lessons are not placed yet: their teachers' hours may clash once they are placed."]);
     return out;
   }
+  function wk(w) { return w === "Odd" || w === "Even" ? w + " " : ""; }   // a week stands before its own day: "Odd Mon"; both weeks say nothing
   function changeLine(pick) {
-    var was = pick && pick.was, now = span(pick.day, pick.times);
+    var was = pick && pick.was, now = span(wk(pick.week) + pick.day, pick.times);
     var wd = was && Array.isArray(was.days) ? was.days.map(day).filter(Boolean) : [];   // a row changed by hand may hold several days: all of them, so the change shows
-    return wd.length && was.times && was.times.length === 2 ? span(wd.join(", "), was.times) + " \u2192 " + now : now;
+    return wd.length && was.times && was.times.length === 2 ? span(wk(was.week) + wd.join(", "), was.times) + " \u2192 " + now : now;
   }
 
   function owners(rows) {   // the teachers with a Personal Time row, each once, as the server counts them

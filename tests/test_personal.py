@@ -9,7 +9,7 @@ def t(f): global n; f(); n += 1
 
 WD = ("Mon", "Tue", "Wed", "Thu", "Fri")
 DAYS = [f"{w} {d}" for w in ("Odd", "Even") for d in WD]          # 0..4 Odd Mon..Fri, 5..9 Even Mon..Fri
-NAMES = ["Mr Arjun Rao", "Ms Mei Ling Koh", "Mr Farhan Aziz", "Ms Siti Hassan", "Mr Daniel Tan"]
+NAMES = ["Mr Arjun Rao", "Ms Mei Ling Koh", "Mr Farhan Aziz", "Ms Test Four", "Mr Demo Five"]
 P = 26
 A, B, C, D, E = NAMES
 
@@ -53,6 +53,24 @@ def never_on_lesson_blockout_or_other_period():
         assert [(p["day"], p["week"], p["times"]) for p in res["picks"]] == [("Fri", "Both", [clk(4), clk(7)])], kind
     sp = school([A]); sp["rules"] = [dict(scope="Teacher", target=A, rule="Not available", week="Both", day="Mon", strength="Must", staff="Zone class", **{"from": 3, "to": 8})]
     assert PT.choose(sp, only(A, win(BOTH_MON, 4) | win(BOTH_FRI, 4)), DAYS, "afresh")["picks"][0]["day"] == "Mon"    # a row with a staff key is not a block-out
+
+@t
+def a_blockout_with_spaces_around_the_name_still_counts():
+    sp = school([A]); sp["rules"] = [dict(scope="Teacher", target=f"  {A} ", rule="Not available", week="Both", day="Mon", strength="Must", **{"from": 3, "to": 8})]
+    res = PT.choose(sp, only(A, win(BOTH_MON, 4) | win(BOTH_FRI, 4)), DAYS, "afresh")
+    assert [(p["day"], p["times"]) for p in res["picks"]] == [("Fri", [clk(4), clk(7)])], res["picks"]
+    sp["staff_periods"] = [prow(1, A)]
+    assert [x["why"] for x in PT.clashes(sp, [], DAYS)] == ["not available"]
+
+@t
+def thirty_and_forty_minute_periods():
+    for m in (30, 40):
+        sp = school([A]); sp["school"]["period_minutes"] = m; k = PT.run_length(sp["school"])
+        at = lambda p: f"{(460 + m * p) // 60:02d}:{(460 + m * p) % 60:02d}"
+        res = PT.choose(sp, only(A, win(BOTH_FRI, 4, k)), DAYS, "afresh")
+        assert k == 2 and [(p["week"], p["day"], p["times"]) for p in res["picks"]] == [("Both", "Fri", [at(4), at(4 + k)])], (m, res["picks"])
+        sp["staff_periods"] = [dict(prow(1, A, days=("Fri",)), times=[at(4), at(4 + k)])]
+        assert PT.clashes(sp, only(A, win(BOTH_FRI, 4, k)), DAYS) == [] and PT.choose(sp, only(A, win(BOTH_FRI, 4, k)), DAYS, "afresh")["picks"] == [], m
 
 @t
 def same_slot_both_weeks_else_one_per_week():
@@ -153,6 +171,15 @@ def mode_clash_keeps_the_rest():
     assert res["picks"][0]["was"] == dict(week="Both", days=["Mon"], times=[clk(2), clk(5)]) and res["remove"] == [] and res["none"] == []
     assert res["stats"]["with_hour"] == 3 and (res["picks"][0]["day"], res["picks"][0]["times"]) != ("Mon", [clk(2), clk(5)])
     assert PT.choose(sp, [], DAYS, "clash")["picks"] == []
+
+@t
+def a_row_no_longer_in_lesson_time_is_chosen_again():
+    sp = saved(); sp["staff_periods"][0] = prow(1, A, p0=0)                                     # periods 0 and 1 are no lesson time (a Day structure change)
+    assert [(x["id"], x["why"]) for x in PT.clashes(sp, [], DAYS)] == [("r1", "not lesson time")]
+    res = PT.choose(sp, [], DAYS, "clash")
+    assert [(p["teacher"], p["id"]) for p in res["picks"]] == [(A, "r1")] and res["remove"] == [], res
+    p = res["picks"][0]; sp["staff_periods"][0] = dict(sp["staff_periods"][0], week=p["week"], days=[p["day"]], times=p["times"])
+    assert PT.clashes(sp, [], DAYS) == []
 
 @t
 def mode_missing_adds():

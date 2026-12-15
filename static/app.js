@@ -1038,7 +1038,7 @@ function ptCard() {   // above the Teacher-only periods table
   const n = StaffPeriods.owners(S.spec.staff_periods).length, none = !d.source || d.source.kind == null, busy = PT.busy || !!(PT.panel && PT.panel.busy), dis = busy ? " disabled" : "";
   const noTT = `<span class="muted small">${esc((d.source && d.source.text) || "There is no timetable yet. Upload one on step 8 first.")}</span>`;
   const btns = none ? noTT + (n > 0 ? `<button data-ptremove${dis}>Remove all</button>` : "") : n > 0 ? `<button data-ptopen${dis}>Choose again</button><button data-ptremove${dis}>Remove all</button>` : `<button class="primary" data-ptopen${dis}>Give every teacher Personal Time</button>`;
-  const sum = n > 0 ? `<span class="ptsum">${esc(StaffPeriods.cardText(n, d.together, StaffPeriods.clashCount(d.clashes)))}</span>` : "";
+  const sum = n > 0 ? `<span class="ptsum">${esc(StaffPeriods.cardText(n, d.together, StaffPeriods.clashCount(d.clashes), none))}</span>` : "";
   const sub = n > 0 ? "" : `<p class="muted small">One hour a week for each teacher, spread out so that few are away together.</p>`;
   const pub = n > 0 ? `<p class="muted small">Publish again on step 9 for teachers to see it.</p>` : "";
   return `<div class="ptcard" id="ptCard"><div class="pthead"><b>Personal Time</b>${sum}<span class="ptbtns">${btns}</span></div>${sub}${pub}${ptPanel()}</div>`;
@@ -1055,11 +1055,11 @@ function ptPanel() {   // in place under the card; nothing in it is saved before
   const gone = StaffPeriods.goneLine((d.clashes || []).filter(c => c && c.why === "not on step 4").length), noneL = StaffPeriods.noneLine(g.none);
   const why = {}; (d.clashes || []).forEach(c => { if (c && c.id) why[c.id] = c.why; });
   const picks = (g.picks || []).slice().sort((a, b) => String(a.teacher).localeCompare(String(b.teacher)));
-  const list = !p.list ? "" : `<div class="tablewrap ptlistwrap"><table class="ptlist">${picks.map(x => `<tr><td>${esc(x.teacher)}</td><td>${esc((x.week && x.week !== "Both" ? x.week + " " : "") + StaffPeriods.changeLine(x))}</td><td class="muted small">${esc(x.id && why[x.id] ? why[x.id] : "")}</td></tr>`).join("") || `<tr><td class="muted small">Nothing to change.</td></tr>`}</table></div>`;
-  const nothing = !(g.picks || []).length && !(g.remove || []).length ? `<p class="muted small">Nothing to change.</p>` : "";
+  const list = !p.list ? "" : `<div class="tablewrap ptlistwrap"><table class="ptlist">${picks.map(x => `<tr><td>${esc(x.teacher)}</td><td>${esc(StaffPeriods.changeLine(x))}</td><td class="muted small">${esc(x.id && why[x.id] ? why[x.id] : "")}</td></tr>`).join("") || `<tr><td class="muted small">Nothing to change.</td></tr>`}</table></div>`;
+  const empty = !(g.picks || []).length && !(g.remove || []).length, nothing = empty ? `<p class="muted small">Nothing to change.</p>` : "";   // nothing to change: Save is off
   return `<div class="ptpanel"><p class="ptsource">${esc(StaffPeriods.sourceLine(g.source))}</p>${modes}${stats}${gone ? `<p class="muted small">${esc(gone)}</p>` : ""}${nothing}
     <div class="row"><button data-ptlist aria-expanded="${p.list}">${p.list ? "Hide each teacher's hour" : "Show each teacher's hour"}</button></div>${list}${noneL ? `<p class="small">${esc(noneL)}</p>` : ""}${err}
-    <div class="row ptfoot"><button class="primary" data-ptsave${p.busy || p.stale ? " disabled" : ""}>Save these hours</button><button data-ptcancel${p.sending ? " disabled" : ""}>Cancel</button><span class="muted small">${p.busy ? "Working…" : "Nothing is saved yet."}</span></div></div>`;
+    <div class="row ptfoot"><button class="primary" data-ptsave${p.busy || p.stale || empty ? " disabled" : ""}>Save these hours</button><button data-ptcancel${p.sending ? " disabled" : ""}>Cancel</button><span class="muted small">${p.busy ? "Working…" : "Nothing is saved yet."}</span></div></div>`;
 }
 /* the folded line under the committee's own rows; opened, each Personal Time row is an ordinary row */
 function ptGroup(SP, ix, staffRow, own) {

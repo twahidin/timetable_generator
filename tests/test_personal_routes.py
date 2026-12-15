@@ -255,4 +255,48 @@ def unplaced_counted():
     r = C.post("/api/draft/fix", json=dict(kind="lift", id=2)); assert r.status_code == 200, r.get_json()
     p = whole(); assert p["unplaced"] == 1 and p["source"]["kind"] == "draft", p
 
+@t
+def two_people_on_step_6():
+    """tab b holds an unsent edit to another teacher-only row; a Personal Time save lands; b's send with its older since keeps both"""
+    fresh(); upload([lesson(1, 0, 0, ADA)])
+    zone = dict(_id=sync.new_id(), name="Zone class", all=False, depts=[], teachers=[BEN], week="Both", days=["Fri"], times=["07:30", "08:30"], place="")
+    r = C.post("/api/setup/changes", json=dict(client="a", ops=[["add", "staff_periods", zone, ""]], since=version())); assert r.status_code == 200, r.get_json()
+    v = version()                                                                   # what tab b last saw
+    try:
+        p = whole(); assert save("afresh", dict(stamp=p["stamp"])).status_code == 200
+        n = len(personal_rows()); assert n == len(NAMES) and version() == v + 1
+        r = C.post("/api/setup/changes", json=dict(client="b", ops=[["set", "staff_periods", zone["_id"], "place", "Hall"]], since=v)); got = r.get_json()
+        assert r.status_code == 200 and not got.get("replaced") and not got.get("refused"), got
+        adds = [o for pa in got["patches"] for o in pa["ops"] if o[0] == "add" and o[1] == "staff_periods" and PT.is_personal(o[2])]
+        assert len(adds) == n, got                                                  # b catches up on every Personal Time row in the same answer
+        assert next(x for x in rows() if x["_id"] == zone["_id"])["place"] == "Hall"
+        assert len(personal_rows()) == n and sorted(x["teachers"][0] for x in personal_rows()) == sorted(NAMES)
+        assert {a[2]["_id"] for a in adds} == {x["_id"] for x in personal_rows()}
+    finally: setup_ops([["del", "staff_periods", zone["_id"]]])
+
+@t
+def a_half_typed_school_step_is_a_sentence():
+    """period minutes blank or a start time not written as a time (another member retyping step 0): 400 with step 8's sentence, not a server error"""
+    for where in ("draft", "published"):
+        fresh(); upload([lesson(1, 0, 0, ADA)])
+        if where == "published": publish_files(); drop_draft()
+        sc = store.setup_record()["spec"]["school"]
+        for key, bad in (("period_minutes", ""), ("start_time", "7.30")):
+            setup_ops([["school", key, bad]])
+            try:
+                for r in (C.get("/api/personal-time"), choose("afresh")):    # GET may still read what it needs (the published one counts without the clock); choose never can
+                    got = r.get_json(silent=True); said = r.status_code == 400 and isinstance(got, dict) and got["error"].startswith("Could not read the files: ")
+                    assert said or (r.request.method == "GET" and r.status_code == 200 and isinstance(got, dict)), (where, key, r.request.method, r.status_code, got)
+            finally: setup_ops([["school", key, sc[key]]])
+        assert C.get("/api/personal-time").status_code == 200 and choose("afresh").status_code == 200, where
+    unpublish()
+
+@t
+def putting_back_a_put_back_reads_once():
+    clear_personal(); p, n, v0, got = first_save()
+    r = C.post("/api/history/back", json=dict(id=last_batch()[0]["id"])); assert r.status_code == 200 and r.get_json()["done"], r.get_json()
+    r = C.post("/api/history/back", json=dict(id=last_batch()[0]["id"])); assert r.status_code == 200 and r.get_json()["done"], r.get_json()
+    back = last_batch(); assert {e["personal"] for e in back} == {"Put back: " + got["sentence"]}, {e["personal"] for e in back}
+    assert len({x["teachers"][0] for x in personal_rows()}) == n
+
 print(f"{COUNT} tests passed")

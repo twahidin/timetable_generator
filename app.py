@@ -957,17 +957,26 @@ def _pt_read(rec):
 
 def _pt_n(n): return f"{n} teacher{'' if n == 1 else 's'}"
 
+def _pt_safe(build):
+    """a setup or timetable the rule cannot read (step 0's period minutes blank, a start time that is not a time): step 8's sentence, 400, not a server error"""
+    try: return build()
+    except Exception as e:
+        if not isinstance(e, ValueError): app.logger.exception("reading the timetable for Personal Time")
+        return {"error": f"Could not read the files: {e}"}, 400
+
 @app.get("/api/personal-time")
 @need("committee")
 def personal_time_get():
     """how many teachers have a Personal Time row, the most of them in one period, the rows that fall on something, and which timetable was read"""
-    rec = store.setup_record(); spec = rec["spec"] if isinstance(rec["spec"], dict) else {}
-    src = _pt_read(rec) if spec.get("school") else None
-    rows = [r for r in staff_rows(spec) if personal.is_personal(r)] if spec.get("school") else []
-    out = dict(teachers=len({r["teachers"][0].strip() for r in rows}), together=0, clashes=[], source=dict(kind=None, text=PT_NONE), stamp=_pt_rstamp(rec["v"]))
-    if src:
-        out.update(together=personal.together(spec, src["lessons"], src["days"]), clashes=personal.clashes(spec, src["lessons"], src["days"]), source=dict(kind=src["kind"], text=src["text"]))
-    return jsonify(out)
+    def build():
+        rec = store.setup_record(); spec = rec["spec"] if isinstance(rec["spec"], dict) else {}
+        src = _pt_read(rec) if spec.get("school") else None
+        rows = [r for r in staff_rows(spec) if personal.is_personal(r)] if spec.get("school") else []
+        out = dict(teachers=len({r["teachers"][0].strip() for r in rows}), together=0, clashes=[], source=dict(kind=None, text=PT_NONE), stamp=_pt_rstamp(rec["v"]))
+        if src:
+            out.update(together=personal.together(spec, src["lessons"], src["days"]), clashes=personal.clashes(spec, src["lessons"], src["days"]), source=dict(kind=src["kind"], text=src["text"]))
+        return jsonify(out)
+    return _pt_safe(build)
 
 @app.post("/api/personal-time/choose")
 @need("committee")
@@ -975,10 +984,12 @@ def personal_time_choose():
     """the proposal for a mode (afresh, clash, missing) with the stamp it was made at; the page sends no rows back, the server works it out again on save"""
     body = request.get_json(force=True, silent=True); mode = body.get("mode") if isinstance(body, dict) else None
     if mode not in personal.MODES: return {"error": "Choose which teachers to give an hour."}, 400
-    rec = store.setup_record(); src = _pt_read(rec)
-    if src is None: return {"error": PT_NONE}, 409
-    p = personal.choose(rec["spec"], src["lessons"], src["days"], mode)
-    return jsonify(dict(p, mode=mode, stamp=src["stamp"], source=dict(kind=src["kind"], text=src["text"]), unplaced=src["unplaced"]))
+    def build():
+        rec = store.setup_record(); src = _pt_read(rec)
+        if src is None: return {"error": PT_NONE}, 409
+        p = personal.choose(rec["spec"], src["lessons"], src["days"], mode)
+        return jsonify(dict(p, mode=mode, stamp=src["stamp"], source=dict(kind=src["kind"], text=src["text"]), unplaced=src["unplaced"]))
+    return _pt_safe(build)
 
 @app.post("/api/personal-time/save")
 @need("committee")
@@ -2755,7 +2766,7 @@ def history_back():
         refused = sync.head_split(spec, o, depts)[1]
         return refused[0][1] if refused else None
     tag = {"putback": unit, "putback_of": es[0].get("as"), "putback_ts": es[0].get("ts")}
-    if isinstance(es[0].get("personal"), str) and es[0]["personal"]: tag["personal"] = "Put back: " + es[0]["personal"]    # a Personal Time save: its put back is one History line too
+    if isinstance(es[0].get("personal"), str) and es[0]["personal"]: tag["personal"] = ("" if es[0]["personal"].startswith("Put back: ") else "Put back: ") + es[0]["personal"]    # a Personal Time save: its put back is one History line too (said once, also for a put back of a put back)
     told = {}
     try: store.apply_changes(ops, "history", check=check, since=v0, by=by(), tag=tag, told=told)
     except store.Replaced: return {"error": REPLACED_MEANWHILE}, 409
