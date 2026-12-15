@@ -5,15 +5,15 @@ to make the timetable, then upload that timetable, check it and publish it.
 Teachers (TEACHER_CODE): every published class, teacher, room and student timetable, Who's free, PDFs.
 Students (STUDENT_CODE): class timetables and 'Build my timetable'; personal codes show one student's own timetable.
 Staff (a personal code each, made from their name): the Relief module and everything the teacher code opens."""
-import base64, copy, datetime, gzip, hmac, io, json, os, re, secrets, shutil, sys, tempfile, threading, time, traceback, urllib.parse, zipfile
+import base64, copy, datetime, gzip, hashlib, hmac, io, json, os, re, secrets, shutil, sys, tempfile, threading, time, traceback, urllib.parse, zipfile
 from functools import wraps
 from flask import Flask, jsonify, request, send_file, abort, session, redirect, Response, g
 from werkzeug.middleware.proxy_fix import ProxyFix
 from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
-from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules
-import access, checks, compare, draft, history, options, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
+from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
+import access, checks, compare, draft, history, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -919,6 +919,108 @@ def _follow_students(told):
     except Exception as e:    # the update is made: only the status line is missing
         print(f"students.status failed: {type(e).__name__}", file=sys.stderr)
         return {"outcome": out}
+
+# ---- Personal Time: one hour a week for each teacher (personal.py), chosen from the timetable of the draft or the published one
+
+PT_NONE = "There is no timetable yet. Upload one on step 8 first."
+PT_STALE = "The setup or the timetable changed since these hours were chosen. Choose again."
+
+def _pt_stamp(v):
+    """(kind, stamp) of the timetable the rule would read now with the setup at version v, or None with none: 12 hex over [v, kind, the draft's stamp or the published_at]"""
+    meta = store.read_json(draft._p("meta.json"), {}) if draft.exists() else None
+    if meta is not None and not draft.started_for_some_dates(meta): kind, part = "draft", draft.stamp(meta, dict(v=v))
+    else:
+        pub = store.published()
+        if pub is None: return None
+        kind, part = "published", (pub.main.get("meta") or {}).get("published_at")
+    return kind, hashlib.sha1(json.dumps([v, kind, part]).encode()).hexdigest()[:12]
+
+def _pt_rstamp(v):
+    """the stamp a removal is checked against: the timetable's when there is one, else the setup version alone (removing needs no timetable)"""
+    got = _pt_stamp(v)
+    return got[1] if got else hashlib.sha1(json.dumps([v, None, None]).encode()).hexdigest()[:12]
+
+def _pt_read(rec):
+    """what the rule reads, or None with no timetable: dict(kind, text, lessons, days, unplaced, stamp). The draft with its fixes applied, unless it was
+    started for some dates; else the main published timetable (its teachers matched to the setup's names of now, as publish does). A special timetable never"""
+    spec = rec["spec"]
+    if not isinstance(spec, dict) or not spec.get("school"): return None
+    got = _pt_stamp(rec["v"])
+    if got is None: return None
+    kind, stamp = got
+    if kind == "draft":
+        meta = store.read_json(draft._p("meta.json"), {}); m, rec, fx = draft.model_now(rec)
+        return dict(kind=kind, text=f"the draft on step 8 (uploaded {versions.when(meta.get('uploaded_at'))})", lessons=m["lessons"], days=m["days"], unplaced=draft._count(fx["pool"]), stamp=stamp)
+    pub = store.published(); m, at = pub.main["model"], (pub.main.get("meta") or {}).get("published_at")
+    now = renamed_teachers(spec)
+    lessons = [dict(l, teachers=renamed_names(l.get("teachers") or [], now)) for l in m["lessons"]] if now else m["lessons"]
+    return dict(kind=kind, text=f"the published timetable (published {versions.when(at)})", lessons=lessons, days=m["days"], unplaced=0, stamp=stamp)
+
+def _pt_n(n): return f"{n} teacher{'' if n == 1 else 's'}"
+
+def _pt_safe(build):
+    """a setup or timetable the rule cannot read (step 0's period minutes blank, a start time that is not a time): step 8's sentence, 400, not a server error"""
+    try: return build()
+    except Exception as e:
+        if not isinstance(e, ValueError): app.logger.exception("reading the timetable for Personal Time")
+        return {"error": f"Could not read the files: {e}"}, 400
+
+@app.get("/api/personal-time")
+@need("committee")
+def personal_time_get():
+    """how many teachers have a Personal Time row, the most of them in one period, the rows that fall on something, and which timetable was read"""
+    def build():
+        rec = store.setup_record(); spec = rec["spec"] if isinstance(rec["spec"], dict) else {}
+        src = _pt_read(rec) if spec.get("school") else None
+        rows = [r for r in staff_rows(spec) if personal.is_personal(r)] if spec.get("school") else []
+        out = dict(teachers=len({r["teachers"][0].strip() for r in rows}), together=0, clashes=[], source=dict(kind=None, text=PT_NONE), stamp=_pt_rstamp(rec["v"]))
+        if src:
+            out.update(together=personal.together(spec, src["lessons"], src["days"]), clashes=personal.clashes(spec, src["lessons"], src["days"]), source=dict(kind=src["kind"], text=src["text"]))
+        return jsonify(out)
+    return _pt_safe(build)
+
+@app.post("/api/personal-time/choose")
+@need("committee")
+def personal_time_choose():
+    """the proposal for a mode (afresh, clash, missing) with the stamp it was made at; the page sends no rows back, the server works it out again on save"""
+    body = request.get_json(force=True, silent=True); mode = body.get("mode") if isinstance(body, dict) else None
+    if mode not in personal.MODES: return {"error": "Choose which teachers to give an hour."}, 400
+    def build():
+        rec = store.setup_record(); src = _pt_read(rec)
+        if src is None: return {"error": PT_NONE}, 409
+        p = personal.choose(rec["spec"], src["lessons"], src["days"], mode)
+        return jsonify(dict(p, mode=mode, stamp=src["stamp"], source=dict(kind=src["kind"], text=src["text"]), unplaced=src["unplaced"]))
+    return _pt_safe(build)
+
+@app.post("/api/personal-time/save")
+@need("committee")
+def personal_time_save():
+    """save the hours as ONE change to the setup, tagged with its sentence for History: refused when the setup or the timetable is not what the stamp
+    was made at (the proposal is worked out again here, on the setup as it is under the store's lock, and never read from the body)"""
+    body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
+    mode, client = body.get("mode"), str(body.get("client") or "")[:40]
+    if mode not in personal.MODES + ("remove",): return {"error": "Choose which teachers to give an hour."}, 400
+    rec = store.setup_record(); spec = rec["spec"]
+    if not isinstance(spec, dict) or not spec.get("school"): return {"error": "There is no saved setup to change yet."}, 409
+    src = None if mode == "remove" else _pt_read(rec)    # removing needs no timetable: its stamp is the setup version (and the timetable's, when there is one)
+    if mode != "remove" and src is None: return {"error": PT_NONE}, 409
+    stamp = _pt_rstamp(rec["v"]) if mode == "remove" else src["stamp"]
+    if body.get("stamp") != stamp: return {"error": PT_STALE}, 409
+    owner = {r.get("_id"): r["teachers"][0].strip() for r in staff_rows(spec) if personal.is_personal(r)}
+    if mode == "remove":
+        ops = personal.remove_all(spec); n = len({owner.get(o[2]) for o in ops}); sentence = f"Removed Personal Time for {_pt_n(n)}"
+    else:
+        p = personal.choose(spec, src["lessons"], src["days"], mode); ops = personal.ops(spec, p)
+        n = len({x["teacher"] for x in p["picks"]} | ({owner.get(i) for i in p["remove"]} - {None}))
+        sentence = f"Gave {_pt_n(n)} Personal Time" if not owner else f"Chose Personal Time again for {_pt_n(n)}"
+    if not ops: return {"v": rec["v"], "sentence": "Nothing to change."}
+    def same(cur, o):    # under the store's lock: the setup is the one the rows were chosen on, and the timetable (the draft's fixes live outside the lock) still has the stamp
+        return None if cur == spec and _pt_rstamp(rec["v"]) == stamp else PT_STALE
+    try: v, _, mine = store.apply_changes(ops, client, check=same, since=rec["v"], by=by(), tag={"personal": sentence})
+    except store.Replaced: return {"error": PT_STALE}, 409
+    except store.Refused as e: return {"error": str(e)}, 409
+    except LookupError: return {"error": "There is no saved setup to change yet."}, 409
+    return {"v": mine or v, "sentence": sentence}
 
 @app.get("/api/students/published")
 @need("committee")
@@ -2818,6 +2920,7 @@ def history_back():
         refused = sync.head_split(spec, o, depts)[1]
         return refused[0][1] if refused else None
     tag = {"putback": unit, "putback_of": es[0].get("as"), "putback_ts": es[0].get("ts")}
+    if isinstance(es[0].get("personal"), str) and es[0]["personal"]: tag["personal"] = ("" if es[0]["personal"].startswith("Put back: ") else "Put back: ") + es[0]["personal"]    # a Personal Time save: its put back is one History line too (said once, also for a put back of a put back)
     told = {}
     try: store.apply_changes(ops, "history", check=check, since=v0, by=by(), tag=tag, told=told)
     except store.Replaced: return {"error": REPLACED_MEANWHILE}, 409
