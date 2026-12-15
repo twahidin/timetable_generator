@@ -39,22 +39,30 @@
       const title = h("h2", { id: "opTitle", text: o.title });
       const input = o.input === undefined ? null : h("input", { type: "text", maxlength: "60", value: o.input, "aria-label": o.label || "Name" });
       const err = h("p", { class: "operr", role: "alert" });
+      const body = h("p", { text: o.text || "", hidden: !o.text });
       const cancel = h("button", { type: "button", text: "Cancel" });
       const ok = h("button", { type: "button", class: o.danger ? "danger" : "primary", text: o.ok });
       const pop = h("div", { class: "vspop opdlg", role: "dialog", "aria-modal": "true", "aria-labelledby": "opTitle", tabindex: "-1" },
-        h("div", { class: "vshead" }, title), o.text ? h("p", { text: o.text }) : null, input, err, h("div", { class: "row" }, cancel, ok));
+        h("div", { class: "vshead" }, title), body, input, err, h("div", { class: "row" }, cancel, ok));
       ov.append(pop);
-      let working = false;
+      let working = false, finished = false;
       const close = () => { document.removeEventListener("keydown", key, true); ov.remove(); document.body.classList.remove("vslock"); if (back && back.focus && document.contains(back)) back.focus(); resolve(); };
       async function go() {
         if (working) return;
         working = true; ok.disabled = cancel.disabled = true; err.textContent = "";
         const bad = await o.go(input ? input.value : null);
         working = false; ok.disabled = cancel.disabled = false;
-        if (bad) { err.textContent = bad; (input || ok).focus(); } else close();
+        if (bad && typeof bad === "object") done(bad);
+        else if (bad) { err.textContent = bad; (input || ok).focus(); } else close();
+      }
+      /* the thing is done but there is something to say first (o.go returned { text, ok, then }): the window keeps only that sentence and one button, which does then */
+      function done(d) {
+        finished = true; err.textContent = ""; if (input) input.remove(); cancel.remove();
+        body.textContent = d.text; body.hidden = false; ok.textContent = d.ok; ok.className = "primary";
+        ok.removeEventListener("click", go); ok.addEventListener("click", d.then); ok.focus();
       }
       function key(e) {
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!working) close(); return; }
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!working && !finished) close(); return; }
         if (e.key === "Enter" && input && e.target === input) { e.preventDefault(); go(); return; }
         if (e.key === "Tab") {
           const f = [...pop.querySelectorAll("button:not([disabled]), input")]; if (!f.length) return;
@@ -64,7 +72,7 @@
       }
       cancel.addEventListener("click", () => { if (!working) close(); });
       ok.addEventListener("click", go);
-      ov.addEventListener("click", e => { if (e.target === ov && !working) close(); });
+      ov.addEventListener("click", e => { if (e.target === ov && !working && !finished) close(); });
       document.addEventListener("keydown", key, true);
       document.body.append(ov); document.body.classList.add("vslock");
       if (input) { input.focus(); input.select(); } else ok.focus();
@@ -131,8 +139,17 @@
 
   /* ---- what each button does: ask in the page's own window, then the server; the sentence of a refusal stays in the window */
   const ending = async (r, then) => { if (r.gone) return null; if (!r.ok) return r.j.error || WRONG; if (then) await then(r.j); return null; };
+  /* on to step 8 ("#edit" opens it there); when some lessons did not come across the window says how many first, with one button */
   function work(e, from) {
-    return ask({ title: "Work on this one", text: V.workQuestion(e), ok: "Work on this one", go: async () => ending(await post("/api/options/" + e.id + "/work"), () => { location.href = "/"; }) });
+    const step8 = () => { location.href = "/#edit"; };
+    return ask({ title: "Work on this one", text: V.workQuestion(e), ok: "Work on this one", go: async () => {
+      const r = await post("/api/options/" + e.id + "/work");
+      if (r.gone) return null;
+      if (!r.ok) return r.j.error || WRONG;
+      const said = V.dropped(r.j.dropped);
+      if (!said) { step8(); return null; }
+      return { text: said, ok: "Go to step 8", then: step8 };
+    } });
   }
   /* the list is drawn again before the window closes, so the button that opened it is gone: the focus goes to the same option's first button when it is still there, else the list's first button, else the heading */
   function refocus(id) {

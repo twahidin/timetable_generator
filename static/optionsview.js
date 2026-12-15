@@ -44,6 +44,14 @@ var OptionsView = (function () {
       + (e.other_setup ? " This timetable was made on another setup, so step 8 will list where it differs from steps 1 to 7." : "");
   }
 
+  // what Work on this one says when some of the option's lessons did not come across to the draft (the server's dropped); "" when every one did
+  function dropped(n) {
+    n = Number(n) || 0;
+    if (n <= 0) return "";
+    return n === 1 ? "Made the draft. 1 lesson did not come across: its day or period is not in steps 1 to 7."
+      : "Made the draft. " + n + " lessons did not come across: their days or periods are not in steps 1 to 7.";
+  }
+
   // where Compare goes: the published timetable (a) against this option (b), else the next other option; "" when there is nothing to compare with
   function compareHref(e, list, hasPublished) {
     if (hasPublished) return "/options/compare?a=published&b=o:" + e.id;
@@ -111,6 +119,6 @@ var OptionsView = (function () {
   // a day row's height in pixels: 42 for one lane, and 22 for each lane more than that, so a crowded day grows rather than making its cells thin
   function rowHeight(count) { return Math.max(42, 22 * count + 6); }
 
-  return { lanes: lanes, rowHeight: rowHeight, scale: scale, ends: ends, address: address, clock: clock, line: line, defaultName: defaultName, workQuestion: workQuestion, compareHref: compareHref, when: when };
+  return { lanes: lanes, rowHeight: rowHeight, scale: scale, ends: ends, address: address, clock: clock, line: line, defaultName: defaultName, workQuestion: workQuestion, dropped: dropped, compareHref: compareHref, when: when };
 })();
 if (typeof module !== "undefined") module.exports = OptionsView;

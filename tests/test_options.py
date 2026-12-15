@@ -1,5 +1,5 @@
 """Plain-assert tests for the timetable options store: .venv/bin/python tests/test_options.py"""
-import contextlib, hashlib, io, os, secrets, shutil, sys, tempfile, time
+import contextlib, hashlib, io, os, re, secrets, shutil, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
 CODE = secrets.token_hex(4)
@@ -136,7 +136,7 @@ def test_listing_is_newest_first_and_two_may_share_a_name():
     clear(); a = add_pair(ROWS, "Same"); b = add_pair(ROWS, "Same")
     ls = options.listing(); assert [x["id"] for x in ls] == [b["id"], a["id"]] and a["id"] != b["id"]
     assert [x["name"] for x in ls] == ["Same", "Same"]
-    assert options.label(a) == options.label(b) or options.label(a) != options.label(b)   # equal only when added in the same minute
+    for e in (a, b): assert re.fullmatch(r"Same \(\d{1,2} [A-Z][a-z]{2} \d{4}, \d{1,2}\.\d{2} [ap]m\)", options.label(e)), options.label(e)   # <name> (14 Dec 2026, 3.10 pm)
 
 def test_rename_and_delete():
     clear(); e = add_pair(ROWS, "Plan A")
@@ -349,7 +349,7 @@ def test_no_live_setup():
     try:
         r = c.get("/api/options"); assert r.status_code == 200 and r.get_json()["options"][0]["other_setup"] is True
         r = c.post(f"/api/options/{e['id']}/work"); assert r.status_code == 409 and r.get_json() == {"error": A.NO_SETUP}
-        r = c.post("/api/options/draft", json=dict(name="x")); assert r.status_code in (400, 409)
+        r = c.post("/api/options/draft", json=dict(name="x")); assert r.status_code == 409 and r.get_json() == {"error": A.NO_SETUP}
     finally: store.setup_record = real; store.load_setup = real_load
 
 def test_rename_and_delete_by_route():
@@ -367,7 +367,7 @@ def test_download_names_are_safe():
     r = c.get(f"/api/options/{e['id']}/download?file=setup"); assert r.status_code == 200 and r.headers["Content-Disposition"].rstrip('"').endswith(" - setup.xlsx")
     e2 = options.add_files(None, write_own_db(ROWS), "db", "own.sqlite", "T")
     r = c.get(f"/api/options/{e2['id']}/download?file=setup"); assert r.status_code == 404
-    r = c.get(f"/api/options/{e2['id']}/download?file=other"); assert r.status_code in (400, 404)
+    r = c.get(f"/api/options/{e2['id']}/download?file=other"); assert r.status_code == 400
     assert c.get(f"/api/options/{e2['id']}/download").status_code == 200
 
 def test_work_route_records_and_keeps():
@@ -375,7 +375,7 @@ def test_work_route_records_and_keeps():
     r = c.post(f"/api/options/{e['id']}/work"); j = r.get_json(); assert r.status_code == 200 and j["kept"], j
     assert j["kept"] in [v["name"] for v in versions.listing(counts=False)] and c.get("/api/draft").get_json()["source"] == "Other"   # (the automatic versions are capped, so no count here)
     assert lines()[0] == f"Made timetable option “Other” the draft on step 8; the draft before is kept as version “{j['kept']}”", lines()[0]
-    remove_draft(); r = c.post(f"/api/options/{e['id']}/work"); assert r.status_code == 200 and r.get_json() == {"kept": None} and lines()[0] == "Made timetable option “Other” the draft on step 8"
+    remove_draft(); r = c.post(f"/api/options/{e['id']}/work"); assert r.status_code == 200 and r.get_json() == {"kept": None, "dropped": 0} and lines()[0] == "Made timetable option “Other” the draft on step 8"
 
 def test_a_damaged_option_does_not_break_the_list():
     clear(); e = add_pair(ROWS, "ok"); b = add_pair(ROWS, "bad"); open(options.files(b["id"])[1], "wb").write(b"garbage")
@@ -699,6 +699,74 @@ def test_looking_at_two_weeks_changes_nothing():
     clear(); e = add_pair(ROWS, "x"); f = add_pair(ROWS, "y"); snap = tree_hash(DATA, skip="options")
     for cl in (c, READER): assert week(cl, f"o:{e['id']}", f"o:{f['id']}", name=CLASSES[0]).status_code == 200
     assert tree_hash(DATA, skip="options") == snap
+
+# ------------------------------------------------------------------------------------------------ after the whole-branch review
+import traceback  # noqa: E402
+SAFE = "Could not do that. Try again."
+@contextlib.contextmanager
+def patched(obj, name, f):
+    real = getattr(obj, name); setattr(obj, name, f)
+    try: yield
+    finally: setattr(obj, name, real)
+def oserror(*a, **k): raise OSError("/secret/path/x")
+@contextlib.contextmanager
+def logged():
+    """what the app logs as a fault, kept here rather than printed"""
+    got = []; A.app.logger.exception = lambda *a, **k: got.append(traceback.format_exc())
+    try: yield got
+    finally: del A.app.logger.exception
+
+def test_a_fault_never_puts_a_server_path_in_a_sentence():
+    clear(); save_draft(DROWS); e = add_pair(ROWS, "x"); add_pair(ROWS, "y")
+    def said(r):
+        t = r.get_data(as_text=True); assert r.status_code == 400 and r.get_json() == {"error": SAFE} and "/secret" not in t, (r.status_code, t)
+    with logged() as got:
+        for where in ("model_from_files", "write_db"):   # reading the files, and writing the option's own copy
+            with patched(options, where, oserror): said(post_pair(c, ROWS, "z"))
+        with patched(options, "sources", oserror):
+            for cl in (c, READER): said(week(cl, "", ""))
+        with patched(options, "files", oserror): said(c.get(f"/api/options/{e['id']}/download?file=timetable"))
+        with patched(options, "to_draft", oserror): said(c.post(f"/api/options/{e['id']}/work"))
+    assert len(got) == 6 and all("/secret/path/x" in x for x in got), got   # the detail goes to the server log
+    assert count_folders() == 2
+
+def test_work_on_this_one_puts_no_server_path_in_a_sentence():
+    clear(); save_draft(DROWS); e = add_pair(OTHER_ROWS, "Other"); up = draft.summary()["upload_id"]
+    def save(*a, **k):   # as draft.save words a file it could not open
+        try: raise OSError("/secret/path/x")
+        except OSError as x: raise ValueError(f"Could not read the files: {x}")
+    with patched(draft, "save", save): r = c.post(f"/api/options/{e['id']}/work")
+    assert r.status_code == 400 and r.get_json() == {"error": options.UNREADABLE} and draft.summary()["upload_id"] == up, r.get_json()
+
+def test_a_long_file_name_is_cut_to_120():
+    clear(); fn = "y" * 300 + ".xlsx"
+    r = c.post("/api/options", data=dict(setup=(io.BytesIO(setup_bytes(SPEC)), "s.xlsx"), timetable=(io.BytesIO(workbook(ROWS)), fn), name="Long"), content_type="multipart/form-data")
+    j = r.get_json(); assert r.status_code == 200 and j["source"] == fn[:120], j
+    assert options.listing()[0]["source"] == fn[:120] and lines()[0] == f"Added timetable option “Long” ({fn[:120]})"
+
+def test_history_lines_about_options_stay_with_the_committee():
+    clear(); assert post_pair(c, ROWS, "Zebra Plan Q7").status_code == 200
+    for cl in (READER, TEACHER):
+        h = cl.get("/api/history?limit=500"); assert h.status_code == 200 and "Zebra Plan Q7" not in h.get_data(as_text=True), h.status_code
+    got = [e for e in c.get("/api/history?limit=500").get_json()["entries"] if "Zebra Plan Q7" in e.get("text", "")]
+    assert len(got) == 1 and got[0]["text"] == "Added timetable option “Zebra Plan Q7” (timetable.xlsx)" and "back" not in got[0], got   # nothing to put back
+
+NOT_ON_THE_DAYS = "None of this timetable's lessons are on the days of steps 1 to 7, so it cannot be made the draft."
+def test_work_on_an_option_with_none_of_its_days_says_why():
+    clear(); save_draft(DROWS); e = option_with(ten_day_spec(), [dict(r, day="Odd " + r["day"]) for r in DROWS], "Ten only")
+    n = versions.count(); up = draft.summary()["upload_id"]; was = live_setup_bytes(); ls = len(lines())
+    r = c.post(f"/api/options/{e['id']}/work"); assert r.status_code == 400 and r.get_json() == {"error": NOT_ON_THE_DAYS}, r.get_json()
+    raises(ValueError, lambda: options.to_draft(e["id"], live_spec(), "T"), NOT_ON_THE_DAYS)
+    assert versions.count() == n and draft.summary()["upload_id"] == up and live_setup_bytes() == was and len(lines()) == ls and options.get(e["id"])
+
+def test_work_on_an_option_that_partly_fits_says_how_many_did_not_come_across():
+    clear(); save_draft(DROWS); sp = copy.deepcopy(SPEC)
+    for lv in sp["day_structure"]: sp["day_structure"][lv]["Sat"] = sp["day_structure"][lv][DAYS[0]]
+    e = option_with(sp, DROWS + [dict(DROWS[0], id=4, day="Sat")], "Six days"); own = len(options.model(e["id"])["lessons"])
+    r = c.post(f"/api/options/{e['id']}/work"); j = r.get_json(); assert r.status_code == 200 and j["dropped"] == 1 and j["kept"], j
+    assert len(draft.model_now()[0]["lessons"]) == own - 1 and draft.info()["source"] == "Six days"
+    out = {}; options.to_draft(e["id"], live_spec(), "T", out=out); assert out == dict(dropped=1), out
+    e2 = add_pair(OTHER_ROWS, "Fits"); r = c.post(f"/api/options/{e2['id']}/work"); assert r.status_code == 200 and r.get_json()["dropped"] == 0
 
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]

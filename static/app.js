@@ -6233,7 +6233,9 @@ async function openPage() {
         const j = await r.json();
         if (j.reset && j.replaced) { pending = null; SYNC.kept = true; toast(DROPPED); }
       }
-      await openServer(srv, local ? local.step : 1);
+      const toEdit = location.hash === "#edit" && stepAt("edit") >= 0;   // "Work on this one" on the Timetable options page lands on step 8
+      if (location.hash === "#edit") history.replaceState(null, "", location.pathname + location.search);   // so a reload opens the step kept here
+      await openServer(srv, toEdit ? stepAt("edit") : local ? local.step : 1);
       // pending was kept here and never accepted by the server (keepLocal drops what it accepts), so it goes on top
       if (pending) { Sync.apply(S.spec, pending); save({ quiet: true }); }
     }

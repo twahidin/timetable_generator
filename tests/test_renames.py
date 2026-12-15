@@ -248,7 +248,7 @@ def drop_removes():
     was = P.update(lambda d: P.drop(d, NT3))
     d = P.load()
     assert NT3 not in d["people"] and d["removed"][NT3] == 4 and P.record(d, NT3)["n"] == 4
-    assert was == dict(role="HOD", timetable=True, relief=False, exams="2027-01-01", admin=False, depts=["MA"], username="nt3", note="n", off=False), was
+    assert was == dict(role="HOD", timetable=True, relief=False, exams="2027-01-01", admin=False, options=False, depts=["MA"], username="nt3", note="n", off=False), was
     d = {"people": {}}
     assert P.drop(d, NT3)["role"] is None and d["removed"] == {NT3: 1}
 

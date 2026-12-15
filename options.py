@@ -13,6 +13,8 @@ NEED_SETUP = "Add this timetable's setup workbook too."
 NO_OPTION = "There is no such timetable option."
 UNREADABLE = "This timetable could not be read."
 NO_DRAFT = "There is no draft on step 8."
+NOT_ON_THE_DAYS = "None of this timetable's lessons are on the days of steps 1 to 7, so it cannot be made the draft."
+_NO_LESSONS = "The timetable has no lessons."   # draft.save's refusal when nothing came across
 KINDS = ("upload", "draft")
 _ID = re.compile(r"[0-9a-f]{12}\Z")
 _JSON, _DB, _XLSX = "option.json", "timetable.sqlite", "setup.xlsx"
@@ -110,6 +112,7 @@ def add_files(setup_path, timetable_path, name, source, by):
             except ValueError as x:
                 if str(x) == NEED_SETUP or str(x).startswith("Send the setup workbook"): raise ValueError(NEED_SETUP)
                 raise ValueError(f"Could not read the files: {x}")
+            except OSError: raise   # a fault of the server, not of the file: said in a fixed sentence, its detail (a server path) only in the log
             except Exception as x: raise ValueError(f"Could not read the files: {x}")
             if own: shutil.copyfile(timetable_path, db)
             else: write_db(m, db, spec=m["setup"]); shutil.copyfile(setup_path, os.path.join(tmp, _XLSX))
@@ -147,17 +150,23 @@ def add_draft(name, by):
         finally: shutil.rmtree(tmp, ignore_errors=True)
     return _entry(o)
 
-def to_draft(oid, spec, by):
+def to_draft(oid, spec, by, out=None):
     """"Work on this one": the option becomes the draft on step 8 (read against spec, the live setup; nothing else of steps 1 to 7 changes). Returns (model, kept):
-    kept is the version the old draft was kept as, or None when there was none or it was already kept. The option stays. ValueError when the option cannot be read."""
+    kept is the version the old draft was kept as, or None when there was none or it was already kept. The option stays. ValueError when the option cannot be read,
+    or when none of its lessons are on the days of steps 1 to 7. out["dropped"]: how many of its lessons did not come across (their days or periods are not in steps 1 to 7)."""
     got = {}; work = tempfile.mkdtemp(prefix="tt-")
     try:
         with _lock:   # the database is copied while the option is known to be there: a delete after this cannot reach the draft's own copy
-            o = get(oid); path = os.path.join(work, _DB)
+            o = get(oid); path = os.path.join(work, _DB); own = len(model(oid)["lessons"])
             try: shutil.copyfile(files(oid)[1], path)
             except OSError: raise ValueError(UNREADABLE)   # the database is gone: never a server path in a sentence
-        m = draft.save(None, path, o["name"], spec, by=by, out=got)
+        try: m = draft.save(None, path, o["name"], spec, by=by, out=got)
+        except ValueError as x:
+            if str(x) == _NO_LESSONS and own: raise ValueError(NOT_ON_THE_DAYS)
+            if isinstance(x.__context__, OSError): raise ValueError(UNREADABLE)   # a file that could not be opened: never a server path in a sentence
+            raise
     finally: shutil.rmtree(work, ignore_errors=True)
+    if out is not None: out["dropped"] = max(0, own - len(m["lessons"]))
     return m, got.get("kept")
 
 def rename(oid, name):

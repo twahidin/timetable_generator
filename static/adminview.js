@@ -23,13 +23,14 @@ var AdminView = (function () {
 
   function extras(p) { return (p && p.extras) || {}; }
 
-  // the chips of the Committees column, in this order; a passed exams day still shows (the page always has)
+  // the chips of the Committees column, in this order (Timetable options last); a passed exams day still shows (the page always has)
   function committees(p) {
     var x = extras(p), out = [];
     if (x.timetable) out.push({ key: "timetable", text: "Timetable committee" });
     if (x.relief) out.push({ key: "relief", text: "Relief team" });
     if (x.exams) out.push({ key: "exams", text: "Exams and events · to " + day(x.exams) });
     if (x.admin) out.push({ key: "admin", text: "Admin" });
+    if (x.options) out.push({ key: "options", text: "Timetable options" });
     return out;
   }
 

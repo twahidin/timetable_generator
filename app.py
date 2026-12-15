@@ -1510,7 +1510,7 @@ def _option_error(e):
     """a refusal of the options store as a sentence: 404 for an option that is not there, 400 for any other sentence, and a fault is logged and said, never a server error"""
     if isinstance(e, options.Missing): return {"error": str(e)}, 404
     if isinstance(e, ValueError): return {"error": str(e)}, 400
-    app.logger.exception("timetable options"); return {"error": f"Could not do that: {e}"}, 400
+    app.logger.exception("timetable options"); return {"error": "Could not do that. Try again."}, 400   # the detail (it may hold a server path) only in the log
 
 def _option_line(what, text): _draft_entry(what, text, "Timetable options", link="/options")
 
@@ -1538,7 +1538,7 @@ def api_options_add():
             sp = None
             if a: sp = os.path.join(work, "setup.xlsx"); a.save(sp)
             name = (request.form.get("name") or "").strip() or os.path.splitext(fn)[0][:60]
-            e = options.add_files(sp, tp, name, fn or "an uploaded file", by()["as"])
+            e = options.add_files(sp, tp, name, (fn or "an uploaded file")[:120], by()["as"])
         except Exception as x: return _option_error(x)
         _option_line("option", f"Added timetable option “{e['name']}” ({e['source']})")
         return jsonify(e)
@@ -1591,13 +1591,14 @@ def api_options_download(oid):
 @app.post("/api/options/<oid>/work")
 @need("options.manage")
 def api_options_work(oid):
-    """"Work on this one": the option becomes the draft on step 8; the draft before is kept as a version"""
+    """"Work on this one": the option becomes the draft on step 8; the draft before is kept as a version. dropped: how many of its lessons did not come across (the page says so)"""
     spec, _ = store.load_setup()
     if not spec: return {"error": NO_SETUP}, 409
-    try: e = options.get(oid); _, kept = options.to_draft(oid, spec, by()["as"])
+    got = {}
+    try: e = options.get(oid); _, kept = options.to_draft(oid, spec, by()["as"], out=got)
     except Exception as x: return _option_error(x)
     _option_line("option", f"Made timetable option “{e['name']}” the draft on step 8" + (f"; the draft before is kept as version “{kept['name']}”" if kept else ""))
-    return jsonify(kept=kept["name"] if kept else None)
+    return jsonify(kept=kept["name"] if kept else None, dropped=got.get("dropped", 0))
 
 @app.get("/options")
 @need("options")

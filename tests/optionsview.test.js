@@ -158,4 +158,11 @@ t("rowHeight: grows with the lanes and never goes under a readable minimum per l
   assert.strictEqual(OptionsView.rowHeight(1), 42); assert.strictEqual(OptionsView.rowHeight(2), 50); assert.strictEqual(OptionsView.rowHeight(4), 94);
 });
 
+t("dropped: nothing extra when every lesson came across, else how many did not and why", () => {
+  assert.strictEqual(OptionsView.dropped(0), "");
+  assert.strictEqual(OptionsView.dropped(undefined), "");
+  assert.strictEqual(OptionsView.dropped(1), "Made the draft. 1 lesson did not come across: its day or period is not in steps 1 to 7.");
+  assert.strictEqual(OptionsView.dropped(7), "Made the draft. 7 lessons did not come across: their days or periods are not in steps 1 to 7.");
+});
+
 console.log(n + " optionsview tests passed");

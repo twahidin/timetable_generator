@@ -49,7 +49,7 @@ Seen only in odd cases:
 - If the disk is full while the list works out counts, the whole list fails rather than one row.
 - Counts shown at the moment of adding come from the file as read in memory, and later counts from the stored file. They agree for the real files.
 - A history line for "Work on this one" can name the option's old name if it was renamed during that very request.
-- A name written like a page tag inside a comment (`<!--<script`) could break the page's reading of its data. This is older code and applies to every name in the site; option names are free text.
+- A name written like a page tag inside a comment (`<!--<script`) could break the page's reading of its data. Fixed after the whole-branch review (see the last section).
 - A file dropped outside the two upload boxes opens in the browser, as it does on step 8.
 - Bigger ones to know about: the page's script has no automated test (the browser walk below stands in for it), and a later edit to the published page template must be copied into the skill's copy (a test checks they are equal).
 
@@ -92,7 +92,7 @@ Three real databases were added to a scratch data folder (read only, deleted aft
 
 Run one at a time, each judged by its exit status; the slow four (typed, helper, fixes, smoke) last and alone, plain and with `--full`.
 
-**One suite fails on this branch: `tests/test_renames.py`.** It passes on origin/main (49 passed, in a scratch copy), and fails on this branch every time, at the check in "drop_removes" (line 251): the record of a removed person now carries the new `options` tick (added in Task 3's fix round so the removal can be put back), and that one expected record in the test was not updated. It is a test that is out of date, not a fault the person would see. One line in the test fixes it; this task made no change.
+**`tests/test_renames.py` failed when these notes were first written:** one expected record in it did not yet carry the new `options` tick. The test was brought up to date after the whole-branch review and now passes (see the last section).
 
 Everything else passed:
 
@@ -118,3 +118,21 @@ These were made while designing and building, and nothing in the site depends on
 9. A reader with only the tick sees classes, teachers and rooms, and no students or planning figures; the committee sees everything.
 10. A day's end time is the end of the last lesson (or teacher-only period on a teacher's week); breaks do not count.
 11. An option made from the draft does not carry over the answers given to warnings on step 8.
+
+## After the whole-branch review
+
+A final review of the whole branch found these. All are fixed, before anything was pushed.
+
+- **An option's name could run script.** A name typed in a certain way could have run script in the page of whoever opened that option. Nobody outside the committee can name an option, and it was found before anything was pushed. It is fixed: a name is now always shown as text. The same fix covers the published timetable page, so a name in an uploaded file cannot do it either.
+- **A name could blank a page.** A name with a certain mix of signs in it (the start of a page comment) made the whole page blank. Fixed, for option names and for every name in an uploaded file.
+- **"Work on this one" now lands on step 8.** Before, it opened whichever step this browser had open last. If some of the option's lessons are on days or periods that steps 1 to 7 do not have, the page now says how many did not come across before you go on to step 8. If none of its lessons fit, it refuses and says why; the draft is not touched.
+- **The Admin page's list shows who has the tick.** A person with the Timetable options tick now has a "Timetable options" chip in the list.
+- A fault on the server no longer shows a folder name of the server in a sentence. It says "Could not do that. Try again." instead.
+- A very long file name is cut to 120 characters in the list and the history.
+- `tests/test_renames.py` passes again.
+
+Three places where the build differs from the design. Please accept them or say what to change:
+
+1. "Timetable options" sits under More in the top bar for everyone. The design put it in the Timetable Committee area for the committee.
+2. The history line for adding the draft reads: Added timetable option “X” (The draft on step 8).
+3. A database sent together with a setup workbook is stored with that workbook as its setup. It is not kept byte for byte as it came.
