@@ -270,6 +270,149 @@ def test_making_an_option_changes_nothing_else():
     clear(); save_draft(DROWS); snap = outside_options(); m = draft.model_now()[0]; lessons = [dict(x) for x in m["lessons"]]
     e = options.add_draft("t", "Tester"); options.rename(e["id"], "u"); assert outside_options() == snap and draft.model_now()[0]["lessons"] == lessons
 
+# ------------------------------------------------------------------------------------------------ the routes
+import history as H  # noqa: E402
+from accounts import passwords as PW, people as P  # noqa: E402
+
+def sign_in_by_name(name, pw, options, timetable=False):
+    """a made-up person with a password (added staff, no published timetable needed), signed in as test_admin.py does"""
+    ex = dict(timetable=timetable, relief=False, exams=None, admin=timetable, options=options)
+    P.update(lambda d: d["people"].setdefault(name, {}).update(group="committee" if timetable else "teacher", added=True, username=name.lower().replace(" ", "."), pw=PW.hash_pw(pw), extras=ex))
+    cl = A.app.test_client(); r = cl.post("/login/password", data=dict(username=name.lower().replace(" ", "."), password=pw)); assert r.status_code == 302 and r.headers["Location"].endswith("/home"), r.status_code
+    return cl
+PWS = secrets.token_hex(8)
+READER = sign_in_by_name("Rita Reader", PWS, True)
+TEACHER = sign_in_by_name("Tara Teacher", PWS, False)
+BOSS = sign_in_by_name("Ada Admin", PWS, False, timetable=True)
+def code_client(role, code):
+    cl = A.app.test_client(); assert cl.post("/login", data={"as": role, "code": code}).status_code == 302; return cl
+STUDENT = code_client("student", os.environ["STUDENT_CODE"]); NOSE = A.app.test_client()
+
+def post_pair(cl, rows, name=None, **extra):
+    d = dict(setup=(io.BytesIO(setup_bytes(SPEC)), "setup.xlsx"), timetable=(io.BytesIO(workbook(rows)), "timetable.xlsx"), **extra)
+    if name is not None: d["name"] = name
+    return cl.post("/api/options", data=d, content_type="multipart/form-data")
+def lines(): return [e["text"] for e in H.read(where="Timetable options", limit=100)]
+
+def test_who_may_do_what():
+    clear(); OID = add_pair(ROWS, "x")["id"]
+    for cl, look, manage in ((c, 200, 200), (READER, 200, 401), (TEACHER, 401, 401), (STUDENT, 401, 401), (NOSE, 401, 401)):
+        assert cl.get("/api/options").status_code == look
+        assert post_pair(cl, ROWS, "x").status_code == manage
+        for u, how in ((f"/api/options/{OID}/rename", "post"), (f"/api/options/{OID}", "delete"), (f"/api/options/{OID}/work", "post"), (f"/api/options/{OID}/download?file=timetable", "get"), ("/api/options/draft", "post")):
+            assert getattr(cl, how)(u, json=dict(name="y")).status_code in ((200, 400, 404, 409) if manage == 200 else (401,)), (u, how)
+    assert READER.get("/api/options").get_json()["can_manage"] is False and c.get("/api/options").get_json()["can_manage"] is True
+
+def test_the_tick_taken_away_ends_it_at_once():
+    clear(); assert READER.get("/api/options").status_code == 200
+    r = BOSS.post("/api/admin/person", json=dict(name="Rita Reader", extras=dict(options=False))); assert r.status_code == 200, r.get_json()
+    assert READER.get("/api/options").status_code == 401
+    r = BOSS.post("/api/admin/person", json=dict(name="Rita Reader", extras=dict(options=True))); assert r.status_code == 200, r.get_json()
+    globals()["READER"] = sign_in_by_name("Rita Reader", PWS, True)
+
+def test_upload_by_route_and_history():
+    clear(); n = len(lines()); r = post_pair(c, ROWS, "Plan A"); e = r.get_json(); assert r.status_code == 200 and e["name"] == "Plan A" and e["source"] == "timetable.xlsx", e
+    j = c.get("/api/options").get_json(); assert [x["id"] for x in j["options"]] == [e["id"]] and j["options"][0]["label"].startswith("Plan A (") and "other_setup" in j["options"][0] and j["max"] == 20
+    assert j["published"] is None or "published_at" in j["published"]
+    assert lines()[0] == "Added timetable option “Plan A” (timetable.xlsx)" and len(lines()) == n + 1
+    assert H.read(where="Timetable options", limit=1)[0]["link"] == "/options"
+
+def test_the_name_may_be_left_out():
+    clear(); r = post_pair(c, ROWS); assert r.status_code == 200 and r.get_json()["name"] == "timetable", r.get_json()
+    r = c.post("/api/options", data=dict(setup=(io.BytesIO(setup_bytes(SPEC)), "s.xlsx"), timetable=(io.BytesIO(workbook(ROWS)), "x" * 80 + ".xlsx"), name="  "), content_type="multipart/form-data")
+    assert r.status_code == 200 and r.get_json()["name"] == "x" * 60, r.get_json()
+
+def test_refusals_by_route_leave_nothing():
+    clear(); n = len(lines())
+    r = c.post("/api/options", data=dict(timetable=(io.BytesIO(workbook(ROWS)), "t.xlsx")), content_type="multipart/form-data")
+    assert r.status_code == 400 and r.get_json() == {"error": options.NEED_SETUP} and options.NEED_SETUP == "Add this timetable's setup workbook too."
+    r = c.post("/api/options", data=dict(setup=(io.BytesIO(setup_bytes(SPEC)), "s.xlsx")), content_type="multipart/form-data"); assert r.status_code == 400 and "error" in r.get_json()
+    r = c.post("/api/options", data=dict(setup=(io.BytesIO(b"x"), "s.xlsx"), timetable=(io.BytesIO(b"junk"), "t.xlsx")), content_type="multipart/form-data"); assert r.status_code == 400 and r.get_json()["error"].startswith("Could not read the files")
+    fill_to(20); r = post_pair(c, ROWS, "one more"); assert r.status_code == 400 and r.get_json() == {"error": options.FULL}
+    clear(); assert count_folders() == 0 and len(lines()) == n
+
+def test_other_setup_flag():
+    clear(); save_draft(DROWS); e = c.post("/api/options/draft", json=dict(name="Now")).get_json(); assert e["name"] == "Now"
+    got = {x["id"]: x for x in c.get("/api/options").get_json()["options"]}; assert got[e["id"]]["other_setup"] is False, got
+    change_live_setup(); got = {x["id"]: x for x in c.get("/api/options").get_json()["options"]}; assert got[e["id"]]["other_setup"] is True
+    reset_live()
+
+def test_the_draft_route():
+    clear(); remove_draft(); r = c.post("/api/options/draft", json=dict(name="x")); assert r.status_code == 400 and r.get_json() == {"error": options.NO_DRAFT}
+    save_draft(DROWS); n = len(lines()); r = c.post("/api/options/draft", json=dict(name="Mine")); assert r.status_code == 200 and r.get_json()["kind"] == "draft"
+    assert lines()[0] == "Added timetable option “Mine” (The draft on step 8)" and len(lines()) == n + 1
+    r = c.post("/api/options/draft", json=dict(name=" ")); assert r.status_code == 400 and r.get_json() == {"error": "Give the timetable a name."}
+
+def test_no_live_setup():
+    clear(); e = add_pair(ROWS, "kept"); real = store.setup_record
+    store.setup_record = lambda: dict(spec=None, saved_at=None, ts=0, v=0); real_load = store.load_setup; store.load_setup = lambda: (None, None)
+    try:
+        r = c.get("/api/options"); assert r.status_code == 200 and r.get_json()["options"][0]["other_setup"] is True
+        r = c.post(f"/api/options/{e['id']}/work"); assert r.status_code == 409 and r.get_json() == {"error": A.NO_SETUP}
+        r = c.post("/api/options/draft", json=dict(name="x")); assert r.status_code in (400, 409)
+    finally: store.setup_record = real; store.load_setup = real_load
+
+def test_rename_and_delete_by_route():
+    clear(); e = add_pair(ROWS, "Old"); n = len(lines())
+    r = c.post(f"/api/options/{e['id']}/rename", json=dict(name=" New  one ")); assert r.status_code == 200 and r.get_json()["name"] == "New one"
+    assert lines()[0] == "Renamed timetable option “Old” to “New one”"
+    r = c.post(f"/api/options/{e['id']}/rename", json=dict(name=" ")); assert r.status_code == 400 and r.get_json() == {"error": "Give the timetable a name."}
+    r = c.delete(f"/api/options/{e['id']}"); assert r.status_code == 200 and lines()[0] == "Deleted timetable option “New one”" and len(lines()) == n + 2 and count_folders() == 0
+    assert c.delete(f"/api/options/{e['id']}").status_code == 404
+
+def test_download_names_are_safe():
+    clear(); e = add_pair(ROWS, "n"); options.rename(e["id"], '../<b>&"x')
+    r = c.get(f"/api/options/{e['id']}/download?file=timetable"); assert r.status_code == 200
+    cd = r.headers["Content-Disposition"]; name = cd.split("filename=", 1)[1]; assert "/" not in name and "<" not in name and name.count('"') in (0, 2) and ".sqlite" in name, cd
+    r = c.get(f"/api/options/{e['id']}/download?file=setup"); assert r.status_code == 200 and r.headers["Content-Disposition"].rstrip('"').endswith(" - setup.xlsx")
+    e2 = options.add_files(None, write_own_db(ROWS), "db", "own.sqlite", "T")
+    r = c.get(f"/api/options/{e2['id']}/download?file=setup"); assert r.status_code == 404
+    r = c.get(f"/api/options/{e2['id']}/download?file=other"); assert r.status_code in (400, 404)
+    assert c.get(f"/api/options/{e2['id']}/download").status_code == 200
+
+def test_work_route_records_and_keeps():
+    clear(); save_draft(DROWS); e = add_pair(OTHER_ROWS, "Other"); n = versions.count()
+    r = c.post(f"/api/options/{e['id']}/work"); j = r.get_json(); assert r.status_code == 200 and j["kept"], j
+    assert j["kept"] in [v["name"] for v in versions.listing(counts=False)] and c.get("/api/draft").get_json()["source"] == "Other"   # (the automatic versions are capped, so no count here)
+    assert lines()[0] == f"Made timetable option “Other” the draft on step 8; the draft before is kept as version “{j['kept']}”", lines()[0]
+    remove_draft(); r = c.post(f"/api/options/{e['id']}/work"); assert r.status_code == 200 and r.get_json() == {"kept": None} and lines()[0] == "Made timetable option “Other” the draft on step 8"
+
+def test_a_damaged_option_does_not_break_the_list():
+    clear(); e = add_pair(ROWS, "ok"); b = add_pair(ROWS, "bad"); open(options.files(b["id"])[1], "wb").write(b"garbage")
+    r = c.get("/api/options"); assert r.status_code == 200; got = {x["id"]: x for x in r.get_json()["options"]}
+    assert got[b["id"]]["critical"] is None and got[e["id"]]["critical"] is not None
+    save_draft(DROWS); n = versions.count(); r = c.post(f"/api/options/{b['id']}/work"); assert r.status_code == 400 and r.get_json()["error"] and versions.count() == n
+
+def test_unknown_ids_are_404():
+    clear()
+    for oid in ("zzzzzzzzzzzz", "..", "abc", "0" * 12, "%2e%2e", "A" * 12):
+        for u, how in ((f"/api/options/{oid}/rename", "post"), (f"/api/options/{oid}", "delete"), (f"/api/options/{oid}/work", "post"), (f"/api/options/{oid}/download?file=timetable", "get")):
+            r = getattr(c, how)(u, json=dict(name="y")); assert r.status_code == 404, (u, how, r.status_code)
+            if r.is_json: assert r.get_json() == {"error": options.NO_OPTION}, (u, r.get_json())
+
+def test_the_list_skips_an_option_deleted_while_it_is_counted():
+    clear(); keep = add_pair(ROWS, "stays"); gone = add_pair(ROWS, "goes")
+    for e in (keep, gone):
+        o = store.read_json(os.path.join(options._dir(e["id"]), "option.json")); o["checked"] = {}; store.write_json(os.path.join(options._dir(e["id"]), "option.json"), o)
+    real = options.model
+    def model(oid):
+        if oid == gone["id"]: shutil.rmtree(options._dir(oid))
+        return real(oid)
+    options.model = model
+    try: got = options.listing()
+    finally: options.model = real
+    assert [x["id"] for x in got] == [keep["id"]]
+
+def test_work_on_this_one_survives_a_delete_in_the_middle():
+    clear(); save_draft(DROWS); e = add_pair(OTHER_ROWS, "Other"); real = draft.save
+    def save(*a, **k):
+        options.delete(e["id"]); return real(*a, **k)
+    draft.save = save
+    try: m, kept = options.to_draft(e["id"], live_spec(), "Tester")
+    finally: draft.save = real
+    assert draft.info()["source"] == "Other"
+    r = c.post(f"/api/options/{e['id']}/work"); assert r.status_code == 404 and r.get_json() == {"error": options.NO_OPTION}
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for f in tests: f()

@@ -1,7 +1,7 @@
 """Timetable options: whole timetables kept side by side in DATA_DIR/options/<id>/, each read against its own setup (the one inside its timetable.sqlite),
 never against the live setup. A folder holds timetable.sqlite, setup.xlsx (only when the setup workbook came with it) and option.json.
 Nothing here touches the live setup, the draft, the saved versions or the published timetable. One RLock guards every write and the folder listing."""
-import os, re, secrets, shutil, sys, threading, time
+import os, re, secrets, shutil, sys, tempfile, threading, time
 import store, draft, versions, timetables
 from ttgen.export import model_from_files
 from ttgen.database import is_db, read_db, write_db
@@ -69,7 +69,11 @@ def _fresh(o):
 def listing():
     """the options, newest first, as entries; one that cannot be read has None counts"""
     with _lock: os_ = _all()
-    return [_entry(_fresh(o)) for o in os_]
+    out = []
+    for o in os_:
+        try: out.append(_entry(_fresh(o)))
+        except Missing: pass   # deleted since the folders were listed: it is no longer an option
+    return out
 
 def _get(oid):
     if not isinstance(oid, str) or not _ID.match(oid): raise Missing(NO_OPTION)
@@ -131,7 +135,8 @@ def add_draft(name, by):
         os.makedirs(ODIR, exist_ok=True)
         try:
             os.makedirs(tmp); db = os.path.join(tmp, _DB)
-            write_db(m, db, spec=rec["spec"])
+            spec = dict(rec["spec"]); spec["school"] = dict(spec.get("school") or {}, config_id=f"v{rec['v']}")   # labelled with the setup's version, as the draft's own download is
+            write_db(m, db, spec=spec)
             own = model_from_files(None, db)   # counted as any option is: read back, against the setup inside it
             c = _counted(own) or dict(critical=None, warnings=None)
             o = dict(id=oid, name=name, kind="draft", source="The draft on step 8", by=str(by or ""), added_at=store.now(), left_out=draft._count(fx.get("pool") or []),
@@ -145,8 +150,12 @@ def add_draft(name, by):
 def to_draft(oid, spec, by):
     """"Work on this one": the option becomes the draft on step 8 (read against spec, the live setup; nothing else of steps 1 to 7 changes). Returns (model, kept):
     kept is the version the old draft was kept as, or None when there was none or it was already kept. The option stays. ValueError when the option cannot be read."""
-    got = {}; o = get(oid); path = files(oid)[1]
-    m = draft.save(None, path, o["name"], spec, by=by, out=got)
+    got = {}; work = tempfile.mkdtemp(prefix="tt-")
+    try:
+        with _lock:   # the database is copied while the option is known to be there: a delete after this cannot reach the draft's own copy
+            o = get(oid); path = os.path.join(work, _DB); shutil.copyfile(files(oid)[1], path)
+        m = draft.save(None, path, o["name"], spec, by=by, out=got)
+    finally: shutil.rmtree(work, ignore_errors=True)
     return m, got.get("kept")
 
 def rename(oid, name):

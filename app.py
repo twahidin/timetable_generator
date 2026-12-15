@@ -13,7 +13,7 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules
-import access, checks, compare, draft, history, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
+import access, checks, compare, draft, history, options, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -1032,9 +1032,9 @@ def _checked(build, sentences=False):
         app.logger.exception("checking the draft")
         return {"error": f"Could not check the timetable against the setup: {e}"}, 400
 
-def _draft_entry(what, text, where="Step 8 · Upload and edit", kind="draft"):
+def _draft_entry(what, text, where="Step 8 · Upload and edit", kind="draft", link="/"):
     """one history entry for step 8 or 9 (call after the action worked). A failure to write it never fails the action"""
-    e = {"kind": kind, "what": what, "where": where, "text": text, "link": "/", **by()}
+    e = {"kind": kind, "what": what, "where": where, "text": text, "link": link, **by()}
     try: history.add(e)
     except Exception as x: print(f"WARNING: a timetable change could not be recorded in the history ({type(x).__name__})", file=sys.stderr, flush=True)
 
@@ -1503,6 +1503,100 @@ def api_compare_xlsx():
         a, b = _compare_pair(); la, lb = compare.name(a), compare.name(b); data = compare.xlsx(a, b, store.setup_record())
     except Exception as e: return _compare_error(e)
     return send_file(io.BytesIO(data), as_attachment=True, download_name=safe_name(f"Differences {la} and {lb}") + ".xlsx", mimetype=XLSX)
+
+# ------------------------------------------------------------------------------------------------ Timetable options
+def _option_error(e):
+    """a refusal of the options store as a sentence: 404 for an option that is not there, 400 for any other sentence, and a fault is logged and said, never a server error"""
+    if isinstance(e, options.Missing): return {"error": str(e)}, 404
+    if isinstance(e, ValueError): return {"error": str(e)}, 400
+    app.logger.exception("timetable options"); return {"error": f"Could not do that: {e}"}, 400
+
+def _option_line(what, text): _draft_entry(what, text, "Timetable options", link="/options")
+
+@app.get("/api/options")
+@need("options")
+def api_options():
+    """the timetable options newest first, each with its label and whether it was made against another setup than the live one; who may manage; the published timetable; whether there is a draft"""
+    rec = store.setup_record(); live = f"v{rec['v']}" if rec.get("spec") else None
+    try: got = [dict(e, label=options.label(e), other_setup=e["config_id"] != live) for e in options.listing()]
+    except Exception as e: return _option_error(e)
+    pub = store.published()
+    return jsonify(options=got, published=dict(published_at=pub["meta"].get("published_at")) if pub else None, can_manage=has("options.manage"), draft=draft.exists(), max=options.MAX)
+
+@app.post("/api/options")
+@need("options.manage")
+def api_options_add():
+    """a timetable (a Lessons workbook with its setup workbook, or a database) kept as an option; name, when missing, is the file's name without its extension"""
+    a, b = request.files.get("setup"), request.files.get("timetable")
+    work = tempfile.mkdtemp(prefix="tt-")
+    try:
+        try:
+            if not b: raise ValueError("Send the timetable: a workbook with a Lessons sheet, or a timetable database (.sqlite).")
+            fn = os.path.basename(str(b.filename or "").replace("\\", "/"))
+            tp = os.path.join(work, "timetable" + (".sqlite" if fn.lower().endswith((".sqlite", ".sqlite3", ".db")) else ".xlsx")); b.save(tp)
+            sp = None
+            if a: sp = os.path.join(work, "setup.xlsx"); a.save(sp)
+            name = (request.form.get("name") or "").strip() or os.path.splitext(fn)[0][:60]
+            e = options.add_files(sp, tp, name, fn or "an uploaded file", by()["as"])
+        except Exception as x: return _option_error(x)
+        _option_line("option", f"Added timetable option “{e['name']}” ({e['source']})")
+        return jsonify(e)
+    finally: shutil.rmtree(work, ignore_errors=True)
+
+@app.post("/api/options/draft")
+@need("options.manage")
+def api_options_draft():
+    """the draft on step 8 kept as an option"""
+    body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
+    if not store.load_setup()[0]: return {"error": NO_SETUP}, 409
+    try: e = options.add_draft(body.get("name"), by()["as"])
+    except Exception as x: return _option_error(x)
+    _option_line("option", f"Added timetable option “{e['name']}” ({e['source']})")
+    return jsonify(e)
+
+@app.post("/api/options/<oid>/rename")
+@need("options.manage")
+def api_options_rename(oid):
+    body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
+    try: old, e = options.rename(oid, body.get("name"))
+    except Exception as x: return _option_error(x)
+    _option_line("option", f"Renamed timetable option “{old}” to “{e['name']}”")
+    return jsonify(e)
+
+@app.delete("/api/options/<oid>")
+@need("options.manage")
+def api_options_delete(oid):
+    try: e = options.delete(oid)
+    except Exception as x: return _option_error(x)
+    _option_line("option", f"Deleted timetable option “{e['name']}”")
+    return jsonify(deleted=e)
+
+@app.get("/api/options/<oid>/download")
+@need("options.manage")
+def api_options_download(oid):
+    """an option's database (file=timetable) or its setup workbook (file=setup, only when one was kept)"""
+    from ttgen.export import safe_name
+    which = request.args.get("file") or "timetable"
+    try:
+        e = options.get(oid); sp, db = options.files(oid)
+        if which not in ("timetable", "setup"): return {"error": "Say which file: timetable or setup."}, 400
+        path = db if which == "timetable" else sp
+        if not path or not os.path.isfile(path): return {"error": "This timetable option has no setup workbook."}, 404
+        with open(path, "rb") as f: data = io.BytesIO(f.read())
+    except Exception as x: return _option_error(x)
+    if which == "timetable": return send_file(data, as_attachment=True, download_name=safe_name(e["name"]) + ".sqlite", mimetype="application/vnd.sqlite3")
+    return send_file(data, as_attachment=True, download_name=safe_name(e["name"]) + " - setup.xlsx", mimetype=XLSX)
+
+@app.post("/api/options/<oid>/work")
+@need("options.manage")
+def api_options_work(oid):
+    """"Work on this one": the option becomes the draft on step 8; the draft before is kept as a version"""
+    spec, _ = store.load_setup()
+    if not spec: return {"error": NO_SETUP}, 409
+    try: e = options.get(oid); _, kept = options.to_draft(oid, spec, by()["as"])
+    except Exception as x: return _option_error(x)
+    _option_line("option", f"Made timetable option “{e['name']}” the draft on step 8" + (f"; the draft before is kept as version “{kept['name']}”" if kept else ""))
+    return jsonify(kept=kept["name"] if kept else None)
 
 _PUBLISHING = threading.Lock()   # one publish at a time from working out the renamed teachers to applying them (see draft_publish)
 
