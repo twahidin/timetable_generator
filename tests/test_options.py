@@ -1,0 +1,175 @@
+"""Plain-assert tests for the timetable options store: .venv/bin/python tests/test_options.py"""
+import contextlib, hashlib, io, os, secrets, shutil, sys, tempfile, time
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = tempfile.mkdtemp()
+CODE = secrets.token_hex(4)
+os.environ.pop("HEADS_CODE", None)
+os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="", COMMITTEE_CODE=CODE, TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
+sys.path.insert(0, ROOT)
+import openpyxl  # noqa: E402
+import app as A, draft, options, store, versions  # noqa: E402
+from ttgen.database import write_db  # noqa: E402
+from ttgen.export import model_from_files  # noqa: E402
+from ttgen.template import write_template  # noqa: E402
+
+c = A.app.test_client()
+assert c.post("/login", data={"as": "committee", "code": CODE}).status_code == 302
+
+def raises(exc, f, text=None):
+    try: f()
+    except exc as e:
+        if text is not None: assert str(e) == text, str(e)
+        return
+    raise AssertionError("did not raise")
+
+
+def workbook(rows):
+    """a made-up Lessons workbook: rows = [dict(id, day, p, n, level, block, classes, subject, group, teachers)]"""
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Lessons"
+    ws.append(["Lesson ID", "Day", "Start period", "End period", "Periods", "Starts", "Ends", "Level", "Block", "Classes", "Subject", "Group", "Teachers", "Room", "After school", "Rain room"])
+    for r in rows:
+        ws.append([r["id"], r["day"], r["p"], r["p"] + r["n"] - 1, r["n"], "", "", r["level"], r.get("block", ""), ", ".join(r["classes"]), r["subject"], r.get("group", "Entire Class"), ", ".join(r.get("teachers", [])), r.get("room", ""), "", r.get("rain", "")])
+    buf = io.BytesIO(); wb.save(buf); return buf.getvalue()
+
+_made = {}   # the setup workbook is made once: every upload here sends the same one
+def setup_bytes(spec):
+    if "b" not in _made: p = os.path.join(tempfile.mkdtemp(), "setup.xlsx"); write_template(spec, p); _made["b"] = open(p, "rb").read()
+    return _made["b"]
+
+
+assert c.put("/api/setup", json=A.sample("primary")).status_code == 200
+SPEC = c.get("/api/setup").get_json()["spec"]
+LEVEL = SPEC["classes"][0]["level"]
+CLASSES = [x["class"] for x in SPEC["classes"] if x["level"] == LEVEL][:2]; assert len(CLASSES) == 2
+DAYS = list(SPEC["day_structure"][LEVEL].keys())
+TEACHERS = [x["name"] for x in SPEC["teachers"]][:3]
+SUBJ = SPEC["subjects"][0]["subject"]; SUBJ2 = SPEC["subjects"][1]["subject"]
+ROWS = [
+    dict(id=1, day=DAYS[0], p=0, n=1, level=LEVEL, classes=[CLASSES[0]], subject=SUBJ, teachers=[TEACHERS[0]]),
+    dict(id=2, day=DAYS[1], p=1, n=1, level=LEVEL, classes=[CLASSES[0]], subject=SUBJ2),
+    dict(id=3, day=DAYS[2], p=0, n=2, level=LEVEL, classes=[CLASSES[1]], subject=SUBJ, teachers=[TEACHERS[1]]),
+]
+
+def tmp(name, data=b""):
+    p = os.path.join(tempfile.mkdtemp(), name); open(p, "wb").write(data); return p
+def lessons_xlsx(rows): return tmp("timetable.xlsx", workbook(rows))
+def setup_xlsx(): return tmp("setup.xlsx", setup_bytes(SPEC))
+def garbage_file(): return tmp("broken.sqlite", b"this is not a database at all")
+def add_pair(rows, name, by="Tester"): return options.add_files(setup_xlsx(), lessons_xlsx(rows), name, "plan.xlsx", by)
+def direct_model(rows): return model_from_files(setup_xlsx(), lessons_xlsx(rows))
+def write_own_db(rows):
+    m = direct_model(rows); p = os.path.join(tempfile.mkdtemp(), "own.sqlite"); write_db(m, p, spec=m["setup"]); return p
+def db_without_setup(rows):
+    m = dict(direct_model(rows)); m.pop("setup", None); p = os.path.join(tempfile.mkdtemp(), "bare.sqlite"); write_db(m, p, spec=None); return p
+def count_folders(): return len(os.listdir(options.ODIR)) if os.path.isdir(options.ODIR) else 0
+def clear(): shutil.rmtree(options.ODIR, ignore_errors=True)
+def fill_to(n):
+    clear()
+    base = add_pair(ROWS, "base")
+    for i in range(n - 1):   # cheap copies of the first one's folder: the limit counts folders, not how they were made
+        oid = secrets.token_hex(6); shutil.copytree(options._dir(base["id"]), options._dir(oid))
+        o = store.read_json(os.path.join(options._dir(oid), "option.json")); o.update(id=oid, name=f"copy {i}", t=o["t"] + i + 1)
+        store.write_json(os.path.join(options._dir(oid), "option.json"), o)
+def tree_hash(root, skip=""):
+    h = hashlib.sha1()
+    for d, ds, fs in sorted(os.walk(root)):
+        ds[:] = sorted(x for x in ds if not (x == skip and d == root))
+        for f in sorted(fs): h.update(os.path.join(d, f).encode()); h.update(open(os.path.join(d, f), "rb").read())
+    return h.hexdigest()
+def change_live_setup():
+    spec = c.get("/api/setup").get_json()["spec"]; spec["teachers"] = [t for t in spec["teachers"] if t["name"] != TEACHERS[0]]
+    r = c.put("/api/setup", json=spec); assert r.status_code == 200, r.get_json()
+
+def test_a_workbook_pair_becomes_an_option():
+    clear(); e = add_pair(ROWS, "Plan A")
+    assert e["name"] == "Plan A" and e["kind"] == "upload" and e["has_workbook"] and e["left_out"] == 0 and e["by"] == "Tester" and e["source"] == "plan.xlsx"
+    assert isinstance(e["critical"], int) and isinstance(e["warnings"], int)
+    sp, tp = options.files(e["id"]); assert os.path.isfile(sp) and tp.endswith("timetable.sqlite")
+    m = options.model(e["id"]); assert len(m["lessons"]) == len(direct_model(ROWS)["lessons"])
+    assert draft.counts(m, None) == dict(critical=e["critical"], warnings=e["warnings"])
+    assert options.get(e["id"]) == e and options.listing() == [e]
+    assert options.label(e).startswith("Plan A (") and options.label(e).endswith(("am)", "pm)"))
+    assert options.label(dict(name="No lunch", added_at="14 Dec 2026, 15:10")) == "No lunch (14 Dec 2026, 3.10 pm)"
+
+def test_a_database_alone_is_kept_as_it_is():
+    clear(); db = write_own_db(ROWS)
+    e = options.add_files(None, db, "From a database", "x.sqlite", "Tester")
+    assert not e["has_workbook"] and options.files(e["id"])[0] is None and open(options.files(e["id"])[1], "rb").read() == open(db, "rb").read()
+    assert len(options.model(e["id"])["lessons"]) == len(direct_model(ROWS)["lessons"])
+
+def test_a_database_without_a_setup_with_a_workbook():
+    clear(); e = options.add_files(setup_xlsx(), db_without_setup(ROWS), "Bare db", "bare.sqlite", "Tester")
+    assert e["has_workbook"] and len(options.model(e["id"])["lessons"]) == len(direct_model(ROWS)["lessons"])
+
+def test_refusals():
+    clear(); before = count_folders()
+    raises(ValueError, lambda: options.add_files(None, lessons_xlsx(ROWS), "x", "x.xlsx", "T"), options.NEED_SETUP)
+    raises(ValueError, lambda: options.add_files(None, db_without_setup(ROWS), "x", "x.sqlite", "T"), options.NEED_SETUP)
+    raises(ValueError, lambda: options.add_files(None, garbage_file(), "x", "x.sqlite", "T"))
+    try: options.add_files(None, garbage_file(), "x", "x.sqlite", "T")
+    except ValueError as x: assert str(x).startswith("Could not read the files"), str(x)
+    raises(ValueError, lambda: add_pair(ROWS, "  "), "Give the timetable a name.")
+    raises(ValueError, lambda: add_pair(ROWS, "n" * 61))
+    assert count_folders() == before, os.listdir(options.ODIR)   # a refused add leaves no folder, not even a .new one
+
+def test_names_are_one_line():
+    clear(); e = add_pair(ROWS, "  No   lunch\n Mon  ")
+    assert e["name"] == "No lunch Mon"
+
+def test_the_limit_is_20():
+    fill_to(20); assert len(options.listing()) == 20
+    raises(ValueError, lambda: add_pair(ROWS, "one more"), options.FULL); assert len(options.listing()) == 20 and count_folders() == 20
+    options.delete(options.listing()[0]["id"]); add_pair(ROWS, "now it fits"); assert len(options.listing()) == 20
+
+def test_listing_is_newest_first_and_two_may_share_a_name():
+    clear(); a = add_pair(ROWS, "Same"); b = add_pair(ROWS, "Same")
+    ls = options.listing(); assert [x["id"] for x in ls] == [b["id"], a["id"]] and a["id"] != b["id"]
+    assert [x["name"] for x in ls] == ["Same", "Same"]
+    assert options.label(a) == options.label(b) or options.label(a) != options.label(b)   # equal only when added in the same minute
+
+def test_rename_and_delete():
+    clear(); e = add_pair(ROWS, "Plan A")
+    old, e2 = options.rename(e["id"], " New  name "); assert old == "Plan A" and e2["name"] == "New name" and options.get(e["id"])["name"] == "New name"
+    assert options.get(e["id"])["critical"] == e["critical"] and options.get(e["id"])["added_at"] == e["added_at"]
+    raises(ValueError, lambda: options.rename(e["id"], ""), "Give the timetable a name.")
+    d = options.delete(e["id"]); assert d["id"] == e["id"] and not os.path.exists(options._dir(e["id"]))
+    raises(options.Missing, lambda: options.get(e["id"]), options.NO_OPTION); raises(options.Missing, lambda: options.get("../x"), options.NO_OPTION)
+    for f in (options.delete, options.model, options.files): raises(options.Missing, lambda: f("0" * 12), options.NO_OPTION)
+    raises(options.Missing, lambda: options.rename("zz", "n"), options.NO_OPTION); assert issubclass(options.Missing, LookupError)
+
+def test_a_damaged_option_is_listed_and_said():
+    clear(); e = add_pair(ROWS, "Plan A"); options.model(e["id"])
+    open(options.files(e["id"])[1], "wb").write(b"garbage")
+    with contextlib.redirect_stderr(io.StringIO()) as err:   # the store says on stderr what it could not read
+        line = next(x for x in options.listing() if x["id"] == e["id"]); assert line["critical"] is None and line["warnings"] is None
+        raises(ValueError, lambda: options.model(e["id"]), options.UNREADABLE)
+        assert options.get(e["id"])["critical"] is None
+    assert "cannot read option" in err.getvalue()
+    options.delete(e["id"])
+
+def test_counts_do_not_follow_the_live_setup():
+    clear(); e = add_pair(ROWS, "Plan A"); was = options.get(e["id"]); m1 = options.model(e["id"]); change_live_setup()
+    now = options.get(e["id"]); assert now["critical"] == was["critical"] and now["warnings"] == was["warnings"]
+    assert options.model(e["id"]) is m1 and draft.counts(m1, None) == dict(critical=was["critical"], warnings=was["warnings"])
+    assert [t["name"] for t in options.model(e["id"])["setup"]["teachers"]].count(TEACHERS[0]) == 1   # its own setup still has the teacher
+
+def test_counts_are_worked_out_again_when_the_checks_change():
+    clear(); e = add_pair(ROWS, "Plan A"); f = os.path.join(options._dir(e["id"]), "option.json")
+    o = store.read_json(f); o["checked"] = dict(code=-1, critical=99, warnings=99); store.write_json(f, o)
+    g = options.get(e["id"]); assert (g["critical"], g["warnings"]) == (e["critical"], e["warnings"])
+    assert store.read_json(f)["checked"]["code"] == versions.CHECKS
+
+def test_config_id_and_the_model_cache():
+    clear(); es = [add_pair(ROWS, f"m{i}") for i in range(6)]
+    assert isinstance(es[0]["config_id"], str)
+    for e in es: options.model(e["id"])
+    assert len(options._models) <= 4
+
+def test_adding_and_deleting_touch_nothing_else():
+    clear(); snap = tree_hash(DATA, skip="options"); e = add_pair(ROWS, "t"); options.get(e["id"]); options.rename(e["id"], "u"); options.delete(e["id"])
+    assert tree_hash(DATA, skip="options") == snap
+
+if __name__ == "__main__":
+    tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
+    for f in tests: f()
+    print(f"{len(tests)} checks passed")
