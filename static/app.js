@@ -946,16 +946,20 @@ const localPath = p => /^_[gb]f\./.test(p || "");
 /* ---------------- step 6, Teachers tab: Personal Time (one hour a week for each teacher). The server chooses the hours and saves
    them as one change (/api/personal-time, committee only); the page shows the card, the panel and the folded rows. Nothing is
    saved before "Save these hours"; the rows arrive like anyone else's change (another client id), so the page's Undo never holds them. */
-const PT = { on: false, data: null, err: "", loadN: 0, askedAt: "", panel: null, seq: 0, busy: false, rows: false, saved: false };   // panel: {mode, got, busy, err, stale, list}
+const PT = { on: false, data: null, err: "", loadN: 0, askedAt: "", panel: null, seq: 0, busy: false, rows: false, wait: null, had: null };   // panel: {mode, got, busy, sending, err, stale, list}; mode: the radio, got.mode: the proposal shown, the one Save sends
 const PT_CLIENT = "personal-time";   // not this tab's id: the server's answer to this tab's own polling leaves out changes sent with its id
 const PT_MODES = ["clash", "missing", "afresh"];
 const ptShown = () => committee() && !S.practice;
-const ptRedraw = () => { if (canRedraw()) render(); };
+function ptRedraw() {   // an answer that arrives while a box is being typed in is drawn once the page may redraw again
+  clearTimeout(PT.wait); PT.wait = null;
+  if (canRedraw()) { render(); return; }
+  if (PT.on) PT.wait = setTimeout(ptRedraw, 300);
+}
 /* the edits this tab has not sent go first, so the hours are chosen from what the committee sees; false when they could not be sent */
 async function ptFlush() {
   if (!S.spec || !SYNC.base || S.practice) return false;
   for (let k = 0; k < 10; k++) {
-    while (SYNC.busy) await new Promise(r => setTimeout(r, 50));
+    for (let w = 0; SYNC.busy; w++) { if (w >= 100) return false; await new Promise(r => setTimeout(r, 50)); }   // a send already on its way: at most 5 seconds
     await syncNow();
     if (!Sync.diff(SYNC.base, working()).length) return true;
     if (SYNC.state === "offline") break;
@@ -984,24 +988,30 @@ function ptOpen() { if (PT.busy || (PT.panel && PT.panel.busy)) return; PT.panel
 async function ptChoose(mode) {   // the proposal for a mode; a later ask wins over an earlier one still on its way
   const n = ++PT.seq, p = PT.panel; if (!p) return;
   Object.assign(p, { mode, busy: true, err: "", stale: false }); render();
-  const done = (err) => { if (n !== PT.seq || PT.panel !== p) return; p.busy = false; if (err) p.err = err; ptRedraw(); };
+  const done = (err) => {   // a failed ask leaves the proposal on screen, and the radio goes back to it: Save never sends a mode whose hours were not shown
+    if (n !== PT.seq || PT.panel !== p) return;
+    p.busy = false; if (err) { p.err = err; if (p.got) p.mode = p.got.mode; }
+    ptRedraw();
+  };
   if (!await ptFlush()) { done(PT_UNSENT); return; }
   try {
     const [g, c] = await Promise.all([ptFetch("/api/personal-time"), ptFetch("/api/personal-time/choose", { mode })]);
     if (n !== PT.seq || PT.panel !== p) return;
     if (g.ok) PT.data = g.j;
-    if (!c.ok) { p.got = null; done(c.j.error || `status ${c.status}`); return; }
-    p.got = c.j; done("");
+    if (!c.ok) { p.got = null; done(c.j.error || `status ${c.status}`); return; }   // refused (no timetable): nothing to save
+    p.got = Object.assign({}, c.j, { mode }); done("");
   } catch (e) { done("Could not reach the server: " + e.message); }
 }
 async function ptSave() {
   const p = PT.panel; if (!p || !p.got || p.busy || p.stale) return;
   const n = ++PT.seq; p.busy = true; p.err = ""; render();
-  const back = (err, stale) => { if (n !== PT.seq || PT.panel !== p) return; p.busy = false; p.err = err; if (stale) p.stale = true; ptRedraw(); };
+  const back = (err, stale) => { if (n !== PT.seq || PT.panel !== p) return; p.busy = false; p.sending = false; p.err = err; if (stale) p.stale = true; ptRedraw(); };
   if (!await ptFlush()) { back(PT_UNSENT); return; }
-  let a; try { a = await ptFetch("/api/personal-time/save", { mode: p.mode, stamp: p.got.stamp, client: PT_CLIENT }); } catch (e) { back("Could not reach the server: " + e.message); return; }
+  if (n !== PT.seq || PT.panel !== p) return;   // Cancel pressed while the edits were being sent: nothing is saved
+  p.sending = true; render();   // from here Cancel is off: the save has gone
+  let a; try { a = await ptFetch("/api/personal-time/save", { mode: p.got.mode, stamp: p.got.stamp, client: PT_CLIENT }); } catch (e) { back("Could not reach the server: " + e.message); return; }
   if (!a.ok) { back(a.j.error || `status ${a.status}`, a.status === 409); return; }
-  PT.seq++; PT.panel = null; if (a.j.sentence !== "Nothing to change.") PT.saved = true;
+  PT.seq++; PT.panel = null;
   toast(a.j.sentence || "Saved."); render();
   await ptFlush(); ptLoad();   // the rows come in now, and the card is asked again
 }
@@ -1011,11 +1021,10 @@ async function ptRemove() {
   PT.busy = true; PT.panel = null; PT.seq++; render();
   try {
     if (!await ptFlush()) { toast(PT_UNSENT); return; }
-    const c = await ptFetch("/api/personal-time/choose", { mode: "afresh" });   // only for its stamp: the setup and timetable this removal is made on
-    if (!c.ok) { toast(c.j.error || `status ${c.status}`); return; }
-    const a = await ptFetch("/api/personal-time/save", { mode: "remove", stamp: c.j.stamp, client: PT_CLIENT });
+    const g = await ptFetch("/api/personal-time");   // only for its stamp: the setup (and timetable, when there is one) this removal is made on; no timetable is needed
+    if (!g.ok) { toast(g.j.error || `status ${g.status}`); return; }
+    const a = await ptFetch("/api/personal-time/save", { mode: "remove", stamp: g.j.stamp, client: PT_CLIENT });
     if (!a.ok) { toast(a.j.error || `status ${a.status}`); return; }
-    if (a.j.sentence !== "Nothing to change.") PT.saved = true;
     toast(a.j.sentence || "Removed.");
     await ptFlush();
   } catch (e) { toast("Could not reach the server: " + e.message); }
@@ -1028,10 +1037,10 @@ function ptCard() {   // above the Teacher-only periods table
   if (!d) return PT.err ? `<div class="ptcard"><div class="pthead"><b>Personal Time</b></div><p class="muted small">${esc(PT.err)}</p></div>` : "";
   const n = StaffPeriods.owners(S.spec.staff_periods).length, none = !d.source || d.source.kind == null, busy = PT.busy || !!(PT.panel && PT.panel.busy), dis = busy ? " disabled" : "";
   const noTT = `<span class="muted small">${esc((d.source && d.source.text) || "There is no timetable yet. Upload one on step 8 first.")}</span>`;
-  const btns = none ? noTT : n > 0 ? `<button data-ptopen${dis}>Choose again</button><button data-ptremove${dis}>Remove all</button>` : `<button class="primary" data-ptopen${dis}>Give every teacher Personal Time</button>`;
+  const btns = none ? noTT + (n > 0 ? `<button data-ptremove${dis}>Remove all</button>` : "") : n > 0 ? `<button data-ptopen${dis}>Choose again</button><button data-ptremove${dis}>Remove all</button>` : `<button class="primary" data-ptopen${dis}>Give every teacher Personal Time</button>`;
   const sum = n > 0 ? `<span class="ptsum">${esc(StaffPeriods.cardText(n, d.together, StaffPeriods.clashCount(d.clashes)))}</span>` : "";
   const sub = n > 0 ? "" : `<p class="muted small">One hour a week for each teacher, spread out so that few are away together.</p>`;
-  const pub = PT.saved ? `<p class="muted small">Publish again on step 9 for teachers to see it.</p>` : "";
+  const pub = n > 0 ? `<p class="muted small">Publish again on step 9 for teachers to see it.</p>` : "";
   return `<div class="ptcard" id="ptCard"><div class="pthead"><b>Personal Time</b>${sum}<span class="ptbtns">${btns}</span></div>${sub}${pub}${ptPanel()}</div>`;
 }
 function ptPanel() {   // in place under the card; nothing in it is saved before "Save these hours"
@@ -1050,10 +1059,13 @@ function ptPanel() {   // in place under the card; nothing in it is saved before
   const nothing = !(g.picks || []).length && !(g.remove || []).length ? `<p class="muted small">Nothing to change.</p>` : "";
   return `<div class="ptpanel"><p class="ptsource">${esc(StaffPeriods.sourceLine(g.source))}</p>${modes}${stats}${gone ? `<p class="muted small">${esc(gone)}</p>` : ""}${nothing}
     <div class="row"><button data-ptlist aria-expanded="${p.list}">${p.list ? "Hide each teacher's hour" : "Show each teacher's hour"}</button></div>${list}${noneL ? `<p class="small">${esc(noneL)}</p>` : ""}${err}
-    <div class="row ptfoot"><button class="primary" data-ptsave${p.busy || p.stale ? " disabled" : ""}>Save these hours</button><button data-ptcancel>Cancel</button><span class="muted small">${p.busy ? "Working…" : "Nothing is saved yet."}</span></div></div>`;
+    <div class="row ptfoot"><button class="primary" data-ptsave${p.busy || p.stale ? " disabled" : ""}>Save these hours</button><button data-ptcancel${p.sending ? " disabled" : ""}>Cancel</button><span class="muted small">${p.busy ? "Working…" : "Nothing is saved yet."}</span></div></div>`;
 }
 /* the folded line under the committee's own rows; opened, each Personal Time row is an ordinary row */
-function ptGroup(SP, ix, staffRow) {
+function ptGroup(SP, ix, staffRow, own) {
+  const id = i => (SP[i] || {})._id, was = PT.had;   // a row of the committee's own that became a Personal Time row by an edit (named so, one teacher): the group opens, so it stays in view
+  if (was && ix.some(i => id(i) && was.has(id(i)))) PT.rows = true;
+  PT.had = new Set((own || []).map(id).filter(Boolean));
   if (!ix.length) return "";
   return `<tr class="ptgroup"><td colspan="6"><span class="ptarrow" aria-hidden="true">${PT.rows ? "▾" : "▸"}</span> ${esc(StaffPeriods.groupLine(StaffPeriods.owners(SP).length))}<button class="small" data-ptrows aria-expanded="${PT.rows}">${PT.rows ? "Hide rows" : "Show rows"}</button></td></tr>${PT.rows ? ix.map(staffRow).join("") : ""}`;
 }
@@ -1842,7 +1854,7 @@ const VIEWS = {
           <td>${delBtn("staff_periods", i)}</td></tr>${msgS(i)}`; };
       const spx = StaffPeriods.split(SP);   // the committee's own rows, then the Personal Time rows as one folded line
       parts.push(`${ptCard()}<h2>Teacher-only periods</h2><p class="muted">A period for teachers with no students, the same every week: a meeting, a zone class. It shows on their timetables. Lessons are kept away from it; a lesson you put there by hand gets a warning. A change here shows on the published timetable after you publish again on step 9.</p>
-      <div class="tablewrap"><table class="ruletable sptable"><tr><th>Name on the timetable<div class="muted small" style="font-weight:400">Place (optional)</div></th><th>Who</th><th>Week</th><th>Days</th><th>From<br>To</th><th></th></tr>${spx.own.map(i => staffRow(i)).join("")}${ptGroup(SP, spx.personal, staffRow)}</table></div>
+      <div class="tablewrap"><table class="ruletable sptable"><tr><th>Name on the timetable<div class="muted small" style="font-weight:400">Place (optional)</div></th><th>Who</th><th>Week</th><th>Days</th><th>From<br>To</th><th></th></tr>${spx.own.map(i => staffRow(i)).join("")}${ptGroup(SP, spx.personal, staffRow, spx.own)}</table></div>
       <div class="row" style="margin:10px 0 16px"><button data-add="staffp">+ Add a teacher-only period</button></div>`);
     }
     if (tid === "teachers") parts.push(`<h2>Teacher availability</h2><p class="muted">Times a teacher cannot teach (part-time days, a centre or programme after school). Times are clock times; every period they overlap is blocked.</p>
@@ -1967,7 +1979,7 @@ document.addEventListener("click", async e => {
   if (b.dataset.ptrows !== undefined) { PT.rows = !PT.rows; render(); return; }   // step 6: Personal Time (the block above render())
   if (b.dataset.ptopen !== undefined) { ptOpen(); return; }
   if (b.dataset.ptsave !== undefined) { ptSave(); return; }
-  if (b.dataset.ptcancel !== undefined) { PT.seq++; PT.panel = null; render(); return; }
+  if (b.dataset.ptcancel !== undefined) { if (PT.panel && PT.panel.sending) return; PT.seq++; PT.panel = null; render(); return; }
   if (b.dataset.ptlist !== undefined) { if (PT.panel) PT.panel.list = !PT.panel.list; render(); return; }
   if (b.dataset.ptremove !== undefined) { ptRemove(); return; }
   if (b.dataset.sview) { SV.view = b.dataset.sview === "table" ? "table" : "cards"; try { localStorage.setItem(SUBJECTVIEW, SV.view); } catch (e) { } render(); return; }

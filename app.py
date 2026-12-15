@@ -934,6 +934,11 @@ def _pt_stamp(v):
         kind, part = "published", (pub.main.get("meta") or {}).get("published_at")
     return kind, hashlib.sha1(json.dumps([v, kind, part]).encode()).hexdigest()[:12]
 
+def _pt_rstamp(v):
+    """the stamp a removal is checked against: the timetable's when there is one, else the setup version alone (removing needs no timetable)"""
+    got = _pt_stamp(v)
+    return got[1] if got else hashlib.sha1(json.dumps([v, None, None]).encode()).hexdigest()[:12]
+
 def _pt_read(rec):
     """what the rule reads, or None with no timetable: dict(kind, text, lessons, days, unplaced, stamp). The draft with its fixes applied, unless it was
     started for some dates; else the main published timetable (its teachers matched to the setup's names of now, as publish does). A special timetable never"""
@@ -959,7 +964,7 @@ def personal_time_get():
     rec = store.setup_record(); spec = rec["spec"] if isinstance(rec["spec"], dict) else {}
     src = _pt_read(rec) if spec.get("school") else None
     rows = [r for r in staff_rows(spec) if personal.is_personal(r)] if spec.get("school") else []
-    out = dict(teachers=len({r["teachers"][0].strip() for r in rows}), together=0, clashes=[], source=dict(kind=None, text=PT_NONE))
+    out = dict(teachers=len({r["teachers"][0].strip() for r in rows}), together=0, clashes=[], source=dict(kind=None, text=PT_NONE), stamp=_pt_rstamp(rec["v"]))
     if src:
         out.update(together=personal.together(spec, src["lessons"], src["days"]), clashes=personal.clashes(spec, src["lessons"], src["days"]), source=dict(kind=src["kind"], text=src["text"]))
     return jsonify(out)
@@ -983,10 +988,13 @@ def personal_time_save():
     body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
     mode, client = body.get("mode"), str(body.get("client") or "")[:40]
     if mode not in personal.MODES + ("remove",): return {"error": "Choose which teachers to give an hour."}, 400
-    rec = store.setup_record(); src = _pt_read(rec)
-    if src is None: return {"error": PT_NONE}, 409
-    if body.get("stamp") != src["stamp"]: return {"error": PT_STALE}, 409
-    spec = rec["spec"]; owner = {r.get("_id"): r["teachers"][0].strip() for r in staff_rows(spec) if personal.is_personal(r)}
+    rec = store.setup_record(); spec = rec["spec"]
+    if not isinstance(spec, dict) or not spec.get("school"): return {"error": "There is no saved setup to change yet."}, 409
+    src = None if mode == "remove" else _pt_read(rec)    # removing needs no timetable: its stamp is the setup version (and the timetable's, when there is one)
+    if mode != "remove" and src is None: return {"error": PT_NONE}, 409
+    stamp = _pt_rstamp(rec["v"]) if mode == "remove" else src["stamp"]
+    if body.get("stamp") != stamp: return {"error": PT_STALE}, 409
+    owner = {r.get("_id"): r["teachers"][0].strip() for r in staff_rows(spec) if personal.is_personal(r)}
     if mode == "remove":
         ops = personal.remove_all(spec); n = len({owner.get(o[2]) for o in ops}); sentence = f"Removed Personal Time for {_pt_n(n)}"
     else:
@@ -995,7 +1003,7 @@ def personal_time_save():
         sentence = f"Gave {_pt_n(n)} Personal Time" if not owner else f"Chose Personal Time again for {_pt_n(n)}"
     if not ops: return {"v": rec["v"], "sentence": "Nothing to change."}
     def same(cur, o):    # under the store's lock: the setup is the one the rows were chosen on, and the timetable (the draft's fixes live outside the lock) still has the stamp
-        return None if cur == spec and (_pt_stamp(rec["v"]) or (0, 0))[1] == src["stamp"] else PT_STALE
+        return None if cur == spec and _pt_rstamp(rec["v"]) == stamp else PT_STALE
     try: v, _, mine = store.apply_changes(ops, client, check=same, since=rec["v"], by=by(), tag={"personal": sentence})
     except store.Replaced: return {"error": PT_STALE}, 409
     except store.Refused as e: return {"error": str(e)}, 409
@@ -2747,6 +2755,7 @@ def history_back():
         refused = sync.head_split(spec, o, depts)[1]
         return refused[0][1] if refused else None
     tag = {"putback": unit, "putback_of": es[0].get("as"), "putback_ts": es[0].get("ts")}
+    if isinstance(es[0].get("personal"), str) and es[0]["personal"]: tag["personal"] = "Put back: " + es[0]["personal"]    # a Personal Time save: its put back is one History line too
     told = {}
     try: store.apply_changes(ops, "history", check=check, since=v0, by=by(), tag=tag, told=told)
     except store.Replaced: return {"error": REPLACED_MEANWHILE}, 409

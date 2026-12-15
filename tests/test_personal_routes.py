@@ -230,6 +230,24 @@ def put_back_undoes_the_save():
     mine = last_batch(); assert len(mine) == n
     r = C.post("/api/history/back", json=dict(id=mine[len(mine) // 2]["id"])); assert r.status_code == 200 and r.get_json()["done"], r.get_json()
     assert personal_rows() == [] and rows() == before
+    back = last_batch()     # the put back is one batch that History draws as one line, with its own sentence
+    assert len(back) == n and back[0]["batch"] != mine[0]["batch"] and all(e.get("personal") == "Put back: " + mine[0]["personal"] for e in back), back[:2]
+    assert all(e.get("putback") is not None for e in back)
+
+@t
+def remove_without_a_timetable():
+    p, n, v0, got = first_save(); drop_draft(); unpublish()
+    g = C.get("/api/personal-time").get_json(); assert g["source"]["kind"] is None and g["teachers"] == n and isinstance(g.get("stamp"), str) and g["stamp"], g
+    assert choose("afresh").status_code == 409 and save("afresh", dict(stamp=g["stamp"])).status_code == 409    # choosing still needs a timetable
+    r = save("remove", dict(stamp="x")); assert r.status_code == 409 and r.get_json() == dict(error=STALE), r.get_json()
+    other = dict(_id=sync.new_id(), name="Zone class", all=False, depts=[], teachers=[BEN], week="Both", days=["Fri"], times=["07:30", "08:30"], place="")
+    assert setup_ops([["add", "staff_periods", other, ""]]).status_code == 200      # the setup moved after the stamp was read
+    r = save("remove", dict(stamp=g["stamp"])); assert r.status_code == 409 and r.get_json() == dict(error=STALE), r.get_json()
+    assert len({x["teachers"][0] for x in personal_rows()}) == n      # nothing was removed
+    g = C.get("/api/personal-time").get_json(); r = save("remove", dict(stamp=g["stamp"])); got = r.get_json()
+    assert r.status_code == 200 and got["sentence"] == f"Removed Personal Time for {n} teachers", got
+    assert personal_rows() == [] and other["_id"] in [x["_id"] for x in rows()]
+    assert C.get("/api/personal-time").get_json()["teachers"] == 0
 
 @t
 def unplaced_counted():
