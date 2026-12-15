@@ -109,6 +109,49 @@ var StaffPeriods = (function () {
     return row.all === true ? { all: false, depts: [], teachers: [] } : { all: true, depts: depts, teachers: names };
   }
 
-  return { blank: blank, day: day, days: days, people: people, faults: faults, whoLine: whoLine, blocksLine: blocksLine, options: options };
+  var PERSONAL = "Personal Time";
+  function isPersonal(row) {
+    if (!row || typeof row !== "object" || Array.isArray(row) || typeof row.name !== "string" || row.name.trim() !== PERSONAL || row.all === true) return false;
+    if (Array.isArray(row.depts) ? row.depts.length : row.depts) return false;
+    return Array.isArray(row.teachers) && row.teachers.length === 1 && typeof row.teachers[0] === "string";
+  }
+  function split(rows) {
+    var out = { own: [], personal: [] };
+    (Array.isArray(rows) ? rows : []).forEach(function (r, i) { out[isPersonal(r) ? "personal" : "own"].push(i); });
+    return out;
+  }
+  function count(n, one, many) { return n + " " + (n === 1 ? one : many); }
+  function cardText(n, together, clashes) {
+    if (!(n > 0)) return "";
+    return count(n, "teacher", "teachers") + " \u00b7 " + (clashes > 0 ? clashes + (clashes === 1 ? " now falls" : " now fall") + " on a lesson" : "at most " + together + " away together");
+  }
+  function groupLine(n) { return PERSONAL + " \u00b7 " + count(n, "teacher", "teachers"); }
+  function modeLabels(clashes, missing, all) {
+    return ["Only the " + count(clashes, "teacher whose hour now falls", "teachers whose hour now falls") + " on a lesson",
+      "Also the " + count(missing, "teacher", "teachers") + " with no hour",
+      "Everyone afresh (replaces all " + all + ", also those changed by hand)"];
+  }
+  function hm(v) {
+    var m = clock(v);
+    return m === null ? "" : ((Math.floor(m / 60) % 12) || 12) + "." + ("0" + (m % 60)).slice(-2);
+  }
+  function span(d, times) { return d + " " + hm(times && times[0]) + "\u2013" + hm(times && times[1]); }
+  function sourceLine(source) { return PERSONAL + ": choosing from " + sstr(source && source.text); }
+  function statLines(stats, source, unplaced) {
+    stats = stats || {};
+    var t = stats.tightest, by = stats.by_day || {};
+    var out = [["Teachers given an hour", stats.with_hour + " of " + stats.teachers], ["Same day and time in both weeks", String(stats.same_slot)], ["Most teachers away together", String(stats.most_together)],
+      ["Fewest teachers free in a period", stats.free_now + " now \u2192 " + stats.free_after + " with " + PERSONAL + (t ? " (" + t.day + ", " + hm(t.time) + ")" : "")],
+      ["By day", WEEKDAYS.map(function (d) { return d + " " + (by[d] || 0); }).join(" \u00b7 ")]];
+    if (unplaced > 0) out.push(["", unplaced === 1 ? "1 lesson is not placed yet: its teacher's hour may clash once it is placed." : unplaced + " lessons are not placed yet: their teachers' hours may clash once they are placed."]);
+    return out;
+  }
+  function changeLine(pick) {
+    var was = pick && pick.was, now = span(pick.day, pick.times);
+    return was && was.days && was.days[0] && was.times && was.times.length === 2 ? span(was.days[0], was.times) + " \u2192 " + now : now;
+  }
+
+  return { blank: blank, day: day, days: days, people: people, faults: faults, whoLine: whoLine, blocksLine: blocksLine, options: options,
+    isPersonal: isPersonal, split: split, cardText: cardText, groupLine: groupLine, modeLabels: modeLabels, sourceLine: sourceLine, statLines: statLines, changeLine: changeLine };
 })();
 if (typeof module !== "undefined") module.exports = StaffPeriods;

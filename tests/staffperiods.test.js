@@ -55,4 +55,41 @@ t("weekdays are read by their first three letters", () => {
   assert.deepStrictEqual(SP.faults(spec, { ...ZONE, teachers: ["Mr Gone"], days: ["x"], name: "" }).map(f => f.text),
     ["Mr Gone is not on step 4.", "x is not a weekday.", "It has no name.", "Nobody is in it.", "It has no day."]);
 });
+t("Personal Time rows are told apart as the server does", () => {
+  const r = { name: "Personal Time", all: false, depts: [], teachers: ["Mr Arjun Rao"], week: "Both", days: ["Mon"], times: ["10:40", "11:40"], place: "" };
+  assert.strictEqual(SP.isPersonal(r), true);
+  assert.strictEqual(SP.isPersonal({ ...r, name: "  Personal Time " }), true);
+  [{ all: true }, { depts: ["English"] }, { teachers: ["Mr Arjun Rao", "Mr Farhan Aziz"] }, { teachers: [] }, { teachers: [3] }, { name: "Zone class" }, { name: "personal time" }, { name: 5 }].forEach(o => assert.strictEqual(SP.isPersonal({ ...r, ...o }), false, JSON.stringify(o)));
+  [null, undefined, "x", [], 3].forEach(x => assert.strictEqual(SP.isPersonal(x), false));
+  assert.deepStrictEqual(SP.split([ZONE, r, { ...r, name: "Staff meeting" }, { ...r, teachers: ["Mr Farhan Aziz"] }]), { own: [0, 2], personal: [1, 3] });
+  assert.deepStrictEqual(SP.split(null), { own: [], personal: [] });
+});
+t("the card, the folded line and the mode labels", () => {
+  assert.strictEqual(SP.cardText(0, 0, 0), "");
+  assert.strictEqual(SP.cardText(98, 5, 0), "98 teachers \u00b7 at most 5 away together");
+  assert.strictEqual(SP.cardText(98, 5, 7), "98 teachers \u00b7 7 now fall on a lesson");
+  assert.strictEqual(SP.cardText(1, 1, 1), "1 teacher \u00b7 1 now falls on a lesson");
+  assert.strictEqual(SP.cardText(1, 1, 0), "1 teacher \u00b7 at most 1 away together");
+  assert.strictEqual(SP.groupLine(98), "Personal Time \u00b7 98 teachers");
+  assert.strictEqual(SP.groupLine(1), "Personal Time \u00b7 1 teacher");
+  assert.deepStrictEqual(SP.modeLabels(7, 3, 98), ["Only the 7 teachers whose hour now falls on a lesson", "Also the 3 teachers with no hour", "Everyone afresh (replaces all 98, also those changed by hand)"]);
+  assert.deepStrictEqual(SP.modeLabels(1, 1, 1), ["Only the 1 teacher whose hour now falls on a lesson", "Also the 1 teacher with no hour", "Everyone afresh (replaces all 1, also those changed by hand)"]);
+});
+t("the panel's lines", () => {
+  const stats = { teachers: 98, with_hour: 98, same_slot: 98, most_together: 5, free_now: 27, free_after: 23, tightest: { day: "Even Tue", time: "08:00" }, by_day: { Mon: 22, Tue: 24, Wed: 24, Thu: 19, Fri: 9 }, changed: 0 };
+  const src = { kind: "draft", text: "the draft on step 8 (uploaded 15 Dec 2026, 4.02 pm)" };
+  assert.strictEqual(SP.sourceLine(src), "Personal Time: choosing from the draft on step 8 (uploaded 15 Dec 2026, 4.02 pm)");
+  assert.deepStrictEqual(SP.statLines(stats, src, 0), [["Teachers given an hour", "98 of 98"], ["Same day and time in both weeks", "98"], ["Most teachers away together", "5"],
+    ["Fewest teachers free in a period", "27 now \u2192 23 with Personal Time (Even Tue, 8.00)"], ["By day", "Mon 22 \u00b7 Tue 24 \u00b7 Wed 24 \u00b7 Thu 19 \u00b7 Fri 9"]]);
+  const lines = SP.statLines({ ...stats, tightest: null }, src, 12);
+  assert.strictEqual(lines[3][1], "27 now \u2192 23 with Personal Time");
+  assert.deepStrictEqual(lines[5], ["", "12 lessons are not placed yet: their teachers' hours may clash once they are placed."]);
+  assert.strictEqual(lines.length, 6);
+  assert.strictEqual(SP.statLines(stats, src, 1)[5][1], "1 lesson is not placed yet: its teacher's hour may clash once it is placed.");
+});
+t("one line for a new hour or a changed one", () => {
+  assert.strictEqual(SP.changeLine({ teacher: "A", week: "Both", day: "Mon", times: ["10:40", "11:40"], id: null, was: null }), "Mon 10.40\u201311.40");
+  assert.strictEqual(SP.changeLine({ teacher: "A", week: "Both", day: "Thu", times: ["12:40", "13:40"], id: "r1", was: { week: "Both", days: ["Tue"], times: ["08:00", "09:00"] } }), "Tue 8.00\u20139.00 \u2192 Thu 12.40\u20131.40");
+  assert.strictEqual(SP.changeLine({ day: "Fri", times: ["00:00", "01:00"], id: "r1", was: { days: [], times: [] } }), "Fri 12.00\u20131.00");
+});
 console.log(`${n} cases passed`);
