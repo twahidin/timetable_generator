@@ -101,6 +101,17 @@ def test_a_database_without_a_setup_with_a_workbook():
     clear(); e = options.add_files(setup_xlsx(), db_without_setup(ROWS), "Bare db", "bare.sqlite", "Tester")
     assert e["has_workbook"] and len(options.model(e["id"])["lessons"]) == len(direct_model(ROWS)["lessons"])
 
+def test_a_workbook_sent_with_a_database_is_its_setup():
+    clear(); db = write_own_db(ROWS)
+    spec2 = c.get("/api/setup").get_json()["spec"]; spec2["teachers"] = [t for t in spec2["teachers"] if t["name"] != TEACHERS[0]]
+    wp = tmp("setup2.xlsx"); write_template(spec2, wp)
+    e = options.add_files(wp, db, "Other setup", "x.sqlite", "Tester")
+    assert e["has_workbook"] and open(options.files(e["id"])[0], "rb").read() == open(wp, "rb").read()
+    m = options.model(e["id"]); want = model_from_files(wp, db)
+    names = lambda m: [t["name"] for t in m["setup"]["teachers"]]
+    assert TEACHERS[0] not in names(m) and TEACHERS[0] in names(direct_model(ROWS)) and names(m) == names(want)
+    assert m["lessons"] == want["lessons"] and draft.counts(m, None) == draft.counts(want, None) == dict(critical=e["critical"], warnings=e["warnings"])
+
 def test_refusals():
     clear(); before = count_folders()
     raises(ValueError, lambda: options.add_files(None, lessons_xlsx(ROWS), "x", "x.xlsx", "T"), options.NEED_SETUP)

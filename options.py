@@ -89,7 +89,7 @@ def _name(name): return timetables.clean_name(" ".join(name.split()) if isinstan
 
 def add_files(setup_path, timetable_path, name, source, by):
     """keep a timetable (a Lessons workbook with its setup workbook, or a database) as an option, read against its own setup. ValueError with a sentence when refused;
-    a refused add leaves no folder behind. An uploaded database that holds its setup is copied as it is (a setup workbook sent with it is not kept)."""
+    a refused add leaves no folder behind. A database sent alone that holds its setup is copied as it is (sent with a setup workbook, the workbook is its setup: read with it, written with it inside, and kept as setup.xlsx)."""
     name = _name(name)
     with _lock:
         if len(_all()) >= MAX: raise ValueError(FULL)
@@ -99,9 +99,9 @@ def add_files(setup_path, timetable_path, name, source, by):
             os.makedirs(tmp); db = os.path.join(tmp, _DB)
             own = False
             try:
-                if is_db(timetable_path): own = read_db(timetable_path)[5] is not None
+                if is_db(timetable_path) and not setup_path: own = read_db(timetable_path)[5] is not None
                 if not own and not setup_path: raise ValueError(NEED_SETUP)
-                m = model_from_files(None if own else setup_path, timetable_path)
+                m = model_from_files(setup_path, timetable_path)
             except ValueError as x:
                 if str(x) == NEED_SETUP or str(x).startswith("Send the setup workbook"): raise ValueError(NEED_SETUP)
                 raise ValueError(f"Could not read the files: {x}")
