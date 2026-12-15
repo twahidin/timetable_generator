@@ -64,12 +64,12 @@ BASE = {"timetable", "files", "relief"}
 # every kind of session, and the rights it must hold (worked out here by hand, not by the app)
 KINDS = {
     "nobody": ({}, set()),
-    "shared committee": (dict(role="committee"), {"committee", "setup", "timetable", "files", "history", "codes", "relief.settings", "relief.save"}),
+    "shared committee": (dict(role="committee"), {"committee", "setup", "timetable", "files", "history", "codes", "relief.settings", "relief.save", "options", "options.manage"}),
     "shared head": (dict(role="head"), {"setup", "timetable", "files"}),
     "shared teacher": (dict(role="teacher"), {"timetable", "files"}),
     "shared student": (dict(role="student"), {"timetable"}),
     "personal student": (dict(role="personal", sid="S001"), {"own"}),
-    "committee by password": (person(CORA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own"}),
+    "committee by password": (person(CORA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}),
     "committee by code": (person(CORA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
     "hod by password": (person(HAL, "password"), BASE | {"codes.look", "staff.reset", "relief.plan", "relief.settings", "setup", "history.dept", "history.own"}),
     "hod by code": (person(HAL, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "history.own"}),
@@ -79,7 +79,7 @@ KINDS = {
     "teacher on the relief team": (person(RIA, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}),
     "teacher on exams until tomorrow": (person(ELI, "code"), BASE | {"codes.look", "exams", "history.own"}),
     "teacher whose exams ended yesterday": (person(MAX, "code"), BASE | {"codes.look", "history.own"}),
-    "admin by password": (person(ADA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "admin", "history.own"}),
+    "admin by password": (person(ADA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "admin", "history.own", "options", "options.manage"}),
     "admin by code": (person(ADA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
     "relief stage 1 session": (dict(role="staff", who=TINA), BASE | {"codes.look", "history.own"}),
 }
@@ -391,7 +391,7 @@ GUARDS = {
     "students_update": ('committee',),
     "students_skeleton": ('committee',),
     "timetable": ('timetable',),
-    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'exams', 'files', 'history', 'history.dept', 'history.own', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
+    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
 }
 
 @t

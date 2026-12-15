@@ -203,7 +203,7 @@ def one_person_each_check_has_its_sentence():
                        (dict(name="Mr Not Here"), not_staff("Mr Not Here")), (dict(name=PRIYA, note="x" * 201), "Keep a note under 200 characters.")):
         code, j = post(c, "/api/admin/person", **body)
         assert code == 400 and j == {"error": want}, (body, code, j)
-    for bad in ([], "x", dict(name=3), dict(name=NUR, extras="x"), dict(name=NUR, off="yes"), dict(name=NUR, depts="SC"), dict(name=NUR, extras=dict(relief=1))):
+    for bad in ([], "x", dict(name=3), dict(name=NUR, extras="x"), dict(name=NUR, off="yes"), dict(name=NUR, depts="SC"), dict(name=NUR, extras=dict(relief=1)), dict(name=NUR, extras=dict(options=1)), dict(name=NUR, extras=dict(options=None))):
         r = c.post("/api/admin/person", json=bad); assert r.status_code == 400 and "error" in r.get_json(), (bad, r.status_code)
     assert raw() == before and len(accounts()) == n, "a refused change changes nothing"
 
@@ -225,7 +225,7 @@ def one_person_changes_each_write_one_entry_and_sign_them_out_when_they_lessen()
     assert c.get("/api/admin/people").get_json()["hints"]["heads_on_step4"] == [JOSEPH, MARCUS]
     n0 = rec(RAVI)["n"]
     j, e = change(name=RAVI, extras=dict(relief=True))
-    assert j["extras"] == dict(timetable=False, relief=True, exams=RAVI_UNTIL, admin=False) and e["what"] == "extras" and rec(RAVI)["n"] == n0 + 1
+    assert j["extras"] == dict(timetable=False, relief=True, exams=RAVI_UNTIL, admin=False, options=False) and e["what"] == "extras" and rec(RAVI)["n"] == n0 + 1
     assert e["changes"] == [dict(name=RAVI, field="relief", was=False, now=True)], e
     j, e = change(name=RAVI, extras=dict(exams=None))
     assert j["extras"]["exams"] is None and e["changes"] == [dict(name=RAVI, field="exams", was=RAVI_UNTIL, now=None)]
@@ -288,6 +288,26 @@ def one_person_changes_each_write_one_entry_and_sign_them_out_when_they_lessen()
     try: code, j = post(c2, "/api/admin/person", name=ALICIA, extras=dict(relief=False))
     finally: P.update = real
     assert code == 200 and j["extras"]["relief"] is False and went(c2.get("/home"), "/login") and "who" not in kept(c2)
+
+@t
+def the_timetable_options_tick():
+    c = admin()
+    n = len(accounts()); n0 = rec(WEI)["n"]
+    assert rec(WEI)["extras"]["options"] is False, "an old record reads as False"
+    for bad in (1, "yes", None):
+        code, j = post(c, "/api/admin/person", name=WEI, extras=dict(options=bad)); assert (code, j) == (400, {"error": A.UNREAD_CHANGE}), (bad, code, j)
+    assert len(accounts()) == n
+    code, j = post(c, "/api/admin/person", name=WEI, extras=dict(options=True)); assert code == 200 and j["extras"]["options"] is True, (code, j)
+    got = accounts(); assert len(got) == n + 1 and got[0]["what"] == "extras" and got[0]["changes"] == [dict(name=WEI, field="options", was=False, now=True)], got[0]
+    assert "Timetable options given" in got[0]["text"], got[0]["text"]
+    assert rec(WEI)["extras"]["options"] is True and rec(WEI)["n"] == n0 + 1
+    by = {p["name"]: p for p in c.get("/api/admin/people").get_json()["people"]}
+    assert by[WEI]["extras"]["options"] is True and by[WEI]["extras"]["timetable"] is False
+    assert any(g["text"].startswith("Timetable options:") for g in by[WEI]["gives"])
+    code, j = post(c, "/api/admin/person", name=WEI, extras=dict(timetable=True)); assert code == 200 and j["extras"]["options"] is True
+    code, j = post(c, "/api/admin/person", name=WEI, extras=dict(timetable=False)); assert code == 200 and j["extras"]["options"] is True, "unticking the committee leaves the tick"
+    code, j = post(c, "/api/admin/person", name=WEI, extras=dict(options=False)); assert code == 200 and j["extras"]["options"] is False
+    assert "Timetable options taken away" in accounts()[0]["text"], accounts()[0]["text"]
 
 @t
 def ticking_four_previews_then_applies_all_in_one_entry():
@@ -1017,7 +1037,7 @@ def removed_then_named_by_a_new_timetable():             # Review Focus 4
     try:
         p = [p for p in c.get("/api/admin/people").get_json()["people"] if p["name"] == KAI]
         assert len(p) == 1 and p[0]["group"] == "teacher" and p[0]["staff_only"] is False, p
-        assert p[0]["extras"] == dict(timetable=False, relief=False, exams=None, admin=False), p[0]["extras"]
+        assert p[0]["extras"] == dict(timetable=False, relief=False, exams=None, admin=False, options=False), p[0]["extras"]
         assert old.get("/api/day").status_code == 401 and "who" not in kept(old)
         assert post(c, "/api/admin/remove", name=KAI) == (400, {"error": ON_TIMETABLE_REMOVE.format(KAI)})
         code = access.staff_code(KAI); SECRETS.append(code)
@@ -1135,7 +1155,7 @@ def no_put_back_across_a_removal():
         assert raw() == before and len(accounts()) == n
         mine = [x for x in c.get("/api/history", query_string=dict(where="Admin")).get_json()["entries"] if x["id"] == e["id"]][0]
         assert mine["back"]["ok"] is False and mine["back"]["why"] == removed_since(UMA), mine.get("back")
-    assert rec(UMA)["extras"] == dict(timetable=False, relief=False, exams=None, admin=False), rec(UMA)["extras"]
+    assert rec(UMA)["extras"] == dict(timetable=False, relief=False, exams=None, admin=False, options=False), rec(UMA)["extras"]
     assert rec(WEI)["extras"]["exams"] == UNTIL
     assert post(c, "/api/admin/person", name=UMA, extras=dict(relief=True))[0] == 200          # a change after the adding again
     later = accounts()[0]

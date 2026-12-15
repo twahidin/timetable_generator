@@ -145,7 +145,7 @@ def _must_change_first():
 
 # every right a session can hold (accounts/rights.py gives them); need() refuses any other name when the app starts
 RIGHTS = frozenset({"committee", "setup", "timetable", "files", "history", "history.dept", "history.own", "codes", "admin", "own", "exams",
-                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset"})
+                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage"})
 
 def need(*names):
     """the route needs one of these rights: the server decides, from the records, on every request. Without one, the
@@ -2212,8 +2212,8 @@ REMOVE_ON_TIMETABLE = "{} is on the published timetable, so they cannot be remov
 REMOVE_SELF = "You cannot remove yourself."
 REMOVE_UNLINK = "Their Telegram chat could not be unlinked, so nothing was removed. Try again."
 REMOVED = "{} is removed. What they changed stays in the History."
-EXTRA_LABELS = {"timetable": "Timetable committee", "relief": "Relief team", "exams": "Exams and events", "admin": "Admin"}
-SIGNS_OUT = {"group", "depts", "timetable", "relief", "exams", "admin", "off"}   # and a username changed or removed
+EXTRA_LABELS = {"timetable": "Timetable committee", "relief": "Relief team", "exams": "Exams and events", "admin": "Admin", "options": "Timetable options"}
+SIGNS_OUT = {"group", "depts", "timetable", "relief", "exams", "admin", "options", "off"}   # and a username changed or removed
 _USERNAME = re.compile(r"[a-z0-9._-]{3,40}")
 _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -2278,8 +2278,8 @@ def _wanted(b, today):
         want["depts"] = got
     if "extras" in b:
         ex = b["extras"]
-        if not isinstance(ex, dict) or any(not isinstance(ex[k], bool) for k in ("timetable", "relief", "admin") if k in ex): raise Refused(UNREAD_CHANGE)
-        want.update({k: ex[k] for k in ("timetable", "relief", "admin") if k in ex})
+        if not isinstance(ex, dict) or any(not isinstance(ex[k], bool) for k in ("timetable", "relief", "admin", "options") if k in ex): raise Refused(UNREAD_CHANGE)
+        want.update({k: ex[k] for k in ("timetable", "relief", "admin", "options") if k in ex})
         if "exams" in ex: want["exams"] = _until(ex["exams"], today)
     if "username" in b: want["username"] = _username(b["username"])
     if "note" in b:
@@ -2304,7 +2304,7 @@ def _change(d, name, item, want):
             want["depts"] = list(item["depts"])                      # a new head changes the map for their step-4 departments
     if want.get("timetable") is False and "admin" not in want: want["admin"] = False   # the Admin extra is the committee's
     if "depts" in want and want["depts"] != r["depts"]: put("depts", r["depts"], want["depts"]); r["depts"] = list(want["depts"])
-    for k in ("timetable", "relief", "exams", "admin"):
+    for k in ("timetable", "relief", "exams", "admin", "options"):
         if k in want and want[k] != r["extras"][k]: put(k, r["extras"][k], want[k]); r["extras"][k] = want[k]
     if "username" in want and want["username"] != r["username"]:
         put("username", r["username"], want["username"]); r["username"] = want["username"]
@@ -2341,7 +2341,7 @@ def _said(c):
     if f == "group": return f"role {people.LABELS.get(was, was)} → {people.LABELS.get(now, now)}"
     if f == "depts": return "changes the map for " + (", ".join(now) or "no department")
     if f == "exams": return f"Exams and events until {_day(now)}" if now else "Exams and events taken away"
-    if f in ("timetable", "relief", "admin"): return f"{EXTRA_LABELS[f]} {'given' if now else 'taken away'}"
+    if f in ("timetable", "relief", "admin", "options"): return f"{EXTRA_LABELS[f]} {'given' if now else 'taken away'}"
     if f == "username": return f"username {now}" if now else "username and password removed"
     if f == "note": return "note changed"
     return "switched off" if now else "switched on"
@@ -2351,7 +2351,7 @@ def _what(out):
     fields = [c["field"] for c in out]
     if "added" in fields: return "add"
     if "off" in fields: return "off" if next(c for c in out if c["field"] == "off")["now"] else "on"
-    for f, what in (("group", "group"), ("timetable", "extras"), ("relief", "extras"), ("exams", "extras"), ("admin", "extras"), ("depts", "depts"), ("username", "username")):
+    for f, what in (("group", "group"), ("timetable", "extras"), ("relief", "extras"), ("exams", "extras"), ("admin", "extras"), ("options", "extras"), ("depts", "depts"), ("username", "username")):
         if f in fields: return what
     return "note"
 
@@ -2604,7 +2604,7 @@ def _field_now(d, item, name, field):
     """what the admin page's _change compares against for one field of one person"""
     r = people.record(d, name)
     if field == "group": return item["group"]
-    if field in ("timetable", "relief", "exams", "admin"): return r["extras"][field]
+    if field in ("timetable", "relief", "exams", "admin", "options"): return r["extras"][field]
     return r[field]                                   # depts, note, off
 
 def _put_back_account(unit, e):

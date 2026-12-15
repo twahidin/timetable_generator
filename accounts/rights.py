@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 STRONG = {"password", "google"}
 _SHARED = {
-    "committee": {"committee", "setup", "timetable", "files", "history", "codes", "relief.settings", "relief.save"},
+    "committee": {"committee", "setup", "timetable", "files", "history", "codes", "relief.settings", "relief.save", "options", "options.manage"},
     "head": {"setup", "timetable", "files"},
     "teacher": {"timetable", "files"},
     "student": {"timetable"},
@@ -31,8 +31,9 @@ def rights(person, via, shared=None, today=None):
     if until and until >= (today or school_today()).isoformat(): r.add("exams")
     if via in STRONG:
         if ex.get("timetable"):
-            r |= {"committee", "setup", "history", "codes"}
+            r |= {"committee", "setup", "history", "codes", "options", "options.manage"}
             if ex.get("admin"): r.add("admin")
+        if ex.get("options"): r.add("options")   # the Timetable options tick: look and compare only, and only signed in by name
         if g in ("hod", "sh"): r |= {"setup", "history.dept", "staff.reset"}
     r.add("codes.look")   # a student's forgotten code, looked up by anyone signed in by name (each look-up is recorded)
     r.add("history.own")   # anyone signed in by name can change something (ask for relief, start an event), so sees their own history
@@ -73,5 +74,6 @@ def gives(person, depts, today=None):
     if "history" in r: add("History: sees everyone's changes.", True)
     elif "history.dept" in r: add("History: sees their departments' changes.", True)
     if "staff.reset" in r: add("Passwords: gives staff in their departments a new temporary password.", True)
+    if "options" in r and "committee" not in r: add("Timetable options: looks at and compares timetables that are not published, beside the published one.", True)
     if "admin" in r: add("People and access: this page.", True)
     return out
