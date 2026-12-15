@@ -442,6 +442,7 @@ def test_a_reader_gets_no_students_and_no_planning_data():
     assert "Option staff meeting" in mine and "Option staff meeting" in boss and CLASSES[0] in mine and TEACHERS[0] in mine
     assert '"students"' not in mine.split('"tabs":')[1].split("]")[0]
     assert options.model(e["id"]) is m and len(m["students"]) == n   # the shared model is as it was
+    assert n and all(s["id"] in boss and s["name"] in boss for s in m["students"][:3]), "the committee's page holds the students"
 
 def test_a_name_with_markup_is_text():
     clear(); e = add_pair(ROWS, "x"); options.rename(e["id"], "</script><b>x&")
@@ -511,6 +512,18 @@ def test_work_on_a_lost_database_shows_no_server_path():
     raises(ValueError, lambda: options.to_draft(e["id"], SPEC, "T"), options.UNREADABLE)
     r = c.post(f"/api/options/{e['id']}/work"); j = r.get_json(); assert r.status_code == 400 and j == dict(error=options.UNREADABLE), (r.status_code, j)
     assert DATA not in r.get_data(as_text=True) and "/" not in j["error"]
+
+def test_a_reader_page_holds_nothing_of_the_students():
+    clear(); spec = dict(SPEC); spec["students"] = [dict(x, groups=["1CL1", "1CL2"]) if i == 0 else x for i, x in enumerate(SPEC["students"])]
+    rows = ROWS + [dict(id=11, day=DAYS[3], p=2, n=1, level=LEVEL, classes=[CLASSES[0]], subject=SUBJ, group="1CL1"), dict(id=12, day=DAYS[3], p=2, n=1, level=LEVEL, classes=[CLASSES[0]], subject=SUBJ2, group="1CL2")]
+    m = direct_model(rows); p = os.path.join(tempfile.mkdtemp(), "own.sqlite"); write_db(m, p, spec=spec)
+    e = options.add_files(None, p, "Clash", "own.sqlite", "T"); om = options.model(e["id"]); first = spec["students"][0]
+    mine = READER.get(f"/options/{e['id']}").get_data(as_text=True); boss = c.get(f"/options/{e['id']}").get_data(as_text=True)
+    assert "students have two lessons at the same time, e.g. " in boss and f"{first['id']} {first['name']}" in boss and "periods timetabled" in boss
+    assert any("two lessons at the same time" in x for x in om["checks"]["problems"]), "the fixture must make the clash"
+    for s in om["students"]: assert s["id"] not in mine and s["name"] not in mine, s
+    assert "periods timetabled" not in mine and "two lessons at the same time" not in mine
+    assert any("two lessons at the same time" in x for x in options.model(e["id"])["checks"]["problems"]) and options.model(e["id"]) is om   # the cached model keeps its checks
 
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]

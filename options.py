@@ -204,4 +204,5 @@ def page(oid, full, tabs=None):
     e = get(oid); m = model(oid); name = e["name"]
     app = dict(mode="committee" if full else "teacher", tabs=None if full else tabs, pdf=False, files=[], home="/options", homeLabel="Back to the options",
                banner=f"Timetable option \u201c{name}\u201d. This is not the published timetable.", bannerKind="option", topbar=dict(area="options", page=""))
-    return render_html(m if full else dict(m, students=[]), "full", app=app, title=f"Option \u00b7 {name} \u00b7 {m['school']['name']}")
+    if not full: m = dict(m, students=[], checks=dict(m["checks"], problems=[]))   # shallow copies: the cached model is shared. The problems name students and give planning figures
+    return render_html(m, "full", app=app, title=f"Option \u00b7 {name} \u00b7 {m['school']['name']}")

@@ -1615,7 +1615,9 @@ def option_page(oid):
     teacher and room but no students and no planning data"""
     try: return Response(options.page(oid, has("options.manage"), tabs=[t for t in TABS["teacher"] if t != "students"]), mimetype="text/html")
     except options.Missing as e: return _option_page("No such option", str(e)), 404
-    except ValueError as e: return _option_page("Not readable", str(e)), 409
+    except ValueError as e:
+        if str(e) != options.UNREADABLE: raise   # a fault elsewhere is a fault, not an unreadable file
+        return _option_page("Not readable", options.UNREADABLE), 409
 
 _PUBLISHING = threading.Lock()   # one publish at a time from working out the renamed teachers to applying them (see draft_publish)
 
