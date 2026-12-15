@@ -147,3 +147,5 @@ Three places where the build differs from the design. Please accept them or say 
 - **Every suite was run on the combined code.** All pass. One slow suite (test_helper with --full) failed once while the other suites were running beside it, then passed when run alone, on this branch and on main alone. It is a time-limited search, so a busy machine can tip it.
 - **One call made at the last check (R7).** The older blank-page place on the published timetable (a teacher's own name written like a page comment) was left as it was, because the build allows one round of fixes after the whole-branch review. It is one line to fix.
 - **Nothing is pushed.** The branch is local and waits for the lead's word.
+- **The older blank-page place is fixed too (R7 closed).** On the lead's word, a teacher's own name on the published timetable now gets the same two escapes as the rest of the page's data. Ordinary names give the same bytes as before.
+- **Pushed** as pull request #141 on the lead's word.

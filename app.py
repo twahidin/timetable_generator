@@ -2148,6 +2148,11 @@ def _laid_stamp(book, shown):
 def _with_lines(text, lines):
     return text.replace(_PAGE_HEAD, lines + _PAGE_HEAD, 1) if lines and text.count(_PAGE_HEAD) == 1 else text
 
+def _me_text(me):
+    """the signed-in teacher's own name as it goes into the page's data script: escaped as render_html escapes the page's data ("</" and "<!--" cannot end or blank the script)"""
+    return json.dumps(me, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "\\u003c!--")
+
+
 @app.get("/timetable")
 @need("timetable")
 def timetable():
@@ -2181,10 +2186,10 @@ def timetable():
         text = render_html(pub["model"], view, app=app_cfg)
         if len(pub["views"]) < 64: pub["views"][key] = text   # a made-up date cannot fill the memory
     else: text = pub["views"][key]
-    if r == "staff" and me is not None:   # escaped as render_html escapes the page's data
+    if r == "staff" and me is not None:
         mark = '"me":' + json.dumps(_ME)
         if text.count(mark) != 1: abort(500)
-        text = text.replace(mark, '"me":' + json.dumps(me, ensure_ascii=False).replace("</", "<\\/"))
+        text = text.replace(mark, '"me":' + _me_text(me))
     return Response(_with_lines(text, _timetable_lines(book, pub, on)), mimetype="text/html")
 
 @app.get("/draft/preview")

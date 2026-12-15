@@ -775,6 +775,14 @@ def test_the_page_script_hands_await_no_thenable():
     assert not re.search(r"[{,]\s*then\s*:", js), "an object with a field called then is a promise to await"
     assert "next: step8" in js and "d.next" in js
 
+def test_a_teachers_own_name_cannot_blank_the_published_page():
+    """the staff page writes the signed-in teacher's name into the data script after render_html: the same two escapes"""
+    import json as J
+    for name in ("<!--<script>x", "a</script>b", "<!-- <SCRIPT", 'q"uote\\'):
+        t = A._me_text(name); assert "<!--" not in t and "</" not in t and J.loads(t) == name, t
+    for name in ("Tara Teacher", "O'Neil & Co", "陈老师", "a < b"):   # ordinary names: the bytes are as before
+        assert A._me_text(name) == J.dumps(name, ensure_ascii=False).replace("</", "<\\/"), name
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for f in tests: f()
