@@ -582,7 +582,8 @@ def test_a_week_holds_breaks_and_teacher_only_periods():
     t = options.week_of(src, "teacher", TEACHERS[1]); st = [c for c in t["cells"] if c["kind"] == "staff"]
     assert len(st) == 1 and st[0]["title"] == "Option staff meeting" and st[0]["detail"] == "Hall" and (st[0]["d"], st[0]["m0"], st[0]["m1"]) == (0, 480, 540), st
     assert not [c for c in options.week_of(src, "teacher", TEACHERS[0])["cells"] if c["kind"] == "staff"]
-    r = options.week_of(src, "room", "1-01"); assert r is None or not [c for c in r["cells"] if c["kind"] == "staff"]
+    e2 = add_pair(RROWS, "Rooms"); r = options.week_of(f"o:{e2['id']}", "room", ROOM)
+    assert r is not None and [c for c in r["cells"] if c["kind"] == "lesson"] and not [c for c in r["cells"] if c["kind"] == "staff"], r
 
 def publish_clean():
     save_draft([dict(ROWS[0], p=2), dict(ROWS[1], p=3, teachers=[TEACHERS[1]])]); assert draft.info()["critical"] == 0

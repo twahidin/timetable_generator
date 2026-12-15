@@ -877,11 +877,11 @@ table.sv-grid td.clash small{display:none}
 .opday{display:flex;align-items:stretch;border-bottom:1px solid #eef0f4}.opday:last-child{border:0}
 .opdn{flex:0 0 62px;font-size:12px;padding-top:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .optrack{position:relative;flex:1;min-width:0;height:42px}
-.opcell{position:absolute;top:3px;height:36px;border-radius:4px;font-size:11px;padding:2px 4px;box-sizing:border-box;overflow:hidden;white-space:nowrap;line-height:1.25}
+.opcell{position:absolute;border-radius:4px;font-size:11px;padding:2px 4px;box-sizing:border-box;overflow:hidden;white-space:nowrap;line-height:1.25}
 .opcell b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis}.opcell i{display:block;font-style:normal;font-size:10px;color:#4a5566;overflow:hidden;text-overflow:ellipsis}
 .opc0{background:#cfe3ff}.opc1{background:#ffe1c4}.opc2{background:#d8f0d2}.opc3{background:#eadcff}.opc4{background:#fbefc6}.opc5{background:#d3efee}
 .opbrk{background:#eceff3;color:#667085;text-align:center}.opstaff{background:#fff;border:1px dashed #5b6677}
-.opaxis{border:0}.opaxis .optrack{height:18px}.opaxis .optrack span{position:absolute;top:2px;transform:translateX(-50%);font-size:10px;color:#667085;white-space:nowrap}.opaxis .optrack span:first-child{transform:none}
+.opaxis{border:0}.opaxis .optrack{height:18px}.opaxis .optrack span{position:absolute;top:2px;transform:translateX(-50%);font-size:10px;color:#667085;white-space:nowrap}.opaxis .optrack span.first{transform:none}.opaxis .optrack span.last{transform:translateX(-100%)}
 .opends{display:flex;gap:4px 14px;flex-wrap:wrap;margin-top:6px}
 .opnot{margin:10px 0;padding:18px;border:1px dashed #b9c2d0;border-radius:8px;text-align:center;color:#667085;background:#fafbfc}
 @media(max-width:760px){.opsides{grid-template-columns:1fr}}

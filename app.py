@@ -1631,7 +1631,10 @@ def _readable(srcs, want, skip=()):
     """(src, model) of want when it is one of the sources and can be read now, else of the first source (not in skip) that can; (None, None) when none can"""
     for s in ([want] if want in [x["src"] for x in srcs] else []) + [x["src"] for x in srcs if x["src"] not in skip]:
         try: return s, options.model_of(s)
-        except (options.Missing, ValueError): continue   # deleted or damaged since the list was made: it answers as a deleted one does
+        except options.Missing: continue   # deleted since the list was made
+        except ValueError as e:
+            if str(e) != options.UNREADABLE: raise   # a fault elsewhere is a fault, not an unreadable file
+            continue                                  # damaged since the list was made: it answers as a deleted one does
     return None, None
 
 @app.get("/api/options/week")

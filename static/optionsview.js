@@ -90,6 +90,27 @@ var OptionsView = (function () {
     return "/options/compare?a=" + e(s.a) + "&b=" + e(s.b) + "&view=" + e(s.view || "class") + "&name=" + e(s.name);
   }
 
-  return { scale: scale, ends: ends, address: address, clock: clock, line: line, defaultName: defaultName, workQuestion: workQuestion, compareHref: compareHref, when: when };
+  // one day's cells that overlap in time share the row, as on the printout: items[i] = { lane } for cells[i] (null for a break, which spans the whole row), count = the most lanes
+  // any run of overlapping cells needs (at least 1). Cells that only touch (one ends when the next starts) do not overlap.
+  function lanes(cells) {
+    var items = (cells || []).map(function () { return { lane: null }; }), count = 1;
+    var ix = []; (cells || []).forEach(function (c, i) { if (c.kind !== "break") ix.push(i); });
+    ix.sort(function (x, y) { return cells[x].m0 - cells[y].m0 || cells[y].m1 - cells[x].m1 || x - y; });
+    var ends = [], runEnd = -Infinity;
+    ix.forEach(function (i) {
+      var c = cells[i];
+      if (c.m0 >= runEnd) { ends = []; runEnd = -Infinity; }   // a new run: nothing before it reaches it
+      var l = ends.findIndex(function (e) { return e <= c.m0; });
+      if (l < 0) { ends.push(c.m1); l = ends.length - 1; } else ends[l] = c.m1;
+      items[i].lane = l; runEnd = Math.max(runEnd, c.m1);
+      count = Math.max(count, ends.length);
+    });
+    return { count: count, items: items };
+  }
+
+  // a day row's height in pixels: 42 for one lane, and 22 for each lane more than that, so a crowded day grows rather than making its cells thin
+  function rowHeight(count) { return Math.max(42, 22 * count + 6); }
+
+  return { lanes: lanes, rowHeight: rowHeight, scale: scale, ends: ends, address: address, clock: clock, line: line, defaultName: defaultName, workQuestion: workQuestion, compareHref: compareHref, when: when };
 })();
 if (typeof module !== "undefined") module.exports = OptionsView;

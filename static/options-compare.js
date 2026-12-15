@@ -41,7 +41,8 @@
     draw();
     history.replaceState(null, "", V.address(S));
   }
-  function fail(text) { S.d = null; note(text); $("#pick").replaceChildren(); $("#sides").replaceChildren(); S.built = false; }
+  /* a refusal or a lost connection: the sentence only; what is built and drawn stays, so there is something to try again with. With nothing drawn yet, the page is the sentence and its link */
+  function fail(text) { note(text); if (!S.built) $("#sides").replaceChildren(); }
 
   /* ---- the choices: built once, so the keyboard focus stays where it is while the answer is drawn again */
   function select(id, label, onchange) { return h("select", { id, "aria-label": label, onchange: e => onchange(e.target.value) }); }
@@ -65,10 +66,11 @@
     document.querySelectorAll(".opsw button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === d.view)));
     const label = VIEWS.find(x => x[0] === d.view)[1]; $("#opNameLabel").textContent = label;
     fill($("#opName"), d.names.map(n => [n, n]), d.name); $("#opName").setAttribute("aria-label", label); $("#opName").disabled = !d.names.length;
-    const sc = V.scale(d.a.week, d.b.week);
+    const sc = V.scale(d.a.week, d.b.week), need = [];   // need[i]: the most lanes day i needs on either side, so the two sides keep one row height for that day
+    for (const k of ["a", "b"]) if (d[k].week) d[k].week.days.forEach((_, i) => { need[i] = Math.max(need[i] || 1, V.lanes(d[k].week.cells.filter(c => c.d === i)).count); });
     for (const k of ["a", "b"]) {
       fill($("#opSrc-" + k), srcs, d[k].src);
-      $("#week-" + k).replaceChildren(...weekEl(d[k].week, sc));
+      $("#week-" + k).replaceChildren(...weekEl(d[k].week, sc, need));
       $("#ends-" + k).replaceChildren(...V.ends(d[k].week).map(e => h("span", { text: e.text })));
     }
     if (window.SchoolTime) SchoolTime.walk($("#sides"));
@@ -76,17 +78,23 @@
 
   /* ---- a week: each day is a row; a cell sits at its clock time on the scale both sides share */
   const tint = t => { let n = 0; for (const ch of String(t)) n = (n * 31 + ch.charCodeAt(0)) % 6; return "opc" + n; };
-  function weekEl(w, sc) {
+  function weekEl(w, sc, rowLanes) {
     if (!w) return [h("p", { class: "opnot", text: NOT_IN })];
     sc = sc || { from: 450, to: 900 };   // a timetable with no lesson at all: the days are drawn empty
     const span = sc.to - sc.from, pc = m => (100 * (m - sc.from)) / span;
     const rows = w.days.map((day, i) => {
-      const cells = w.cells.filter(c => c.d === i).map(c => h("span", {
-        class: "opcell " + (c.kind === "lesson" ? tint(c.title) : c.kind === "break" ? "opbrk" : "opstaff"), title: [c.title, c.detail, V.clock(c.m0) + " to " + V.clock(c.m1)].filter(Boolean).join(" · "),
-        style: "left:" + pc(c.m0).toFixed(3) + "%;width:" + (pc(c.m1) - pc(c.m0)).toFixed(3) + "%" }, h("b", { text: c.title }), c.detail ? h("i", { text: c.detail }) : null));
-      return h("div", { class: "opday" }, h("b", { class: "opdn", text: day }), h("div", { class: "optrack" }, cells));
+      const mine = w.cells.filter(c => c.d === i), ln = V.lanes(mine), hgt = V.rowHeight(rowLanes[i] || 1), each = (hgt - 6) / ln.count;
+      const cells = mine.map((c, j) => {
+        const l = ln.items[j].lane, top = l === null ? 3 : 3 + l * each, ht = l === null ? hgt - 6 : each - (ln.count > 1 ? 2 : 0);
+        return h("span", { class: "opcell " + (c.kind === "lesson" ? tint(c.title) : c.kind === "break" ? "opbrk" : "opstaff"), title: [c.title, c.detail, V.clock(c.m0) + " to " + V.clock(c.m1)].filter(Boolean).join(" · "),
+          style: "left:" + pc(c.m0).toFixed(3) + "%;width:" + (pc(c.m1) - pc(c.m0)).toFixed(3) + "%;top:" + top.toFixed(1) + "px;height:" + ht.toFixed(1) + "px" },
+          h("b", { text: c.title }), c.detail && ht >= 30 ? h("i", { text: c.detail }) : null);
+      });
+      return h("div", { class: "opday" }, h("b", { class: "opdn", text: day }), h("div", { class: "optrack", style: "height:" + hgt + "px" }, cells));
     });
-    const ticks = []; for (let m = sc.from; m <= sc.to; m += 120) ticks.push(h("span", { style: "left:" + pc(m).toFixed(3) + "%", text: V.clock(m) }));
+    const ticks = []; for (let m = Math.ceil(sc.from / 60) * 60; m <= sc.to; m += 60) {   // a mark for each whole hour, as the printout has; the end labels stay inside the row
+      const x = pc(m); ticks.push(h("span", { class: x < 4 ? "first" : x > 96 ? "last" : "", style: "left:" + x.toFixed(3) + "%", text: V.clock(m) }));
+    }
     return [h("div", { class: "opgrid" }, rows, h("div", { class: "opday opaxis" }, h("b", { class: "opdn" }), h("div", { class: "optrack" }, ticks)))];
   }
 

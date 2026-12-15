@@ -125,4 +125,37 @@ t("address: each value is escaped, so a name with & and spaces comes back whole"
   assert.strictEqual(OptionsView.address({ a: "x" }), "/options/compare?a=x&b=&view=class&name=");
 });
 
+t("lanes: a single cell is one lane", () => {
+  assert.deepStrictEqual(OptionsView.lanes([cell(0, 450, 510)]), { count: 1, items: [{ lane: 0 }] });
+  assert.deepStrictEqual(OptionsView.lanes([]), { count: 1, items: [] });
+});
+t("lanes: two cells that overlap in time take two lanes", () => {
+  const r = OptionsView.lanes([cell(0, 450, 510), cell(0, 480, 540)]);
+  assert.strictEqual(r.count, 2); assert.deepStrictEqual(r.items.map(i => i.lane), [0, 1]);
+});
+t("lanes: touching cells (one ends when the next starts) do not overlap", () => {
+  const r = OptionsView.lanes([cell(0, 450, 480), cell(0, 480, 510), cell(0, 510, 540)]);
+  assert.strictEqual(r.count, 1); assert.deepStrictEqual(r.items.map(i => i.lane), [0, 0, 0]);
+});
+t("lanes: a third cell that fits back goes into lane 0; items follow the order given", () => {
+  const cs = [cell(0, 540, 600), cell(0, 450, 540), cell(0, 450, 510)];   // not in time order
+  const r = OptionsView.lanes(cs);
+  assert.strictEqual(r.count, 2);
+  assert.deepStrictEqual(r.items.map(i => i.lane), [0, 0, 1]);
+  const r2 = OptionsView.lanes([cell(0, 450, 540), cell(0, 450, 510), cell(0, 510, 570)]);   // the short one frees lane 1 for the third
+  assert.deepStrictEqual(r2.items.map(i => i.lane), [0, 1, 1]); assert.strictEqual(r2.count, 2);
+});
+t("lanes: a break spans the row and takes no lane; a teacher-only period over a lesson does", () => {
+  const r = OptionsView.lanes([cell(0, 450, 540, "break", "Recess"), cell(0, 450, 510), cell(0, 450, 510, "staff", "Meeting")]);
+  assert.strictEqual(r.count, 2); assert.deepStrictEqual(r.items, [{ lane: null }, { lane: 0 }, { lane: 1 }]);
+  assert.strictEqual(OptionsView.lanes([cell(0, 450, 540, "break", "Recess")]).count, 1);
+});
+t("lanes: the day's count is the most lanes any run of overlapping cells needs", () => {
+  const r = OptionsView.lanes([cell(0, 450, 510), cell(0, 450, 510), cell(0, 450, 510), cell(0, 600, 660)]);
+  assert.strictEqual(r.count, 3); assert.deepStrictEqual(r.items.map(i => i.lane), [0, 1, 2, 0]);
+});
+t("rowHeight: grows with the lanes and never goes under a readable minimum per lane", () => {
+  assert.strictEqual(OptionsView.rowHeight(1), 42); assert.strictEqual(OptionsView.rowHeight(2), 50); assert.strictEqual(OptionsView.rowHeight(4), 94);
+});
+
 console.log(n + " optionsview tests passed");
