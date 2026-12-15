@@ -210,6 +210,8 @@ GUARDS = {
     "api_options_delete": ('options.manage',),
     "api_options_download": ('options.manage',),
     "api_options_work": ('options.manage',),
+    "api_options_week": ('options',),
+    "options_compare_page": ('options',),
     "draft_place": ('committee',),
     "draft_preview": ('committee',),
     "draft_refit_apply": ('committee',),

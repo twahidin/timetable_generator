@@ -1619,6 +1619,41 @@ def option_page(oid):
         if str(e) != options.UNREADABLE: raise   # a fault elsewhere is a fault, not an unreadable file
         return _option_page("Not readable", options.UNREADABLE), 409
 
+@app.get("/options/compare")
+@need("options")
+def options_compare_page():
+    """two timetables side by side for one class, teacher or room: the page reads /api/options/week"""
+    return app.send_static_file("options-compare.html")
+
+NOTHING_TO_COMPARE = "There is nothing to compare with yet."
+
+def _readable(srcs, want, skip=()):
+    """(src, model) of want when it is one of the sources and can be read now, else of the first source (not in skip) that can; (None, None) when none can"""
+    for s in ([want] if want in [x["src"] for x in srcs] else []) + [x["src"] for x in srcs if x["src"] not in skip]:
+        try: return s, options.model_of(s)
+        except (options.Missing, ValueError): continue   # deleted or damaged since the list was made: it answers as a deleted one does
+    return None, None
+
+@app.get("/api/options/week")
+@need("options")
+def api_options_week():
+    """one class's, teacher's or room's week in two timetables, for the compare page. The published side is the main timetable as published (the right to look at options opens it, whatever
+    the person's role). A week holds what that timetable shows (lessons, breaks, teacher-only periods) and never a student, an allowance, a class size or any planning line."""
+    try:
+        srcs = options.sources()
+        if len(srcs) < 2: return {"error": NOTHING_TO_COMPARE}, 400
+        q = request.args; view = q.get("view") if q.get("view") in ("class", "teacher", "room") else "class"; gone = False; side = {}; models = {}
+        for k in "ab":
+            want = q.get(k) or ""
+            src, m = _readable(srcs, want, skip=[side["a"]] if k == "b" and want != side.get("a") else ())
+            if src is None: return {"error": NOTHING_TO_COMPARE}, 400
+            gone = gone or bool(want and want != src); side[k] = src; models[k] = m
+        label = {x["src"]: x["label"] for x in srcs}; nm = {k: options.names_in(models[k])[view] for k in "ab"}
+        names = nm["a"] + [n for n in nm["b"] if n not in nm["a"]]; name = q.get("name") if q.get("name") in names else (names[0] if names else "")
+        out = {k: dict(src=side[k], label=label[side[k]], week=options.week_in(models[k], view, name) if name in nm[k] else None) for k in "ab"}
+    except Exception as e: return _option_error(e)
+    return jsonify(sources=srcs, a=out["a"], b=out["b"], view=view, name=name, names=names, gone=gone)
+
 _PUBLISHING = threading.Lock()   # one publish at a time from working out the renamed teachers to applying them (see draft_publish)
 
 @app.post("/api/draft/publish")

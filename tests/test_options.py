@@ -525,6 +525,154 @@ def test_a_reader_page_holds_nothing_of_the_students():
     assert "periods timetabled" not in mine and "two lessons at the same time" not in mine
     assert any("two lessons at the same time" in x for x in options.model(e["id"])["checks"]["problems"]) and options.model(e["id"]) is om   # the cached model keeps its checks
 
+# ------------------------------------------------------------------------------------------------ two timetables side by side
+import copy, json  # noqa: E402
+ROOM = SPEC["venues"][0]["room"]
+RROWS = [dict(DROWS[0], room=ROOM), dict(DROWS[1], room=ROOM), DROWS[2]]   # lessons with a room, for a room's week
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+def ten_day_spec(extra_teacher=None):
+    """the same school on 10 days (Odd and Even weeks) with 40-minute periods"""
+    sp = copy.deepcopy(SPEC); sp["school"].update(weeks=2, period_minutes=40)
+    sp["day_structure"] = {lv: {f"{w} {d}": row for w in ("Odd", "Even") for d, row in days.items()} for lv, days in sp["day_structure"].items()}
+    if extra_teacher: sp["teachers"] = sp["teachers"] + [dict(sp["teachers"][0], name=extra_teacher, short=extra_teacher)]
+    return sp
+def option_with(spec, rows, name):
+    m = model_from_files(tmp("setup.xlsx", (lambda p: (write_template(spec, p), open(p, "rb").read())[1])(os.path.join(tempfile.mkdtemp(), "s.xlsx"))), lessons_xlsx(rows))
+    p = os.path.join(tempfile.mkdtemp(), "own.sqlite"); write_db(m, p, spec=spec); return options.add_files(None, p, name, "own.sqlite", "T")
+ONLY = "Zed Onlyhere"
+def two_options():
+    """A5: DROWS on 5 days; B10: the same school on 10 days with longer periods, with a teacher only it has"""
+    clear(); a = add_pair(DROWS, "Five days")
+    rows10 = [dict(r, day="Odd " + r["day"]) for r in DROWS] + [dict(DROWS[0], id=9, day="Even Mon", teachers=[ONLY])]
+    return a["id"], option_with(ten_day_spec(ONLY), rows10, "Ten days")["id"]
+def week(cl, a, b, view="class", name=None, **kw):
+    return cl.get(f"/api/options/week?a={a}&b={b}&view={view}" + (f"&name={name}" if name is not None else ""))
+@contextlib.contextmanager
+def nothing_published():
+    old = store.PUB; store.PUB = os.path.join(tempfile.mkdtemp(), "none"); store._cache.update(stamp=None, value=None)
+    try: yield
+    finally: store.PUB = old; store._cache.update(stamp=None, value=None)
+
+def test_two_weeks_come_back_each_on_its_own_days():
+    A5, B10 = two_options(); r = READER.get(f"/api/options/week?a=o:{A5}&b=o:{B10}&view=class&name={CLASSES[0]}"); assert r.status_code == 200, r.get_json(); j = r.get_json()
+    assert len(j["a"]["week"]["days"]) == 5 and len(j["b"]["week"]["days"]) == 10 and j["gone"] is False and j["view"] == "class" and j["name"] == CLASSES[0]
+    assert j["a"]["week"]["days"] == WEEKDAYS and j["b"]["week"]["days"][0] == "Odd Mon" and j["a"]["src"] == f"o:{A5}" and j["a"]["label"].startswith("Five days (")
+    assert all(c["m0"] < c["m1"] and c["kind"] in ("lesson", "break", "staff") for side in "ab" for c in j[side]["week"]["cells"])
+    la = [c for c in j["a"]["week"]["cells"] if c["kind"] == "lesson"]; lb = [c for c in j["b"]["week"]["cells"] if c["kind"] == "lesson"]
+    assert la and lb and la[0]["m1"] - la[0]["m0"] == 30 and lb[0]["m1"] - lb[0]["m0"] == 40, (la[0], lb[0])   # the periods are 30 and 40 minutes
+    assert la[0]["title"] and TEACHERS[0] in la[0]["detail"], la[0]
+    assert [x["src"] for x in j["sources"]] == [f"o:{B10}", f"o:{A5}"], "newest first"
+
+def test_a_name_only_one_side_has():
+    A5, B10 = two_options(); j = c.get(f"/api/options/week?a=o:{A5}&b=o:{B10}&view=teacher&name={ONLY.replace(' ', '%20')}").get_json()
+    assert j["name"] == ONLY and j["a"]["week"] is None and j["b"]["week"]["cells"] and ONLY in j["names"]
+    assert j["names"][:len(options.names_of(f"o:{A5}")["teacher"])] == options.names_of(f"o:{A5}")["teacher"] and j["names"][-1] == ONLY   # a's names, then those only b has
+    j = c.get(f"/api/options/week?a=o:{B10}&b=o:{A5}&view=teacher&name={ONLY.replace(' ', '%20')}").get_json(); assert j["a"]["week"] and j["b"]["week"] is None
+
+def test_the_names_are_the_ones_the_published_page_lists():
+    clear(); e = own_option("Own"); n = options.names_of(f"o:{e['id']}"); m = options.model(e["id"])
+    assert n["class"] == [x["name"] for x in m["classes"] if any(x["name"] in l["classes"] for l in m["lessons"])]
+    assert TEACHERS[1] in n["teacher"] and TEACHERS[0] in n["teacher"] and n["room"] == [] , n   # a teacher with only a teacher-only period is listed; no lesson names a room
+    assert options.week_of(f"o:{e['id']}", "room", "Nowhere") is None and options.week_of(f"o:{e['id']}", "class", "Nobody") is None
+
+def test_a_week_holds_breaks_and_teacher_only_periods():
+    clear(); e = own_option("Own"); src = f"o:{e['id']}"
+    w = options.week_of(src, "class", CLASSES[0]); kinds = {c["kind"] for c in w["cells"]}
+    assert "break" in kinds and "lesson" in kinds and "staff" not in kinds and {c["title"] for c in w["cells"] if c["kind"] == "break"} <= {"Assembly", "Recess", "Lunch"}
+    t = options.week_of(src, "teacher", TEACHERS[1]); st = [c for c in t["cells"] if c["kind"] == "staff"]
+    assert len(st) == 1 and st[0]["title"] == "Option staff meeting" and st[0]["detail"] == "Hall" and (st[0]["d"], st[0]["m0"], st[0]["m1"]) == (0, 480, 540), st
+    assert not [c for c in options.week_of(src, "teacher", TEACHERS[0])["cells"] if c["kind"] == "staff"]
+    r = options.week_of(src, "room", "1-01"); assert r is None or not [c for c in r["cells"] if c["kind"] == "staff"]
+
+def publish_clean():
+    save_draft([dict(ROWS[0], p=2), dict(ROWS[1], p=3, teachers=[TEACHERS[1]])]); assert draft.info()["critical"] == 0
+    r = c.post("/api/draft/publish"); assert r.status_code == 200, r.get_json()
+
+def test_nothing_to_compare_with():
+    clear(); add_pair(ROWS, "only")
+    with nothing_published():
+        for cl in (c, READER):
+            r = cl.get(f"/api/options/week?a=o:x&b=published"); assert r.status_code == 400 and r.get_json() == {"error": "There is nothing to compare with yet."}, r.get_json()
+        assert [x["src"] for x in options.sources()][0].startswith("o:") and len(options.sources()) == 1
+    clear()
+    with nothing_published(): assert c.get("/api/options/week").status_code == 400
+
+def test_published_is_a_side():
+    clear(); e = add_pair(ROWS, "Plan"); publish_clean(); src = options.sources()
+    assert [x["src"] for x in src] == ["published", f"o:{e['id']}"] and src[0]["label"] == "Published timetable"
+    for cl in (c, READER):   # the right to look at options opens the published side, whatever the role
+        j = week(cl, "published", f"o:{e['id']}", name=CLASSES[0]).get_json(); assert j["a"]["src"] == "published" and j["a"]["label"] == "Published timetable" and j["a"]["week"]["cells"], j
+    j = c.get("/api/options/week").get_json(); assert j["a"]["src"] == "published" and j["b"]["src"] == f"o:{e['id']}" and j["gone"] is False and j["view"] == "class"   # no choices: the first two
+    assert options.names_of("published")["class"] and options.week_of("published", "teacher", TEACHERS[0])["cells"]
+
+def test_published_side_needs_no_live_setup():
+    clear(); e = add_pair(ROWS, "Plan"); publish_clean(); real = store.setup_record; real_load = store.load_setup
+    store.setup_record = lambda: dict(spec=None, saved_at=None, ts=0, v=0); store.load_setup = lambda: (None, None)
+    try:
+        r = week(READER, "published", f"o:{e['id']}", name=CLASSES[0]); assert r.status_code == 200 and r.get_json()["a"]["week"]["cells"], r.get_json()
+    finally: store.setup_record = real; store.load_setup = real_load
+
+def test_a_deleted_option_falls_back():
+    clear(); keep = add_pair(ROWS, "keep"); gone = add_pair(ROWS, "goes"); third = add_pair(ROWS, "third"); options.delete(gone["id"])
+    with nothing_published():
+        j = week(READER, f"o:{keep['id']}", f"o:{gone['id']}", name=CLASSES[0]).get_json(); assert j["gone"] is True and j["a"]["src"] == f"o:{keep['id']}" and j["b"]["src"] == f"o:{third['id']}", j
+        j = week(READER, f"o:{gone['id']}", f"o:{keep['id']}", name=CLASSES[0]).get_json(); assert j["gone"] is True and j["a"]["src"] != f"o:{gone['id']}" and j["b"]["src"] == f"o:{keep['id']}", (j["a"]["src"], j["b"]["src"])
+        j = week(READER, "zzz", "o:../..", view="bogus").get_json(); assert j["gone"] is True and j["view"] == "class" and j["a"]["src"] != j["b"]["src"]
+        j = c.get("/api/options/week").get_json(); assert j["gone"] is False   # nothing asked for is not something that went
+
+def test_an_option_that_turns_unreadable_after_the_list_falls_back():
+    clear(); a = add_pair(ROWS, "a"); b = add_pair(ROWS, "b"); third = add_pair(ROWS, "c"); real = options.model_of
+    def model_of(src):
+        if src == f"o:{b['id']}": raise ValueError(options.UNREADABLE)
+        return real(src)
+    options.model_of = model_of
+    try:
+        with nothing_published():
+            j = week(READER, f"o:{a['id']}", f"o:{b['id']}", name=CLASSES[0]).get_json(); assert j["gone"] is True and j["b"]["src"] == f"o:{third['id']}", j
+    finally: options.model_of = real
+    open(options.files(b["id"])[1], "wb").write(b"garbage")   # a damaged file is not even listed
+    with nothing_published(): assert f"o:{b['id']}" not in [x["src"] for x in options.sources()]
+    with nothing_published():
+        j = week(READER, f"o:{a['id']}", f"o:{b['id']}", name=CLASSES[0]).get_json(); assert j["gone"] is True and j["b"]["src"] == f"o:{third['id']}"
+
+def test_a_missing_name_is_the_first_name():
+    clear(); a = add_pair(ROWS, "a"); b = add_pair(ROWS, "b")
+    with nothing_published():
+        j = c.get(f"/api/options/week?a=o:{a['id']}&b=o:{b['id']}&view=class&name=Nobody").get_json(); assert j["name"] == j["names"][0] and j["a"]["week"] is not None
+        j = c.get(f"/api/options/week?a=o:{a['id']}&b=o:{b['id']}&view=teacher").get_json(); assert j["name"] == j["names"][0] and j["names"] == options.names_of(f"o:{a['id']}")["teacher"]
+
+def test_week_needs_the_right():
+    clear(); a = add_pair(ROWS, "a"); b = add_pair(ROWS, "b")
+    for cl, code in ((c, 200), (READER, 200), (BOSS, 200), (TEACHER, 401), (STUDENT, 401), (NOSE, 401)):
+        r = week(cl, f"o:{a['id']}", f"o:{b['id']}", name=CLASSES[0]); assert r.status_code == code, (code, r.status_code)
+
+def test_the_compare_page_is_opened_by_its_own_address():
+    for cl in (c, READER):
+        r = cl.get("/options/compare"); html = r.get_data(as_text=True); assert r.status_code == 200 and "Compare two timetables" in html and "/static/options-compare.js" in html and "/static/optionsview.js" in html, r.status_code
+    for cl in (TEACHER, NOSE): r = cl.get("/options/compare"); assert r.status_code == 302 and r.headers["Location"].endswith("/login"), r.status_code
+    clear(); e = add_pair(ROWS, "x"); assert c.get(f"/options/{e['id']}").status_code == 200   # the page of an option is still reached
+
+def test_a_week_holds_nothing_of_the_students_or_the_planning_data():
+    clear(); spec = copy.deepcopy(SPEC); spec["teachers"] = [dict(t, allowance=987) if t["name"] == TEACHERS[0] else t for t in spec["teachers"]]
+    spec["classes"] = [dict(x, size=4321) if x["class"] == CLASSES[0] else x for x in spec["classes"]]
+    spec["staff_periods"] = [dict(_id="o1", name="Option staff meeting", all=False, depts=[], teachers=[TEACHERS[0]], week="Both", days=[DAYS[0]], times=["08:00", "09:00"], place="Hall")]
+    spec["students"] = [dict(x, groups=["1CL1", "1CL2"]) if i == 0 else x for i, x in enumerate(SPEC["students"])]
+    rows = RROWS + [dict(id=11, day=DAYS[3], p=2, n=1, level=LEVEL, classes=[CLASSES[0]], subject=SUBJ, group="1CL1", teachers=[TEACHERS[0]], room=ROOM)]
+    e = option_with(spec, rows, "Own"); other = add_pair(ROWS, "other"); m = options.model(e["id"]); assert m["students"] and m["teacher_ix"][TEACHERS[0]]["allowance"] == 987
+    for view, name in (("class", CLASSES[0]), ("teacher", TEACHERS[0]), ("room", ROOM)):
+        for cl in (c, READER):
+            r = week(cl, f"o:{e['id']}", f"o:{other['id']}", view, name.replace(" ", "%20")); assert r.status_code == 200, r.get_json()
+            j = r.get_json(); assert j["a"]["week"] and j["a"]["week"]["cells"], (view, j["a"]["week"]); text = json.dumps(j)
+            for s in m["students"]: assert s["id"] not in text and s["name"] not in text, (view, s)
+            assert "987" not in text and "4321" not in text, view
+            assert set(j["a"]["week"]) == {"days", "cells"} and all(set(x) == {"d", "m0", "m1", "kind", "title", "detail"} for x in j["a"]["week"]["cells"]), view
+    assert [x for x in options.week_of(f"o:{e['id']}", "teacher", TEACHERS[0])["cells"] if x["kind"] == "staff"]
+
+def test_looking_at_two_weeks_changes_nothing():
+    clear(); e = add_pair(ROWS, "x"); f = add_pair(ROWS, "y"); snap = tree_hash(DATA, skip="options")
+    for cl in (c, READER): assert week(cl, f"o:{e['id']}", f"o:{f['id']}", name=CLASSES[0]).status_code == 200
+    assert tree_hash(DATA, skip="options") == snap
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for f in tests: f()

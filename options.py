@@ -206,3 +206,59 @@ def page(oid, full, tabs=None):
                banner=f"Timetable option \u201c{name}\u201d. This is not the published timetable.", bannerKind="option", topbar=dict(area="options", page=""))
     if not full: m = dict(m, students=[], checks=dict(m["checks"], problems=[]))   # shallow copies: the cached model is shared. The problems name students and give planning figures
     return render_html(m, "full", app=app, title=f"Option \u00b7 {name} \u00b7 {m['school']['name']}")
+
+# ------------------------------------------------------------------------------------------------ two timetables side by side
+PUBLISHED = "published"
+PUBLISHED_LABEL = "Published timetable"
+
+def _published_model():
+    """the published timetable's own model (the main timetable: nothing special or dated laid over it), or None when nothing is published; needs no live setup"""
+    pub = store.published()
+    return pub["model"] if pub else None
+
+def sources():
+    """what can be put on either side, as dict(src, label): "Published timetable" first when there is one, then every readable option newest first
+    (a damaged one has no counts and is left out). A source is "published" or "o:<id>"."""
+    out = [dict(src=PUBLISHED, label=PUBLISHED_LABEL)] if _published_model() is not None else []
+    return out + [dict(src="o:" + e["id"], label=label(e)) for e in listing() if e["critical"] is not None]
+
+def model_of(src):
+    """the model of a source; Missing when the source is not there, ValueError(UNREADABLE) when an option cannot be read"""
+    if src == PUBLISHED:
+        m = _published_model()
+        if m is None: raise Missing(NO_OPTION)
+        return m
+    if isinstance(src, str) and src.startswith("o:"): return model(src[2:])
+    raise Missing(NO_OPTION)
+
+def names_in(m):
+    """dict(class, teacher, room): the names the published page lists, in the model's own order: classes with a lesson, teachers with a lesson or a teacher-only period, rooms
+    with a lesson (a room of a combined venue counts)"""
+    from ttgen.export import single_rooms, staff_cells
+    parts = m.get("room_parts") or {}
+    cls = {c for x in m["lessons"] for c in x["classes"]}; tch = {t for x in m["lessons"] for t in x["teachers"]} | {c["teacher"] for c in staff_cells(m)}
+    rms = {r for x in m["lessons"] for r in [x["room"], *single_rooms(x["room"], parts)]}
+    return {"class": [c["name"] for c in m["classes"] if c["name"] in cls], "teacher": [t["name"] for t in m["teachers"] if t["name"] in tch], "room": [r["name"] for r in m["rooms"] if r["name"] in rms]}
+
+def names_of(src):
+    """the classes, teachers and rooms of a source, in the model's own order: dict(class=[...], teacher=[...], room=[...])"""
+    return names_in(model_of(src))
+
+def week_in(m, view, name):
+    """one class's, teacher's or room's week as the published page draws it (lessons, the day structure's breaks, a teacher's teacher-only periods), from explicit fields only:
+    nothing of a student, an allowance, a class size, notes or checks is ever copied across"""
+    from ttgen.export import BREAK, _bands, class_view, room_view, teacher_view
+    v = dict(teacher=teacher_view, room=room_view).get(view, class_view)(m, name); cells = []
+    for c in v["cells"]:
+        a, b = c.get("a"), c.get("b")
+        if a is None or b is None or b <= a: continue
+        cells.append(dict(d=c["d"], m0=a, m1=b, kind="staff" if c.get("staff") else "lesson", title=str(c["title"]), detail=" · ".join(str(l) for l in c["lines"] if l)))
+    for d in range(m["ND"]):
+        for a, b, what in _bands(m, v, d): cells.append(dict(d=d, m0=a, m1=b, kind="break", title=what, detail=""))
+    return dict(days=list(m["days"]), cells=sorted(cells, key=lambda c: (c["d"], c["m0"], c["m1"])))
+
+def week_of(src, view, name):
+    """a source's week for a class, teacher or room: dict(days=[day names], cells=[dict(d, m0, m1, kind "lesson"|"break"|"staff", title, detail)]) with the times in minutes of the day;
+    None when that timetable has no such name. Missing / ValueError(UNREADABLE) as model_of."""
+    m = model_of(src); view = view if view in ("class", "teacher", "room") else "class"
+    return week_in(m, view, name) if name in names_in(m)[view] else None

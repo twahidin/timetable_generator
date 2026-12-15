@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare two timetables</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/topbar.css">
+</head>
+<body>
+<header id="topbar" class="tb" data-area="options" data-page=""></header>
+<div class="tb-row">
+  <div class="tb-head"><h1 class="tb-title">Compare two timetables</h1><p class="tb-sub">One choice drives both sides. Each side is drawn on its own days, on the same clock scale, so the times line up. <a href="/options">Back to the options</a></p></div>
+  <nav id="tbswitch" class="tb-switch" hidden></nav>
+</div>
+<main class="opwrap opcmp">
+  <div id="msg" role="status"></div>
+  <div id="pick"></div>
+  <div id="sides" class="opsides"><p class="muted">Loading…</p></div>
+</main>
+<script src="/static/topbar.js"></script>
+<script src="/static/optionsview.js"></script>
+<script src="/static/options-compare.js"></script>
+<script src="/static/schooltime.js"></script>
+</body>
+</html>

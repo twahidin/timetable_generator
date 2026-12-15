@@ -134,12 +134,21 @@
   function work(e, from) {
     return ask({ title: "Work on this one", text: V.workQuestion(e), ok: "Work on this one", go: async () => ending(await post("/api/options/" + e.id + "/work"), () => { location.href = "/"; }) });
   }
+  /* the list is drawn again before the window closes, so the button that opened it is gone: the focus goes to the same option's first button when it is still there, else the list's first button, else the heading */
+  function refocus(id) {
+    const row = [...document.querySelectorAll("#list .oprow")].find(r => r.querySelector('a[href="/options/' + id + '"]'));
+    const t = (row && row.querySelector(".opbtns a, .opbtns button")) || $("#list .opbtns a, #list .opbtns button");
+    if (t) { t.focus(); return; }
+    const hd = $(".tb-title"); if (hd) { hd.setAttribute("tabindex", "-1"); hd.focus(); }
+  }
   function rename(e, from) {
-    return ask({ title: "Rename", ok: "Rename", input: e.name, label: "New name", go: async name => ending(await post("/api/options/" + e.id + "/rename", { name }), load) });
+    let done = false;
+    return ask({ title: "Rename", ok: "Rename", input: e.name, label: "New name", go: async name => ending(await post("/api/options/" + e.id + "/rename", { name }), async () => { await load(); done = true; }) }).then(() => { if (done) refocus(e.id); });
   }
   function del(e, from) {
+    let done = false;
     return ask({ title: "Delete", text: "Delete “" + e.name + "”? This cannot be undone.", ok: "Delete", danger: true,
-      go: async () => ending(await call("/api/options/" + e.id, { method: "DELETE" }), load) });
+      go: async () => ending(await call("/api/options/" + e.id, { method: "DELETE" }), async () => { await load(); done = true; }) }).then(() => { if (done) refocus(e.id); });
   }
 
   /* ---- the add card: step 8's two numbered boxes (a click or a dropped file; box 2 is faded for a .sqlite, which holds its setup), a name and the buttons */

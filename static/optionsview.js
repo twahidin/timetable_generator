@@ -54,6 +54,42 @@ var OptionsView = (function () {
     return "/options/compare?a=o:" + next.id + "&b=o:" + e.id;
   }
 
-  return { line: line, defaultName: defaultName, workQuestion: workQuestion, compareHref: compareHref, when: when };
+  // a time in minutes of the day as schooltime.js writes it: 880 is "2.40 pm", 0 is "12.00 am"
+  function clock(m) {
+    var h = Math.floor(m / 60), mm = m % 60;
+    return (h % 12 || 12) + "." + (mm < 10 ? "0" : "") + mm + " " + (h < 12 ? "am" : "pm");
+  }
+
+  // the clock scale both weeks are drawn on: the earliest start and the latest end of any cell of either week (a null week is skipped); null when there is no cell at all
+  function scale(a, b) {
+    var from = null, to = null;
+    [a, b].forEach(function (w) {
+      ((w && w.cells) || []).forEach(function (c) {
+        if (from === null || c.m0 < from) from = c.m0;
+        if (to === null || c.m1 > to) to = c.m1;
+      });
+    });
+    return from === null ? null : { from: from, to: to };
+  }
+
+  // under a week: for each day, when its last lesson or teacher-only period ends ("Mon ends 2.40 pm"); a break never counts, and a day with neither is left out
+  function ends(w) {
+    var last = {};
+    ((w && w.cells) || []).forEach(function (c) {
+      if (c.kind === "break") return;
+      if (!(c.d in last) || c.m1 > last[c.d]) last[c.d] = c.m1;
+    });
+    return Object.keys(last).map(Number).sort(function (x, y) { return x - y; }).map(function (d) {
+      var day = w.days[d]; return { day: day, text: day + " ends " + clock(last[d]) };
+    });
+  }
+
+  // the page's own address for what it shows, to copy or reload: every value through encodeURIComponent
+  function address(s) {
+    var e = function (v) { return encodeURIComponent(v == null ? "" : v); };
+    return "/options/compare?a=" + e(s.a) + "&b=" + e(s.b) + "&view=" + e(s.view || "class") + "&name=" + e(s.name);
+  }
+
+  return { scale: scale, ends: ends, address: address, clock: clock, line: line, defaultName: defaultName, workQuestion: workQuestion, compareHref: compareHref, when: when };
 })();
 if (typeof module !== "undefined") module.exports = OptionsView;

@@ -84,4 +84,45 @@ t("nothing it returns is markup: names pass through as they are", () => {
   assert.strictEqual(l.title, "<b>x</b> & \"y\"");
 });
 
+/* made-up weeks, in the shape GET /api/options/week sends: times in minutes of the day */
+const cell = (d, m0, m1, kind, title) => ({ d, m0, m1, kind: kind || "lesson", title: title || "EL", detail: "" });
+const W = (days, cells) => ({ days, cells });
+const A = W(["Mon", "Tue"], [cell(0, 450, 510), cell(0, 780, 810), cell(1, 480, 540)]);                   // 7.30 to 1.30
+const B = W(["Mon", "Tue"], [cell(0, 450, 510), cell(0, 860, 920), cell(1, 480, 540)]);                   // 7.30 to 3.20
+
+t("scale: the earliest start and the latest end of either week", () => {
+  assert.deepStrictEqual(OptionsView.scale(A, B), { from: 450, to: 920 });
+  assert.deepStrictEqual(OptionsView.scale(B, A), { from: 450, to: 920 });
+});
+t("scale: a week that is not there is skipped", () => {
+  assert.deepStrictEqual(OptionsView.scale(null, A), { from: 450, to: 810 });
+  assert.deepStrictEqual(OptionsView.scale(A, null), { from: 450, to: 810 });
+});
+t("scale: a break and a teacher-only period count too; two weeks with no cells have no scale", () => {
+  assert.deepStrictEqual(OptionsView.scale(W(["Mon"], [cell(0, 540, 600), cell(0, 420, 450, "break", "Assembly"), cell(0, 600, 1000, "staff", "Meeting")]), null), { from: 420, to: 1000 });
+  assert.strictEqual(OptionsView.scale(null, null), null);
+  assert.strictEqual(OptionsView.scale(W(["Mon"], []), W(["Mon"], [])), null);
+});
+t("ends: the last lesson of each day, written the school's way", () => {
+  assert.deepStrictEqual(OptionsView.ends(W(["Mon", "Tue"], [cell(0, 450, 510), cell(0, 780, 880), cell(1, 480, 540)])), [{ day: "Mon", text: "Mon ends 2.40 pm" }, { day: "Tue", text: "Tue ends 9.00 am" }]);
+});
+t("ends: a day with only a break is left out, and a break never counts", () => {
+  const w = W(["Mon", "Tue", "Wed"], [cell(0, 450, 540, "break", "Assembly"), cell(1, 450, 510), cell(1, 600, 1000, "break", "Lunch")]);
+  assert.deepStrictEqual(OptionsView.ends(w), [{ day: "Tue", text: "Tue ends 8.30 am" }]);
+});
+t("ends: a teacher-only period that ends after the last lesson counts", () => {
+  const w = W(["Mon"], [cell(0, 450, 780), cell(0, 780, 900, "staff", "Staff meeting")]);
+  assert.deepStrictEqual(OptionsView.ends(w), [{ day: "Mon", text: "Mon ends 3.00 pm" }]);
+  assert.deepStrictEqual(OptionsView.ends(null), []);
+});
+t("clock: noon, midnight and the morning", () => {
+  assert.strictEqual(OptionsView.clock(720), "12.00 pm"); assert.strictEqual(OptionsView.clock(0), "12.00 am"); assert.strictEqual(OptionsView.clock(450), "7.30 am"); assert.strictEqual(OptionsView.clock(965), "4.05 pm");
+});
+t("address: each value is escaped, so a name with & and spaces comes back whole", () => {
+  const u = OptionsView.address({ a: "published", b: "o:a1b2c3d4e5f6", view: "teacher", name: "Tan & Lim, Mr" });
+  assert.strictEqual(u, "/options/compare?a=published&b=o%3Aa1b2c3d4e5f6&view=teacher&name=Tan%20%26%20Lim%2C%20Mr");
+  const q = new URLSearchParams(u.split("?")[1]); assert.strictEqual(q.get("name"), "Tan & Lim, Mr"); assert.strictEqual(q.get("b"), "o:a1b2c3d4e5f6");
+  assert.strictEqual(OptionsView.address({ a: "x" }), "/options/compare?a=x&b=&view=class&name=");
+});
+
 console.log(n + " optionsview tests passed");
