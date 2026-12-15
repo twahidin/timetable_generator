@@ -1,0 +1,89 @@
+# Personal Time button: notes
+
+What was decided while building the "Give every teacher Personal Time" button on step 6, what it does not do, and what
+was not tried in a browser. The plan is `2026-12-15-personal-time-button.md`, the spec
+`../specs/2026-12-15-personal-time-button-design.md`.
+
+## Where the code is
+
+- The rule is `personal.py` in the repository root, beside `draft.py` and `sync.py`. It was first written as
+  `ttgen/personal.py`, but `ttgen/` must stay file for file the same as the skill's copy (`tests/test_rules.py`), and
+  the spec asks for no new skill version.
+- The routes are in `app.py` (`/api/personal-time`, `/choose`, `/save`). The page is `static/staffperiods.js` (helpers)
+  and `static/app.js` (the card, the panel and the folded group).
+
+## Rulings
+
+The rule:
+- "Also the teachers with no hour" (missing) = the clash handling, plus an hour for every step 4 teacher with no usable
+  Personal Time row.
+- A Personal Time row with a hard fault (no day, bad times) is kept as it is. It is not counted as an hour and not
+  listed as a clash, and its teacher counts as having no row.
+- A row that names a teacher no longer on step 4 is removed under every mode, and listed as "not on step 4".
+- A teacher with no possible hour is named in the panel. Their rows stay as they are and are not counted.
+- A teacher with several rows under "Only the teachers whose hour now falls on a lesson": only the rows that clash are
+  chosen again, for the weeks they covered. The other rows stay.
+- When several reasons apply, the first one is given: lesson, not available, teacher-only period, not lesson time. A
+  row partly outside the school day, or on a weekday the school does not have, is "not lesson time".
+- Rows are matched to picks in order. A pick equal to its row is left out. Extra rows are removed and extra picks are
+  new rows.
+
+The routes:
+- A wrong right answers 401 "Please sign in again.", as every other route of the app does. The plan said 403.
+- The source line keeps the app's own date with the year ("15 Dec 2026, 4.02 pm"), as steps 8 and 9 write it.
+- A save with nothing to change answers 200 with "Nothing to change." and writes no History line.
+- The sentence counts each teacher once: the teachers in the picks plus the teachers of removed rows. It says "Gave"
+  only when no Personal Time row existed before.
+- The proposal is never read from the page. The save works it out again on the setup as it is under the store's lock,
+  and it also checks the timetable's stamp there, so a step 8 fix landing at the same moment is refused.
+- Remove all needs no timetable: its stamp is the setup's version, plus the timetable's when there is one.
+- A setup the rule cannot read (step 0's period minutes blank, a start time not written as a time) answers 400 with
+  step 8's sentence "Could not read the files: …" on the card's check and on Choose. The save is not covered (see
+  Known limits).
+- A Put back of a Personal Time save is one History line, "Put back: " and the sentence. Putting that back again says
+  "Put back: " once.
+
+The page:
+- The first run sends "Everyone afresh". After that, Choose again opens on "Only the teachers whose hour now falls on a
+  lesson", even when that number is 0. Save these hours is then off and the panel says "Nothing to change."
+- With rows and no timetable, the card gives the teacher count alone and offers Remove all.
+- "Publish again on step 9 for teachers to see it." is always on the card once there are rows.
+- In the list, a week stands before its own day on each side of a change ("Even Mon 8.00–9.00 → Odd Tue 9.00–10.00").
+  Times are written without am or pm, as the spec's sketch is.
+- Save and Remove send their own client id, so the rows arrive on every tab, this one too, as another person's change.
+  The page's Undo never holds them; History's Put back does.
+- Leaving and coming back to the Teachers tab closes an open panel, since it may be out of date. Whether the folded
+  group is open is kept. A head can open the group but not change anything.
+- When the page cannot send its own changes first, it says "Your changes could not be sent yet, so nothing was asked.
+  Try again in a moment." Other words of the builder's own: "Choosing…", "Working…", "Could not check Personal Time: …".
+
+## Known limits
+
+- A teacher who has a possible hour in one week only (a two-week school) gets that one hour, is counted as given an
+  hour, and is named nowhere. It needs a teacher with no free hour in a whole week, so it is rare.
+- The proposal works out how many teachers' hours change, and the panel does not show it.
+- Rows that will be removed (a teacher's second row under Everyone afresh) are not named in the list. Rows of teachers
+  no longer on step 4 are only counted, and the first choice's count includes them.
+- After the stale refusal ("Choose again."), the panel has no button of that name. The card's Choose again button asks
+  again.
+- The folded line does not show that a row inside it has a fault. "Things to fix" does, and opens the group.
+- A row with `depts: {}` counts as Personal Time in Python and not in the page. No path writes it.
+- Opening the Teachers tab now builds the draft's model, once for each setup version, and Choose asks for the check and
+  the proposal together. Not timed on the real school.
+- The save route still answers a server error when the setup cannot be read (period minutes blank) at the moment of
+  saving. Choose fails first in that case, so the page does not normally get there.
+- The draft's source follows renamed teachers through existing code (`ttgen/export.py`), which this work does not test.
+  The published source is tested.
+- Department "Keep free together" times and the relief settings are not read (a non-goal in the spec).
+
+## Not tried in a browser
+
+The builder ran the nine browser checks of the plan. These were checked in code and tests only:
+- practice mode;
+- the card with rows and no timetable (the count alone and Remove all);
+- Save these hours turned off when there is nothing to change;
+- the week on each side of a changed hour in the list;
+- the 400 sentence on the card when step 0 is half typed.
+
+The rule was checked once by hand on CTSS's own files, counts only, outside the repository: a first run on the setup
+and the published timetable gave the same rows as the reference script.

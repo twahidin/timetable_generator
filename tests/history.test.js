@@ -123,5 +123,34 @@ const t = async (name, f) => { try { await f(); } catch (e) { console.error("FAI
     assert.ok(shown.includes("Mdm Lee: dept: "), shown);
   });
 
+  await t("a personal batch is one row", async () => {
+    const SENT = "Gave 98 teachers Personal Time";
+    const mk = i => Object.assign({ id: "p" + i, kind: "setup", batch: "pb", op: "add", where: "Step 6 · Teacher-only periods", label: "Personal Time", personal: SENT, text: "Added Personal Time for Teacher " + i,
+      back: { unit: "b:pb", n: 98, ok: true, why: null } }, ENTRY);
+    const ordinary = ["o1", "o2"].map(id => Object.assign({ id, kind: "setup", batch: id, op: "set", where: "Step 4 · Teachers", label: "Ann", field: "short", was: "A", now: "B", back: { unit: "b:" + id, n: 1, ok: true, why: null } }, ENTRY));
+    const es = [ordinary[0]].concat(Array.from({ length: 98 }, (_, i) => mk(i)), [ordinary[1]]);
+    const p = page(() => [200, reply(es)]);
+    await p.settle();
+    const rows = p.$("#list").all().filter(x => x.className.split(" ").includes("e"));
+    assert.strictEqual(rows.length, 3);
+    assert.ok(rows[1].textContent.includes(SENT) && !rows[1].textContent.includes("Teacher 1"), rows[1].textContent);
+    assert.ok(rows[1].textContent.includes("Ann Lee"));
+    const btns = p.$("#list").all().filter(x => x.tagName === "button" && x.className === "putback");
+    assert.deepStrictEqual(btns.map(b => b.textContent), ["Put back", "Put back these 98 changes", "Put back"]);
+    assert.ok(rows[0].textContent.includes("Ann: ") && rows[2].textContent.includes("Ann: "));
+  });
+  await t("the put back of a personal batch is one row too", async () => {
+    const SENT = "Put back: Gave 98 teachers Personal Time";
+    const mk = i => Object.assign({ id: "q" + i, kind: "setup", batch: "qb", op: "del", where: "Step 6 · Teacher-only periods", label: "Personal Time", personal: SENT, text: "Deleted Personal Time",
+      putback: "b:pb", putback_of: "Ann Lee", putback_ts: 1797300000, back: { unit: "b:qb", n: 98, ok: true, why: null } }, ENTRY);
+    const p = page(() => [200, reply(Array.from({ length: 98 }, (_, i) => mk(i)))]);
+    await p.settle();
+    const rows = p.$("#list").all().filter(x => x.className.split(" ").includes("e"));
+    assert.strictEqual(rows.length, 1);
+    assert.ok(rows[0].textContent.includes(SENT) && rows[0].textContent.includes("Put back Ann Lee's change"), rows[0].textContent);
+    const btns = p.$("#list").all().filter(x => x.tagName === "button" && x.className === "putback");
+    assert.deepStrictEqual(btns.map(b => b.textContent), ["Put back these 98 changes"]);
+  });
+
   console.log(`${n} history page cases passed`);
 })().catch(e => { console.error(e); process.exit(1); });
