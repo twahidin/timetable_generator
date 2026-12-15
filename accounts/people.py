@@ -306,4 +306,4 @@ def drop(d, old):
     _removed(d)[old] = r["n"] + 1
     ex = r["extras"]
     return dict(role=LABELS.get(r["group"]) if r["group"] else None, timetable=ex["timetable"], relief=ex["relief"], exams=ex["exams"],
-                admin=ex["admin"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])
+                admin=ex["admin"], options=ex["options"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])

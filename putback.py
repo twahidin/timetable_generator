@@ -9,7 +9,7 @@ import history
 import sync
 
 TOUCH_KINDS = {"setup", "app", "setup-replaced", "account"}
-PUTTABLE = {"group", "depts", "timetable", "relief", "exams", "admin", "note", "off"}
+PUTTABLE = {"group", "depts", "timetable", "relief", "exams", "admin", "options", "note", "off"}
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _ADMIN = "Can't put back a new person, a username or a password here: change it on the admin page."
 _OLD = "Can't put back: this change was recorded before Put back existed. Change it on its step."

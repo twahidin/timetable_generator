@@ -745,6 +745,17 @@ def put_back_a_bulk_change():
     assert back(c, e["id"])[0] == 409, "put back twice is refused"
 
 @t
+def put_back_the_timetable_options_tick():
+    c = admin()
+    assert rec(GRACE)["extras"]["options"] is False
+    assert post(c, "/api/admin/person", name=GRACE, extras=dict(options=True))[0] == 200 and rec(GRACE)["extras"]["options"] is True
+    e = accounts()[0]
+    code, j = back(c, e["id"]); assert (code, j) == (200, dict(done=True, text="Put back.")), (code, j)
+    assert rec(GRACE)["extras"]["options"] is False
+    p = accounts()[0]
+    assert p["what"] == "putback" and p["changes"] == [dict(name=GRACE, field="options", was=True, now=False)] and p["text"] == "Put back: " + e["text"], p
+
+@t
 def put_back_a_group_change():
     c = admin()
     assert rec(NUR)["group"] in (None, "teacher") and not rec(NUR)["depts"]
