@@ -1598,6 +1598,18 @@ def api_options_work(oid):
     _option_line("option", f"Made timetable option “{e['name']}” the draft on step 8" + (f"; the draft before is kept as version “{kept['name']}”" if kept else ""))
     return jsonify(kept=kept["name"] if kept else None)
 
+def _option_page(title, text):
+    return page(title, f"<main class='login'><h1>{esc(title)}</h1><p class='muted'>{esc(text)}</p><p><a href='/options'>Back to the options</a></p></main>")
+
+@app.get("/options/<oid>")
+@need("options")
+def option_page(oid):
+    """one timetable option in the published look, under its own banner: the whole page for the timetable committee, and for a reader with only the tick every class,
+    teacher and room but no students and no planning data"""
+    try: return Response(options.page(oid, has("options.manage"), tabs=[t for t in TABS["teacher"] if t != "students"]), mimetype="text/html")
+    except options.Missing as e: return _option_page("No such option", str(e)), 404
+    except ValueError as e: return _option_page("Not readable", str(e)), 409
+
 _PUBLISHING = threading.Lock()   # one publish at a time from working out the renamed teachers to applying them (see draft_publish)
 
 @app.post("/api/draft/publish")

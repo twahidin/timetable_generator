@@ -413,6 +413,57 @@ def test_work_on_this_one_survives_a_delete_in_the_middle():
     assert draft.info()["source"] == "Other"
     r = c.post(f"/api/options/{e['id']}/work"); assert r.status_code == 404 and r.get_json() == {"error": options.NO_OPTION}
 
+# ------------------------------------------------------------------------------------------------ one option opened in the published look
+def own_option(name):
+    """an option whose own setup has a teacher-only period, an allowance of 987 and a class size of 4321 (made-up values to look for on the page)"""
+    spec = dict(SPEC); spec["teachers"] = [dict(t, allowance=987) if t["name"] == TEACHERS[0] else t for t in spec["teachers"]]
+    spec["classes"] = [dict(x, size=4321) if x["class"] == CLASSES[0] else x for x in spec["classes"]]
+    spec["staff_periods"] = [dict(_id="o1", name="Option staff meeting", all=False, depts=[], teachers=[TEACHERS[1]], week="Both", days=[DAYS[0]], times=["08:00", "09:00"], place="Hall")]
+    m = direct_model(ROWS); p = os.path.join(tempfile.mkdtemp(), "own.sqlite"); write_db(m, p, spec=spec)
+    return options.add_files(None, p, name, "own.sqlite", "T")
+def last_script(html):
+    i = html.rindex("<script"); j = html.index(">", i) + 1; return html[j:html.index("</script>", j)]
+def node_check(js):
+    import subprocess
+    f = os.path.join(tempfile.mkdtemp(), "page.js"); open(f, "w", encoding="utf-8").write(js)
+    r = subprocess.run(["node", "--check", f], capture_output=True, text=True); assert r.returncode == 0, r.stderr
+
+def test_an_option_opens_in_the_published_look():
+    clear(); OID = add_pair(ROWS, "Plan A")["id"]
+    r = READER.get(f"/options/{OID}"); html = r.get_data(as_text=True)
+    assert r.status_code == 200 and "This is not the published timetable." in html and '"bannerKind":"option"' in html and '"pdf":false' in html and "Back to the options" in html
+    assert "Timetable option “Plan A”" in html and CLASSES[0] in html and "<title>Option · Plan A · " in html and '"mode":"teacher"' in html
+    r = c.get(f"/options/{OID}"); assert r.status_code == 200 and '"mode":"committee"' in r.get_data(as_text=True)
+
+def test_a_reader_gets_no_students_and_no_planning_data():
+    clear(); e = own_option("Own"); m = options.model(e["id"]); n = len(m["students"])
+    mine = READER.get(f"/options/{e['id']}").get_data(as_text=True); boss = c.get(f"/options/{e['id']}").get_data(as_text=True)
+    assert '"students":[]' in mine and ",987]" not in mine and ",4321," not in mine and ",987]" in boss and ",4321," in boss
+    assert "Option staff meeting" in mine and "Option staff meeting" in boss and CLASSES[0] in mine and TEACHERS[0] in mine
+    assert '"students"' not in mine.split('"tabs":')[1].split("]")[0]
+    assert options.model(e["id"]) is m and len(m["students"]) == n   # the shared model is as it was
+
+def test_a_name_with_markup_is_text():
+    clear(); e = add_pair(ROWS, "x"); options.rename(e["id"], "</script><b>x&")
+    for cl in (c, READER):
+        html = cl.get(f"/options/{e['id']}").get_data(as_text=True)
+        assert "</script><b>" not in html and "<\\/script><b>x&" in html and "<title>Option · &lt;/script>&lt;b>x&amp; · " in html   # in the data the "</" is written "<\\/"; the banner is drawn as text
+        node_check(last_script(html))
+
+def test_open_needs_the_right_and_a_real_option():
+    clear(); e = add_pair(ROWS, "x")
+    for cl in (TEACHER, NOSE):
+        r = cl.get(f"/options/{e['id']}"); assert r.status_code == 302 and r.headers["Location"].endswith("/login"), r.status_code
+    r = c.get("/options/zzzzzzzzzzzz"); t = r.get_data(as_text=True); assert r.status_code == 404 and options.NO_OPTION in t and "Back to the options" in t
+    e2 = add_pair(ROWS, "bad"); open(options.files(e2["id"])[1], "wb").write(b"garbage")
+    for cl in (c, READER):
+        r = cl.get(f"/options/{e2['id']}"); t = r.get_data(as_text=True); assert r.status_code == 409 and options.UNREADABLE in t and "Back to the options" in t
+
+def test_opening_changes_nothing():
+    clear(); e = add_pair(ROWS, "x"); snap = tree_hash(DATA)
+    for cl in (c, READER, c): assert cl.get(f"/options/{e['id']}").status_code == 200
+    assert tree_hash(DATA) == snap
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for f in tests: f()

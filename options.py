@@ -192,3 +192,14 @@ def model(oid):
         _models[key] = m
         for k in list(_models)[:-4]: _models.pop(k, None)
     return m
+
+def page(oid, full, tabs=None):
+    """one option as the published timetable page shows it, as HTML, under a purple banner that says it is not the published timetable. full (the timetable committee):
+    everything, as the committee's preview. Not full (a reader with only the tick): the page of a member of staff who sees the whole timetable, in mode teacher with the
+    given tabs and no students; the classes, teachers, rooms, lessons, breaks and teacher-only periods stay, the planning data (allowances, class sizes, after-school marks, notes) does not.
+    The cached model is never changed. Missing for no such option, ValueError(UNREADABLE) when it cannot be read."""
+    from ttgen.export import render_html
+    e = get(oid); m = model(oid); name = e["name"]
+    app = dict(mode="committee" if full else "teacher", tabs=None if full else tabs, pdf=False, files=[], home="/options", homeLabel="Back to the options",
+               banner=f"Timetable option \u201c{name}\u201d. This is not the published timetable.", bannerKind="option", topbar=dict(area="options", page=""))
+    return render_html(m if full else dict(m, students=[]), "full", app=app, title=f"Option \u00b7 {name} \u00b7 {m['school']['name']}")
