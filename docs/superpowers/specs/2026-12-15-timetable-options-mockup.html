@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Timetable options: mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body{font:14px/1.45 system-ui,sans-serif;margin:0;background:#f4f5f7;color:#1c2330}
+  .note{background:#fff8d6;border-bottom:1px solid #e6d88a;padding:8px 16px;font-size:13px}
+  nav{display:flex;gap:8px;padding:10px 16px;background:#1f3a5f}
+  nav button{font:inherit;border:0;border-radius:6px;padding:6px 12px;background:#34527c;color:#fff;cursor:pointer}
+  nav button.on{background:#fff;color:#1f3a5f;font-weight:600}
+  main{max-width:1100px;margin:0 auto;padding:16px}
+  h1{font-size:20px;margin:4px 0 2px} .muted{color:#667085}
+  .card{background:#fff;border:1px solid #d9dee7;border-radius:10px;padding:12px 14px;margin:10px 0}
+  .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .grow{flex:1;min-width:220px}
+  .btn{font:inherit;border:1px solid #b9c2d0;background:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}
+  .btn.main{background:#1f3a5f;color:#fff;border-color:#1f3a5f}
+  .tag{display:inline-block;border-radius:10px;padding:1px 8px;font-size:12px;margin-left:6px}
+  .ok{background:#e3f4e6;color:#1d6b2d} .warn{background:#fdf0cf;color:#7a5600} .pub{background:#dfe9fb;color:#1f3a5f}
+  .drop{border:2px dashed #b9c2d0;border-radius:10px;padding:10px 14px;background:#fafbfc}
+  .banner{background:#5b2a86;color:#fff;padding:8px 16px;font-weight:600}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:760px){.two{grid-template-columns:1fr}}
+  .wk{position:relative;border:1px solid #d9dee7;border-radius:8px;background:#fff;padding:6px 6px 6px 44px;margin-top:6px}
+  .day{position:relative;height:34px;border-bottom:1px solid #eef0f4} .day:last-child{border:0}
+  .day b{position:absolute;left:-38px;top:8px;font-size:12px}
+  .l{position:absolute;top:3px;height:28px;border-radius:4px;font-size:11px;padding:2px 4px;box-sizing:border-box;overflow:hidden;white-space:nowrap}
+  .a{background:#cfe3ff}.b{background:#ffe1c4}.c{background:#d8f0d2}.d{background:#eadcff}.x{background:#eceff3;color:#667085;text-align:center}
+  .scale{display:flex;justify-content:space-between;font-size:11px;color:#667085;margin:4px 0 0 44px}
+  select{font:inherit;padding:4px 6px}
+  section{display:none} section.on{display:block}
+</style></head><body>
+<div class="note">Mockup with made-up data. Three screens: use the buttons below. Nothing here is real or saved.</div>
+<nav><button class="on" data-s="s1">1 · The list</button><button data-s="s2">2 · One option opened</button><button data-s="s3">3 · Two side by side</button></nav>
+
+<section id="s1" class="on"><main>
+  <h1>Timetable options</h1>
+  <div class="muted">Timetables to look at and compare. None of these is published, and adding one changes nothing on steps 1 to 9.</div>
+  <div class="card drop"><b>Add a timetable</b> <span class="muted">(timetable committee only)</span>
+    <div class="row" style="margin-top:6px"><span class="btn">1 · Timetable file (.sqlite or .xlsx)</span><span class="btn">2 · Its setup workbook</span>
+      <input placeholder="Name, e.g. No lunch Mon–Wed" style="font:inherit;padding:5px 8px;flex:1;min-width:180px"><span class="btn main">Add to the options</span></div>
+    <div class="row" style="margin-top:8px"><span class="btn">Add the draft on step 8 as an option</span><span class="muted">kept with the setup as it is now</span></div>
+  </div>
+  <div class="card row"><div class="grow"><b>Published timetable</b><span class="tag pub">published 9 Dec</span><div class="muted">Always in the list, so every option can be put beside it.</div></div>
+    <span class="btn">Open</span><span class="btn">Compare</span></div>
+  <div class="card row"><div class="grow"><b>No lunch Mon–Wed</b><span class="tag ok">0 critical</span><span class="tag warn">12 warnings</span>
+    <div class="muted">Final V1 no lunch.sqlite · with its own setup · added by Mrs Lim, 14 Dec 2026, 3.10 pm</div><div class="muted">Counts are against its own setup.</div></div>
+    <span class="btn">Open</span><span class="btn">Compare</span><span class="btn">Work on this one</span><span class="btn">Rename</span><span class="btn">Download</span><span class="btn">Delete</span></div>
+  <div class="card row"><div class="grow"><b>With Personal Time</b><span class="tag ok">0 critical</span><span class="tag warn">31 warnings</span>
+    <div class="muted">The draft on step 8 · setup as it was on 15 Dec 2026, 5.40 pm · added by Mr Tan</div></div>
+    <span class="btn">Open</span><span class="btn">Compare</span><span class="btn">Work on this one</span><span class="btn">Rename</span><span class="btn">Download</span><span class="btn">Delete</span></div>
+  <div class="muted">A member of management with the tick “Timetable options” sees this list with Open and Compare only.</div>
+</main></section>
+
+<section id="s2">
+  <div class="banner">Timetable option “No lunch Mon–Wed”. This is not the published timetable. &nbsp; <span style="font-weight:400">‹ Back to the options</span></div>
+  <main><h1>Class 2A</h1><div class="muted">The same page staff see for the published timetable (classes, teachers, rooms), drawn from this option and its own setup. No printouts.</div>
+    <div class="wk">
+      <div class="day"><b>Mon</b><span class="l a" style="left:0;width:18%">EL · Rm 12</span><span class="l b" style="left:18%;width:18%">MA · Rm 12</span><span class="l x" style="left:36%;width:6%">Rec</span><span class="l c" style="left:42%;width:18%">SC · Lab 2</span><span class="l d" style="left:60%;width:18%">MT · Rm 8</span></div>
+      <div class="day"><b>Tue</b><span class="l b" style="left:0;width:18%">MA · Rm 12</span><span class="l c" style="left:18%;width:18%">SC · Lab 2</span><span class="l x" style="left:36%;width:6%">Rec</span><span class="l a" style="left:42%;width:18%">EL · Rm 12</span><span class="l d" style="left:60%;width:18%">PE · Hall</span></div>
+      <div class="day"><b>Thu</b><span class="l a" style="left:0;width:18%">EL · Rm 12</span><span class="l d" style="left:18%;width:18%">MT · Rm 8</span><span class="l x" style="left:36%;width:6%">Rec</span><span class="l b" style="left:42%;width:18%">MA · Rm 12</span><span class="l x" style="left:60%;width:9%">Lunch</span><span class="l c" style="left:69%;width:18%">SC · Lab 2</span></div>
+    </div><div class="scale"><span>7.30</span><span>9.30</span><span>11.30</span><span>1.30</span><span>3.30</span></div>
+  </main>
+</section>
+
+<section id="s3"><main>
+  <h1>Compare two timetables</h1>
+  <div class="card row"><span>Show</span><select><option>Class</option><option>Teacher</option><option>Room</option></select><select><option>2A</option><option>2B</option></select>
+    <span class="muted">One choice drives both sides. Each side is drawn on its own day, on the same clock scale, so the times line up.</span></div>
+  <div class="two">
+    <div><select><option>Published timetable</option><option>No lunch Mon–Wed</option><option>With Personal Time</option></select>
+      <div class="wk">
+        <div class="day"><b>Mon</b><span class="l a" style="left:0;width:18%">EL</span><span class="l b" style="left:18%;width:18%">MA</span><span class="l x" style="left:36%;width:6%">Rec</span><span class="l c" style="left:42%;width:18%">SC</span><span class="l x" style="left:60%;width:9%">Lunch</span><span class="l d" style="left:69%;width:18%">MT</span></div>
+        <div class="day"><b>Tue</b><span class="l b" style="left:0;width:18%">MA</span><span class="l c" style="left:18%;width:18%">SC</span><span class="l x" style="left:36%;width:6%">Rec</span><span class="l a" style="left:42%;width:18%">EL</span><span class="l x" style="left:60%;width:9%">Lunch</span><span class="l d" style="left:69%;width:18%">PE</span></div>
+      </div><div class="scale"><span>7.30</span><span>9.30</span><span>11.30</span><span>1.30</span><span>3.30</span></div>
+      <div class="muted">Mon ends 2.40 pm</div></div>
+    <div><select><option>No lunch Mon–Wed</option><option>Published timetable</option><option>With Personal Time</option></select>
+      <div class="wk">
+        <div class="day"><b>Mon</b><span class="l a" style="left:0;width:18%">EL</span><span class="l b" style="left:18%;width:18%">MA</span><span class="l x" style="left:36%;width:6%">Rec</span><span class="l c" style="left:42%;width:18%">SC</span><span class="l d" style="left:60%;width:18%">MT</span></div>
+        <div class="day"><b>Tue</b><span class="l b" style="left:0;width:18%">MA</span><span class="l c" style="left:18%;width:18%">SC</span><span class="l x" style="left:36%;width:6%">Rec</span><span class="l a" style="left:42%;width:18%">EL</span><span class="l d" style="left:60%;width:18%">PE</span></div>
+      </div><div class="scale"><span>7.30</span><span>9.30</span><span>11.30</span><span>1.30</span><span>3.30</span></div>
+      <div class="muted">Mon ends 2.00 pm</div></div>
+  </div>
+  <div class="muted" style="margin-top:8px">No marks for what differs at this stage: the two weeks are simply shown together. A name that one timetable does not have shows “Not in this timetable”.</div>
+</main></section>
+<script>
+document.querySelectorAll("nav button").forEach(function(b){b.onclick=function(){
+  document.querySelectorAll("nav button").forEach(function(x){x.classList.toggle("on",x===b)});
+  document.querySelectorAll("section").forEach(function(s){s.classList.toggle("on",s.id===b.dataset.s)});
+}});
+</script>
+</body></html>

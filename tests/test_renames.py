@@ -198,7 +198,7 @@ def join_moves_the_account():
     new = dict(extras=dict(timetable=True, relief=False, exams="2027-03-01", admin=False), n=1, signins=[10.0, 20.0])
     d, changes = joined(old, new)
     r = P.record(d, LEE)
-    assert (r["group"], r["depts"], r["extras"]) == ("hod", ["MA"], dict(timetable=True, relief=True, exams="2027-03-01", admin=False)), r
+    assert (r["group"], r["depts"], r["extras"]) == ("hod", ["MA"], dict(timetable=True, relief=True, exams="2027-03-01", admin=False, options=False)), r
     assert (r["username"], r["pw"], r["must_change"], r["note"], r["n"], r["signins"]) == ("lee", HASH, True, "x", 5, [10.0, 20.0]), r
     assert NT3 not in d["people"] and d["removed"][NT3] == 5 and P.record(d, NT3)["n"] == 5
     assert {c["field"] for c in changes} == {"group", "depts", "relief", "username", "pw", "must_change", "note"}, changes
@@ -248,7 +248,7 @@ def drop_removes():
     was = P.update(lambda d: P.drop(d, NT3))
     d = P.load()
     assert NT3 not in d["people"] and d["removed"][NT3] == 4 and P.record(d, NT3)["n"] == 4
-    assert was == dict(role="HOD", timetable=True, relief=False, exams="2027-01-01", admin=False, depts=["MA"], username="nt3", note="n", off=False), was
+    assert was == dict(role="HOD", timetable=True, relief=False, exams="2027-01-01", admin=False, options=False, depts=["MA"], username="nt3", note="n", off=False), was
     d = {"people": {}}
     assert P.drop(d, NT3)["role"] is None and d["removed"] == {NT3: 1}
 

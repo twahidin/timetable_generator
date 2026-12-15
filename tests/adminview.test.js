@@ -24,6 +24,10 @@ t("committees: none gives an empty list", () => {
   assert.deepStrictEqual(AdminView.committees(NONE), []);
   assert.deepStrictEqual(AdminView.committees({ name: "No extras" }), []);
 });
+t("committees: the Timetable options tick shows after Admin", () => {
+  assert.deepStrictEqual(AdminView.committees(P("Ivy Ong", "teacher", { options: true })), [{ key: "options", text: "Timetable options" }]);
+  assert.deepStrictEqual(AdminView.committees(P("Ivy Ong", "hod", { timetable: true, admin: true, options: true })).map(c => c.key), ["timetable", "admin", "options"]);
+});
 t("committees: a passed exams day still shows", () => {
   assert.deepStrictEqual(AdminView.committees(EXAMS), [{ key: "exams", text: "Exams and events · to 5 Jan 2026" }]);
 });

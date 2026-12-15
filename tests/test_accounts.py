@@ -57,7 +57,7 @@ def member(group=None, **extras):
 @t
 def rights_table():
     S = lambda who: R.rights(None, "shared", who)
-    assert S("committee") == {"committee", "setup", "timetable", "files", "history", "codes", "relief.settings", "relief.save"}
+    assert S("committee") == {"committee", "setup", "timetable", "files", "history", "codes", "relief.settings", "relief.save", "options", "options.manage"}
     assert S("head") == {"setup", "timetable", "files"} and S("teacher") == {"timetable", "files"} and S("student") == {"timetable"}
     assert R.rights(None, "personal") == {"own"}
     base = {"timetable", "files"}
@@ -71,7 +71,7 @@ def rights_table():
     assert "relief.plan" in R.rights(person("hod"), "code") and "setup" not in R.rights(person("hod"), "code")
     assert R.rights(person("executive", relief=True) if False else dict(person("executive"), extras=dict(relief=True, exams=None, admin=False)), "code") == pbase | {"relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}
     cs = R.rights(member(), "password")
-    assert cs == pbase | {"relief", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own"}
+    assert cs == pbase | {"relief", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}
     assert "admin" in R.rights(dict(member(), extras=dict(relief=False, exams=None, admin=True, timetable=True)), "password")
     assert "admin" not in R.rights(dict(member(), extras=dict(relief=False, exams=None, admin=True, timetable=True)), "code")
     assert "admin" not in R.rights(dict(person("hod"), extras=dict(relief=False, exams=None, admin=True, timetable=False)), "password")
@@ -153,7 +153,7 @@ def corrupt_record_does_not_break_helpers():
     d["people"]["Mr Bad"] = dict(group=7, extras=dict(exams=5, admin="yes"), depts=[3, " Sci ", ""], signins=[1, "a", None], n="x")
     d["people"]["Mr Odd"] = "text"
     s = {x["name"]: x for x in P.staff(pub(), d)}
-    assert s["Ms Bad"]["last"] is None and s["Ms Bad"]["extras"] == dict(timetable=False, relief=False, exams=None, admin=False)
+    assert s["Ms Bad"]["last"] is None and s["Ms Bad"]["extras"] == dict(timetable=False, relief=False, exams=None, admin=False, options=False)
     f = P.find("Ms Bad", pub(), d); assert f["pw"] == "garbage"
     assert not PW.check_pw(f["pw"], "anything") and not PW.check_pw("pbkdf2:sha256:bad", "x")
     assert P.sweep(d, datetime.date(2026, 11, 21)) == []
@@ -166,7 +166,7 @@ def unknown_keys_are_kept_and_known_ones_cleaned():
     d = P.blank()
     d["people"]["Ms Later"] = dict(group="hod", added=True, depts=[" Sci "], later={"a": [1]}, extras=dict(relief="yes", later_extra=3), n="x")
     r = P.record(d, "Ms Later")
-    assert r["later"] == {"a": [1]} and r["extras"] == dict(later_extra=3, timetable=False, relief=False, exams=None, admin=False), r
+    assert r["later"] == {"a": [1]} and r["extras"] == dict(later_extra=3, timetable=False, relief=False, exams=None, admin=False, options=False), r
     assert r["depts"] == ["Sci"] and r["n"] == 0 and r["group"] == "hod"
     r["later"]["a"].append(2); assert d["people"]["Ms Later"]["later"] == {"a": [1]}, "a copy: the data is not changed through it"
     s = {x["name"]: x for x in P.staff(pub(), d)}; assert "later" not in s["Ms Later"], "only the known fields reach a staff item"
@@ -220,7 +220,7 @@ def old_rights(person, via, shared=None, today=None):
     if until and until >= (today or datetime.date.today()).isoformat(): r.add("exams")
     if via in OLD_STRONG:
         if g == "committee":
-            r |= {"committee", "setup", "history", "codes"}
+            r |= {"committee", "setup", "history", "codes", "options", "options.manage"}
             if ex.get("admin"): r.add("admin")
         if g in ("hod", "sh"): r |= {"setup", "history.dept", "staff.reset"}   # staff.reset: added with Reset a password (27 Nov 2026)
     r.add("history.own")   # anyone signed in by name can change something (ask for relief, start an event), so sees their own history
@@ -336,5 +336,28 @@ def the_first_admin_beside_unusable_old_shape_admins():
                                    "off": True, "extras": {"admin": True}}}, "removed": {}}                          # switched off
     assert P.usable_admins(d) == [], P.usable_admins(d)       # so the first admin is offered
     assert P.admins(d) == ["Mr Old Nopw"], P.admins(d)
+
+@t
+def the_options_rights_and_the_timetable_options_tick():
+    P_ = lambda **ex: dict(group="teacher", extras=dict(dict(timetable=False, relief=False, exams=None, admin=False), **ex))
+    rights, gives = R.rights, R.gives
+    assert "options" in rights(P_(options=True), "password") and "options.manage" not in rights(P_(options=True), "password")
+    assert "options" not in rights(P_(options=True), "code")                       # a code is not a strong sign-in
+    assert {"options", "options.manage"} <= rights(P_(timetable=True), "password")
+    assert not {"options", "options.manage"} & rights(P_(timetable=True), "code")  # as committee itself
+    assert {"options", "options.manage"} <= rights(None, "shared", "committee")
+    for shared in ("head", "teacher", "student"): assert "options" not in rights(None, "shared", shared)
+    assert "options" not in rights(dict(group="leader", extras={}), "password")   # not by role
+    assert any(g["text"].startswith("Timetable options:") and g["strong"] for g in gives(P_(options=True), []))
+    assert not any(g["text"].startswith("Timetable options:") for g in gives(P_(timetable=True), []))
+    assert "options" in rights(dict(group="teacher", extras={"options": True}), "google")
+    assert [g for g in gives(P_(options=True), []) if g["text"].startswith("Timetable options:")] == [
+        {"text": "Timetable options: looks at and compares timetables that are not published, beside the published one.", "strong": True}]
+    old = P._clean({"group": "teacher", "extras": {"timetable": True}})        # an old record has no options key
+    assert old["extras"]["options"] is False and P._clean({"extras": {"options": "yes"}})["extras"]["options"] is False
+    assert P._clean({"extras": {"options": True}})["extras"]["options"] is True and P._defaults()["extras"]["options"] is False
+    assert "options" not in [k for k, _ in P.COMMITTEES]
+    assert "options" in rights(dict(group="teacher", extras={"timetable": False}, off=False) | {"extras": {"options": True}}, "password")
+    assert rights(dict(group="teacher", extras={"options": True}, off=True), "password") == frozenset()
 
 print(f"{COUNT} accounts tests passed")

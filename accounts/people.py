@@ -17,7 +17,7 @@ def blank():
             "migrated_exams": False, "removed": {}}
 
 def _defaults():
-    return {"group": None, "depts": [], "extras": {"timetable": False, "relief": False, "exams": None, "admin": False}, "username": None, "pw": None,
+    return {"group": None, "depts": [], "extras": {"timetable": False, "relief": False, "exams": None, "admin": False, "options": False}, "username": None, "pw": None,
             "must_change": False, "google": None, "code_n": 0, "n": 0, "off": False, "added": False, "note": "", "signins": []}
 
 class Unreadable(Exception):
@@ -35,7 +35,7 @@ def _iso(v):
     try: return datetime.date.fromisoformat(v).isoformat() if isinstance(v, str) else None
     except ValueError: return None
 
-_KNOWN_EXTRAS = ("timetable", "relief", "exams", "admin")
+_KNOWN_EXTRAS = ("timetable", "relief", "exams", "admin", "options")
 
 def _clean(got):
     """a stored record with every known field forced to its proper type, so a hand-edited file cannot break callers.
@@ -47,7 +47,7 @@ def _clean(got):
     ex = got.get("extras") if isinstance(got.get("extras"), dict) else {}
     r["extras"] = {k: v for k, v in ex.items() if k not in _KNOWN_EXTRAS}
     old = got.get("group") == "committee"   # the old shape: the committee was a group, now a tick
-    r["extras"].update(timetable=old or ex.get("timetable") is True, relief=ex.get("relief") is True, exams=_iso(ex.get("exams")), admin=ex.get("admin") is True)
+    r["extras"].update(timetable=old or ex.get("timetable") is True, relief=ex.get("relief") is True, exams=_iso(ex.get("exams")), admin=ex.get("admin") is True, options=ex.get("options") is True)
     r["group"] = got.get("group") if got.get("group") in GROUPS else None
     d = got.get("depts")
     r["depts"] = [x.strip() for x in d if isinstance(x, str) and x.strip()] if isinstance(d, list) else []
@@ -286,7 +286,7 @@ def join(d, old, new):
     if o["note"].strip(): put("note", o["note"])
     if o["off"]: put("off", True)
     ex, oe = r["extras"], o["extras"]
-    for k in ("timetable", "relief", "admin"):
+    for k in ("timetable", "relief", "admin", "options"):
         if oe[k] and not ex[k]: out.append(dict(name=new, field=k, was=False, now=True)); ex[k] = True
     later = max((v for v in (ex["exams"], oe["exams"]) if v), default=None)
     if later != ex["exams"]: out.append(dict(name=new, field="exams", was=ex["exams"], now=later)); ex["exams"] = later
@@ -306,4 +306,4 @@ def drop(d, old):
     _removed(d)[old] = r["n"] + 1
     ex = r["extras"]
     return dict(role=LABELS.get(r["group"]) if r["group"] else None, timetable=ex["timetable"], relief=ex["relief"], exams=ex["exams"],
-                admin=ex["admin"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])
+                admin=ex["admin"], options=ex["options"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])

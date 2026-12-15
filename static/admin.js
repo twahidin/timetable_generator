@@ -396,6 +396,8 @@
         <label class="ck2"><input type="checkbox" data-pc="timetable" ${x.timetable ? "checked" : ""}> Timetable committee</label>
         <label class="ck2"><input type="checkbox" data-pc="relief" ${x.relief ? "checked" : ""}> Relief team</label>
         <div class="ck2"><label><input type="checkbox" data-pc="exams" ${examsOn ? "checked" : ""}> Exams and events</label>${examsOn ? ` <span class="w">until</span> <input type="date" data-puntil="1" value="${esc(x.exams || "")}" aria-label="Last day of the exams and events access">` : ""}</div></div>
+      <div class="r"><div class="l">Timetable options</div>
+        <label class="ck2"><input type="checkbox" data-pc="options" ${x.options ? "checked" : ""} aria-describedby="poptw"> Timetable options <span class="w" id="poptw">· Looks at and compares timetables that are not published, and every class's and teacher's published timetable beside them. Nothing else.</span></label></div>
       <div class="r"><div class="l">Admin</div>
         <label class="ck2"><input type="checkbox" data-pc="admin" ${x.admin ? "checked" : ""}${x.timetable ? "" : " disabled"} aria-describedby="padmw"> Admin <span class="w" id="padmw">${x.timetable ? "· opens this page" : "· needs the Timetable committee"}</span></label></div>
       <div class="r"><div class="l">What this gives them</div><div class="can"><ul>${gives}</ul></div>${noPw ? `<div class="w" style="margin-top:4px">${esc(noPw)}</div>` : ""}</div>
@@ -704,7 +706,7 @@
     else if (!p) return;
     else if (d.prole) savePerson({ name: p.name, group: t.value });
     else if (d.dept != null) savePerson({ name: p.name, depts: [...document.querySelectorAll("[data-dept]")].filter(c => c.checked).map(c => c.dataset.dept) });
-    else if (d.pc === "timetable" || d.pc === "relief" || d.pc === "admin") savePerson({ name: p.name, extras: { [d.pc]: t.checked } });   /* unticking the committee takes Admin too: the answer shows it */
+    else if (d.pc === "timetable" || d.pc === "relief" || d.pc === "admin" || d.pc === "options") savePerson({ name: p.name, extras: { [d.pc]: t.checked } });   /* unticking the committee takes Admin too: the answer shows it */
     else if (d.pc === "exams") { if (t.checked) { S.examsOpen = p.name; drawPanel(); } else { S.examsOpen = null; savePerson({ name: p.name, extras: { exams: null } }); } }
     else if (d.puntil) { if (AdminView.wholeDay(t.value)) savePerson({ name: p.name, extras: { exams: t.value } }, "Saved."); }   /* a half-typed date: leave the box alone */
     else if (d.pnote) savePerson({ name: p.name, note: t.value }, "Note saved.");

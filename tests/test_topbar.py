@@ -112,8 +112,8 @@ def t(f):
     return f
 
 TILE_KEYS = {"Committee page": "committee", "Timetables": "timetable", "Relief": "relief", "Student codes": "codes", "Reset a password": "reset",
-             "Exam timetable": "exams", "My exam and event duties": "exams", "Special timetable": "specials", "Plan with AI": "plan", "Admin": "admin", "History": "history"}
-MORE_KEYS = ["codes", "reset"]
+             "Exam timetable": "exams", "My exam and event duties": "exams", "Special timetable": "specials", "Timetable options": "options", "Plan with AI": "plan", "Admin": "admin", "History": "history"}
+MORE_KEYS = ["codes", "reset", "options"]
 
 def answer(kind):
     r = client(KINDS[kind][0]).get("/api/topbar")
@@ -175,7 +175,7 @@ def every_link_opens():
 @t
 def answer_for_each_kind():
     a = answer("shared committee")
-    assert a["home"] is None and keys(a["tabs"]) == ["committee", "timetable", "relief", "exams", "specials", "history"] and a["more"] == [], a["tabs"]
+    assert a["home"] is None and keys(a["tabs"]) == ["committee", "timetable", "relief", "exams", "specials", "history"] and keys(a["more"]) == ["options"], a["tabs"]
     assert a["tabs"][2]["href"] == "/relief/settings" and a["me"] is None and a["badge"] == "Shared committee code" and keys(a["subs"]["relief"]) == ["rsettings"], a
     assert keys(answer("shared head")["tabs"]) == ["committee", "timetable"]
     for kind in ("shared teacher", "shared student"):
@@ -183,7 +183,7 @@ def answer_for_each_kind():
     a = answer("personal student")
     assert a["tabs"] == [dict(key="timetable", label="Your timetable", href="/me", grey=None)] and a["badge"] == "Student" and a["me"] is None and a["home"] is None, a
     a = answer("admin by password")
-    assert keys(a["tabs"]) == ["home", "committee", "timetable", "relief", "exams", "specials", "admin", "history"] and keys(a["more"]) == ["codes"], a
+    assert keys(a["tabs"]) == ["home", "committee", "timetable", "relief", "exams", "specials", "admin", "history"] and keys(a["more"]) == ["codes", "options"], a
     assert [i["label"] for i in a["tabs"]] == ["Home", "Timetable Committee", "Timetable", "Relief", "Exam Timetable", "Special Timetable", "Admin", "History"], a["tabs"]
     assert keys(a["subs"]["relief"]) == ["relief", "rsettings"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a["subs"]
     me = a["me"]

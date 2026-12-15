@@ -1137,7 +1137,7 @@ function exportCard() {   // step 8's upload: the timetable file first, its setu
   const t = upTexts(null, null);
   const box = (n, id, title, kinds, accept) => `<label class="upbox${id === "exSetup" ? " dim" : ""}" data-upbox="${id}"><span class="upn">${n}</span><span class="upt"><b>${title}</b><span class="muted small">${kinds}</span></span>
       <span class="upgo">Choose file…<span class="muted small"> or drop it here</span></span><input type="file" id="${id}" accept="${accept}" hidden></label>`;
-  return `<div class="card" id="printouts"><div class="vshead2"><h2>Upload a timetable</h2><span class="vsbar">${rfBtnHTML()}<button id="vsBtn" data-vsopen="1">${vsLabel()}</button></span></div><p class="muted">Upload the timetable the chatbot made. The app keeps it as the draft, checks it against the setup and lists what it found: fix it here, then publish on step 9.</p>
+  return `<div class="card" id="printouts"><div class="vshead2"><h2>Upload a timetable</h2><span class="vsbar">${rfBtnHTML()}<button id="vsBtn" data-vsopen="1">${vsLabel()}</button>${G.st && (G.st.rights || []).includes("options") ? `<a class="filebtn" id="optLink" href="/options">Timetable options</a>` : ""}</span></div><p class="muted">Upload the timetable the chatbot made. The app keeps it as the draft, checks it against the setup and lists what it found: fix it here, then publish on step 9.</p>
     <div class="upboxes">
       <div>${box(1, "exTT", "Timetable file", ".sqlite or .xlsx", ".xlsx,.sqlite,.sqlite3,.db")}<div class="upname" id="exTTName">${t.tt}</div></div>
       <div>${box(2, "exSetup", "Its setup workbook", ".xlsx · only with a timetable workbook", ".xlsx")}<div class="upname" id="exSetupName">${t.su}</div></div>
@@ -6370,7 +6370,9 @@ async function openPage() {
         const j = await r.json();
         if (j.reset && j.replaced) { pending = null; SYNC.kept = true; toast(DROPPED); }
       }
-      await openServer(srv, local ? local.step : 1);
+      const toEdit = location.hash === "#edit" && stepAt("edit") >= 0;   // "Work on this one" on the Timetable options page lands on step 8
+      if (location.hash === "#edit") history.replaceState(null, "", location.pathname + location.search);   // so a reload opens the step kept here
+      await openServer(srv, toEdit ? stepAt("edit") : local ? local.step : 1);
       // pending was kept here and never accepted by the server (keepLocal drops what it accepts), so it goes on top
       if (pending) { Sync.apply(S.spec, pending); save({ quiet: true }); }
     }

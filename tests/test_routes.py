@@ -64,12 +64,12 @@ BASE = {"timetable", "files", "relief"}
 # every kind of session, and the rights it must hold (worked out here by hand, not by the app)
 KINDS = {
     "nobody": ({}, set()),
-    "shared committee": (dict(role="committee"), {"committee", "setup", "timetable", "files", "history", "codes", "relief.settings", "relief.save"}),
+    "shared committee": (dict(role="committee"), {"committee", "setup", "timetable", "files", "history", "codes", "relief.settings", "relief.save", "options", "options.manage"}),
     "shared head": (dict(role="head"), {"setup", "timetable", "files"}),
     "shared teacher": (dict(role="teacher"), {"timetable", "files"}),
     "shared student": (dict(role="student"), {"timetable"}),
     "personal student": (dict(role="personal", sid="S001"), {"own"}),
-    "committee by password": (person(CORA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own"}),
+    "committee by password": (person(CORA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}),
     "committee by code": (person(CORA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
     "hod by password": (person(HAL, "password"), BASE | {"codes.look", "staff.reset", "relief.plan", "relief.settings", "setup", "history.dept", "history.own"}),
     "hod by code": (person(HAL, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "history.own"}),
@@ -79,7 +79,7 @@ KINDS = {
     "teacher on the relief team": (person(RIA, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}),
     "teacher on exams until tomorrow": (person(ELI, "code"), BASE | {"codes.look", "exams", "history.own"}),
     "teacher whose exams ended yesterday": (person(MAX, "code"), BASE | {"codes.look", "history.own"}),
-    "admin by password": (person(ADA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "admin", "history.own"}),
+    "admin by password": (person(ADA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "admin", "history.own", "options", "options.manage"}),
     "admin by code": (person(ADA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
     "relief stage 1 session": (dict(role="staff", who=TINA), BASE | {"codes.look", "history.own"}),
 }
@@ -201,6 +201,17 @@ GUARDS = {
     "draft_grid": ('committee',),
     "draft_lesson": ('committee',),
     "draft_options": ('committee',),
+    "api_options": ('options',),
+    "options_list_page": ('options',),
+    "option_page": ('options',),
+    "api_options_add": ('options.manage',),
+    "api_options_draft": ('options.manage',),
+    "api_options_rename": ('options.manage',),
+    "api_options_delete": ('options.manage',),
+    "api_options_download": ('options.manage',),
+    "api_options_work": ('options.manage',),
+    "api_options_week": ('options',),
+    "options_compare_page": ('options',),
     "draft_place": ('committee',),
     "draft_preview": ('committee',),
     "draft_refit_apply": ('committee',),
@@ -394,7 +405,7 @@ GUARDS = {
     "students_update": ('committee',),
     "students_skeleton": ('committee',),
     "timetable": ('timetable',),
-    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'exams', 'files', 'history', 'history.dept', 'history.own', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
+    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
 }
 
 @t
@@ -553,15 +564,15 @@ def home_shows_exactly_the_tiles_of_the_table():
     assert "Your own changes" in page and "Who changed what, and when" not in page
     assert f"Hello, {TINA}" in page and "Signed in with your code" not in page and "Sign out" not in page and 'id="topbar"' in page   # that line moved into the bar
     shown, greyed, page = tiles(client(person(ADA, "password")))
-    assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Admin", "/admin"), ("History", "/history")], shown
+    assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Timetable options", "/options"), ("Admin", "/admin"), ("History", "/history")], shown
     assert greyed == [] and "Signed in with your password" not in page and "Change password" not in page
     assert "Who changed what, and when" in page and "Your own changes" not in page
     assert "Until" not in page.split("<b>Exam timetable</b>")[1].split("</a>")[0], "the committee's tile has no end date"
     shown, greyed, _ = tiles(client(person(ADA, "code")))           # the committee's code: all but the setup and the admin page
     assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")], shown   # their own history
-    assert greyed == [("Committee page", "/login/password"), ("Admin", "/login/password")], greyed
+    assert greyed == [("Committee page", "/login/password"), ("Timetable options", "/login/password"), ("Admin", "/login/password")], greyed
     shown, greyed, _ = tiles(client(person(CORA, "code")))          # no Admin extra: no Admin tile, greyed or not
-    assert greyed == [("Committee page", "/login/password")], greyed
+    assert greyed == [("Committee page", "/login/password"), ("Timetable options", "/login/password")], greyed
     shown, greyed, _ = tiles(client(person(HAL, "code")))
     assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")] and greyed == [("Committee page", "/login/password"), ("Reset a password", "/login/password")], (shown, greyed)
     shown, greyed, _ = tiles(client(person(HAL, "password")))
@@ -778,7 +789,7 @@ def the_plan_with_ai_tile_is_there_only_with_an_ai_and_the_exams_rights():
         assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), PLAN_TILE, ("History", "/history")], shown
         assert "Plan an exam or a common test by talking it through" in page and greyed == []
         shown, greyed, _ = tiles(client(person(ADA, "password")))    # the timetable committee
-        assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), PLAN_TILE,
+        assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Timetable options", "/options"), PLAN_TILE,
                          ("Admin", "/admin"), ("History", "/history")] and greyed == [], shown
         for keys in (person(TINA, "code"), person(MAX, "code"), person(ADA, "code"), person(HAL, "password")):   # no exams right: no tile, never greyed
             shown, greyed, page = tiles(client(keys))

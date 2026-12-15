@@ -13,7 +13,7 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
-import access, checks, compare, draft, history, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
+import access, checks, compare, draft, history, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -145,7 +145,7 @@ def _must_change_first():
 
 # every right a session can hold (accounts/rights.py gives them); need() refuses any other name when the app starts
 RIGHTS = frozenset({"committee", "setup", "timetable", "files", "history", "history.dept", "history.own", "codes", "admin", "own", "exams",
-                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset"})
+                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage"})
 
 def need(*names):
     """the route needs one of these rights: the server decides, from the records, on every request. Without one, the
@@ -493,11 +493,12 @@ TILES = (("Committee page", "Set up, check and publish the timetable", "/", ("se
          ("Reset a password", "A new temporary password for staff in your department", "/staff-reset", ("staff.reset",)),
          ("Exam timetable", "Exams and tests: dates, papers, rooms and invigilators", "/exams", ("exams", "committee")),
          ("Special timetable", "Different lessons for some classes on some dates", "/specials", ("timetable",)),
+         ("Timetable options", "Look at and compare timetables that are not published", "/options", ("options",)),
          ("Plan with AI", "Plan an exam or a common test by talking it through", "/plan", ("exams", "committee")),
          ("Admin", "Staff, students and sign-in settings", "/admin", ("admin",)),
          ("History", "Who changed what, and when", "/history", ("history", "history.dept", "history.own")))
 OWN_HISTORY = "Your own changes"
-GREYED = ("Committee page", "Admin", "Reset a password")   # signed in with a code, these wait for the password
+GREYED = ("Committee page", "Admin", "Reset a password", "Timetable options")   # signed in with a code, these wait for the password
 DUTIES_TILE = ("My exam and event duties", "Your duties, your events and the lessons that don't happen")   # in place of Exam timetable for everyone else
 TO_PASSWORD = "Sign in with your password to open this."
 _HOW = {"code": "Signed in with your code", "password": "Signed in with your password"}
@@ -579,11 +580,11 @@ def home():
 # One answer for the bar every page shows: what this session may open, worked out from TILES and _tiles(p) (the Home
 # tiles), so the bar and Home never disagree. Plan with AI is not a tab: it is in the Exam Timetable switch.
 _BAR_LABEL = {"/": "Timetable Committee", "/timetable": "Timetable", "/relief": "Relief", "/student-codes": "Student codes", "/staff-reset": "Reset a password",
-              "/exams": "Exam Timetable", "/specials": "Special Timetable", "/admin": "Admin", "/history": "History"}
+              "/exams": "Exam Timetable", "/specials": "Special Timetable", "/options": "Timetable options", "/admin": "Admin", "/history": "History"}
 _BAR_GREYED = {title: link for title, _, link, _ in TILES if title in GREYED}    # a greyed tile's link is the sign-in page: found by title
 _BAR_KEY = {"/": "committee", "/timetable": "timetable", "/relief": "relief", "/student-codes": "codes", "/staff-reset": "reset",
-            "/exams": "exams", "/specials": "specials", "/admin": "admin", "/history": "history"}
-_BAR_MORE = ("codes", "reset")      # the keys that sit under More
+            "/exams": "exams", "/specials": "specials", "/options": "options", "/admin": "admin", "/history": "history"}
+_BAR_MORE = ("codes", "reset", "options")      # the keys that sit under More
 _HONORIFICS = frozenset({"mr", "ms", "mrs", "mdm", "miss", "dr", "mx"})
 
 def _initials(name):
@@ -1134,9 +1135,9 @@ def _checked(build, sentences=False):
         app.logger.exception("checking the draft")
         return {"error": f"Could not check the timetable against the setup: {e}"}, 400
 
-def _draft_entry(what, text, where="Step 8 · Upload and edit", kind="draft"):
+def _draft_entry(what, text, where="Step 8 · Upload and edit", kind="draft", link="/"):
     """one history entry for step 8 or 9 (call after the action worked). A failure to write it never fails the action"""
-    e = {"kind": kind, "what": what, "where": where, "text": text, "link": "/", **by()}
+    e = {"kind": kind, "what": what, "where": where, "text": text, "link": link, **by()}
     try: history.add(e)
     except Exception as x: print(f"WARNING: a timetable change could not be recorded in the history ({type(x).__name__})", file=sys.stderr, flush=True)
 
@@ -1606,6 +1607,159 @@ def api_compare_xlsx():
     except Exception as e: return _compare_error(e)
     return send_file(io.BytesIO(data), as_attachment=True, download_name=safe_name(f"Differences {la} and {lb}") + ".xlsx", mimetype=XLSX)
 
+# ------------------------------------------------------------------------------------------------ Timetable options
+def _option_error(e):
+    """a refusal of the options store as a sentence: 404 for an option that is not there, 400 for any other sentence, and a fault is logged and said, never a server error"""
+    if isinstance(e, options.Missing): return {"error": str(e)}, 404
+    if isinstance(e, ValueError): return {"error": str(e)}, 400
+    app.logger.exception("timetable options"); return {"error": "Could not do that. Try again."}, 400   # the detail (it may hold a server path) only in the log
+
+def _option_line(what, text): _draft_entry(what, text, "Timetable options", link="/options")
+
+@app.get("/api/options")
+@need("options")
+def api_options():
+    """the timetable options newest first, each with its label and whether it was made against another setup than the live one; who may manage; the published timetable; whether there is a draft"""
+    rec = store.setup_record(); live = f"v{rec['v']}" if rec.get("spec") else None
+    try: got = [dict(e, label=options.label(e), other_setup=e["config_id"] != live) for e in options.listing()]
+    except Exception as e: return _option_error(e)
+    pub = store.published()
+    return jsonify(options=got, published=dict(published_at=pub["meta"].get("published_at")) if pub else None, can_manage=has("options.manage"), draft=draft.exists(), max=options.MAX)
+
+@app.post("/api/options")
+@need("options.manage")
+def api_options_add():
+    """a timetable (a Lessons workbook with its setup workbook, or a database) kept as an option; name, when missing, is the file's name without its extension"""
+    a, b = request.files.get("setup"), request.files.get("timetable")
+    work = tempfile.mkdtemp(prefix="tt-")
+    try:
+        try:
+            if not b: raise ValueError("Send the timetable: a workbook with a Lessons sheet, or a timetable database (.sqlite).")
+            fn = os.path.basename(str(b.filename or "").replace("\\", "/"))
+            tp = os.path.join(work, "timetable" + (".sqlite" if fn.lower().endswith((".sqlite", ".sqlite3", ".db")) else ".xlsx")); b.save(tp)
+            sp = None
+            if a: sp = os.path.join(work, "setup.xlsx"); a.save(sp)
+            name = (request.form.get("name") or "").strip() or os.path.splitext(fn)[0][:60]
+            e = options.add_files(sp, tp, name, (fn or "an uploaded file")[:120], by()["as"])
+        except Exception as x: return _option_error(x)
+        _option_line("option", f"Added timetable option “{e['name']}” ({e['source']})")
+        return jsonify(e)
+    finally: shutil.rmtree(work, ignore_errors=True)
+
+@app.post("/api/options/draft")
+@need("options.manage")
+def api_options_draft():
+    """the draft on step 8 kept as an option"""
+    body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
+    if not store.load_setup()[0]: return {"error": NO_SETUP}, 409
+    try: e = options.add_draft(body.get("name"), by()["as"])
+    except Exception as x: return _option_error(x)
+    _option_line("option", f"Added timetable option “{e['name']}” ({e['source']})")
+    return jsonify(e)
+
+@app.post("/api/options/<oid>/rename")
+@need("options.manage")
+def api_options_rename(oid):
+    body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
+    try: old, e = options.rename(oid, body.get("name"))
+    except Exception as x: return _option_error(x)
+    _option_line("option", f"Renamed timetable option “{old}” to “{e['name']}”")
+    return jsonify(e)
+
+@app.delete("/api/options/<oid>")
+@need("options.manage")
+def api_options_delete(oid):
+    try: e = options.delete(oid)
+    except Exception as x: return _option_error(x)
+    _option_line("option", f"Deleted timetable option “{e['name']}”")
+    return jsonify(deleted=e)
+
+@app.get("/api/options/<oid>/download")
+@need("options.manage")
+def api_options_download(oid):
+    """an option's database (file=timetable) or its setup workbook (file=setup, only when one was kept)"""
+    from ttgen.export import safe_name
+    which = request.args.get("file") or "timetable"
+    try:
+        e = options.get(oid); sp, db = options.files(oid)
+        if which not in ("timetable", "setup"): return {"error": "Say which file: timetable or setup."}, 400
+        path = db if which == "timetable" else sp
+        if not path or not os.path.isfile(path): return {"error": options.UNREADABLE if which == "timetable" else "This timetable option has no setup workbook."}, 404
+        with open(path, "rb") as f: data = io.BytesIO(f.read())
+    except Exception as x: return _option_error(x)
+    if which == "timetable": return send_file(data, as_attachment=True, download_name=safe_name(e["name"]) + ".sqlite", mimetype="application/vnd.sqlite3")
+    return send_file(data, as_attachment=True, download_name=safe_name(e["name"]) + " - setup.xlsx", mimetype=XLSX)
+
+@app.post("/api/options/<oid>/work")
+@need("options.manage")
+def api_options_work(oid):
+    """"Work on this one": the option becomes the draft on step 8; the draft before is kept as a version. dropped: how many of its lessons did not come across (the page says so)"""
+    spec, _ = store.load_setup()
+    if not spec: return {"error": NO_SETUP}, 409
+    got = {}
+    try: e = options.get(oid); _, kept = options.to_draft(oid, spec, by()["as"], out=got)
+    except Exception as x: return _option_error(x)
+    _option_line("option", f"Made timetable option “{e['name']}” the draft on step 8" + (f"; the draft before is kept as version “{kept['name']}”" if kept else ""))
+    return jsonify(kept=kept["name"] if kept else None, dropped=got.get("dropped", 0))
+
+@app.get("/options")
+@need("options")
+def options_list_page():
+    """the Timetable options list: the page reads /api/options"""
+    return app.send_static_file("options.html")
+
+def _option_page(title, text):
+    return page(title, f"<main class='login'><h1>{esc(title)}</h1><p class='muted'>{esc(text)}</p><p><a href='/options'>Back to the options</a></p></main>")
+
+@app.get("/options/<oid>")
+@need("options")
+def option_page(oid):
+    """one timetable option in the published look, under its own banner: the whole page for the timetable committee, and for a reader with only the tick every class,
+    teacher and room but no students and no planning data"""
+    try: return Response(options.page(oid, has("options.manage"), tabs=[t for t in TABS["teacher"] if t != "students"]), mimetype="text/html")
+    except options.Missing as e: return _option_page("No such option", str(e)), 404
+    except ValueError as e:
+        if str(e) != options.UNREADABLE: raise   # a fault elsewhere is a fault, not an unreadable file
+        return _option_page("Not readable", options.UNREADABLE), 409
+
+@app.get("/options/compare")
+@need("options")
+def options_compare_page():
+    """two timetables side by side for one class, teacher or room: the page reads /api/options/week"""
+    return app.send_static_file("options-compare.html")
+
+NOTHING_TO_COMPARE = "There is nothing to compare with yet."
+
+def _readable(srcs, want, skip=()):
+    """(src, model) of want when it is one of the sources and can be read now, else of the first source (not in skip) that can; (None, None) when none can"""
+    for s in ([want] if want in [x["src"] for x in srcs] else []) + [x["src"] for x in srcs if x["src"] not in skip]:
+        try: return s, options.model_of(s)
+        except options.Missing: continue   # deleted since the list was made
+        except ValueError as e:
+            if str(e) != options.UNREADABLE: raise   # a fault elsewhere is a fault, not an unreadable file
+            continue                                  # damaged since the list was made: it answers as a deleted one does
+    return None, None
+
+@app.get("/api/options/week")
+@need("options")
+def api_options_week():
+    """one class's, teacher's or room's week in two timetables, for the compare page. The published side is the main timetable as published (the right to look at options opens it, whatever
+    the person's role). A week holds what that timetable shows (lessons, breaks, teacher-only periods) and never a student, an allowance, a class size or any planning line."""
+    try:
+        srcs = options.sources()
+        if len(srcs) < 2: return {"error": NOTHING_TO_COMPARE}, 400
+        q = request.args; view = q.get("view") if q.get("view") in ("class", "teacher", "room") else "class"; gone = False; side = {}; models = {}
+        for k in "ab":
+            want = q.get(k) or ""
+            src, m = _readable(srcs, want, skip=[side["a"]] if k == "b" and want != side.get("a") else ())
+            if src is None: return {"error": NOTHING_TO_COMPARE}, 400
+            gone = gone or bool(want and want != src); side[k] = src; models[k] = m
+        label = {x["src"]: x["label"] for x in srcs}; nm = {k: options.names_in(models[k])[view] for k in "ab"}
+        names = nm["a"] + [n for n in nm["b"] if n not in nm["a"]]; name = q.get("name") if q.get("name") in names else (names[0] if names else "")
+        out = {k: dict(src=side[k], label=label[side[k]], week=options.week_in(models[k], view, name) if name in nm[k] else None) for k in "ab"}
+    except Exception as e: return _option_error(e)
+    return jsonify(sources=srcs, a=out["a"], b=out["b"], view=view, name=name, names=names, gone=gone)
+
 _PUBLISHING = threading.Lock()   # one publish at a time from working out the renamed teachers to applying them (see draft_publish)
 
 @app.post("/api/draft/publish")
@@ -1994,6 +2148,11 @@ def _laid_stamp(book, shown):
 def _with_lines(text, lines):
     return text.replace(_PAGE_HEAD, lines + _PAGE_HEAD, 1) if lines and text.count(_PAGE_HEAD) == 1 else text
 
+def _me_text(me):
+    """the signed-in teacher's own name as it goes into the page's data script: escaped as render_html escapes the page's data ("</" and "<!--" cannot end or blank the script)"""
+    return json.dumps(me, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "\\u003c!--")
+
+
 @app.get("/timetable")
 @need("timetable")
 def timetable():
@@ -2027,10 +2186,10 @@ def timetable():
         text = render_html(pub["model"], view, app=app_cfg)
         if len(pub["views"]) < 64: pub["views"][key] = text   # a made-up date cannot fill the memory
     else: text = pub["views"][key]
-    if r == "staff" and me is not None:   # escaped as render_html escapes the page's data
+    if r == "staff" and me is not None:
         mark = '"me":' + json.dumps(_ME)
         if text.count(mark) != 1: abort(500)
-        text = text.replace(mark, '"me":' + json.dumps(me, ensure_ascii=False).replace("</", "<\\/"))
+        text = text.replace(mark, '"me":' + _me_text(me))
     return Response(_with_lines(text, _timetable_lines(book, pub, on)), mimetype="text/html")
 
 @app.get("/draft/preview")
@@ -2314,8 +2473,8 @@ REMOVE_ON_TIMETABLE = "{} is on the published timetable, so they cannot be remov
 REMOVE_SELF = "You cannot remove yourself."
 REMOVE_UNLINK = "Their Telegram chat could not be unlinked, so nothing was removed. Try again."
 REMOVED = "{} is removed. What they changed stays in the History."
-EXTRA_LABELS = {"timetable": "Timetable committee", "relief": "Relief team", "exams": "Exams and events", "admin": "Admin"}
-SIGNS_OUT = {"group", "depts", "timetable", "relief", "exams", "admin", "off"}   # and a username changed or removed
+EXTRA_LABELS = {"timetable": "Timetable committee", "relief": "Relief team", "exams": "Exams and events", "admin": "Admin", "options": "Timetable options"}
+SIGNS_OUT = {"group", "depts", "timetable", "relief", "exams", "admin", "options", "off"}   # and a username changed or removed
 _USERNAME = re.compile(r"[a-z0-9._-]{3,40}")
 _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -2380,8 +2539,8 @@ def _wanted(b, today):
         want["depts"] = got
     if "extras" in b:
         ex = b["extras"]
-        if not isinstance(ex, dict) or any(not isinstance(ex[k], bool) for k in ("timetable", "relief", "admin") if k in ex): raise Refused(UNREAD_CHANGE)
-        want.update({k: ex[k] for k in ("timetable", "relief", "admin") if k in ex})
+        if not isinstance(ex, dict) or any(not isinstance(ex[k], bool) for k in ("timetable", "relief", "admin", "options") if k in ex): raise Refused(UNREAD_CHANGE)
+        want.update({k: ex[k] for k in ("timetable", "relief", "admin", "options") if k in ex})
         if "exams" in ex: want["exams"] = _until(ex["exams"], today)
     if "username" in b: want["username"] = _username(b["username"])
     if "note" in b:
@@ -2406,7 +2565,7 @@ def _change(d, name, item, want):
             want["depts"] = list(item["depts"])                      # a new head changes the map for their step-4 departments
     if want.get("timetable") is False and "admin" not in want: want["admin"] = False   # the Admin extra is the committee's
     if "depts" in want and want["depts"] != r["depts"]: put("depts", r["depts"], want["depts"]); r["depts"] = list(want["depts"])
-    for k in ("timetable", "relief", "exams", "admin"):
+    for k in ("timetable", "relief", "exams", "admin", "options"):
         if k in want and want[k] != r["extras"][k]: put(k, r["extras"][k], want[k]); r["extras"][k] = want[k]
     if "username" in want and want["username"] != r["username"]:
         put("username", r["username"], want["username"]); r["username"] = want["username"]
@@ -2443,7 +2602,7 @@ def _said(c):
     if f == "group": return f"role {people.LABELS.get(was, was)} → {people.LABELS.get(now, now)}"
     if f == "depts": return "changes the map for " + (", ".join(now) or "no department")
     if f == "exams": return f"Exams and events until {_day(now)}" if now else "Exams and events taken away"
-    if f in ("timetable", "relief", "admin"): return f"{EXTRA_LABELS[f]} {'given' if now else 'taken away'}"
+    if f in ("timetable", "relief", "admin", "options"): return f"{EXTRA_LABELS[f]} {'given' if now else 'taken away'}"
     if f == "username": return f"username {now}" if now else "username and password removed"
     if f == "note": return "note changed"
     return "switched off" if now else "switched on"
@@ -2453,7 +2612,7 @@ def _what(out):
     fields = [c["field"] for c in out]
     if "added" in fields: return "add"
     if "off" in fields: return "off" if next(c for c in out if c["field"] == "off")["now"] else "on"
-    for f, what in (("group", "group"), ("timetable", "extras"), ("relief", "extras"), ("exams", "extras"), ("admin", "extras"), ("depts", "depts"), ("username", "username")):
+    for f, what in (("group", "group"), ("timetable", "extras"), ("relief", "extras"), ("exams", "extras"), ("admin", "extras"), ("options", "extras"), ("depts", "depts"), ("username", "username")):
         if f in fields: return what
     return "note"
 
@@ -2706,7 +2865,7 @@ def _field_now(d, item, name, field):
     """what the admin page's _change compares against for one field of one person"""
     r = people.record(d, name)
     if field == "group": return item["group"]
-    if field in ("timetable", "relief", "exams", "admin"): return r["extras"][field]
+    if field in ("timetable", "relief", "exams", "admin", "options"): return r["extras"][field]
     return r[field]                                   # depts, note, off
 
 def _put_back_account(unit, e):
@@ -2875,7 +3034,7 @@ def admin_remove():
             item = _remove_refusal(d, store.published(), me, name)   # again, on the records and the timetable as they are now
             r = people.record(d, name)
             was = dict(role=people.LABELS.get(item["group"], item["group"]), timetable=r["extras"]["timetable"], relief=r["extras"]["relief"],
-                       exams=r["extras"]["exams"], admin=r["extras"]["admin"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])
+                       exams=r["extras"]["exams"], admin=r["extras"]["admin"], options=r["extras"]["options"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])
             d["people"].pop(name, None)
             d["removed"][name] = r["n"] + 1
             return was

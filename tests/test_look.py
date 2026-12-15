@@ -244,5 +244,54 @@ def a_class_or_student_box_gives_the_room_then_the_teachers_full_names():
     assert export.room_view(m, ROOM)["cells"][0]["lines"][-1] == m["teacher_ix"][TEACHER]["short"]   # a room's timetable keeps the short names (staff read it)
 t(a_class_or_student_box_gives_the_room_then_the_teachers_full_names)
 
+def _old_render(m, view="full", student_id=None, app=None, title=None):
+    """render_html as it was before text put in was kept from being scanned again: the reference for ordinary text"""
+    import json
+    tpl = open(os.path.join(os.path.dirname(export.__file__), "timetable_page.html"), encoding="utf-8").read()
+    bar = (app or {}).get("topbar")
+    if bar: tpl = tpl.replace("<body>", "<body>" + export.TOPBAR.format(area=export._attr(bar.get("area", "")), page=export._attr(bar.get("page", ""))), 1)
+    data = json.dumps(export.html_data(m, view, student_id, app), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    title = title or f"{m['school']['name']} · {m['school']['timetable']}"
+    return tpl.replace("/*__DATA__*/null", data).replace("__TITLE__", title.replace("&", "&amp;").replace("<", "&lt;"))
+
+def data_script(html):
+    """the text of the page's data script, from its opening tag to the first </script> after it"""
+    i = html.index("<script>const DATA = ") + len("<script>"); return html[i:html.index("</script>", i)]
+
+def run_data(js):
+    """runs the data script under node with alert recording its calls: (calls, DATA.app.banner or None, DATA.school.name or None)"""
+    import json, subprocess, tempfile
+    f = os.path.join(tempfile.mkdtemp(), "data.js")
+    open(f, "w", encoding="utf-8").write("const calls = []; function alert(x) { calls.push(String(x)); }\n" + js +
+        "\nconsole.log(JSON.stringify({ calls, banner: (DATA.app || {}).banner || null, school: (DATA.school || {}).name || null }));\n")
+    r = subprocess.run(["node", f], capture_output=True, text=True, encoding="utf-8"); assert r.returncode == 0, r.stderr
+    j = json.loads(r.stdout); return j["calls"], j["banner"], j["school"]
+
+def ordinary_text_renders_as_before():
+    m = school(); m = dict(m, school=dict(m["school"], name="Made-up School & Co <x>"))
+    for kw in (dict(), dict(view="personal", student_id=m["students"][0]["id"]) if m.get("students") else dict(),
+               dict(app=dict(mode="committee", banner="Timetable option “Plan A”. This is not the published timetable.", topbar=dict(area="options", page=""))),
+               dict(app=dict(mode="teacher", tabs=["classes"]), title="Option · Plan A · Made-up School")):
+        assert export.render_html(m, **kw) == _old_render(m, **kw), kw
+t(ordinary_text_renders_as_before)
+
+def a_name_with_the_title_marker_runs_nothing():
+    m = school(); bad = '__TITLE__"+alert(1)+"'; m = dict(m, school=dict(m["school"], name=bad))
+    for app in (None, dict(mode="committee", banner=f"Timetable option “{bad}”. This is not the published timetable.", topbar=dict(area="options", page=""))):
+        html = export.render_html(m, app=app, title=f"Option · {bad} · CTSS" if app else None)
+        calls, banner, name = run_data(data_script(html))
+        assert calls == [] and name == bad, (calls, name)
+        if app: assert banner == f"Timetable option “{bad}”. This is not the published timetable.", banner
+        assert html.count("<title>") == 1 and "&lt;" not in bad and f"<title>{'Option · ' + bad + ' · CTSS' if app else bad + ' · ' + m['school']['timetable']}</title>" in html
+t(a_name_with_the_title_marker_runs_nothing)
+
+def a_name_with_a_comment_opening_cannot_blank_the_page():
+    m = school(); bad = "<!--<script>x"; m = dict(m, school=dict(m["school"], name=bad))
+    html = export.render_html(m); js = data_script(html)
+    assert "<!--" not in js, "inside a script, <!-- with <script> after it keeps the script from ending"
+    assert run_data(js) == ([], None, bad)
+    plain = school(); assert "\\u003c!--" not in export.render_html(plain) and export.render_html(plain) == _old_render(plain)
+t(a_name_with_a_comment_opening_cannot_blank_the_page)
+
 # tests are added above this line by each task
 if __name__ == "__main__": print(f"{n} checks passed")

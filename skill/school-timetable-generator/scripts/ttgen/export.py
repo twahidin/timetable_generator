@@ -1193,12 +1193,14 @@ def _attr(s):
 def render_html(m, view="full", student_id=None, app=None, title=None):
     here = os.path.dirname(os.path.abspath(__file__))
     tpl = open(os.path.join(here, "timetable_page.html"), encoding="utf-8").read()
+    if tpl.count("__TITLE__") != 1 or tpl.count("/*__DATA__*/null") != 1 or tpl.index("__TITLE__") > tpl.index("/*__DATA__*/null"): raise ValueError("timetable_page.html needs one title marker and then one data marker")
+    head, rest = tpl.split("__TITLE__", 1); mid, tail = rest.split("/*__DATA__*/null", 1)   # cut before anything is put in: a name holding a marker is never scanned again
     bar = (app or {}).get("topbar")
     if bar:   # served by the app: the shared top bar (the app's /static/topbar.js draws it) right before the page's own header; a saved copy has none
-        tpl = tpl.replace("<body>", "<body>" + TOPBAR.format(area=_attr(bar.get("area", "")), page=_attr(bar.get("page", ""))), 1)
-    data = json.dumps(html_data(m, view, student_id, app), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+        mid = mid.replace("<body>", "<body>" + TOPBAR.format(area=_attr(bar.get("area", "")), page=_attr(bar.get("page", ""))), 1)
+    data = json.dumps(html_data(m, view, student_id, app), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/").replace("<!--", "\\u003c!--")   # <!-- in a script with <script> after it would keep the script from ending
     title = title or f"{m['school']['name']} · {m['school']['timetable']}"
-    return tpl.replace("/*__DATA__*/null", data).replace("__TITLE__", title.replace("&", "&amp;").replace("<", "&lt;"))
+    return head + title.replace("&", "&amp;").replace("<", "&lt;") + mid + data + tail
 
 def write_html(m, path, view="full"):
     with open(path, "w", encoding="utf-8") as f: f.write(render_html(m, view))

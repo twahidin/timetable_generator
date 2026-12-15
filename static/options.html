@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timetable options</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/topbar.css">
+</head>
+<body>
+<header id="topbar" class="tb" data-area="options" data-page=""></header>
+<div class="tb-row">
+  <div class="tb-head"><h1 class="tb-title">Timetable options</h1><p class="tb-sub">Timetables to look at and compare. None of these is published, and adding one changes nothing on steps 1 to 9.</p></div>
+  <nav id="tbswitch" class="tb-switch" hidden></nav>
+</div>
+<main class="opwrap">
+  <div id="msg" role="status"></div>
+  <div id="add"></div>
+  <div id="list"><p class="muted">Loading…</p></div>
+</main>
+<script src="/static/topbar.js"></script>
+<script src="/static/optionsview.js"></script>
+<script src="/static/options.js"></script>
+<script src="/static/schooltime.js"></script>
+</body>
+</html>
