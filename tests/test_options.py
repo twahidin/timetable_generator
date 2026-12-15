@@ -768,6 +768,13 @@ def test_work_on_an_option_that_partly_fits_says_how_many_did_not_come_across():
     out = {}; options.to_draft(e["id"], live_spec(), "T", out=out); assert out == dict(dropped=1), out
     e2 = add_pair(OTHER_ROWS, "Fits"); r = c.post(f"/api/options/{e2['id']}/work"); assert r.status_code == 200 and r.get_json()["dropped"] == 0
 
+def test_the_page_script_hands_await_no_thenable():
+    """found in a browser on 2026-12-15: the question window's go() returned {text, ok, then}; await called then at once, so the page left before its sentence showed"""
+    import re
+    js = open(os.path.join(ROOT, "static", "options.js"), encoding="utf-8").read()
+    assert not re.search(r"[{,]\s*then\s*:", js), "an object with a field called then is a promise to await"
+    assert "next: step8" in js and "d.next" in js
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for f in tests: f()

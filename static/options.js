@@ -55,11 +55,11 @@
         if (bad && typeof bad === "object") done(bad);
         else if (bad) { err.textContent = bad; (input || ok).focus(); } else close();
       }
-      /* the thing is done but there is something to say first (o.go returned { text, ok, then }): the window keeps only that sentence and one button, which does then */
+      /* the thing is done but there is something to say first (o.go returned { text, ok, next }): the window keeps only that sentence and one button, which does next */
       function done(d) {
         finished = true; err.textContent = ""; if (input) input.remove(); cancel.remove();
         body.textContent = d.text; body.hidden = false; ok.textContent = d.ok; ok.className = "primary";
-        ok.removeEventListener("click", go); ok.addEventListener("click", d.then); ok.focus();
+        ok.removeEventListener("click", go); ok.addEventListener("click", d.next); ok.focus();
       }
       function key(e) {
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!working && !finished) close(); return; }
@@ -148,7 +148,7 @@
       if (!r.ok) return r.j.error || WRONG;
       const said = V.dropped(r.j.dropped);
       if (!said) { step8(); return null; }
-      return { text: said, ok: "Go to step 8", then: step8 };
+      return { text: said, ok: "Go to step 8", next: step8 };   /* never a field called then: await would call it at once */
     } });
   }
   /* the list is drawn again before the window closes, so the button that opened it is gone: the focus goes to the same option's first button when it is still there, else the list's first button, else the heading */

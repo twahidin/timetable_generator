@@ -137,4 +137,6 @@ Three places where the build differs from the design. Please accept them or say 
 2. The history line for adding the draft reads: Added timetable option “X” (The draft on step 8).
 3. A database sent together with a setup workbook is stored with that workbook as its setup. It is not kept byte for byte as it came.
 - **The number of lessons that did not come across** after Work on this one is the option's lesson count less the draft's. It counts lessons on days steps 1 to 7 do not have. If each setup has days the other lacks, the number can be too low.
-- **Not tried in a browser after the fixes:** the message with the Go to step 8 button, and landing on step 8.
+- **Tried in a browser after the fixes** (made-up data): uploading a timetable workbook with its setup workbook through the two boxes; Work on this one with a timetable that only partly fits (the message and its Go to step 8 button); landing on step 8 whatever step the browser last had open; the Timetable options chip on the admin list. This pass found one more fault, now fixed: the message was skipped and the page went straight to step 8.
+- **An older fault, not from this build:** a school name that holds a certain piece of the staff page's own data text would make a teacher's page fail to open. Nobody would type such a name by accident.
+- **Still not tried in a browser:** the Download buttons, the greyed tile for a person signed in with a code, Print and Download CSV on an opened option.
