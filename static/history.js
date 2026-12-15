@@ -173,9 +173,11 @@
     return null;
   }
   const FIELD_WORDS = { earlier_names: "Earlier names" };   // a field whose key is not a word on the page
+  const personal = e => typeof e.personal === "string" && e.personal !== "" && e.batch != null;   // a Personal Time save: its entries share one batch and one sentence
   function body(e) {
     const where = e.where ? h("span", { class: "where", text: String(e.where) }) : null;
     const text = typeof e.text === "string" ? e.text : "";
+    if (e.kind === "setup" && personal(e)) return [where, h("span", { text: e.personal })];
     if (e.kind === "setup-refused") {
       const label = e.label ? String(e.label) + ": " : "";
       return [where, h("span", { text: "Refused: " + label + String(e.why || "") })];
@@ -241,10 +243,15 @@
     }
     const out = [];
     let key = null;
-    const units = new Set();
+    const units = new Set(), drawn = new Set();
     if (!S.entries.length) { box.replaceChildren(h("p", { class: "muted", text: "Nothing has been recorded for these filters." })); return; }
     for (const e of S.entries) {
       if (e.kind === "app" && e.follows != null && have.has(e.follows)) continue;
+      if (e.kind === "setup" && personal(e) && drawn.has(e.batch)) {   // the rest of a Personal Time save is already drawn as one row
+        if (last.get(e.batch) === e.id) for (const a of (under.get(e.batch) || []).slice().reverse()) out.push(row(a));
+        continue;
+      }
+      if (e.kind === "setup" && personal(e)) drawn.add(e.batch);
       const d = when(e), k = dayKey(d);
       if (k !== key) { key = k; out.push(h("div", { class: "day", text: dayName(d) })); }
       let first = false;
