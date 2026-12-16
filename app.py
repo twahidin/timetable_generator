@@ -2901,7 +2901,8 @@ def _put_back_account(unit, e, newer=()):
     for c in e.get("changes") or []:
         per.setdefault(c["name"], {})[c["field"]] = (c.get("was"), c.get("now"))
     both = [] if e.get("split") else [n for n, fs in per.items() if "exams" in fs and "events" not in fs]   # a line from before the split put both dates back
-    moved_since = {c.get("name") for x in newer if x.get("kind") == "account" for c in x.get("changes") or [] if c.get("field") == "events"}
+    moved_since = {putback._plain(c.get("name")) for x in newer if x.get("kind") == "account" and isinstance(x.get("changes"), list)
+                   for c in x["changes"] if isinstance(c, dict) and c.get("field") == "events"}   # a hand-edited later line may be malformed
     def go(d):
         items = {p["name"]: p for p in people.staff(pub, d)}
         for n in per:

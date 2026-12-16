@@ -26,7 +26,7 @@ YESTERDAY = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
 # made-up people: four on the published timetable, four added by name
 TINA, HAL, RIA, ELI = "Ms Tina Teo", "Mr Hal Ong", "Ms Ria Tan", "Mr Eli Ng"
 CORA, ADA, LEE, EVE = "Ms Cora Lim", "Ms Ada Koh", "Mr Lee Chua", "Mdm Eve Sim"
-MAX = "Mr Max Ho"   # a teacher added by name whose Exams and events extra ended yesterday
+MAX = "Mr Max Ho"   # a teacher added by name whose Exam committee tick ended yesterday
 TEACHERS = [dict(name=TINA, dept="SC"), dict(name=HAL, dept="SC", role="HOD"), dict(name=RIA, dept="MA"), dict(name=ELI, dept="EL")]
 PW_HASH = PW.hash_pw(secrets.token_hex(8))   # a password session ends when its record holds no password
 RECORDS = {HAL: dict(group="hod", depts=["SC", "MA"], username="hal.ong", pw=PW_HASH),
@@ -450,7 +450,7 @@ def a_shared_code_session_is_sent_from_the_password_page_to_login():
         r = client(dict(role=role)).get("/account/password")
         assert to_login(r), (role, r.status_code, r.headers.get("Location"))
 
-# every exams page and API route: the Exams and events extra (until its end date) or the timetable committee; approving,
+# every exams page and API route: the Exam committee tick (until its end date) or the timetable committee; approving,
 # sending back and withdrawing are then the timetable committee's alone (inside the route: _exams_can_approve)
 EXAMS_ENDPOINTS = ("exams_settings_page", "exams_one_page", "exams_settings_get", "exams_settings_put", "exams_list",
                    "exams_create", "exams_get", "exams_put", "exams_delete", "exams_fill", "exams_papers_download", "exams_papers_upload",
@@ -560,7 +560,7 @@ def tiles(c):
 def home_shows_exactly_the_tiles_of_the_table():
     shown, greyed, page = tiles(client(person(TINA, "code")))
     assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")] and greyed == [], (shown, greyed)
-    assert "Exam timetable" not in page, "no Exams and events extra: her own exam duties only"
+    assert "Exam timetable" not in page, "no Exam committee tick: her own exam duties only"
     assert "Your own changes" in page and "Who changed what, and when" not in page
     assert f"Hello, {TINA}" in page and "Signed in with your code" not in page and "Sign out" not in page and 'id="topbar"' in page   # that line moved into the bar
     shown, greyed, page = tiles(client(person(ADA, "password")))
@@ -785,7 +785,7 @@ def the_plan_with_ai_tile_is_there_only_with_an_ai_and_the_exams_rights():
     real = PAI.enabled
     PAI.enabled = lambda: True
     try:
-        shown, greyed, page = tiles(client(person(ELI, "code")))     # the Exams and events extra until tomorrow
+        shown, greyed, page = tiles(client(person(ELI, "code")))     # the Exam committee tick until tomorrow
         assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), PLAN_TILE, ("History", "/history")], shown
         assert "Plan an exam or a common test by talking it through" in page and greyed == []
         shown, greyed, _ = tiles(client(person(ADA, "password")))    # the timetable committee

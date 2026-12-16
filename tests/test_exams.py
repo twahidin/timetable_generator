@@ -61,7 +61,7 @@ def settings_defaults_and_round_trip():
     d = ES.load(pub)
     want = ES.defaults(); want.update(missing=[], missing_rooms=[])
     assert d == want, d
-    assert "committee" not in d, "the exams committee is the accounts' Exams and events extra now"
+    assert "committee" not in d, "the exams committee is the accounts' Exam committee tick now"
     out = ES.save(dict(committee=["Ms Grace Yeo"], rooms={"Hall": dict(seats=240, rows=24, cols=10, hall=True, access=False, note="")},
                        backups=["Mr Ivan Lee"]), pub, "Ms Grace Yeo")
     assert "committee" not in out and out["backups"] == ["Mr Ivan Lee"] and out["saved_by"] == "Ms Grace Yeo"
@@ -878,11 +878,11 @@ def committee():
     return c
 
 def exams_until(name, until):
-    """the person's Exams and events extra in the accounts (None: taken off)"""
+    """the person's Exam committee tick in the accounts (None: taken off)"""
     ACC.update(lambda d: d["people"].setdefault(name, {}).setdefault("extras", {}).update(exams=until))
 
 def staff(name, via="code", until=None):
-    """a session of the person signed in by name, as tests/test_routes.py builds them; until: their Exams and events extra"""
+    """a session of the person signed in by name, as tests/test_routes.py builds them; until: their Exam committee tick"""
     if until is not None: exams_until(name, until)
     c = A.app.test_client()
     with c.session_transaction() as s:
@@ -913,7 +913,7 @@ def exams_tile_on_the_home_page():
         c, r = signed_in(access.staff_code("Ms Grace Yeo"))
         assert r.status_code == 302 and r.headers["Location"] == "/home", r.headers
         page = c.get("/home").data.decode()
-        assert 'href="/exams"' in page and "My exam and event duties" in page and "Exam timetable" not in page and 'href="/relief"' in page, "no Exams and events extra: her own duties and events only"
+        assert 'href="/exams"' in page and "My exam and event duties" in page and "Exam timetable" not in page and 'href="/relief"' in page, "no Exam committee tick: her own duties and events only"
         exams_until("Ms Grace Yeo", LATER)
         try:
             page = c.get("/home").data.decode()
@@ -1210,7 +1210,7 @@ def printouts_and_excel():
         assert c.get(f"/api/exams/{s['id']}/print/seating.pdf").data.startswith(b"%PDF")
     assert A.app.test_client().get(f"/api/exams/{s['id']}/download.xlsx").status_code in (401, 403)
 
-# ---- exams' committee list moves into the accounts (the Exams and events extra, until 31 December), once
+# ---- exams' committee list moves into the accounts (the Exam committee tick, until 31 December), once
 import history as H  # noqa: E402
 
 DEC = "%d-12-31" % _dt.date.today().year
@@ -1698,7 +1698,7 @@ def _today(d):
     finally: A._exams_today = old
 
 def _committee_of(*names):
-    """the exam rooms saved, and the exams committee as the accounts hold it: the Exams and events extra (until LATER) for
+    """the exam rooms saved, and the exams committee as the accounts hold it: the Exam committee tick (until LATER) for
     each name, taken off everyone else"""
     x = _xset(("3-01", "3-02", "4-01", "Hall"))
     os.makedirs(os.path.dirname(ES.PATH), exist_ok=True)
@@ -1739,7 +1739,7 @@ def send_and_approve_by_the_right_people():
 
 @t
 def approve_by_the_committee_right_only():
-    """a committee member signed in with their password approves; signed in by code, even with the Exams and events extra,
+    """a committee member signed in with their password approves; signed in by code, even with the Exam committee tick,
     they use exams but do not approve"""
     from werkzeug.security import generate_password_hash
     _setup()
@@ -2870,7 +2870,7 @@ def event_rights_by_the_accounts():
                           d["people"].setdefault(lead, {}).update(group="leader", added=True, username="max.ho", pw=hashed())))
     try:
         with published(_PUB):
-            a, g = staff("Ms Aisha Rahman"), staff("Ms Grace Yeo")     # Ms Grace Yeo holds the Exams and events extra (_setup)
+            a, g = staff("Ms Aisha Rahman"), staff("Ms Grace Yeo")     # Ms Grace Yeo holds the Exam committee tick (_setup)
             cp, ck, lp = staff(pw, via="password"), staff(code), staff(lead, via="password")
             e = _event(a); id = e["id"]
             for kind in ("head", "teacher", "student"):               # the shared codes are nobody's: no event is theirs

@@ -203,7 +203,7 @@ def _moved_entry(people, text):
 
 def migrate(pub, relief_raw, exams_raw=None):
     """once each: relief's own three lists (as stored) become groups and extras here (`migrated`), and exams' committee list
-    (exams' settings as stored; None when that file is absent or unreadable) becomes the Exams and events extra until
+    (exams' settings as stored; None when that file is absent or unreadable) becomes the Exam committee and Events committee ticks until
     31 December of this year (`migrated_exams`: its own flag, as an install may have moved relief's lists before exams
     came). -> the lines this call did (kept, after any earlier ones, in `moved`), or None when nothing moved: already
     done, nothing stored, or (relief's part only) a Management name that needs the published timetable while none is"""

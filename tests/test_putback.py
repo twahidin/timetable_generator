@@ -436,6 +436,21 @@ def an_old_line_leaves_events_alone_once_events_was_changed_since():
     assert back(ps, e["id"]) == (200, {"done": True, "text": "Put back."})
     assert (now("Ms Back Two")["exams"], now("Ms Back Two")["events"]) == (None, D1), now("Ms Back Two")
 
+@t
+def a_broken_later_account_line_does_not_break_put_back_of_an_older_one():
+    D1 = "2099-01-03"
+    PP.update(lambda d: d["people"].update({"Ms Una Admin": dict(group="committee", added=True, username="una.a", pw=PW.hash_pw(secrets.token_hex(8)),
+                                                                   extras=dict(timetable=True, admin=True))}))
+    ps = as_person("Ms Una Admin")
+    for i, changes in enumerate(([3], "group", [{"field": "events", "name": ["x"]}])):
+        n = f"Ms Broken {i}"
+        PP.update(lambda d: d["people"].update({n: dict(group="teacher", added=True, extras=dict(exams=D1, events=D1))}))
+        e = H.add({"kind": "account", "where": "Admin", "text": f"{n}: Exam committee until 3 Jan 2099", "people": [n], **ANN, "split": True,
+                   "changes": [{"name": n, "field": "exams", "was": None, "now": D1}]})
+        H.add({"kind": "account", "what": "group", "where": "Admin", "people": [n], "changes": changes, "text": "hand-edited", **ANN})
+        assert back(ps, e["id"]) == (200, {"done": True, "text": "Put back."}), changes
+        x = PP.record(PP.load(), n)["extras"]; assert (x["exams"], x["events"]) == (None, D1), x
+
 def parents_school():
     """a made-up setup using Class Parents: each class has a form teacher"""
     sp = spec()
