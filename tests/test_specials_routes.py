@@ -366,6 +366,23 @@ def approve_needs_strong():
 
 
 @t
+def an_old_record_with_only_exams_is_an_events_approver():
+    """a record from before the split (an exams date, no events key) reads as events = its exams date"""
+    fresh()
+    OLD = "Ms Old Record"
+    P.update(lambda d: d["people"].__setitem__(OLD, dict(group="teacher", added=True, username="test.oldrecord", pw=PW_HASH, extras=dict(exams=LAST_DAY))))
+    assert "events" not in P.load()["people"][OLD]["extras"]
+    old = client(person(OLD, "password"))
+    assert old.get("/api/specials").get_json()["approver"] is True
+    s = make(); send(maker, s)
+    r = old.post(f"/api/specials/{s['id']}/approve", json=dict(rev=cur(s)))
+    assert r.status_code == 200, r.get_json()
+    P.update(lambda d: d["people"][APPROVER]["extras"].update(events=None))      # only the old record is ticked
+    try: assert old.get("/api/specials").get_json()["nobody_approves"] is False
+    finally: P.update(lambda d: d["people"][APPROVER]["extras"].update(events=LAST_DAY))
+    P.update(lambda d: d["people"].pop(OLD))
+
+@t
 def approver_by_code_is_an_approver_without_a_strong_sign_in():
     """R18: approver is the Events committee right; strong says how they signed in; approving still needs the password"""
     fresh()

@@ -514,6 +514,18 @@ def the_daily_tidy():
     assert r.status_code == 200 and "RuntimeError" in err.getvalue() and "never shown" not in err.getvalue() and err.getvalue().count("\n") == 1, err.getvalue()
 
 @t
+def the_daily_tidy_ends_both_ticks_of_an_old_record():
+    yesterday = datetime.date.today() - datetime.timedelta(days=1)
+    P.update(lambda d: d["people"].__setitem__("Ms Old Both", dict(group="teacher", added=True, extras=dict(relief=False, exams=yesterday.isoformat(), admin=False))))
+    assert "events" not in P.load()["people"]["Ms Old Both"]["extras"]        # from before the split: one date
+    A._tidied_on = None
+    assert A.app.test_client().get("/healthz").status_code == 200
+    when = f"(until {yesterday.day} {yesterday.strftime('%b %Y')})"
+    got = [e["text"] for e in H.read(kinds=["account"], limit=1000) if e["people"] == ["Ms Old Both"]]
+    assert sorted(got) == sorted([f"Exam committee access ended {when}", f"Events committee access ended {when}"]), got
+    x = rec("Ms Old Both")["extras"]; assert (x["exams"], x["events"]) == (None, None), x
+
+@t
 def a_padded_username_shares_the_accounts_lockout():
     user, pw = account("Ms Pia Sim", group="leader", added=True)
     pads = [" ", "\t", "\u3000", "\u00a0", " \t"]

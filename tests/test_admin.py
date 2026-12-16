@@ -319,8 +319,9 @@ def events_committee_is_its_own_tick():
         n = len(accounts()); code, j = post(c, "/api/admin/person", **body); assert code == 200, (body, code, j)
         got = accounts(); assert len(got) == n + 1, (body, len(got) - n)
         return j, got[0]
+    n0 = rec(NUR)["n"]
     j, e = change(name=NUR, extras=dict(events=UNTIL))
-    assert j["extras"]["events"] == UNTIL and j["extras"]["exams"] is None
+    assert j["extras"]["events"] == UNTIL and j["extras"]["exams"] is None and rec(NUR)["n"] == n0 + 1, "an events give signs them out"
     assert e["changes"] == [dict(name=NUR, field="events", was=None, now=UNTIL)] and e["split"] is True and e["what"] == "extras"
     assert e["text"] == f"{NUR}: Events committee until {day(UNTIL)}"
     before, n = raw(), len(accounts())
@@ -332,8 +333,10 @@ def events_committee_is_its_own_tick():
     assert j["extras"]["exams"] == UNTIL and j["extras"]["events"] == UNTIL and e["text"] == f"{NUR}: Exam committee until {day(UNTIL)}"
     j, e = change(name=NUR, extras=dict(exams=None))
     assert e["text"] == f"{NUR}: Exam committee taken away" and rec(NUR)["extras"]["events"] == UNTIL
+    n1 = rec(NUR)["n"]
     j, e = change(name=NUR, extras=dict(events=None))
     assert e["text"] == f"{NUR}: Events committee taken away" and e["changes"] == [dict(name=NUR, field="events", was=UNTIL, now=None)]
+    assert rec(NUR)["n"] == n1 + 1, "an events take signs them out"
 
 @t
 def unticking_exam_on_an_old_record_keeps_events():

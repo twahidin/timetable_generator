@@ -259,7 +259,8 @@ def migrate(pub, relief_raw, exams_raw=None):
             for n in committee:
                 ex = rec(n, "exams")["extras"]
                 ex["exams"] = max(ex["exams"] or until, until)   # a later end date already given stays
-                done["exams"][0].append(f"{n}: Exams and events until {_day(ex['exams'])} (from the exams committee list: check the end date)")
+                ex["events"] = max(ex["events"] or until, until)   # the old list was both committees: Events committee too
+                done["exams"][0].append(f"{n}: Exam committee and Events committee until {_day(ex['exams'])} (from the exams committee list: check the end date)")
             d["migrated_exams"] = True; ran.append("exams")
         new = done["relief"][0] + done["exams"][0]
         if ran: d["moved"] = (d["moved"] if isinstance(d.get("moved"), list) else []) + new

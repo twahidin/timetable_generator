@@ -550,8 +550,8 @@ and loading the setup. In short:
 
 `/admin` is for the named admins (people on the Timetable committee with Admin ticked, signed in with a username and
 password). It has **Staff**, **Students**, **Ways in** and a link to the **History**. A person has **one role** (School
-leader, HOD, SH, Teacher or Executive) and **any number of committees** (Timetable committee, Relief team, Exams and
-events until a date); each committee adds its own access and none takes any away, so an HOD can also be on the
+leader, HOD, SH, Teacher or Executive) and **any number of committees** (Timetable committee, Relief team, Exam committee and
+Events committee, each until a date); each committee adds its own access and none takes any away, so an HOD can also be on the
 Timetable committee and the Relief team. On Staff you search and filter by role, committee and department, and press a
 name or its **Edit** button to open that person's panel: their role, the departments a head changes the teaching groups
 of, their committees, Admin (it needs the Timetable committee), **What this gives them** in plain sentences (the lines

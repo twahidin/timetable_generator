@@ -413,6 +413,29 @@ def an_old_exams_line_puts_back_both_or_only_exams():
     assert back(ps, line("Ms New One", split=True)["id"]) == (200, {"done": True, "text": "Put back."})
     assert (now("Ms New One")["exams"], now("Ms New One")["events"]) == (None, D1)
 
+@t
+def an_old_line_leaves_events_alone_once_events_was_changed_since():
+    D1 = "2099-01-03"
+    PP.update(lambda d: d["people"].update({"Ms Una Admin": dict(group="committee", added=True, username="una.a", pw=PW.hash_pw(secrets.token_hex(8)),
+                                                                   extras=dict(timetable=True, admin=True))}))
+    def person(n, exams, events): PP.update(lambda d: d["people"].update({n: dict(group="teacher", added=True, extras=dict(exams=exams, events=events))}))
+    def old(n, was, now): return H.add({"kind": "account", "where": "Admin", "text": f"{n}: Exams and events changed", "people": [n], **ANN,
+                                        "changes": [{"name": n, "field": "exams", "was": was, "now": now}]})
+    def new(n, field, was, now): return H.add({"kind": "account", "where": "Admin", "text": f"{n}: {field} changed", "people": [n], **ANN, "split": True,
+                                               "changes": [{"name": n, "field": field, "was": was, "now": now}]})
+    def now(n): return PP.record(PP.load(), n)["extras"]
+    ps = as_person("Ms Una Admin")
+    person("Ms Back One", None, None)                 # taken away before the split; given again and taken away after it: the put back gives Exam committee only
+    e = old("Ms Back One", D1, None)
+    new("Ms Back One", "events", None, D1); new("Ms Back One", "events", D1, None)
+    assert back(ps, e["id"]) == (200, {"done": True, "text": "Put back."})
+    assert (now("Ms Back One")["exams"], now("Ms Back One")["events"]) == (D1, None), now("Ms Back One")
+    person("Ms Back Two", D1, D1)                     # given before the split; taken away and given again after it: the put back takes Exam committee away only
+    e = old("Ms Back Two", None, D1)
+    new("Ms Back Two", "events", D1, None); new("Ms Back Two", "events", None, D1)
+    assert back(ps, e["id"]) == (200, {"done": True, "text": "Put back."})
+    assert (now("Ms Back Two")["exams"], now("Ms Back Two")["events"]) == (None, D1), now("Ms Back Two")
+
 def parents_school():
     """a made-up setup using Class Parents: each class has a form teacher"""
     sp = spec()

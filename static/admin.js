@@ -15,7 +15,7 @@
               q: "", fr: "", fd: "", fc: "", sq: "", ticked: new Set(), sel: null, menu: null, once: null, dateOpen: null,
               confirmReset: null, rename: null, ask: null, rmBusy: false, pmsg: null, msg: null, out: false, token: 0,
               staffOff: false, staffAsk: false, wslip: null };
-  /* the three committees from the server, then Admin: the choices of the dark bar's two committee menus */
+  /* the four committees from the server, then Admin: the choices of the dark bar's two committee menus */
   const committeeChoices = () => [...S.committees, ["admin", "Admin"]];
   const narrow = () => window.matchMedia("(max-width:900px)").matches;
 

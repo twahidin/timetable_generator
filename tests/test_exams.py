@@ -1217,7 +1217,7 @@ DEC = "%d-12-31" % _dt.date.today().year
 
 def moved_line(name, until=None):
     d = _dt.date.fromisoformat(until or DEC)
-    return f"{name}: Exams and events until {d.day} {d.strftime('%b %Y')} (from the exams committee list: check the end date)"
+    return f"{name}: Exam committee and Events committee until {d.day} {d.strftime('%b %Y')} (from the exams committee list: check the end date)"
 
 def _no_accounts():
     if os.path.exists(ACC.PATH): os.remove(ACC.PATH)
@@ -1236,6 +1236,8 @@ def migrate_moves_the_exams_committee_list_once():
     assert d["migrated_exams"] is True and d["moved"] == lines, d
     assert ACC.record(d, "Ms Grace Yeo")["extras"]["exams"] == DEC and ACC.record(d, "Mr Ben Ong")["extras"]["exams"] == DEC
     assert ACC.record(d, "Mr Ivan Lee")["extras"]["exams"] is None and "Mr Ivan Lee" not in d["people"]
+    assert ACC.record(d, "Ms Grace Yeo")["extras"]["events"] == DEC and ACC.record(d, "Mr Ben Ong")["extras"]["events"] == DEC, "both ticks"
+    assert ACC.record(d, "Mr Ivan Lee")["extras"]["events"] is None
     got = H.read(kinds=["account"], limit=10000); assert len(got) == n0 + 1, (n0, len(got))
     e = got[0]
     assert (e["what"], e["text"], e["people"]) == ("moved", "Moved from the exams committee list", ["Ms Grace Yeo", "Mr Ben Ong"]), e
@@ -1251,6 +1253,7 @@ def migrate_moves_the_exams_committee_list_once():
     d = ACC.load()
     assert d["moved"] == [relief_line] + lines and d["migrated"] is True and d["migrated_exams"] is True, d["moved"]
     assert ACC.record(d, "Ms Grace Yeo")["extras"]["exams"] == "2099-03-31" and ACC.record(d, "Ms Chloe Tan")["extras"]["exams"] == DEC
+    assert ACC.record(d, "Ms Grace Yeo")["extras"]["events"] == "2099-03-31" and ACC.record(d, "Ms Chloe Tan")["extras"]["events"] == DEC
     assert ACC.record(d, "Mr Daniel Koh")["extras"]["relief"] is False, "relief's part is not done twice"
     # a new install: both lists in one call, an entry each
     _no_accounts(); n0 = len(H.read(kinds=["account"], limit=10000))

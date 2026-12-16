@@ -1,5 +1,5 @@
 """Exams settings: the rooms' exam seats, the invigilator pool and the rules. One JSON file under DATA/exams. The exams
-committee moved into the accounts (the Exams and events extra, changed on the admin page): the `committee` list the file
+committee moved into the accounts (the Exam committee tick, changed on the admin page): the `committee` list the file
 still holds is kept as it was, for the record, and never read."""
 import os, threading
 

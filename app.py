@@ -2892,7 +2892,7 @@ def _field_now(d, item, name, field):
     if field in ("timetable", "relief", "exams", "events", "admin", "options"): return r["extras"][field]
     return r[field]                                   # depts, note, off
 
-def _put_back_account(unit, e):
+def _put_back_account(unit, e, newer=()):
     """put back an admin-page change: every field of every person goes back to what the entry says it was, all in one
     people.update and only while each is still as the entry left it; nothing is written when any check refuses"""
     me, by_, pub = who()["name"], by(), store.published()
@@ -2901,12 +2901,14 @@ def _put_back_account(unit, e):
     for c in e.get("changes") or []:
         per.setdefault(c["name"], {})[c["field"]] = (c.get("was"), c.get("now"))
     both = [] if e.get("split") else [n for n, fs in per.items() if "exams" in fs and "events" not in fs]   # a line from before the split put both dates back
+    moved_since = {c.get("name") for x in newer if x.get("kind") == "account" for c in x.get("changes") or [] if c.get("field") == "events"}
     def go(d):
         items = {p["name"]: p for p in people.staff(pub, d)}
         for n in per:
             if n not in items: raise Refused(f"Can't put back: {n} is no longer on the staff list.")
         mine = {n: dict(fs) for n, fs in per.items()}
-        for n in both:   # events goes back with exams only while it is still the date that line left
+        for n in both:   # events goes back with exams only while it is still the date that line left and no later line changed it
+            if n in moved_since: continue
             if people.record(d, n)["extras"]["events"] == mine[n]["exams"][1]: mine[n]["events"] = mine[n]["exams"]
         for n, fs in mine.items():
             if any(_field_now(d, items[n], n, f) != now for f, (was, now) in fs.items()): raise Refused(AGAIN_SINCE)
@@ -2944,7 +2946,7 @@ def history_back():
     if not may_put_back(es): return {"error": "Only the timetable committee can put back someone else's change."}, 403
     why = putback.why_not(es, newer)
     if why: return {"error": why}, 409
-    if unit.startswith("a:"): return _put_back_account(unit, es[0])
+    if unit.startswith("a:"): return _put_back_account(unit, es[0], newer)
     ops = putback.reverse(es)
     depts = head_depts() if is_head() else None
     def check(spec, o):
@@ -3564,8 +3566,8 @@ def _event_rights(sched):
     committee (the committee right: the shared committee code, or a committee member signed in with their password) opens
     every event; anyone else signed in by name (any way in) only an event they are in charge of (sched None: the list, and
     starting one, as its teacher in charge). Saved by the person's name, or "Timetable committee" for the shared committee
-    code. None for the shared heads', teacher and student codes: they are nobody's, so no event is theirs. The Exams and
-    events extra gives nothing here: the exams committee does not manage events"""
+    code. None for the shared heads', teacher and student codes: they are nobody's, so no event is theirs. The Exam
+    committee tick gives nothing here: the exams committee does not manage events"""
     p = who()
     if has("committee"): return True, p["name"] if p else "Timetable committee", True
     if p is None: return None

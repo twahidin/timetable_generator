@@ -16,7 +16,7 @@ const PEOPLE = [ALL, NONE, OFF, OFF_RELIEF, ADDED, EXAMS, EVENTS];
 const names = list => list.map(p => p.name);
 const F = o => Object.assign({ q: "", role: "", committee: "", dept: "" }, o);
 
-t("committees: all three and Admin, in order, with the exams day written out", () => {
+t("committees: all four and Admin, in order, with the exams day written out", () => {
   assert.deepStrictEqual(AdminView.committees(ALL), [
     { key: "timetable", text: "Timetable committee" }, { key: "relief", text: "Relief team" },
     { key: "exams", text: "Exam committee · to 31 Dec 2026" }, { key: "events", text: "Events committee · to 31 Dec 2026" },
