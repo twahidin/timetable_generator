@@ -299,4 +299,87 @@ def putting_back_a_put_back_reads_once():
     back = last_batch(); assert {e["personal"] for e in back} == {"Put back: " + got["sentence"]}, {e["personal"] for e in back}
     assert len({x["teachers"][0] for x in personal_rows()}) == n
 
+BAD_OFF = "Choose the days as they are named on the timetable."
+def clear_off(): C.post("/api/setup/changes", json=dict(client="t", ops=[["top", PT.OFF_KEY, None]], since=version()))
+def saved_off(): return store.setup_record()["spec"].get(PT.OFF_KEY)
+def hours_on(day):
+    """the Personal Time rows whose first day is the weekday of DAYS[day]"""
+    return [x for x in personal_rows() if x["days"] and x["days"][0][:3] == DAYS[day][:3]]
+
+def with_friday_hours():
+    """a saved set of hours with at least one row on the last day; returns the last day's index"""
+    first_save(); k = len(DAYS) - 1
+    if not hours_on(k):
+        x = personal_rows()[0]; setup_ops([["set", "staff_periods", x["_id"], "days", [next(w for w in PT.WD if w[:3] in DAYS[k])]]])
+    assert hours_on(k); return k
+
+@t
+def test_get_gives_days_and_off():
+    clear_off(); k = with_friday_hours(); upload([lesson(1, 0, 0, ADA)])
+    g = C.get("/api/personal-time").get_json(); assert g["off"] == [] and g["days"] == DAYS, g
+    assert setup_ops([["top", PT.OFF_KEY, [DAYS[k]]]]).status_code == 200
+    g = C.get("/api/personal-time").get_json(); assert g["off"] == [DAYS[k]] and g["days"] == DAYS, g
+    assert {c["id"] for c in g["clashes"] if c["why"] == PT.WHY_OFF} == {x["_id"] for x in hours_on(k)} and all(c["why"] == PT.WHY_OFF for c in g["clashes"]), g["clashes"]
+    drop_draft(); unpublish()
+    g = C.get("/api/personal-time").get_json(); assert g["days"] == DAYS and g["off"] == [DAYS[k]], g       # no timetable: the day structure's days
+    clear_off()
+
+@t
+def test_choose_with_ticks_not_saved():
+    clear_off(); k = with_friday_hours(); upload([lesson(1, 0, 0, ADA)])
+    r = C.post("/api/personal-time/choose", json=dict(mode="clash", off=[DAYS[k]])); got = r.get_json()
+    assert r.status_code == 200 and got["off"] == [DAYS[k]] and got["off_changed"] is True and got["picks"], got
+    assert saved_off() is None
+    got = whole("clash"); assert got["off"] == [] and got["off_changed"] is False
+
+@t
+def test_save_writes_ticks_in_one_change():
+    clear_off(); k = with_friday_hours(); upload([lesson(1, 0, 0, ADA)]); p = whole("clash"); v0 = version(); n_old = len(history.read(limit=10 ** 6))
+    old = {x["_id"] for x in hours_on(k)}
+    r = save("clash", dict(stamp=p["stamp"], off=[DAYS[k]])); got = r.get_json(); assert r.status_code == 200, got
+    assert got["sentence"].endswith("; never on " + DAYS[k]) and got["v"] == v0 + 1 == version(), got
+    assert saved_off() == [DAYS[k]] and hours_on(k) == []
+    assert {e["personal"] for e in last_batch()} == {got["sentence"]} and len(history.read(limit=10 ** 6)) > n_old
+    assert C.get("/api/personal-time").get_json()["clashes"] == []
+
+@t
+def test_save_ticks_only():
+    clear_off(); first_save(); k = len(DAYS) - 1
+    for x in hours_on(k): setup_ops([["set", "staff_periods", x["_id"], "days", [next(w for w in PT.WD if w[:3] not in DAYS[k])]]])
+    assert not hours_on(k); before = rows(); upload([lesson(1, 0, 0, ADA)]); p = whole("clash"); v0 = version()
+    r = save("clash", dict(stamp=p["stamp"], off=[DAYS[k]])); got = r.get_json()
+    assert r.status_code == 200 and got["sentence"] == "Personal Time is never on " + DAYS[k] and got["v"] == v0 + 1, got
+    assert rows() == before and saved_off() == [DAYS[k]] and {e["personal"] for e in last_batch()} == {got["sentence"]} and len(last_batch()) == 1
+
+@t
+def test_untick():
+    clear_off(); k = len(DAYS) - 1; first_save(); setup_ops([["top", PT.OFF_KEY, [DAYS[k]]]]); clear_personal()
+    upload([lesson(1, 0, 0, ADA)]); p = whole("clash"); v0 = version()
+    r = save("clash", dict(stamp=p["stamp"], off=[])); got = r.get_json()
+    assert r.status_code == 200 and got["sentence"] == "Personal Time may fall on any day again" and PT.OFF_KEY not in store.setup_record()["spec"], got
+
+@t
+def test_bad_off():
+    clear_off(); fresh(); upload([lesson(1, 0, 0, ADA)]); p = whole("clash"); v0 = version()
+    for bad in ("Even Fri", [1], {"a": 1}, [["Mon"]]):
+        r = C.post("/api/personal-time/choose", json=dict(mode="clash", off=bad)); assert r.status_code == 400 and r.get_json() == dict(error=BAD_OFF), (bad, r.get_json())
+        r = save("clash", dict(stamp=p["stamp"], off=bad)); assert r.status_code == 400 and r.get_json() == dict(error=BAD_OFF), (bad, r.get_json())
+    r = save("clash", dict(stamp=p["stamp"], off=["Sat"])); assert r.status_code == 200 and r.get_json()["sentence"] == "Nothing to change.", r.get_json()
+    assert version() == v0 and saved_off() is None
+    assert C.post("/api/personal-time/choose", json=dict(mode="clash", off=["Sat"])).get_json()["off_changed"] is False
+
+@t
+def test_put_back_restores_ticks():
+    clear_off(); k = with_friday_hours(); upload([lesson(1, 0, 0, ADA)]); p = whole("clash"); before = rows(); old = {x["_id"] for x in hours_on(k)}
+    r = save("clash", dict(stamp=p["stamp"], off=[DAYS[k]])); assert r.status_code == 200 and saved_off() == [DAYS[k]], r.get_json()
+    mine = last_batch(); r = C.post("/api/history/back", json=dict(id=mine[0]["id"])); assert r.status_code == 200 and r.get_json()["done"], r.get_json()
+    assert saved_off() is None and rows() == before and {x["_id"] for x in hours_on(k)} == old
+
+@t
+def test_remove_keeps_ticks():
+    clear_off(); k = with_friday_hours(); setup_ops([["top", PT.OFF_KEY, [DAYS[k]]]])
+    g = C.get("/api/personal-time").get_json(); r = save("remove", dict(stamp=g["stamp"], off=[])); got = r.get_json()
+    assert r.status_code == 200 and got["sentence"].startswith("Removed Personal Time for ") and personal_rows() == [] and saved_off() == [DAYS[k]], got
+    clear_off()
+
 print(f"{COUNT} tests passed")
