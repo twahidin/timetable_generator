@@ -87,3 +87,70 @@ The builder ran the nine browser checks of the plan. These were checked in code 
 
 The rule was checked once by hand on CTSS's own files, counts only, outside the repository: a first run on the setup
 and the published timetable gave the same rows as the reference script.
+
+## Never on days (16 Dec 2026)
+
+The lead said Personal Time cannot fall on Even Friday (the home-based learning day). The committee now ticks days
+Personal Time must never fall on. The design is `../specs/2026-12-16-personal-time-never-on-design.md`.
+
+### Where the code is
+
+- The ticks are the setup's top-level key `personal_off`, a list of day names as the timetable writes them.
+- They are saved by the existing `["top", key, value]` change, inside the Personal Time save's one tagged batch, so
+  they share its one History line. An empty choice removes the key. Nothing is written to the workbook, to `ttgen/` or
+  to the skill.
+- The rule is `personal.py` (`off_days`, and `off` passed through `choose`, `clashes` and `ops`). The routes are in
+  `app.py` (`_pt_off`, `_pt_ticks`). The page is `static/app.js` (`ptBoxes`, `ptTick`, `ptFlip`, `ptOpen`) and
+  `static/staffperiods.js` (`neverLine`, `saveLabel`).
+
+### Rulings
+
+The rule:
+- A ticked day is never chosen for anyone.
+- A Personal Time row on a ticked day is a clash with the reason "a day Personal Time is not given". It is the last of
+  the five reasons, after lesson, not available, teacher-only period and not lesson time, so an older reason wins when
+  two apply.
+- The free-teacher counts ("Fewest teachers free", the tightest period) still count every lesson day, ticked or not.
+  A tick does not make the school look emptier than it is.
+
+The routes:
+- The GET answer gives `days` (the timetable's day names) and `off` (the saved ticks that the timetable has).
+- Choose and save take `off`. Left out, they use the saved ticks.
+- The sentence ends "; never on Even Fri" when hours change and the ticks changed, or "; any day again" when the ticks
+  were cleared. When only the ticks changed, the whole sentence is "Personal Time is never on Even Fri" or "Personal
+  Time may fall on any day again".
+- An `off` that is not a list of text answers 400 "Choose the days as they are named on the timetable."
+- A day name the timetable does not have is ignored.
+- Remove all leaves the ticks as they are (it does not read `off`).
+
+The page:
+- The boxes ("Never on:", one for each day) are on the card. Ticking one opens the panel with that one tick applied to
+  the saved ticks and the hours chosen again. Nothing is saved until the save button.
+- The panel has the same boxes. The panel's Save always sends the ticks its proposal on screen was made with. After a
+  failed ask the boxes go back to those ticks.
+- The choice "Only the teachers whose hour now falls on a lesson" is renamed "Only the teachers whose hour must move".
+- The save button reads "Save these hours", or "Save" when only the ticks changed.
+- Opening a workbook on the site keeps the ticks (`adopt` copies them over). A progress file that has its own
+  `personal_off` keeps its own value.
+
+### Known limits
+
+- A saved key that holds only days the timetable no longer has is dropped only at a save that changes the ticks.
+- Only Personal Time reads the ticks. Staff meetings and other teacher-only periods are not checked against them.
+- The History line of a save that carries ticks is filed under "School & day".
+- The school setting "Teachers may take two lessons at once on" (the home-based learning day) is not read by the
+  ticks. The committee ticks the day itself.
+- A downloaded workbook has no ticks. The skill does not choose Personal Time, so it needs none.
+
+### Tried in a browser
+
+The controller tried it on a made-up two-week school:
+- a tick on the card opened the panel and the counts changed (Friday 0, 6 hours to move);
+- two ticks one after the other;
+- Save left no Personal Time row on Friday, the card read "Never on Even Fri", and History showed one line, "Chose
+  Personal Time again for 6 teachers; never on Even Fri";
+- the tick was still there after a workbook was opened. This was run from the page's own `adopt`, because the browser
+  pane cannot answer the page's confirm question.
+
+Not tried in a browser: Put back (the route test covers it), a head's view, practice mode, and a school with no
+timetable.
