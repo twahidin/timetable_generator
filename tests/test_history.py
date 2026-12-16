@@ -122,6 +122,8 @@ def setup_entries_values():
     assert H.row_label("x", None) == "(gone)"
     s2 = H.setup_entries(spec, [["school", "name", "X"], ["day", "Sec 1", "Odd Mon", None], ["top", "k", 1]], by, "b2", 8)
     assert [e["where"] for e in s2] == ["School & day"] * 3 and s2[0]["text"].startswith("name: ")
+    s3 = H.setup_entries(spec, [["top", "personal_off", ["Even Fri"]]], by, "b3", 9)
+    assert len(s3) == 1 and s3[0]["where"] == H.WHERE["staff_periods"] and s3[0]["label"] == "personal_off", s3
 
 @t
 def an_earlier_name_reads_as_earlier_names():

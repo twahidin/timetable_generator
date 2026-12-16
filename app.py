@@ -958,6 +958,19 @@ def _pt_read(rec):
 
 def _pt_n(n): return f"{n} teacher{'' if n == 1 else 's'}"
 
+PT_BAD_OFF = "Choose the days as they are named on the timetable."
+
+def _pt_off(body):
+    """(ok, off) from a request body: off absent or None = the saved ticks (None); else it must be a list of strings (names not on the timetable are ignored by the rule)"""
+    off = body.get("off") if isinstance(body, dict) else None
+    if off is None: return True, None
+    return (True, off) if isinstance(off, list) and all(isinstance(x, str) for x in off) else (False, None)
+
+def _pt_ticks(used, hours):
+    """the sentence's part about the ticked days: appended to the hours' sentence, or the whole sentence when only the ticks changed"""
+    if hours: return "; never on " + ", ".join(used) if used else "; any day again"
+    return "Personal Time is never on " + ", ".join(used) if used else "Personal Time may fall on any day again"
+
 def _pt_safe(build):
     """a setup or timetable the rule cannot read (step 0's period minutes blank, a start time that is not a time): step 8's sentence, 400, not a server error"""
     try: return build()
@@ -974,6 +987,10 @@ def personal_time_get():
         src = _pt_read(rec) if spec.get("school") else None
         rows = [r for r in staff_rows(spec) if personal.is_personal(r)] if spec.get("school") else []
         out = dict(teachers=len({r["teachers"][0].strip() for r in rows}), together=0, clashes=[], source=dict(kind=None, text=PT_NONE), stamp=_pt_rstamp(rec["v"]))
+        ds = spec.get("day_structure") if isinstance(spec.get("day_structure"), dict) else {}
+        first = next((v for v in ds.values() if isinstance(v, dict)), {})
+        days = list(src["days"]) if src else list(first)
+        out.update(days=days, off=personal.off_days(spec, days))
         if src:
             out.update(together=personal.together(spec, src["lessons"], src["days"]), clashes=personal.clashes(spec, src["lessons"], src["days"]), source=dict(kind=src["kind"], text=src["text"]))
         return jsonify(out)
@@ -985,10 +1002,12 @@ def personal_time_choose():
     """the proposal for a mode (afresh, clash, missing) with the stamp it was made at; the page sends no rows back, the server works it out again on save"""
     body = request.get_json(force=True, silent=True); mode = body.get("mode") if isinstance(body, dict) else None
     if mode not in personal.MODES: return {"error": "Choose which teachers to give an hour."}, 400
+    ok, off = _pt_off(body)
+    if not ok: return {"error": PT_BAD_OFF}, 400
     def build():
         rec = store.setup_record(); src = _pt_read(rec)
         if src is None: return {"error": PT_NONE}, 409
-        p = personal.choose(rec["spec"], src["lessons"], src["days"], mode)
+        p = personal.choose(rec["spec"], src["lessons"], src["days"], mode, off)
         return jsonify(dict(p, mode=mode, stamp=src["stamp"], source=dict(kind=src["kind"], text=src["text"]), unplaced=src["unplaced"]))
     return _pt_safe(build)
 
@@ -1000,6 +1019,8 @@ def personal_time_save():
     body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
     mode, client = body.get("mode"), str(body.get("client") or "")[:40]
     if mode not in personal.MODES + ("remove",): return {"error": "Choose which teachers to give an hour."}, 400
+    ok, off = _pt_off(body) if mode != "remove" else (True, None)
+    if not ok: return {"error": PT_BAD_OFF}, 400
     rec = store.setup_record(); spec = rec["spec"]
     if not isinstance(spec, dict) or not spec.get("school"): return {"error": "There is no saved setup to change yet."}, 409
     src = None if mode == "remove" else _pt_read(rec)    # removing needs no timetable: its stamp is the setup version (and the timetable's, when there is one)
@@ -1010,9 +1031,11 @@ def personal_time_save():
     if mode == "remove":
         ops = personal.remove_all(spec); n = len({owner.get(o[2]) for o in ops}); sentence = f"Removed Personal Time for {_pt_n(n)}"
     else:
-        p = personal.choose(spec, src["lessons"], src["days"], mode); ops = personal.ops(spec, p)
+        p = personal.choose(spec, src["lessons"], src["days"], mode, off); ops = personal.ops(spec, p)
         n = len({x["teacher"] for x in p["picks"]} | ({owner.get(i) for i in p["remove"]} - {None}))
-        sentence = f"Gave {_pt_n(n)} Personal Time" if not owner else f"Chose Personal Time again for {_pt_n(n)}"
+        hours = bool(p["picks"] or p["remove"])
+        sentence = (f"Gave {_pt_n(n)} Personal Time" if not owner else f"Chose Personal Time again for {_pt_n(n)}") if hours else ""
+        if p["off_changed"]: sentence += _pt_ticks(p["off"], hours)
     if not ops: return {"v": rec["v"], "sentence": "Nothing to change."}
     def same(cur, o):    # under the store's lock: the setup is the one the rows were chosen on, and the timetable (the draft's fixes live outside the lock) still has the stamp
         return None if cur == spec and _pt_rstamp(rec["v"]) == stamp else PT_STALE

@@ -124,11 +124,11 @@ var StaffPeriods = (function () {
   function cardText(n, together, clashes, noTimetable) {   // noTimetable: no draft and nothing published, so there is nothing to count against: the teachers alone
     if (!(n > 0)) return "";
     if (noTimetable) return count(n, "teacher", "teachers");
-    return count(n, "teacher", "teachers") + " \u00b7 " + (clashes > 0 ? clashes + (clashes === 1 ? " now falls" : " now fall") + " on a lesson" : "at most " + together + " away together");
+    return count(n, "teacher", "teachers") + " \u00b7 " + (clashes > 0 ? clashes + " must move" : "at most " + together + " away together");
   }
   function groupLine(n) { return PERSONAL + " \u00b7 " + count(n, "teacher", "teachers"); }
   function modeLabels(clashes, missing, all) {
-    return ["Only the " + count(clashes, "teacher whose hour now falls", "teachers whose hour now falls") + " on a lesson",
+    return ["Only the teachers whose hour must move",
       "Also the " + count(missing, "teacher", "teachers") + " with no hour",
       "Everyone afresh (replaces all " + all + ", also those changed by hand)"];
   }
@@ -171,10 +171,15 @@ var StaffPeriods = (function () {
   function goneLine(n) {
     return n > 0 ? (n === 1 ? "1 row names a teacher who is no longer on step 4" : n + " rows name teachers who are no longer on step 4") : "";
   }
+  function neverLine(off) { return Array.isArray(off) && off.length ? "Never on " + off.join(", ") : ""; }
+  function saveLabel(changes, offChanged) {   // changes: the hours to write or remove (a list or a count); "" = nothing to save
+    var n = Array.isArray(changes) ? changes.length : Number(changes) || 0;
+    return n > 0 ? "Save these hours" : offChanged ? "Save" : "";
+  }
   function removeAsk(n) { return "Remove " + PERSONAL + " for " + count(n, "teacher", "teachers") + "?"; }
 
   return { blank: blank, day: day, days: days, people: people, faults: faults, whoLine: whoLine, blocksLine: blocksLine, options: options,
     isPersonal: isPersonal, split: split, cardText: cardText, groupLine: groupLine, modeLabels: modeLabels, sourceLine: sourceLine, statLines: statLines, changeLine: changeLine,
-    owners: owners, clashCount: clashCount, noneLine: noneLine, goneLine: goneLine, removeAsk: removeAsk };
+    owners: owners, clashCount: clashCount, noneLine: noneLine, goneLine: goneLine, removeAsk: removeAsk, neverLine: neverLine, saveLabel: saveLabel };
 })();
 if (typeof module !== "undefined") module.exports = StaffPeriods;

@@ -58,6 +58,7 @@ table.sptable .spdays button.small{padding:3px 4px}
 .pthead .ptbtns{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ptpanel{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .ptpanel .ptsource{font-weight:600;margin:0 0 8px;overflow-wrap:anywhere}
+.ptnever{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;margin:8px 0 4px}.ptnever label{display:inline-flex;gap:4px;align-items:baseline}
 .ptmodes{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 10px}.ptmodes label{display:inline-flex;gap:6px;align-items:baseline}
 table.ptstats{border-collapse:collapse;margin:0 0 8px}table.ptstats td{padding:2px 16px 2px 0;vertical-align:top;border:0;white-space:normal}table.ptstats td:first-child{color:var(--muted)}
 .ptlistwrap{max-height:320px;margin:8px 0}table.ptlist td{white-space:normal}

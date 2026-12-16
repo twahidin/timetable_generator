@@ -401,7 +401,8 @@ def _plain_entry(work, op):
     else:
         sec, field, label, now, was = "top", op[1], op[1], op[2], work.get(op[1])
     e = dict(section=sec, row=None, field=field, was=copy.deepcopy(was), now=copy.deepcopy(now), label=label, depts=[],
-             where=_SCHOOL_DAY, text=_cut(f"{label}: {_show(was)} → {_show(now)}"))
+             where=WHERE["staff_periods"] if (name == "top" and op[1] == "personal_off") else _SCHOOL_DAY,   # the Never on days sit with step 6's teacher-only periods
+             text=_cut(f"{label}: {_show(was)} → {_show(now)}"))
     if name == "day":
         e["level"] = op[1]
     return e, None
