@@ -375,6 +375,7 @@ async function begin(kind, what) {
   if (await replaceSetup(spec, "Started blank")) toast("Blank template started and saved for the school.");
 }
 async function adopt(spec, msg, why) {   // a workbook or a progress file opened: it becomes the school's setup
+  if (why === "Opened a workbook" && spec && typeof spec === "object" && !Object.prototype.hasOwnProperty.call(spec, "personal_off") && S.spec && Object.prototype.hasOwnProperty.call(S.spec, "personal_off")) spec.personal_off = Sync.clone(S.spec.personal_off);   // the days Personal Time is not given are not in a workbook: they stay
   if (!await replaceSetup(spec, why)) return false;
   if (msg) toast(msg); return true;
 }
@@ -984,7 +985,26 @@ function ptAsk(id) {   // from render(): the card is asked for again each time t
   PT.on = on;
 }
 const ptHasRows = () => StaffPeriods.owners(S.spec.staff_periods).length > 0;
-function ptOpen() { if (PT.busy || (PT.panel && PT.panel.busy)) return; PT.panel = { mode: ptHasRows() ? "clash" : "afresh", got: null, busy: true, err: "", stale: false, list: false }; ptChoose(PT.panel.mode); }
+const ptDays = () => (PT.data && Array.isArray(PT.data.days) ? PT.data.days : []);
+const ptSaved = () => (PT.data && Array.isArray(PT.data.off) ? PT.data.off : []);
+function ptFlip(off, day, on) {   // the ticked days with one change, in the timetable's day order (a saved day the timetable no longer has stays, so only the tick changes)
+  const set = new Set(off); if (on) set.add(day); else set.delete(day);
+  return [...ptDays().filter(d => set.has(d)), ...off.filter(d => !ptDays().includes(d) && set.has(d))];
+}
+function ptOpen(day, on) {   // from the card's button, or from a box ticked there (that one change applied to the saved ticks)
+  if (PT.busy || (PT.panel && PT.panel.busy)) return;
+  PT.panel = { mode: ptHasRows() ? "clash" : "afresh", got: null, busy: true, err: "", stale: false, list: false, off: day === undefined ? ptSaved().slice() : ptFlip(ptSaved(), day, on) };
+  ptChoose(PT.panel.mode);
+}
+function ptTick(day, on) {   // a box ticked or unticked: on the panel, the hours are chosen again; on the card, the panel opens
+  const p = PT.panel;
+  if (p) { if (p.busy || p.sending) return; p.off = ptFlip(p.off, day, on); ptChoose(p.mode); return; }
+  if (!PT.busy) ptOpen(day, on);
+}
+function ptBoxes(off, dis) {   // "Never on:" and one box for each day of the timetable
+  const days = ptDays(); if (!days.length) return "";
+  return `<div class="ptnever"><span>Never on:</span>${days.map(d => `<label><input type="checkbox" data-ptoff="${esc(d)}"${off.includes(d) ? " checked" : ""}${dis}> ${esc(d)}</label>`).join("")}</div>`;
+}
 async function ptChoose(mode) {   // the proposal for a mode; a later ask wins over an earlier one still on its way
   const n = ++PT.seq, p = PT.panel; if (!p) return;
   Object.assign(p, { mode, busy: true, err: "", stale: false }); render();
@@ -995,7 +1015,7 @@ async function ptChoose(mode) {   // the proposal for a mode; a later ask wins o
   };
   if (!await ptFlush()) { done(PT_UNSENT); return; }
   try {
-    const [g, c] = await Promise.all([ptFetch("/api/personal-time"), ptFetch("/api/personal-time/choose", { mode })]);
+    const [g, c] = await Promise.all([ptFetch("/api/personal-time"), ptFetch("/api/personal-time/choose", { mode, off: p.off })]);
     if (n !== PT.seq || PT.panel !== p) return;
     if (g.ok) PT.data = g.j;
     if (!c.ok) { p.got = null; done(c.j.error || `status ${c.status}`); return; }   // refused (no timetable): nothing to save
@@ -1009,7 +1029,7 @@ async function ptSave() {
   if (!await ptFlush()) { back(PT_UNSENT); return; }
   if (n !== PT.seq || PT.panel !== p) return;   // Cancel pressed while the edits were being sent: nothing is saved
   p.sending = true; render();   // from here Cancel is off: the save has gone
-  let a; try { a = await ptFetch("/api/personal-time/save", { mode: p.got.mode, stamp: p.got.stamp, client: PT_CLIENT }); } catch (e) { back("Could not reach the server: " + e.message); return; }
+  let a; try { a = await ptFetch("/api/personal-time/save", { mode: p.got.mode, stamp: p.got.stamp, client: PT_CLIENT, off: p.off }); } catch (e) { back("Could not reach the server: " + e.message); return; }
   if (!a.ok) { back(a.j.error || `status ${a.status}`, a.status === 409); return; }
   PT.seq++; PT.panel = null;
   toast(a.j.sentence || "Saved."); render();
@@ -1041,12 +1061,14 @@ function ptCard() {   // above the Teacher-only periods table
   const sum = n > 0 ? `<span class="ptsum">${esc(StaffPeriods.cardText(n, d.together, StaffPeriods.clashCount(d.clashes), none))}</span>` : "";
   const sub = n > 0 ? "" : `<p class="muted small">One hour a week for each teacher, spread out so that few are away together.</p>`;
   const pub = n > 0 ? `<p class="muted small">Publish again on step 9 for teachers to see it.</p>` : "";
-  return `<div class="ptcard" id="ptCard"><div class="pthead"><b>Personal Time</b>${sum}<span class="ptbtns">${btns}</span></div>${sub}${pub}${ptPanel()}</div>`;
+  const line = PT.panel ? "" : ptBoxes(ptSaved(), dis || none ? " disabled" : "") + (ptSaved().length && ptDays().length ? `<p class="muted small">${esc(StaffPeriods.neverLine(ptSaved()))}</p>` : "");   // one set of boxes on screen: the panel has them while it is open
+  return `<div class="ptcard" id="ptCard"><div class="pthead"><b>Personal Time</b>${sum}<span class="ptbtns">${btns}</span></div>${sub}${line}${pub}${ptPanel()}</div>`;
 }
 function ptPanel() {   // in place under the card; nothing in it is saved before "Save these hours"
   const p = PT.panel; if (!p) return "";
   const d = PT.data || {}, g = p.got, err = p.err ? `<p class="pterr">${esc(p.err)}</p>` : "";
-  if (!g) return `<div class="ptpanel">${err || `<p class="muted">Choosing…</p>`}<div class="row ptfoot"><button data-ptcancel>Cancel</button><span class="muted small">Nothing is saved yet.</span></div></div>`;
+  const boxes = ptBoxes(p.off || [], p.busy ? " disabled" : "");
+  if (!g) return `<div class="ptpanel">${boxes}${err || `<p class="muted">Choosing…</p>`}<div class="row ptfoot"><button data-ptcancel>Cancel</button><span class="muted small">Nothing is saved yet.</span></div></div>`;
   const SP = S.spec.staff_periods || [], own = StaffPeriods.owners(SP), dis = p.busy ? " disabled" : "";
   const names = [...new Set((S.spec.teachers || []).map(t => String((t && t.name) || "").trim()).filter(Boolean))];
   const labels = StaffPeriods.modeLabels(StaffPeriods.clashCount(d.clashes), names.filter(x => !own.includes(x)).length, own.length);
@@ -1056,10 +1078,10 @@ function ptPanel() {   // in place under the card; nothing in it is saved before
   const why = {}; (d.clashes || []).forEach(c => { if (c && c.id) why[c.id] = c.why; });
   const picks = (g.picks || []).slice().sort((a, b) => String(a.teacher).localeCompare(String(b.teacher)));
   const list = !p.list ? "" : `<div class="tablewrap ptlistwrap"><table class="ptlist">${picks.map(x => `<tr><td>${esc(x.teacher)}</td><td>${esc(StaffPeriods.changeLine(x))}</td><td class="muted small">${esc(x.id && why[x.id] ? why[x.id] : "")}</td></tr>`).join("") || `<tr><td class="muted small">Nothing to change.</td></tr>`}</table></div>`;
-  const empty = !(g.picks || []).length && !(g.remove || []).length, nothing = empty ? `<p class="muted small">Nothing to change.</p>` : "";   // nothing to change: Save is off
-  return `<div class="ptpanel"><p class="ptsource">${esc(StaffPeriods.sourceLine(g.source))}</p>${modes}${stats}${gone ? `<p class="muted small">${esc(gone)}</p>` : ""}${nothing}
+  const label = StaffPeriods.saveLabel((g.picks || []).length + (g.remove || []).length, !!g.off_changed), empty = !label, nothing = empty ? `<p class="muted small">Nothing to change.</p>` : "";   // nothing to change: Save is off
+  return `<div class="ptpanel"><p class="ptsource">${esc(StaffPeriods.sourceLine(g.source))}</p>${boxes}${modes}${stats}${gone ? `<p class="muted small">${esc(gone)}</p>` : ""}${nothing}
     <div class="row"><button data-ptlist aria-expanded="${p.list}">${p.list ? "Hide each teacher's hour" : "Show each teacher's hour"}</button></div>${list}${noneL ? `<p class="small">${esc(noneL)}</p>` : ""}${err}
-    <div class="row ptfoot"><button class="primary" data-ptsave${p.busy || p.stale || empty ? " disabled" : ""}>Save these hours</button><button data-ptcancel${p.sending ? " disabled" : ""}>Cancel</button><span class="muted small">${p.busy ? "Working…" : "Nothing is saved yet."}</span></div></div>`;
+    <div class="row ptfoot"><button class="primary" data-ptsave${p.busy || p.stale || empty ? " disabled" : ""}>${esc(label || "Save these hours")}</button><button data-ptcancel${p.sending ? " disabled" : ""}>Cancel</button><span class="muted small">${p.busy ? "Working…" : "Nothing is saved yet."}</span></div></div>`;
 }
 /* the folded line under the committee's own rows; opened, each Personal Time row is an ordinary row */
 function ptGroup(SP, ix, staffRow, own) {
@@ -2132,6 +2154,7 @@ function paint(c) {
 }
 document.addEventListener("change", async e => {
   const el = e.target;
+  if (el.dataset && el.dataset.ptoff !== undefined) { ptTick(el.dataset.ptoff, el.checked); return; }   // step 6: a day Personal Time is never given on
   if (el.dataset && el.dataset.ptmode) { if (el.checked && PT.panel) ptChoose(el.dataset.ptmode); return; }   // step 6: which teachers Personal Time is chosen again for
   if (el.dataset && el.dataset.rn) { const [i, v] = el.dataset.rn.split("|"), p = RNP.list[Number(i)]; if (p && el.checked) { RN[Renames.key(p)] = v; render(); } return; }   // step 9: same person or a different person, for this pair
   if (el.id === "importX") { const f = el.files[0]; if (!f) return; el.value = ""; const fd = new FormData(); fd.append("file", f);

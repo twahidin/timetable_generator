@@ -75,8 +75,8 @@ t("the card, the folded line and the mode labels", () => {
   assert.strictEqual(SP.cardText(0, 0, 0, true), "");
   assert.strictEqual(SP.groupLine(98), "Personal Time \u00b7 98 teachers");
   assert.strictEqual(SP.groupLine(1), "Personal Time \u00b7 1 teacher");
-  assert.deepStrictEqual(SP.modeLabels(7, 3, 98), ["Only the 7 teachers whose hour now falls on a lesson", "Also the 3 teachers with no hour", "Everyone afresh (replaces all 98, also those changed by hand)"]);
-  assert.deepStrictEqual(SP.modeLabels(1, 1, 1), ["Only the 1 teacher whose hour now falls on a lesson", "Also the 1 teacher with no hour", "Everyone afresh (replaces all 1, also those changed by hand)"]);
+  assert.deepStrictEqual(SP.modeLabels(7, 3, 98), ["Only the teachers whose hour must move", "Also the 3 teachers with no hour", "Everyone afresh (replaces all 98, also those changed by hand)"]);
+  assert.deepStrictEqual(SP.modeLabels(1, 1, 1), ["Only the teachers whose hour must move", "Also the 1 teacher with no hour", "Everyone afresh (replaces all 1, also those changed by hand)"]);
 });
 t("the panel's lines", () => {
   const stats = { teachers: 98, with_hour: 98, same_slot: 98, most_together: 5, free_now: 27, free_after: 23, tightest: { day: "Even Tue", time: "08:00" }, by_day: { Mon: 22, Tue: 24, Wed: 24, Thu: 19, Fri: 9 }, changed: 0 };
@@ -113,5 +113,19 @@ t("teachers counted once, and the lines for no hour, a gone teacher and Remove a
   assert.strictEqual(SP.goneLine(2), "2 rows name teachers who are no longer on step 4");
   assert.strictEqual(SP.removeAsk(98), "Remove Personal Time for 98 teachers?");
   assert.strictEqual(SP.removeAsk(1), "Remove Personal Time for 1 teacher?");
+});
+t("the Never on line and the Save label", () => {
+  assert.strictEqual(SP.neverLine(["Even Fri"]), "Never on Even Fri");
+  assert.strictEqual(SP.neverLine(["Odd Mon", "Even Fri"]), "Never on Odd Mon, Even Fri");
+  assert.strictEqual(SP.neverLine([]), "");
+  assert.strictEqual(SP.neverLine(null), "");
+  assert.strictEqual(SP.neverLine("Fri"), "");
+  assert.strictEqual(SP.saveLabel([{ teacher: "A" }], false), "Save these hours");
+  assert.strictEqual(SP.saveLabel(2, true), "Save these hours");
+  assert.strictEqual(SP.saveLabel([], true), "Save");
+  assert.strictEqual(SP.saveLabel(0, true), "Save");
+  assert.strictEqual(SP.saveLabel([], false), "");
+  assert.strictEqual(SP.saveLabel(0, false), "");
+  assert.strictEqual(SP.saveLabel(undefined, undefined), "");
 });
 console.log(`${n} cases passed`);
