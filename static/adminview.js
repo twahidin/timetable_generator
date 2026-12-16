@@ -23,23 +23,24 @@ var AdminView = (function () {
 
   function extras(p) { return (p && p.extras) || {}; }
 
-  // the chips of the Committees column, in this order (Timetable options last); a passed exams day still shows (the page always has)
+  // the chips of the Committees column, in this order (Timetable options last); a passed exams or events day still shows (the page always has)
   function committees(p) {
     var x = extras(p), out = [];
     if (x.timetable) out.push({ key: "timetable", text: "Timetable committee" });
     if (x.relief) out.push({ key: "relief", text: "Relief team" });
-    if (x.exams) out.push({ key: "exams", text: "Exams and events · to " + day(x.exams) });
+    if (x.exams) out.push({ key: "exams", text: "Exam committee · to " + day(x.exams) });
+    if (x.events) out.push({ key: "events", text: "Events committee · to " + day(x.events) });
     if (x.admin) out.push({ key: "admin", text: "Admin" });
     if (x.options) out.push({ key: "options", text: "Timetable options" });
     return out;
   }
 
-  // committee: "", "timetable", "relief", "exams", "admin", "none" (none of the three committees) or "off"
+  // committee: "", "timetable", "relief", "exams", "events", "admin", "none" (none of the four committees) or "off"
   function committeeOk(p, c) {
     var x = extras(p);
     if (!c) return true;
     if (c === "off") return !!p.off;
-    if (c === "none") return !x.timetable && !x.relief && !x.exams;
+    if (c === "none") return !x.timetable && !x.relief && !x.exams && !x.events;
     return !!x[c];
   }
 

@@ -9,9 +9,10 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const AGAIN = "Please sign in again.";
   const SEEN = "admin-moved-seen";
+  const DATED = { exams: "exam committee", events: "events committee" }, DATED_TICK = { exams: "Exam committee", events: "Events committee" };   /* the two ticks that carry a last day */
   const GONE = /is not on the published timetable or the staff list\.$/;   /* someone else removed them: the list is read again */
   const S = { tab: "staff", people: [], depts: [], groups: [], committees: [], hints: {}, moved: [], me: "", students: null, ways: null,
-              q: "", fr: "", fd: "", fc: "", sq: "", ticked: new Set(), sel: null, menu: null, once: null, examsOpen: null,
+              q: "", fr: "", fd: "", fc: "", sq: "", ticked: new Set(), sel: null, menu: null, once: null, dateOpen: null,
               confirmReset: null, rename: null, ask: null, rmBusy: false, pmsg: null, msg: null, out: false, token: 0,
               staffOff: false, staffAsk: false, wslip: null };
   /* the three committees from the server, then Admin: the choices of the dark bar's two committee menus */
@@ -45,7 +46,8 @@
     if (d.act === "swoff" || d.act === "swon") return `[data-act="swoff"],[data-act="swon"]`;   /* the same button, its other way */
     if (d.act) return `[data-act="${q(d.act)}"]`;
     for (const k of ["bx", "dept", "pc"]) if (d[k] != null) return `[data-${k}="${q(d[k])}"]`;
-    for (const k of ["until", "bgroup", "prole", "puntil", "pnote"]) if (d[k] != null) return `[data-${k}]`;
+    if (d.puntil != null) return `[data-puntil="${q(d.puntil)}"]`;
+    for (const k of ["until", "bgroup", "prole", "pnote"]) if (d[k] != null) return `[data-${k}]`;
     return null;
   }
   function keepFocus(draw) { const k = focusKey(); draw(); if (k) { const el = $(k); if (el) el.focus(); } }
@@ -221,7 +223,7 @@
     let opts = "";
     if (m.kind === "give" || m.kind === "take") {
       opts = committeeChoices().map(([k, t]) => `<div class="it"><label><input type="radio" name="bx" data-bx="${esc(k)}" ${m.extra === k ? "checked" : ""}> ${esc(t)}</label>
-        ${m.kind === "give" && k === "exams" && m.extra === "exams" ? `until <input type="date" data-until="1" value="${esc(m.until)}" aria-label="Last day of the exams and events access">` : ""}</div>`).join("");
+        ${m.kind === "give" && k === m.extra && DATED[k] ? `until <input type="date" data-until="1" value="${esc(m.until)}" aria-label="Last day of the ${DATED[k]} access">` : ""}</div>`).join("");
     } else if (m.kind === "uslips") {
       opts = `<div class="w">${esc(SLIP_SAYS)}</div>`;
     } else if (m.kind === "group" && m.mgmt) {
@@ -237,7 +239,7 @@
   function bulkBodies(preview) {
     const m = S.menu, b = { names: ticks(), action: m.kind, preview };
     if (m.kind === "give" || m.kind === "take") b.extra = m.extra;
-    if (m.kind === "give" && m.extra === "exams") b.until = m.until;
+    if (m.kind === "give" && DATED[m.extra]) b.until = m.until;
     if (m.kind === "group" && !m.mgmt) b.group = m.group;
     if (!(m.kind === "group" && m.mgmt)) return [b];
     const by = { hod: [], sh: [] };   /* "Make them management": each one's own role, one call for HOD and one for SH */
@@ -249,7 +251,7 @@
     const m = S.menu; if (!m) return;
     const my = ++S.token;
     m.lines = null; m.err = null; m.hold = null;
-    if (m.kind === "give" && m.extra === "exams" && !m.until) { m.hold = "Pick the last day first."; drawMenu(false); return; }
+    if (m.kind === "give" && DATED[m.extra] && !m.until) { m.hold = "Pick the last day first."; drawMenu(false); return; }
     drawMenu(false);
     try {
       if (m.kind === "uslips") {
@@ -345,13 +347,13 @@
   }
 
   /* ---- one person's panel */
-  function closePanel() { S.sel = null; S.once = null; S.confirmReset = null; S.rename = null; S.pmsg = null; S.examsOpen = null; S.ask = null; }
+  function closePanel() { S.sel = null; S.once = null; S.confirmReset = null; S.rename = null; S.pmsg = null; S.dateOpen = null; S.ask = null; }
 
   /* a redraw while the until date is being typed would wipe it: wait until focus leaves the box (focusout below) */
   function typingDay() {
     const a = document.activeElement, el = $("#panel");
     if (!a || !a.dataset || a.dataset.puntil == null || !el || !el.contains(a) || el.dataset.who !== S.sel) return false;
-    const p = person(S.sel), stored = (p && p.extras && p.extras.exams) || "";
+    const p = person(S.sel), stored = (p && p.extras && p.extras[a.dataset.puntil]) || "";
     return !!(a.validity && a.validity.badInput) || (!AdminView.wholeDay(a.value) && a.value !== stored);   /* a whole date redraws (a refusal shows) */
   }
   function drawPanel() {
@@ -366,7 +368,7 @@
     if (!p) { el.innerHTML = ""; return; }
     const head = p.group === "hod" || p.group === "sh";
     const sub = p.staff_only ? "Added by name: not on the published timetable" : "On the published timetable";
-    const x = p.extras || {}, examsOn = !!x.exams || S.examsOpen === p.name;
+    const x = p.extras || {}, dated = k => !!x[k] || (S.dateOpen && S.dateOpen.name === p.name && S.dateOpen.key === k);
     const map = head ? `<div class="r"><div class="l" id="deptsl">Changes the teaching groups of</div><div class="depts" role="group" aria-labelledby="deptsl">${S.depts.map(d => `<label class="ck2"><input type="checkbox" data-dept="${esc(d)}" ${(p.depts || []).includes(d) ? "checked" : ""}> ${esc(d)}</label>`).join("") || `<span class="w">The setup has no departments yet.</span>`}</div>
       <div class="w">From step 4; tick more if they look after two.</div></div>` : "";
     const gives = (p.gives || []).map(g => `<li>${g.strong ? `<span class="mark" aria-hidden="true">✱</span><span class="sr">Needs a password account: </span>` : ""}${esc(g.text)}</li>`).join("");
@@ -395,7 +397,7 @@
       <div class="r" role="group" aria-labelledby="pcoml"><div class="l"><span id="pcoml">Committees</span> <span class="w">· tick any number</span></div>
         <label class="ck2"><input type="checkbox" data-pc="timetable" ${x.timetable ? "checked" : ""}> Timetable committee</label>
         <label class="ck2"><input type="checkbox" data-pc="relief" ${x.relief ? "checked" : ""}> Relief team</label>
-        <div class="ck2"><label><input type="checkbox" data-pc="exams" ${examsOn ? "checked" : ""}> Exams and events</label>${examsOn ? ` <span class="w">until</span> <input type="date" data-puntil="1" value="${esc(x.exams || "")}" aria-label="Last day of the exams and events access">` : ""}</div></div>
+        ${["exams", "events"].map(k => `<div class="ck2"><label><input type="checkbox" data-pc="${k}" ${dated(k) ? "checked" : ""}> ${DATED_TICK[k]}</label>${dated(k) ? ` <span class="w">until</span> <input type="date" data-puntil="${k}" value="${esc(x[k] || "")}" aria-label="Last day of the ${DATED[k]} access">` : ""}</div>`).join("")}</div>
       <div class="r"><div class="l">Timetable options</div>
         <label class="ck2"><input type="checkbox" data-pc="options" ${x.options ? "checked" : ""} aria-describedby="poptw"> Timetable options <span class="w" id="poptw">· Looks at and compares timetables that are not published, and every class's and teacher's published timetable beside them. Nothing else.</span></label></div>
       <div class="r"><div class="l">Admin</div>
@@ -707,8 +709,8 @@
     else if (d.prole) savePerson({ name: p.name, group: t.value });
     else if (d.dept != null) savePerson({ name: p.name, depts: [...document.querySelectorAll("[data-dept]")].filter(c => c.checked).map(c => c.dataset.dept) });
     else if (d.pc === "timetable" || d.pc === "relief" || d.pc === "admin" || d.pc === "options") savePerson({ name: p.name, extras: { [d.pc]: t.checked } });   /* unticking the committee takes Admin too: the answer shows it */
-    else if (d.pc === "exams") { if (t.checked) { S.examsOpen = p.name; drawPanel(); } else { S.examsOpen = null; savePerson({ name: p.name, extras: { exams: null } }); } }
-    else if (d.puntil) { if (AdminView.wholeDay(t.value)) savePerson({ name: p.name, extras: { exams: t.value } }, "Saved."); }   /* a half-typed date: leave the box alone */
+    else if (DATED[d.pc]) { if (t.checked) { S.dateOpen = { name: p.name, key: d.pc }; drawPanel(); } else { S.dateOpen = null; savePerson({ name: p.name, extras: { [d.pc]: null } }); } }
+    else if (DATED[d.puntil]) { if (AdminView.wholeDay(t.value)) savePerson({ name: p.name, extras: { [d.puntil]: t.value } }, "Saved."); }   /* a half-typed date: leave the box alone */
     else if (d.pnote) savePerson({ name: p.name, note: t.value }, "Note saved.");
   });
 
