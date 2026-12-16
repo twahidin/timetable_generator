@@ -987,9 +987,9 @@ function ptAsk(id) {   // from render(): the card is asked for again each time t
 const ptHasRows = () => StaffPeriods.owners(S.spec.staff_periods).length > 0;
 const ptDays = () => (PT.data && Array.isArray(PT.data.days) ? PT.data.days : []);
 const ptSaved = () => (PT.data && Array.isArray(PT.data.off) ? PT.data.off : []);
-function ptFlip(off, day, on) {   // the ticked days with one change, in the timetable's day order (a saved day the timetable no longer has stays, so only the tick changes)
+function ptFlip(off, day, on) {   // the ticked days with one change, in the timetable's day order (a day the timetable no longer has is left out)
   const set = new Set(off); if (on) set.add(day); else set.delete(day);
-  return [...ptDays().filter(d => set.has(d)), ...off.filter(d => !ptDays().includes(d) && set.has(d))];
+  return ptDays().filter(d => set.has(d));
 }
 function ptOpen(day, on) {   // from the card's button, or from a box ticked there (that one change applied to the saved ticks)
   if (PT.busy || (PT.panel && PT.panel.busy)) return;
@@ -1007,10 +1007,11 @@ function ptBoxes(off, dis) {   // "Never on:" and one box for each day of the ti
 }
 async function ptChoose(mode) {   // the proposal for a mode; a later ask wins over an earlier one still on its way
   const n = ++PT.seq, p = PT.panel; if (!p) return;
+  const sentOff = (p.off || []).slice();
   Object.assign(p, { mode, busy: true, err: "", stale: false }); render();
   const done = (err) => {   // a failed ask leaves the proposal on screen, and the radio goes back to it: Save never sends a mode whose hours were not shown
     if (n !== PT.seq || PT.panel !== p) return;
-    p.busy = false; if (err) { p.err = err; if (p.got) p.mode = p.got.mode; }
+    p.busy = false; if (err) { p.err = err; if (p.got) { p.mode = p.got.mode; p.off = p.got.sentOff.slice(); } }   // the boxes show the ticks the proposal on screen was made with
     ptRedraw();
   };
   if (!await ptFlush()) { done(PT_UNSENT); return; }
@@ -1019,7 +1020,7 @@ async function ptChoose(mode) {   // the proposal for a mode; a later ask wins o
     if (n !== PT.seq || PT.panel !== p) return;
     if (g.ok) PT.data = g.j;
     if (!c.ok) { p.got = null; done(c.j.error || `status ${c.status}`); return; }   // refused (no timetable): nothing to save
-    p.got = Object.assign({}, c.j, { mode }); done("");
+    p.got = Object.assign({}, c.j, { mode, sentOff }); done("");
   } catch (e) { done("Could not reach the server: " + e.message); }
 }
 async function ptSave() {
@@ -1029,7 +1030,7 @@ async function ptSave() {
   if (!await ptFlush()) { back(PT_UNSENT); return; }
   if (n !== PT.seq || PT.panel !== p) return;   // Cancel pressed while the edits were being sent: nothing is saved
   p.sending = true; render();   // from here Cancel is off: the save has gone
-  let a; try { a = await ptFetch("/api/personal-time/save", { mode: p.got.mode, stamp: p.got.stamp, client: PT_CLIENT, off: p.off }); } catch (e) { back("Could not reach the server: " + e.message); return; }
+  let a; try { a = await ptFetch("/api/personal-time/save", { mode: p.got.mode, stamp: p.got.stamp, client: PT_CLIENT, off: p.got.sentOff }); } catch (e) { back("Could not reach the server: " + e.message); return; }
   if (!a.ok) { back(a.j.error || `status ${a.status}`, a.status === 409); return; }
   PT.seq++; PT.panel = null;
   toast(a.j.sentence || "Saved."); render();
