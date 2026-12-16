@@ -16,7 +16,9 @@ from ttgen.spec import staff_rows, staff_items, staff_faults, staff_day, _clock_
 NAME = "Personal Time"
 WD = ("Mon", "Tue", "Wed", "Thu", "Fri")
 MODES = ("afresh", "clash", "missing")
-_WHY = ("lesson", "not available", "teacher-only period", "not lesson time")
+OFF_KEY = "personal_off"
+WHY_OFF = "a day Personal Time is not given"
+_WHY = ("lesson", "not available", "teacher-only period", "not lesson time", WHY_OFF)
 
 
 def is_personal(row):
@@ -45,7 +47,14 @@ def _whole(x, default):
     except (TypeError, ValueError, OverflowError): return default
 
 
-def _ctx(spec, lessons, days):
+def off_days(spec, days, off=None):
+    """the ticked "Never on" days: `off` when given, else the setup's saved ticks; only a list counts, only names found in `days`, each once, in `days` order"""
+    got = off if off is not None else spec.get(OFF_KEY)
+    if not isinstance(got, list): return []
+    return [d for d in days if d in got]
+
+
+def _ctx(spec, lessons, days, off=None):
     """everything the rule reads, once: grids of lesson time, recess, who is busy with what, and the Personal Time rows sorted into kinds"""
     sc = spec["school"]; P = int(sc["periods_per_day"]); pl = int(sc["period_minutes"]); ds = spec.get("day_structure") or {}
     names = []
@@ -81,7 +90,7 @@ def _ctx(spec, lessons, days):
             who_has[(x["teacher"], d, p)].add(x["row"])
             if x["row"] not in pers and x["teacher"] in sb: sb[x["teacher"]][d][p] = True
     return _Ctx(spec=spec, P=P, pl=pl, st=_clock_min(str(sc["start_time"])), run=run_length(sc), days=days, names=names, lesson=lesson, recess=recess, weeks=weeks,
-                day_of=day_of, lb=lb, nb=nb, sb=sb, rows=rows, pers=pers, by_row=by_row, who_has=who_has, cells=cells)
+                day_of=day_of, off=set(off_days(spec, days, off)), lb=lb, nb=nb, sb=sb, rows=rows, pers=pers, by_row=by_row, who_has=who_has, cells=cells)
 
 
 class _Ctx:
@@ -102,6 +111,7 @@ class _Ctx:
                 if self.nb[who][d][p]: found.add("not available")
                 if self.who_has[(who, d, p)] - {i}: found.add("teacher-only period")
                 if not self.lesson[d][p]: found.add("not lesson time")
+                if d in self.off: found.add(WHY_OFF)
         return next((w for w in _WHY if w in found), None)
 
     def sorted_rows(self):
@@ -116,10 +126,10 @@ class _Ctx:
         return gone, valid
 
 
-def clashes(spec, lessons, days):
+def clashes(spec, lessons, days, off=None):
     """[dict(id, teacher, why)] for each Personal Time row that falls on a lesson, a block-out, another teacher-only period, a time that is no
     lesson time for any level, or whose teacher is no longer on step 4. Rows with a hard fault are not listed."""
-    c = _ctx(spec, lessons, days); ok = {r["i"]: r for r in c.sorted_rows()[1]}; out = []
+    c = _ctx(spec, lessons, days, off); ok = {r["i"]: r for r in c.sorted_rows()[1]}; out = []
     for i in sorted(c.pers):
         row = c.rows[i]; who = row["teachers"][0].strip()
         if who not in c.names: out.append(dict(id=row.get("_id"), teacher=who, why="not on step 4"))
@@ -139,16 +149,16 @@ def together(spec, lessons, days):
 def _norm_week(w): return w if w in ("Odd", "Even") else "Both"
 
 
-def choose(spec, lessons, days, mode):
+def choose(spec, lessons, days, mode, off=None):
     """the proposal for `mode`: afresh (every teacher again), clash (only teachers whose hour falls on something), missing (those, and teachers with no
     hour). picks hold only rows that are new (id None) or change (id and was); remove the row ids to delete (rows of teachers no longer on step 4, and
     a second row that one now makes unnecessary); none the teachers with no possible hour, whose rows stay as they are."""
     if mode not in MODES: raise ValueError(f"mode must be one of {MODES}")
-    c = _ctx(spec, lessons, days); P, run, weeks, day_of, names = c.P, c.run, c.weeks, c.day_of, c.names
+    c = _ctx(spec, lessons, days, off); P, run, weeks, day_of, names = c.P, c.run, c.weeks, c.day_of, c.names
     gone, valid = c.sorted_rows(); remove = list(gone)
     mine = collections.defaultdict(list)
     for r in valid: mine[r["teacher"]].append(r)
-    free = {n: {d: [c.lesson[d][p] and not (c.lb[n][d][p] or c.nb[n][d][p] or c.sb[n][d][p]) for p in range(P)] for d in days} for n in names}
+    free = {n: {d: [d not in c.off and c.lesson[d][p] and not (c.lb[n][d][p] or c.nb[n][d][p] or c.sb[n][d][p]) for p in range(P)] for d in days} for n in names}
     lcells = [(d, p) for d in days for p in range(P) if c.lesson[d][p]]
     pool = {x: sum(free[n][x[0]][x[1]] for n in names) for x in lcells}              # teachers free with no Personal Time at all
     row_weeks = lambda r: [k for k in weeks if any(x["week"] in ("Both", k) for x in c.by_row[r["i"]])]
@@ -203,7 +213,8 @@ def choose(spec, lessons, days, mode):
                  most_together=max((len(v) for v in occ.values()), default=0), free_now=min(pool.values(), default=0), free_after=after[low] if low else 0,
                  tightest=dict(day=low[0], time=c.clock(low[1])) if low else None, by_day={w: sum(1 for n in wdays if w in wdays[n]) for w in WD},
                  changed=len(mark_changed))
-    return dict(picks=picks, remove=remove, none=none, stats=stats)
+    used = off_days(spec, days, off)
+    return dict(picks=picks, remove=remove, none=none, stats=stats, off=used, off_changed=used != off_days(spec, days))
 
 
 def ops(spec, proposal):
@@ -219,7 +230,9 @@ def ops(spec, proposal):
             rid = sync.new_id()
             out.append(["add", "staff_periods", dict(_id=rid, name=NAME, all=False, depts=[], teachers=[p["teacher"]], week=p["week"], days=[p["day"]], times=list(p["times"]), place=""), after])
             after = rid
-    return out + [["del", "staff_periods", rid] for rid in proposal["remove"]]
+    out += [["del", "staff_periods", rid] for rid in proposal["remove"]]
+    if proposal.get("off_changed"): out.append(["top", OFF_KEY, proposal["off"] or None])
+    return out
 
 
 def remove_all(spec):

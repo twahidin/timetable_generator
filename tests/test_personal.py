@@ -251,4 +251,66 @@ def ops_apply():
     assert [o for o in PT.remove_all(sp)] == [["del", "staff_periods", r["_id"]] for r in S.staff_rows(sp) if PT.is_personal(r)]
     gone = copy.deepcopy(sp); assert sync.apply(gone, PT.remove_all(sp)) == 0 and not [r for r in S.staff_rows(gone) if PT.is_personal(r)]
 
+EVEN_FRI = ["Even Fri"]
+
+@t
+def test_off_days_filters():
+    assert PT.off_days({}, DAYS, ["Even Fri", "Sat", 3, "Even Fri"]) == ["Even Fri"]
+    assert PT.off_days({}, DAYS, "Even Fri") == [] and PT.off_days({"personal_off": "Even Fri"}, DAYS) == []
+    assert PT.off_days({}, DAYS, ["Even Fri", "Odd Mon"]) == ["Odd Mon", "Even Fri"]
+    assert PT.off_days({"personal_off": ["Odd Tue"]}, DAYS) == ["Odd Tue"] and PT.off_days({"personal_off": ["Odd Tue"]}, DAYS, []) == []
+
+@t
+def test_ticked_day_never_chosen():
+    sp = school(NAMES); base = PT.choose(sp, [], DAYS, "afresh")
+    res = PT.choose(sp, [], DAYS, "afresh", off=EVEN_FRI)
+    assert not [p for p in res["picks"] if p["day"] == "Fri" and p["week"] in ("Both", "Even")], res["picks"]
+    assert res["stats"]["with_hour"] == base["stats"]["with_hour"] == len(NAMES)
+    fri = school([A]); ls = only(A, win(BOTH_FRI, 4))
+    assert [(p["week"], p["day"]) for p in PT.choose(fri, ls, DAYS, "afresh")["picks"]] == [("Both", "Fri")]
+    got = PT.choose(fri, ls, DAYS, "afresh", off=EVEN_FRI)
+    assert [(p["week"], p["day"]) for p in got["picks"]] == [("Odd", "Fri")]
+
+@t
+def test_friday_only_teacher_gets_odd_friday():
+    sp = school([A]); res = PT.choose(sp, only(A, win(BOTH_FRI, 4)), DAYS, "afresh", off=EVEN_FRI)
+    assert [(p["week"], p["day"]) for p in res["picks"]] == [("Odd", "Fri")] and res["none"] == []
+
+@t
+def test_hour_on_ticked_day_is_a_clash():
+    sp = school([A, B]); sp["staff_periods"] = [prow(1, A, days=("Fri",), p0=4), prow(2, B, days=("Mon",), p0=4)]
+    assert PT.clashes(sp, [], DAYS) == []
+    got = PT.clashes(sp, [], DAYS, off=EVEN_FRI)
+    assert got == [dict(id="r1", teacher=A, why=PT.WHY_OFF)] and PT.WHY_OFF == "a day Personal Time is not given"
+    res = PT.choose(sp, [], DAYS, "clash", off=EVEN_FRI)
+    assert [p["teacher"] for p in res["picks"]] == [A] and res["picks"][0]["id"] == "r1"
+    assert not (res["picks"][0]["day"] == "Fri" and res["picks"][0]["week"] in ("Both", "Even"))
+
+@t
+def test_lesson_reason_wins():
+    sp = school([A]); sp["staff_periods"] = [prow(1, A, days=("Fri",), p0=4)]
+    ls = [dict(d=9, p=4, n=1, teachers=[A])]
+    assert [x["why"] for x in PT.clashes(sp, ls, DAYS, off=EVEN_FRI)] == ["lesson"]
+
+@t
+def test_all_days_ticked():
+    sp = school(NAMES[:3]); res = PT.choose(sp, [], DAYS, "afresh", off=list(DAYS))
+    assert res["picks"] == [] and res["none"] == sorted(NAMES[:3]) and res["off"] == DAYS
+
+@t
+def test_ops_write_the_ticks():
+    sp = school(); res = PT.choose(sp, [], DAYS, "afresh", off=EVEN_FRI); o = PT.ops(sp, res)
+    assert o[-1] == ["top", "personal_off", ["Even Fri"]] and res["off_changed"] and sum(1 for x in o if x[0] == "top") == 1
+    sp2 = school(); sp2["personal_off"] = ["Even Fri"]; sp2["staff_periods"] = [prow(1, A, p0=2), prow(2, "Mr Gone")]
+    res2 = PT.choose(sp2, [], DAYS, "clash", off=[]); o2 = PT.ops(sp2, res2)
+    assert o2[-1] == ["top", "personal_off", None] and o2[-2] == ["del", "staff_periods", "r2"]
+    res3 = PT.choose(sp2, [], DAYS, "afresh"); assert not res3["off_changed"] and not [x for x in PT.ops(sp2, res3) if x[0] == "top"]
+    got = copy.deepcopy(sp); assert sync.apply(got, o) == 0 and got["personal_off"] == ["Even Fri"]
+
+@t
+def test_saved_ticks_are_the_default():
+    sp = school(NAMES); a = PT.choose(sp, [], DAYS, "afresh", off=EVEN_FRI)
+    sp["personal_off"] = ["Even Fri"]; b = PT.choose(sp, [], DAYS, "afresh")
+    assert b["picks"] == a["picks"] and b["off"] == EVEN_FRI and b["off_changed"] is False
+
 print(f"{n} passed")
