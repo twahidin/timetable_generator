@@ -13,7 +13,7 @@ _SHARED = {
 
 def school_today():
     """the school's date: the server runs on UTC, so its own date turns at 8 in the morning school time (SCHOOL_TZ, as
-    relief's lessons read it). An Exams and events extra ends at midnight school time after its last day"""
+    relief's lessons read it). An Exam or Events committee extra ends at midnight school time after its last day"""
     return datetime.datetime.now(ZoneInfo(os.environ.get("SCHOOL_TZ") or "Asia/Singapore")).date()
 
 def rights(person, via, shared=None, today=None):
@@ -27,8 +27,9 @@ def rights(person, via, shared=None, today=None):
     if g in ("leader", "hod", "sh"): r |= {"relief.plan", "relief.settings"}
     if ex.get("timetable"): r |= {"relief.settings", "relief.save"}
     if ex.get("relief"): r |= {"relief", "relief.plan", "relief.settings", "relief.save", "relief.team"}
-    until = ex.get("exams")
-    if until and until >= (today or school_today()).isoformat(): r.add("exams")
+    for k in ("exams", "events"):
+        until = ex.get(k)
+        if until and until >= (today or school_today()).isoformat(): r.add(k)
     if via in STRONG:
         if ex.get("timetable"):
             r |= {"committee", "setup", "history", "codes", "options", "options.manage"}
@@ -41,13 +42,12 @@ def rights(person, via, shared=None, today=None):
 
 def sees_all(person, today=None):
     """the whole published timetable (every teacher, room and student, Who's free) once staff codes are off: management
-    (School leader, HOD, SH) and anyone with a committee tick (timetable, relief, admin, or exams until today or later).
+    (School leader, HOD, SH) and anyone with a committee tick (timetable, relief, admin, or exams or events until today or later).
     Everyone else signed in by name sees their own timetable and the classes"""
     if not person: return False
     g, ex = person.get("group"), person.get("extras") or {}
     if g in ("leader", "hod", "sh") or ex.get("timetable") or ex.get("relief") or ex.get("admin"): return True
-    until = ex.get("exams")
-    return bool(until and until >= (today or school_today()).isoformat())
+    return any(ex.get(k) and ex[k] >= (today or school_today()).isoformat() for k in ("exams", "events"))
 
 def _day(iso):
     d = datetime.date.fromisoformat(iso)
@@ -69,8 +69,9 @@ def gives(person, depts, today=None):
         add(f"Setup: changes the teaching groups of {', '.join(depts)} only." if depts else "Setup: no department ticked yet, so nothing to change.", True)
     if "committee" in r:
         add("Setup: every step, the upload, the edit board and Publish.", True)
-        add("Exams and events: plans them and approves them.", True)
-    elif "exams" in r: add(f"Exams and events: plans them, until {_day(person['extras']['exams'])}.")
+        add("Exams: plans them and approves them.", True)
+    elif "exams" in r: add(f"Exams: plans exams and tests, until {_day(person['extras']['exams'])}.")
+    if "events" in r: add(f"Special timetables: changes every one and approves them, until {_day(person['extras']['events'])}.")
     if "history" in r: add("History: sees everyone's changes.", True)
     elif "history.dept" in r: add("History: sees their departments' changes.", True)
     if "staff.reset" in r: add("Passwords: gives staff in their departments a new temporary password.", True)

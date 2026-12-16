@@ -144,7 +144,7 @@ def _must_change_first():
     return redirect("/account/password")
 
 # every right a session can hold (accounts/rights.py gives them); need() refuses any other name when the app starts
-RIGHTS = frozenset({"committee", "setup", "timetable", "files", "history", "history.dept", "history.own", "codes", "admin", "own", "exams",
+RIGHTS = frozenset({"committee", "setup", "timetable", "files", "history", "history.dept", "history.own", "codes", "admin", "own", "exams", "events",
                     "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage"})
 
 def need(*names):
@@ -686,7 +686,7 @@ def _day(iso):
 
 @app.before_request
 def tidy_once_a_day():
-    """the first request of each day ends the Exams and events extras whose date has passed, and removes history files
+    """the first request of each day ends the Exam and Events committee extras whose date has passed, and removes history files
     over two years old. A failure here never breaks the request"""
     global _tidied_on
     today = rights_table.school_today()
@@ -696,13 +696,12 @@ def tidy_once_a_day():
         ended = []
         if people.sweep(copy.deepcopy(people.load()), today):   # write the accounts only when an end date has passed
             def sweep(d):
-                was = {n: r["extras"].get("exams") for n, r in d["people"].items() if isinstance(r, dict) and isinstance(r.get("extras"), dict)}
-                return [(n, was.get(n)) for n in people.sweep(d, today)]
+                return people.sweep(d, today)
             ended = people.update(sweep)
         if ended:
             history.add_many([{"kind": "account", "what": "ended", "where": "Admin", "who": None, "as": "The app", "via": "app", "people": [n],
-                               "changes": [{"name": n, "field": "exams", "was": until, "now": None}],
-                               "text": f"Exams and events access ended (until {_day(until)})"} for n, until in ended])
+                               "changes": [{"name": n, "field": k, "was": until, "now": None}],
+                               "text": f"{dict(people.COMMITTEES)[k]} access ended (until {_day(until)})"} for n, k, until in ended])
         history.prune(today)
     except Exception as e:
         print(f"WARNING: the daily tidy of the accounts and the history failed ({type(e).__name__})", file=sys.stderr, flush=True)
@@ -1925,7 +1924,7 @@ def _group_label(p):
     ", " when they have any (Admin last), e.g. "HOD · Timetable committee, Relief team"
     """
     ex, today = p.get("extras") or {}, rights_table.school_today().isoformat()
-    on = [label for k, label in people.COMMITTEES if (bool(ex.get(k)) and str(ex[k]) >= today if k == "exams" else ex.get(k) is True)]
+    on = [label for k, label in people.COMMITTEES if (bool(ex.get(k)) and str(ex[k]) >= today if k in people.DATED else ex.get(k) is True)]
     if ex.get("admin") is True: on.append(EXTRA_LABELS["admin"])
     return " · ".join(x for x in (people.LABELS.get(p.get("group")), ", ".join(on)) if x) or None
 

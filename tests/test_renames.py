@@ -53,7 +53,7 @@ def kept_words():
     assert RN.kept(P.record({}, NT3), True) == ["Telegram"]
     every = P._clean(dict(group="leader", depts=["MA"], extras=dict(timetable=True, relief=True, exams="2027-01-01", admin=True), username="u", pw=HASH,
                           google="g-1", note="n", off=True, added=True))
-    assert RN.kept(every, True) == ["School leader", "Timetable committee", "Relief team", "Exams and events", "Admin", "username", "password",
+    assert RN.kept(every, True) == ["School leader", "Timetable committee", "Relief team", "Exam committee", "Events committee", "Admin", "username", "password",
                                     "Google sign-in", "a note", "switched off", "added by name", "Telegram"], RN.kept(every, True)
     assert RN.kept(P._clean(dict(note="   ", depts=["MA"])), False) == []          # a blank note and departments alone are not words
 
@@ -193,12 +193,12 @@ def joined(old_fields, new_fields):
 
 @t
 def join_moves_the_account():
-    old = dict(group="hod", depts=["MA"], extras=dict(timetable=False, relief=True, exams="2026-12-31", admin=False), username="lee", pw=HASH,
+    old = dict(group="hod", depts=["MA"], extras=dict(timetable=False, relief=True, exams="2026-12-31", events=None, admin=False), username="lee", pw=HASH,
                must_change=True, note="x", n=4)
-    new = dict(extras=dict(timetable=True, relief=False, exams="2027-03-01", admin=False), n=1, signins=[10.0, 20.0])
+    new = dict(extras=dict(timetable=True, relief=False, exams="2027-03-01", events=None, admin=False), n=1, signins=[10.0, 20.0])
     d, changes = joined(old, new)
     r = P.record(d, LEE)
-    assert (r["group"], r["depts"], r["extras"]) == ("hod", ["MA"], dict(timetable=True, relief=True, exams="2027-03-01", admin=False, options=False)), r
+    assert (r["group"], r["depts"], r["extras"]) == ("hod", ["MA"], dict(timetable=True, relief=True, exams="2027-03-01", events=None, admin=False, options=False)), r
     assert (r["username"], r["pw"], r["must_change"], r["note"], r["n"], r["signins"]) == ("lee", HASH, True, "x", 5, [10.0, 20.0]), r
     assert NT3 not in d["people"] and d["removed"][NT3] == 5 and P.record(d, NT3)["n"] == 5
     assert {c["field"] for c in changes} == {"group", "depts", "relief", "username", "pw", "must_change", "note"}, changes
@@ -206,6 +206,13 @@ def join_moves_the_account():
     assert next(c for c in changes if c["field"] == "pw") == dict(name=LEE, field="pw", was=None, now="set")
     assert HASH not in repr(changes)
     assert next(c for c in changes if c["field"] == "group") == dict(name=LEE, field="group", was=None, now="hod")
+
+@t
+def join_takes_the_later_date_of_each_tick():
+    d, changes = joined(dict(extras=dict(exams="2027-03-01", events=None)), dict(extras=dict(exams="2027-01-01", events="2027-02-01")))
+    ex = P.record(d, LEE)["extras"]
+    assert (ex["exams"], ex["events"]) == ("2027-03-01", "2027-02-01"), ex
+    assert [c for c in changes if c["field"] in P.DATED] == [dict(name=LEE, field="exams", was="2027-01-01", now="2027-03-01")], changes
 
 @t
 def join_only_off():
@@ -244,11 +251,11 @@ def join_odd_data():
 
 @t
 def drop_removes():
-    put({NT3: dict(group="hod", depts=["MA"], extras=dict(timetable=True, relief=False, exams="2027-01-01", admin=False), username="nt3", pw=HASH, note="n", n=3)})
+    put({NT3: dict(group="hod", depts=["MA"], extras=dict(timetable=True, relief=False, exams="2027-01-01", events=None, admin=False), username="nt3", pw=HASH, note="n", n=3)})
     was = P.update(lambda d: P.drop(d, NT3))
     d = P.load()
     assert NT3 not in d["people"] and d["removed"][NT3] == 4 and P.record(d, NT3)["n"] == 4
-    assert was == dict(role="HOD", timetable=True, relief=False, exams="2027-01-01", admin=False, options=False, depts=["MA"], username="nt3", note="n", off=False), was
+    assert was == dict(role="HOD", timetable=True, relief=False, exams="2027-01-01", events=None, admin=False, options=False, depts=["MA"], username="nt3", note="n", off=False), was
     d = {"people": {}}
     assert P.drop(d, NT3)["role"] is None and d["removed"] == {NT3: 1}
 

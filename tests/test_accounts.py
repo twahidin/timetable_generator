@@ -130,7 +130,7 @@ def sweep_ends_exams():
     d = P.blank(); today = datetime.date(2026, 11, 21)
     for n, e in (("A", "2026-11-20"), ("B", "2026-11-21"), ("C", None)):
         d["people"][n] = dict(P.record(d, n)); d["people"][n]["extras"]["exams"] = e
-    assert P.sweep(d, today) == ["A"] and d["people"]["A"]["extras"]["exams"] is None and d["people"]["B"]["extras"]["exams"] == "2026-11-21"
+    assert P.sweep(d, today) == [("A", "exams", "2026-11-20")] and d["people"]["A"]["extras"]["exams"] is None and d["people"]["B"]["extras"]["exams"] == "2026-11-21"
 
 @t
 def unreadable_file_is_never_overwritten():
@@ -153,7 +153,7 @@ def corrupt_record_does_not_break_helpers():
     d["people"]["Mr Bad"] = dict(group=7, extras=dict(exams=5, admin="yes"), depts=[3, " Sci ", ""], signins=[1, "a", None], n="x")
     d["people"]["Mr Odd"] = "text"
     s = {x["name"]: x for x in P.staff(pub(), d)}
-    assert s["Ms Bad"]["last"] is None and s["Ms Bad"]["extras"] == dict(timetable=False, relief=False, exams=None, admin=False, options=False)
+    assert s["Ms Bad"]["last"] is None and s["Ms Bad"]["extras"] == dict(timetable=False, relief=False, exams=None, events=None, admin=False, options=False)
     f = P.find("Ms Bad", pub(), d); assert f["pw"] == "garbage"
     assert not PW.check_pw(f["pw"], "anything") and not PW.check_pw("pbkdf2:sha256:bad", "x")
     assert P.sweep(d, datetime.date(2026, 11, 21)) == []
@@ -166,7 +166,7 @@ def unknown_keys_are_kept_and_known_ones_cleaned():
     d = P.blank()
     d["people"]["Ms Later"] = dict(group="hod", added=True, depts=[" Sci "], later={"a": [1]}, extras=dict(relief="yes", later_extra=3), n="x")
     r = P.record(d, "Ms Later")
-    assert r["later"] == {"a": [1]} and r["extras"] == dict(later_extra=3, timetable=False, relief=False, exams=None, admin=False, options=False), r
+    assert r["later"] == {"a": [1]} and r["extras"] == dict(later_extra=3, timetable=False, relief=False, exams=None, events=None, admin=False, options=False), r
     assert r["depts"] == ["Sci"] and r["n"] == 0 and r["group"] == "hod"
     r["later"]["a"].append(2); assert d["people"]["Ms Later"]["later"] == {"a": [1]}, "a copy: the data is not changed through it"
     s = {x["name"]: x for x in P.staff(pub(), d)}; assert "later" not in s["Ms Later"], "only the known fields reach a staff item"
@@ -248,7 +248,7 @@ def nobody_s_rights_change_on_the_day():
             before = dict(stored, group=g or default)
             new = P._clean(dict(stored))
             after = dict(new, group=new["group"] or default)
-            assert R.rights(after, via, today=today) == old_rights(before, via, today=today), (stored, default, via)
+            assert R.rights(after, via, today=today) - {"events"} == old_rights(before, via, today=today), (stored, default, via)   # an old exams date also reads as an events date
 
 @t
 def what_a_role_and_committees_give():
@@ -257,19 +257,19 @@ def what_a_role_and_committees_give():
     assert [g["text"] for g in R.gives(hod, ["MA"], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: plans cover, as management.",
         "Setup: changes the teaching groups of MA only.", "History: sees their departments' changes.", "Passwords: gives staff in their departments a new temporary password."]
     assert R.gives(hod, [], T)[3] == {"text": "Setup: no department ticked yet, so nothing to change.", "strong": True}
-    full = dict(group="hod", extras=dict(timetable=True, relief=True, exams="2026-12-31", admin=True), off=False)
+    full = dict(group="hod", extras=dict(timetable=True, relief=True, exams="2026-12-31", events=None, admin=True), off=False)
     assert [g["text"] for g in R.gives(full, ["MA"], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: runs it, with the team's pages and settings.",
-        "Setup: every step, the upload, the edit board and Publish.", "Exams and events: plans them and approves them.", "History: sees everyone's changes.", "Passwords: gives staff in their departments a new temporary password.", "People and access: this page."]
-    ex = dict(group="executive", extras=dict(timetable=False, relief=False, exams="2026-12-31", admin=False), off=False)
-    assert [g["text"] for g in R.gives(ex, [], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Exams and events: plans them, until 31 Dec 2026."]
+        "Setup: every step, the upload, the edit board and Publish.", "Exams: plans them and approves them.", "History: sees everyone's changes.", "Passwords: gives staff in their departments a new temporary password.", "People and access: this page."]
+    ex = dict(group="executive", extras=dict(timetable=False, relief=False, exams="2026-12-31", events=None, admin=False), off=False)
+    assert [g["text"] for g in R.gives(ex, [], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Exams: plans exams and tests, until 31 Dec 2026."]
     assert R.gives(dict(full, off=True), ["MA"], T) == [{"text": "Nothing: switched off, so they cannot sign in.", "strong": False}]
-    assert R.gives(dict(ex, extras=dict(ex["extras"], exams="2026-12-05")), [], T)[2]["text"] == "Exams and events: plans them, until 5 Dec 2026."
+    assert R.gives(dict(ex, extras=dict(ex["extras"], exams="2026-12-05")), [], T)[2]["text"] == "Exams: plans exams and tests, until 5 Dec 2026."
     assert [g["text"] for g in R.gives(dict(group="teacher", extras=dict(timetable=False, relief=False, exams="2026-11-22", admin=False), off=False), [], T)] == [
         "Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: opens the relief page and asks for cover."]
 
 NEEDS = (("Sees the published", "timetable"), ("Relief: opens", "relief"), ("Relief: plans", "relief.plan"), ("Relief: runs", "relief.team"),
-         ("Setup: changes", "setup"), ("Setup: no department", "setup"), ("Setup: every", "committee"), ("Exams and events: plans them and", "committee"),
-         ("Exams and events: plans them,", "exams"), ("History: sees everyone", "history"), ("History: sees their", "history.dept"), ("People and access", "admin"),
+         ("Setup: changes", "setup"), ("Setup: no department", "setup"), ("Setup: every", "committee"), ("Exams: plans them and", "committee"),
+         ("Exams: plans exams", "exams"), ("Special timetables:", "events"), ("History: sees everyone", "history"), ("History: sees their", "history.dept"), ("People and access", "admin"),
          ("Student codes:", "codes.look"), ("Passwords:", "staff.reset"))
 
 @t
@@ -359,5 +359,39 @@ def the_options_rights_and_the_timetable_options_tick():
     assert "options" not in [k for k, _ in P.COMMITTEES]
     assert "options" in rights(dict(group="teacher", extras={"timetable": False}, off=False) | {"extras": {"options": True}}, "password")
     assert rights(dict(group="teacher", extras={"options": True}, off=True), "password") == frozenset()
+
+@t
+def a_record_from_before_the_split_has_both():
+    r = P._clean({"extras": {"exams": "2027-01-03"}})
+    assert r["extras"]["exams"] == "2027-01-03" and r["extras"]["events"] == "2027-01-03"
+    r = P._clean({"extras": {"exams": "2027-01-03", "events": None}})          # split already: unticked stays unticked
+    assert r["extras"]["events"] is None
+    r = P._clean({"extras": {"exams": None, "events": "2027-02-01"}})
+    assert r["extras"] == dict(timetable=False, relief=False, exams=None, events="2027-02-01", admin=False, options=False)
+
+@t
+def each_tick_gives_its_own_right():
+    day = datetime.date(2026, 12, 20)
+    NONE = dict(timetable=False, relief=False, exams=None, events=None, admin=False, options=False)
+    ex = lambda **x: {"group": "teacher", "extras": dict(NONE, **x)}
+    assert "exams" in R.rights(ex(exams="2026-12-20"), "code", today=day) and "events" not in R.rights(ex(exams="2026-12-20"), "code", today=day)
+    assert "events" in R.rights(ex(events="2026-12-20"), "code", today=day) and "exams" not in R.rights(ex(events="2026-12-20"), "code", today=day)
+    assert "events" not in R.rights(ex(events="2026-12-19"), "code", today=day)
+    assert R.sees_all(ex(events="2026-12-20"), today=day) and not R.sees_all(ex(events="2026-12-19"), today=day)
+    texts = [g["text"] for g in R.gives(ex(exams="2027-01-03", events="2027-02-01"), [], today=day)]
+    assert "Exams: plans exams and tests, until 3 Jan 2027." in texts
+    assert "Special timetables: changes every one and approves them, until 1 Feb 2027." in texts
+    texts = [g["text"] for g in R.gives(dict(ex(), extras=dict(NONE, timetable=True)), [], today=day)]
+    assert "Exams: plans them and approves them." in texts
+    assert P.COMMITTEES[2:] == (("exams", "Exam committee"), ("events", "Events committee")) and P.DATED == ("exams", "events")
+
+@t
+def the_sweep_ends_each_tick_on_its_own_day():
+    d = {"people": {"A": {"extras": {"exams": "2026-12-01"}},                                   # before the split: both end
+                    "B": {"extras": {"exams": "2026-12-01", "events": "2027-01-01"}},
+                    "C": {"extras": {"exams": None, "events": "2026-12-01"}}}}
+    got = P.sweep(d, datetime.date(2026, 12, 10))
+    assert sorted(got) == [("A", "events", "2026-12-01"), ("A", "exams", "2026-12-01"), ("B", "exams", "2026-12-01"), ("C", "events", "2026-12-01")]
+    assert d["people"]["A"]["extras"] == {"exams": None, "events": None} and d["people"]["B"]["extras"]["events"] == "2027-01-01"
 
 print(f"{COUNT} accounts tests passed")

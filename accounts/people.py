@@ -6,7 +6,8 @@ from relief import people as _relief
 PATH = os.path.join(store.DATA, "accounts", "people.json")
 GROUPS = ("leader", "hod", "sh", "teacher", "executive")
 LABELS = {"committee": "Timetable committee", "leader": "School leader", "hod": "HOD", "sh": "SH", "teacher": "Teacher", "executive": "Executive"}
-COMMITTEES = (("timetable", "Timetable committee"), ("relief", "Relief team"), ("exams", "Exams and events"))
+COMMITTEES = (("timetable", "Timetable committee"), ("relief", "Relief team"), ("exams", "Exam committee"), ("events", "Events committee"))
+DATED = ("exams", "events")   # the extras that hold an ISO end date or None
 MANAGEMENT = {"leader", "hod", "sh"}
 HEADS = {"hod", "sh"}
 SHARED = ("committee", "head", "teacher", "student")
@@ -17,7 +18,7 @@ def blank():
             "migrated_exams": False, "removed": {}}
 
 def _defaults():
-    return {"group": None, "depts": [], "extras": {"timetable": False, "relief": False, "exams": None, "admin": False, "options": False}, "username": None, "pw": None,
+    return {"group": None, "depts": [], "extras": {"timetable": False, "relief": False, "exams": None, "events": None, "admin": False, "options": False}, "username": None, "pw": None,
             "must_change": False, "google": None, "code_n": 0, "n": 0, "off": False, "added": False, "note": "", "signins": []}
 
 class Unreadable(Exception):
@@ -35,7 +36,7 @@ def _iso(v):
     try: return datetime.date.fromisoformat(v).isoformat() if isinstance(v, str) else None
     except ValueError: return None
 
-_KNOWN_EXTRAS = ("timetable", "relief", "exams", "admin", "options")
+_KNOWN_EXTRAS = ("timetable", "relief", "exams", "events", "admin", "options")
 
 def _clean(got):
     """a stored record with every known field forced to its proper type, so a hand-edited file cannot break callers.
@@ -47,7 +48,9 @@ def _clean(got):
     ex = got.get("extras") if isinstance(got.get("extras"), dict) else {}
     r["extras"] = {k: v for k, v in ex.items() if k not in _KNOWN_EXTRAS}
     old = got.get("group") == "committee"   # the old shape: the committee was a group, now a tick
-    r["extras"].update(timetable=old or ex.get("timetable") is True, relief=ex.get("relief") is True, exams=_iso(ex.get("exams")), admin=ex.get("admin") is True, options=ex.get("options") is True)
+    exams = _iso(ex.get("exams"))
+    events = _iso(ex["events"]) if "events" in ex else exams   # a record from before the split has both ticks
+    r["extras"].update(timetable=old or ex.get("timetable") is True, relief=ex.get("relief") is True, exams=exams, events=events, admin=ex.get("admin") is True, options=ex.get("options") is True)
     r["group"] = got.get("group") if got.get("group") in GROUPS else None
     d = got.get("depts")
     r["depts"] = [x.strip() for x in d if isinstance(x, str) and x.strip()] if isinstance(d, list) else []
@@ -168,11 +171,17 @@ def usable_admins(data):
     return [n for n in admins(data) if record(data, n)["username"] and record(data, n)["pw"]]
 
 def sweep(data, today):
+    """ends every dated extra whose date has passed -> [(name, field, until)], one per tick ended; a record from before the
+    split (no events key) ends both ticks together"""
     iso, out = today.isoformat(), []
     for n, r in data["people"].items():
         ex = r.get("extras") if isinstance(r, dict) else None
-        if isinstance(ex, dict) and isinstance(ex.get("exams"), str) and ex["exams"] < iso:
-            ex["exams"] = None; out.append(n)
+        if not isinstance(ex, dict): continue
+        was = {k: ex.get(k) if k in ex else ex.get("exams") for k in DATED}   # read before either tick is cleared
+        for k in DATED:
+            until = was[k]
+            if isinstance(until, str) and until < iso:
+                ex[k] = None; out.append((n, k, until))
     return out
 
 
@@ -288,8 +297,9 @@ def join(d, old, new):
     ex, oe = r["extras"], o["extras"]
     for k in ("timetable", "relief", "admin", "options"):
         if oe[k] and not ex[k]: out.append(dict(name=new, field=k, was=False, now=True)); ex[k] = True
-    later = max((v for v in (ex["exams"], oe["exams"]) if v), default=None)
-    if later != ex["exams"]: out.append(dict(name=new, field="exams", was=ex["exams"], now=later)); ex["exams"] = later
+    for k in DATED:
+        later = max((v for v in (ex[k], oe[k]) if v), default=None)
+        if later != ex[k]: out.append(dict(name=new, field=k, was=ex[k], now=later)); ex[k] = later
     put("code_n", max(o["code_n"], r["code_n"]))
     r["n"] = max(o["n"], r["n"]) + 1
     ps = _people(d)
@@ -305,5 +315,5 @@ def drop(d, old):
     _people(d).pop(old, None)
     _removed(d)[old] = r["n"] + 1
     ex = r["extras"]
-    return dict(role=LABELS.get(r["group"]) if r["group"] else None, timetable=ex["timetable"], relief=ex["relief"], exams=ex["exams"],
+    return dict(role=LABELS.get(r["group"]) if r["group"] else None, timetable=ex["timetable"], relief=ex["relief"], exams=ex["exams"], events=ex["events"],
                 admin=ex["admin"], options=ex["options"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])

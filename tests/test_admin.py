@@ -56,7 +56,7 @@ NOBODY_EXTRAS = dict(relief=False, exams=None, admin=False)
 RECORDS = {ALICIA: dict(group="committee", username=USERS[ALICIA], pw=PW.hash_pw(PWS[ALICIA]), extras=dict(NOBODY_EXTRAS, admin=True)),
            LEE: dict(group="leader", added=True, username=USERS[LEE], pw=PW.hash_pw(PWS[LEE])),
            SITI: dict(group="sh", depts=[]),
-           RAVI: dict(extras=dict(NOBODY_EXTRAS, exams=RAVI_UNTIL)),
+           RAVI: dict(extras=dict(NOBODY_EXTRAS, exams=RAVI_UNTIL, events=None)),
            JOSEPH: dict(group="committee", username=USERS[JOSEPH], pw=PW.hash_pw(PWS[JOSEPH])),
            PRIYA: dict(group="executive", added=True, extras=dict(NOBODY_EXTRAS, relief=True))}
 
@@ -225,7 +225,7 @@ def one_person_changes_each_write_one_entry_and_sign_them_out_when_they_lessen()
     assert c.get("/api/admin/people").get_json()["hints"]["heads_on_step4"] == [JOSEPH, MARCUS]
     n0 = rec(RAVI)["n"]
     j, e = change(name=RAVI, extras=dict(relief=True))
-    assert j["extras"] == dict(timetable=False, relief=True, exams=RAVI_UNTIL, admin=False, options=False) and e["what"] == "extras" and rec(RAVI)["n"] == n0 + 1
+    assert j["extras"] == dict(timetable=False, relief=True, exams=RAVI_UNTIL, events=None, admin=False, options=False) and e["what"] == "extras" and rec(RAVI)["n"] == n0 + 1
     assert e["changes"] == [dict(name=RAVI, field="relief", was=False, now=True)], e
     j, e = change(name=RAVI, extras=dict(exams=None))
     assert j["extras"]["exams"] is None and e["changes"] == [dict(name=RAVI, field="exams", was=RAVI_UNTIL, now=None)]
@@ -597,7 +597,7 @@ def no_password_or_code_in_the_history():
 def the_people_list_shows_roles_and_committees():
     j = admin().get("/api/admin/people").get_json()
     assert [g[0] for g in j["groups"]] == ["leader", "hod", "sh", "teacher", "executive"], j["groups"]
-    assert j["committees"] == [["timetable", "Timetable committee"], ["relief", "Relief team"], ["exams", "Exams and events"]]
+    assert j["committees"] == [["timetable", "Timetable committee"], ["relief", "Relief team"], ["exams", "Exam committee"], ["events", "Events committee"]]
     a = next(p for p in j["people"] if p["name"] == ALICIA)
     assert a["group"] == "teacher" and a["extras"]["timetable"] is True and a["extras"]["admin"] is True, a
 
@@ -1048,7 +1048,7 @@ def removed_then_named_by_a_new_timetable():             # Review Focus 4
     try:
         p = [p for p in c.get("/api/admin/people").get_json()["people"] if p["name"] == KAI]
         assert len(p) == 1 and p[0]["group"] == "teacher" and p[0]["staff_only"] is False, p
-        assert p[0]["extras"] == dict(timetable=False, relief=False, exams=None, admin=False, options=False), p[0]["extras"]
+        assert p[0]["extras"] == dict(timetable=False, relief=False, exams=None, events=None, admin=False, options=False), p[0]["extras"]
         assert old.get("/api/day").status_code == 401 and "who" not in kept(old)
         assert post(c, "/api/admin/remove", name=KAI) == (400, {"error": ON_TIMETABLE_REMOVE.format(KAI)})
         code = access.staff_code(KAI); SECRETS.append(code)
@@ -1166,7 +1166,7 @@ def no_put_back_across_a_removal():
         assert raw() == before and len(accounts()) == n
         mine = [x for x in c.get("/api/history", query_string=dict(where="Admin")).get_json()["entries"] if x["id"] == e["id"]][0]
         assert mine["back"]["ok"] is False and mine["back"]["why"] == removed_since(UMA), mine.get("back")
-    assert rec(UMA)["extras"] == dict(timetable=False, relief=False, exams=None, admin=False, options=False), rec(UMA)["extras"]
+    assert rec(UMA)["extras"] == dict(timetable=False, relief=False, exams=None, events=None, admin=False, options=False), rec(UMA)["extras"]
     assert rec(WEI)["extras"]["exams"] == UNTIL
     assert post(c, "/api/admin/person", name=UMA, extras=dict(relief=True))[0] == 200          # a change after the adding again
     later = accounts()[0]
