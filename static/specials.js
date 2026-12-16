@@ -89,10 +89,10 @@
   }
 
   /* ---------------------------------------------------------------- pure helpers: one special timetable's page */
-  const READ_ONLY = "Read-only: the Exams and Events committee approves special timetables.";
+  const READ_ONLY = "Read-only: the Events committee approves special timetables.";
   const MAIN_BACK = "Put the main lesson back";
   const STRONG_NEEDED = "Sign in with your password to approve.";
-  const NOBODY_APPROVES = "Nobody can approve it yet: no one has Exams and events ticked on the Admin page today. Ask an admin.";
+  const NOBODY_APPROVES = "Nobody can approve it yet: no one has Events committee ticked on the Admin page today. Ask an admin.";
   const NEEDS_NOTE = "Say what to change.";
   const SAVING = ["save", "send", "copy-do", "delete", "delete-special", "approve", "send-back", "withdraw", "hand", "back", "sp-edit-save", "spday"];
   const ENTIRE = "Entire Class";
@@ -345,7 +345,7 @@
     return out;
   }
   /* the card above the approving part: for one who can send it, approved with changes not sent (d.unsent: the server's test, as Send's),
-     "Changes not sent yet"; while changes wait, "Changes waiting for you" for the Exams and Events committee and "…for the Exams and Events
+     "Changes not sent yet"; while changes wait, "Changes waiting for you" for the Events committee and "…for the Events
      committee" for anyone else who sees it. d is the special's GET answer */
   function changesHTML(d) {
     const sp = d.special || {}, ap = sp.approved;
@@ -354,7 +354,7 @@
     if (sp.status === "approved" && d.unsent && sendShown(d))
       return `<div class="info changes"><b>Changes not sent yet</b><p>${esc(`The approved copy (${ap.name}, ${datesText(ap.first, ap.last)}) stays on the main timetable until these changes are sent and approved.`)}</p>${li}</div>`;
     if (sp.status === "changes")
-      return `<div class="info changes"><b>${d.approver ? "Changes waiting for you" : "Changes waiting for the Exams and Events committee"}</b>${li}</div>`;
+      return `<div class="info changes"><b>${d.approver ? "Changes waiting for you" : "Changes waiting for the Events committee"}</b>${li}</div>`;
     return "";
   }
 

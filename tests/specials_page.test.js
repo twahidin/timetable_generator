@@ -24,8 +24,8 @@ const info = (o) => Object.assign({ specials: [], can_make: true, approver: fals
   classes: [["3A", "Sec 3"], ["3B", "Sec 3"], ["4A", "Sec 4"]], teachers: ["Ms Test Maker", "Mr Test Other"], times: [["07:30", "08:10"], ["08:10", "08:50"], ["08:50", "09:30"]], calendar_ok: true }, o);
 
 t("a waiting row shows its state and the lessons needing relief", () => {
-  const h = H.rowHTML(row({ label: "Waiting for the Exams and Events committee", status: "waiting", relief: 3 }));
-  assert(h.includes("Waiting for the Exams and Events committee"), h);
+  const h = H.rowHTML(row({ label: "Waiting for the Events committee", status: "waiting", relief: 3 }));
+  assert(h.includes("Waiting for the Events committee"), h);
   assert(h.includes("3 lessons need relief"), h);
   assert(h.includes('href="/specials/ab12cd34ef56"') && h.includes("Orientation week") && h.includes("Ms Test Maker"), h);
   assert(h.includes("Mon 4 Jan") && h.includes("Fri 8 Jan") && h.includes("Sec 3") && h.includes("periods 1 to 6") && h.includes("46 special lessons"), h);
@@ -71,7 +71,7 @@ t("periods carry their number and clock times, whole days is one choice", () => 
   assert(h.includes("Whole days") && /<option value="2"/.test(h), "0-based values");
   assert(H.periodOptions([["07:30", "08:10"]], 0).includes('value="0"'));
 });
-t("the teacher in charge is a picker only for the Exams and Events right", () => {
+t("the teacher in charge is a picker only for the Events committee right", () => {
   const a = H.newFormHTML(info({ approver: true })), b = H.newFormHTML(info());
   assert(a.includes('data-f="in_charge"') && a.includes("Mr Test Other"), a);
   assert(!b.includes('data-f="in_charge"') && b.includes("You"), b);
@@ -349,13 +349,13 @@ t("approver by code: STRONG_NEEDED in place of the buttons, the tiles and lists 
 t("read-only: READ_ONLY, and no form or button", () => {
   for (const status of ["draft", "waiting", "approved", "changes"]) {
     const h = H.approvalHTML(spec(status), rv(), who({ readonly: true, approver: true, strong: true }));
-    assert(h.includes("Read-only: the Exams and Events committee approves special timetables."), h);
+    assert(h.includes("Read-only: the Events committee approves special timetables."), h);
     assert(!/<button|<textarea|<select|<input/.test(h), h);
   }
 });
 t("the teacher in charge, waiting, with nobody to approve: NOBODY_APPROVES", () => {
   const h = H.approvalHTML(spec("waiting"), rv(), who({ in_charge: true, nobody_approves: true }));
-  assert(h.includes("Nobody can approve it yet: no one has Exams and events ticked on the Admin page today. Ask an admin."), h);
+  assert(h.includes("Nobody can approve it yet: no one has Events committee ticked on the Admin page today. Ask an admin."), h);
   assert(!H.approvalHTML(spec("waiting"), rv(), who({ in_charge: true })).includes("Nobody can approve"));
   assert(!H.approvalHTML(spec("draft"), rv(), who({ in_charge: true, nobody_approves: true })).includes("Nobody can approve"), "only while waiting");
   assert(!H.approvalHTML(spec("waiting"), rv(), who({ approver: true, strong: true, in_charge: true, nobody_approves: true })).includes("Nobody can approve"), "an approver can");
@@ -627,14 +627,14 @@ t("W5: the maker's page, approved with changes not sent: Changes not sent yet, t
   assert.strictEqual(C.changesHTML(page(Object.assign(w, { approved: null, status: "draft" }))), "", "never approved");
   const same = work(); assert(C.changesHTML(page(same)).includes("Changes not sent yet") && !C.changesHTML(page(same)).includes("<li>"), "the server says it differs: the card, with no line to give");
 });
-t("W5: changes waiting: for the committee 'Changes waiting for you', for anyone else who sees it 'Changes waiting for the Exams and Events committee', with the same lines", () => {
+t("W5: changes waiting: for the committee 'Changes waiting for you', for anyone else who sees it 'Changes waiting for the Events committee', with the same lines", () => {
   const w = work(x => { x.status = "changes"; x.name = "Walk orientation days"; });
   const a = C.changesHTML(page(w, { approver: true, unsent: false }));
   assert(a.includes("<b>Changes waiting for you</b>") && a.includes("<li>Name: Orientation week → Walk orientation days.</li>") && !a.includes("not sent yet"), a);
   const m = C.changesHTML(page(w, { unsent: false }));
-  assert(m.includes("<b>Changes waiting for the Exams and Events committee</b>") && m.includes("<li>Name: Orientation week → Walk orientation days.</li>"), m);
+  assert(m.includes("<b>Changes waiting for the Events committee</b>") && m.includes("<li>Name: Orientation week → Walk orientation days.</li>"), m);
   const ro = C.changesHTML(page(w, { can_change: false, readonly: true, unsent: false }));
-  assert(ro.includes("Changes waiting for the Exams and Events committee"), "read-only too: " + ro);
+  assert(ro.includes("Changes waiting for the Events committee"), "read-only too: " + ro);
   assert.strictEqual(C.changesHTML(page(work(x => { x.status = "waiting"; }), { approver: true })), "", "a first approval: the tiles say it");
   assert(/\$\{editHTML\(d, SP\.edit\)\}\$\{changesHTML\(d\)\}\$\{approvalHTML\(/.test(SRC), "drawn on the page, outside approvalHTML");
 });

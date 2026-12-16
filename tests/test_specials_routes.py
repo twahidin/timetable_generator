@@ -14,6 +14,7 @@ from exams import schedules as SC  # noqa: E402
 from relief import absences as AB, lessons as LS, settings as RS  # noqa: E402
 from specials import files as SF  # noqa: E402
 from specials_fixture import school, CAL, MAKER, APPROVER, OTHER  # noqa: E402
+EXAM_ONLY = "Mr Test Examonly"   # the Exam committee tick and not the Events committee tick: the exam pages and no special timetable's approving
 
 COUNT = 0
 def t(f):
@@ -26,7 +27,7 @@ M = PUB["model"]
 D5, D6, D9 = "2026-10-05", "2026-10-06", "2026-10-09"
 LS.today = A._exams_today = lambda: datetime.date(2026, 10, 1)      # the dates here are made up: the real clock never reaches them
 REV = "Someone changed it since you opened it. Reload the page."
-ONLY_EE = "Only the Exams and Events committee can approve, send back, withdraw or hand it over."
+ONLY_EE = "Only the Events committee can approve, send back, withdraw or hand it over."
 STRONG = "Sign in with your password to approve."
 WITHDRAW_FIRST = "Withdraw it first."
 SCHOOL_DAYS = "5 school days"
@@ -48,7 +49,8 @@ publish_main()
 P.update(lambda d: [d["people"].setdefault(n, {}).update(r) for n, r in {
     MAKER: dict(group="teacher", added=True, username="test.maker", pw=PW_HASH),
     OTHER: dict(group="teacher", added=True, username="test.other", pw=PW_HASH),
-    APPROVER: dict(group="teacher", added=True, username="test.approver", pw=PW_HASH, extras=dict(relief=False, exams=LAST_DAY, admin=False)),
+    APPROVER: dict(group="teacher", added=True, username="test.approver", pw=PW_HASH, extras=dict(relief=False, exams=None, events=LAST_DAY, admin=False)),
+    EXAM_ONLY: dict(group="teacher", added=True, username="test.examonly", pw=PW_HASH, extras=dict(relief=False, exams=LAST_DAY, events=None, admin=False)),
 }.items()])
 
 def person(name, via):
@@ -63,10 +65,11 @@ def client(keys):
 
 maker, other, approver = (client(person(n, "password")) for n in (MAKER, OTHER, APPROVER))
 approver_code = client(person(APPROVER, "code"))
+exam_only = client(person(EXAM_ONLY, "password"))
 committee = client(dict(role="committee"))
 
-def exams_until(day):
-    P.update(lambda d: d["people"][APPROVER]["extras"].update(exams=day))
+def events_until(day):
+    P.update(lambda d: d["people"][APPROVER]["extras"].update(events=day))
 
 def fresh():
     for d in (SF.DIR, AB.DIR): shutil.rmtree(d, ignore_errors=True)
@@ -265,7 +268,7 @@ def editing_routes():
     assert r.status_code == 400 and "error" in r.get_json()
     # the others may not change it: not the committee (read-only), not Mr Test Other (404)
     r = committee.put(u, json=dict(rev=s["rev"], name="x"))
-    assert r.status_code == 403 and r.get_json() == {"error": "Read-only: the Exams and Events committee approves special timetables."}
+    assert r.status_code == 403 and r.get_json() == {"error": "Read-only: the Events committee approves special timetables."}
     assert other.put(u, json=dict(rev=s["rev"], name="x")).status_code == 404
     assert approver.put(u, json=dict(rev=s["rev"], name="By the approver")).status_code == 200
 
@@ -356,7 +359,7 @@ def approve_needs_strong():
         assert other.post(url, json=body).get_json() == {"error": ONLY_EE}
     assert SF.load(s["id"])["status"] == "waiting"
     rev = approver_code.get(u).get_json()["rev"]
-    assert approver_code.put(u, json=dict(rev=rev, name="By code")).status_code == 200, "by code, the exams right changes it"
+    assert approver_code.put(u, json=dict(rev=rev, name="By code")).status_code == 200, "by code, the Events committee right changes it"
     r = approver.post(u + "/approve", json=dict(rev=cur(u)))
     assert r.status_code == 400 and r.get_json() == {"error": "This special timetable changed after it was sent. Ask the teacher in charge to send it again."}, r.get_json()
     assert approver.post("/api/specials/aaaaaaaaaaaa/approve", json=dict(rev=1)).status_code == 404
@@ -364,7 +367,7 @@ def approve_needs_strong():
 
 @t
 def approver_by_code_is_an_approver_without_a_strong_sign_in():
-    """R18: approver is the Exams and events right; strong says how they signed in; approving still needs the password"""
+    """R18: approver is the Events committee right; strong says how they signed in; approving still needs the password"""
     fresh()
     s = make()
     send(maker, s)
@@ -403,12 +406,12 @@ def approve_needs_the_rev_the_approver_saw():
 
 @t
 def tick_lapsed():
-    """Review Focus 5: the Exams and events tick lapsed for everyone: approving is refused, and the page says why"""
+    """Review Focus 5: the Events committee tick lapsed for everyone: approving is refused, and the page says why"""
     fresh()
     s = make()
     send(maker, s)
     u = f"/api/specials/{s['id']}"
-    exams_until(YESTERDAY)
+    events_until(YESTERDAY)
     try:
         r = approver.post(u + "/approve", json=dict(rev=cur(u)))
         assert r.status_code == 403 and r.get_json() == {"error": ONLY_EE}, r.get_json()
@@ -418,9 +421,37 @@ def tick_lapsed():
         assert committee.get(u).get_json()["nobody_approves"] is True
         assert SF.load(s["id"])["status"] == "waiting"
     finally:
-        exams_until(LAST_DAY)
+        events_until(LAST_DAY)
     assert maker.get("/api/specials").get_json()["nobody_approves"] is False
     assert approver.post(u + "/approve", json=dict(rev=cur(u))).status_code == 200
+
+
+@t
+def exam_committee_alone_does_not_run_special_timetables():
+    """the Exam committee tick is the exam pages' and not the special timetables': a teacher with it alone is a plain teacher here"""
+    fresh()
+    s = make()
+    send(maker, s)
+    j = exam_only.get("/api/specials").get_json()
+    assert j["approver"] is False and s["id"] not in [x["id"] for x in j["specials"]], j
+    assert exam_only.get(f"/api/specials/{s['id']}").status_code == 404
+    r = exam_only.post(f"/api/specials/{s['id']}/approve", json=dict(rev=cur(s)))
+    assert r.status_code == 403 and r.get_json() == {"error": ONLY_EE}, r.get_json()
+    assert SF.load(s["id"])["status"] == "waiting"
+
+
+@t
+def events_committee_alone_does_not_open_the_exam_pages():
+    """the Events committee tick is the special timetables' and not the exam pages': the exam API refuses it as it refuses a plain teacher"""
+    fresh()
+    s = make()
+    send(maker, s)
+    assert approver.get("/api/specials").get_json()["approver"] is True
+    assert approver.post(f"/api/specials/{s['id']}/approve", json=dict(rev=cur(s))).status_code == 200
+    for path in ("/api/exams/settings", "/api/exams"):
+        plain, got = maker.get(path), approver.get(path)
+        assert got.status_code == plain.status_code and got.get_json() == plain.get_json(), (path, got.status_code, got.get_json())
+    assert exam_only.get("/api/exams/me").get_json()["can_use"] is True and approver.get("/api/exams/me").get_json()["can_use"] is False
 
 
 @t

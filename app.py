@@ -517,7 +517,7 @@ def _tiles(p):
         if link == "/exams" and not _route_exists("/exams"): continue
         if link == "/plan" and not plan_ai.enabled(): continue        # no AI on the server: no tile, for anyone
         if mine & set(need_):
-            until = p["extras"].get("exams") if link == "/exams" else None
+            until = p["extras"].get("exams") if link == "/exams" else p["extras"].get("events") if link == "/specials" and "events" in mine else None
             if link == "/history" and not mine & {"history", "history.dept"}: line = OWN_HISTORY     # only their own changes are there
             out.append((title, f"Until {_day(until)}" if until else line, link, False))
         elif title in GREYED and strong & set(need_): out.append((title, TO_PASSWORD, "/login/password", True))
@@ -628,7 +628,7 @@ def _bar_subs():
 _specials_waiting_seen = dict(stamp=None, n=0)   # the folder's stamp (a directory scan, no file read) and what it held then
 
 def _specials_waiting():
-    """how many special timetables wait for the Exams and Events committee ("waiting" or "changes"): counted again only when the
+    """how many special timetables wait for the Events committee ("waiting" or "changes"): counted again only when the
     folder changed, so a page with the bar reads no file while nothing was saved"""
     seen, stamp = _specials_waiting_seen, special_files.stamp()
     if seen["stamp"] != stamp:
@@ -638,14 +638,14 @@ def _specials_waiting():
 def _bar_waiting():
     """what waits for this session, by the key of the tab that shows it: "exams", the exams, tests and events waiting (the filter
     the committee page's Exams button used), with the committee right; "specials", the special timetables waiting or with changes
-    waiting, with the Exams and events right. None when this session has neither right, nothing is published or it cannot be counted"""
+    waiting, with the Events committee right. None when this session has neither right, nothing is published or it cannot be counted"""
     try:
         pub, out = store.published(), {}
-        if not pub or not (has("committee") or has("exams")): return None
+        if not pub or not (has("committee") or has("events")): return None
         if has("committee"):
             rows = exams_schedules.listing(_exams_today(), exams_make.published_at(pub), kinds=("exam", "test", "event"))
             out["exams"] = sum(1 for x in rows if x["status"] in ("waiting", "changes"))
-        if has("exams"): out["specials"] = _specials_waiting()
+        if has("events"): out["specials"] = _specials_waiting()
         return out
     except Exception as e:
         print(f"WARNING: the top bar could not count what waits ({type(e).__name__})", file=sys.stderr, flush=True)
@@ -3547,7 +3547,7 @@ BAD_INPUT = (TypeError, KeyError, AttributeError)
 NO_BACKUP = "That lesson no longer needs a backup."
 
 def _exams_rights(pub):
-    """(may use exams, saved by) for whoever is signed in, from the accounts: the Exams and events extra (until its end
+    """(may use exams, saved by) for whoever is signed in, from the accounts: the Exam committee tick (until its end
     date) or the timetable committee; saved by the person's name, or "Timetable committee" for the shared committee code.
     None when nobody is signed in by name or with the committee code"""
     p = who()
@@ -3714,7 +3714,7 @@ def specials_page():
 @app.get("/specials/<id>")
 @need("committee", "timetable")
 def specials_one_page(id):
-    """one special timetable's page: the teacher in charge and the Exams and events right change it, the committee right reads it;
+    """one special timetable's page: the teacher in charge and the Events committee right change it, the committee right reads it;
     anyone else gets a 404 whether or not it exists (as the API's GET)"""
     if who() is None and not has("committee"): return redirect("/")      # a shared code is nobody's: its own page, as /specials does
     pub, name, every, sp, err = _special_open(id)
@@ -3742,10 +3742,15 @@ def exams_me():
     return jsonify(name=rights[1], can_use=rights[0], can_approve=_exams_can_approve(), home="/home" if who() else "/")   # a person's way back is their home page
 
 def _exams_committee(pub):
-    """the exams committee as the accounts hold it: [name, last day] of each person whose Exams and events extra has not
+    """the exams committee as the accounts hold it: [name, last day] of each person whose Exam committee tick has not
     ended (only an admin changes it, on the admin page)"""
     today = rights_table.school_today().isoformat()
     return [[p["name"], p["extras"]["exams"]] for p in people.staff(pub) if (p["extras"].get("exams") or "") >= today and not p["off"]]
+
+def _events_committee(pub):
+    """the Events committee as the accounts hold it: [name, last day] of each person whose Events committee tick has not ended"""
+    today = rights_table.school_today().isoformat()
+    return [[p["name"], p["extras"]["events"]] for p in people.staff(pub) if (p["extras"].get("events") or "") >= today and not p["off"]]
 
 def _exam_settings_reply(pub, settings):
     """lists: the exams committee from the accounts, shown and never changed here; can_admin: the line links to the admin page"""
@@ -4388,37 +4393,37 @@ def events_list():
 def events_create(): return {"error": NO_NEW_EVENTS}, 410   # an old event still opens, changes and deletes; a new one is a special timetable
 
 # ------------------------------------------------------------------------------------------------ special timetables
-# A special timetable is made by a teacher for some classes, dates and periods, approved by the Exams and Events committee and
+# A special timetable is made by a teacher for some classes, dates and periods, approved by the Events committee and
 # laid over the main timetable (specials/). The routes only check rights and carry the rules' sentences; the rules live there.
-ONLY_EE = "Only the Exams and Events committee can approve, send back, withdraw or hand it over."
+ONLY_EE = "Only the Events committee can approve, send back, withdraw or hand it over."
 STRONG_NEEDED = "Sign in with your password to approve."
-READ_ONLY = "Read-only: the Exams and Events committee approves special timetables."
+READ_ONLY = "Read-only: the Events committee approves special timetables."
 REV_CONFLICT = "Someone changed it since you opened it. Reload the page."
 NO_SPECIAL = "That special timetable is not there any more."
 ONLY_OWN_SPECIALS = "Sign in with your own code or password to make a special timetable."
 SPECIAL_WRONG = "Something in the request could not be read. Reload the page and try again."
 SPAN_TOO_LONG = "Pick dates no more than a year apart."
-WITH_COMMITTEE = "It is with the Exams and Events committee: ask them to send it back or delete it."
+WITH_COMMITTEE = "It is with the Events committee: ask them to send it back or delete it."
 
 def _special_gate():
     """-> (pub, who, every, err): who is the person's name (the shared committee code is "Timetable committee"); every is the
-    Exams and events right (it changes and approves every special timetable). Signed in by name, or the committee right (which
+    Events committee right (it changes and approves every special timetable). Signed in by name, or the committee right (which
     only reads); anyone else is refused before any record is read"""
     pub = store.published()
     if not pub: return None, None, None, ({"error": NO_EXAMS_PUB}, 409)
     p = who()
     if p is None and not has("committee"): return None, None, None, ({"error": ONLY_OWN_SPECIALS}, 403)
-    return pub, (p["name"] if p else "Timetable committee"), has("exams"), None
+    return pub, (p["name"] if p else "Timetable committee"), has("events"), None
 
 def _special_access(sp, name, every):
-    """"change" for the teacher in charge and the Exams and events right, "read" for the committee right, else None"""
+    """"change" for the teacher in charge and the Events committee right, "read" for the committee right, else None"""
     if every or (who() is not None and sp.get("in_charge") == name): return "change"
     return "read" if has("committee") else None
 
 def _special_ee():
-    """None when this session may approve, send back, withdraw or hand over: the Exams and events right and a password or Google
+    """None when this session may approve, send back, withdraw or hand over: the Events committee right and a password or Google
     sign-in; else the refusal. Asked before the record is read, so it says nothing about whether a record exists"""
-    if not has("exams"): return {"error": ONLY_EE}, 403
+    if not has("events"): return {"error": ONLY_EE}, 403
     if via() not in rights_table.STRONG: return {"error": STRONG_NEEDED}, 403
 
 def _special_open(id, may="read"):
@@ -4493,7 +4498,7 @@ def _special_relief_counts():
 def _special_state(pub, sp, name, every):
     """what every page of a special timetable needs about the asker"""
     can = _special_access(sp, name, every) == "change"
-    return dict(can_change=can, approver=has("exams"), strong=via() in rights_table.STRONG, nobody_approves=not _exams_committee(pub))
+    return dict(can_change=can, approver=has("events"), strong=via() in rights_table.STRONG, nobody_approves=not _events_committee(pub))
 
 @app.get("/api/specials")
 @need("committee", "timetable")
