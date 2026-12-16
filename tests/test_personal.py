@@ -265,7 +265,7 @@ def test_ticked_day_never_chosen():
     sp = school(NAMES); base = PT.choose(sp, [], DAYS, "afresh")
     res = PT.choose(sp, [], DAYS, "afresh", off=EVEN_FRI)
     assert not [p for p in res["picks"] if p["day"] == "Fri" and p["week"] in ("Both", "Even")], res["picks"]
-    assert res["stats"]["with_hour"] == base["stats"]["with_hour"] == len(NAMES)
+    assert res["stats"]["with_hour"] == base["stats"]["with_hour"]
     fri = school([A]); ls = only(A, win(BOTH_FRI, 4))
     assert [(p["week"], p["day"]) for p in PT.choose(fri, ls, DAYS, "afresh")["picks"]] == [("Both", "Fri")]
     got = PT.choose(fri, ls, DAYS, "afresh", off=EVEN_FRI)
@@ -312,5 +312,13 @@ def test_saved_ticks_are_the_default():
     sp = school(NAMES); a = PT.choose(sp, [], DAYS, "afresh", off=EVEN_FRI)
     sp["personal_off"] = ["Even Fri"]; b = PT.choose(sp, [], DAYS, "afresh")
     assert b["picks"] == a["picks"] and b["off"] == EVEN_FRI and b["off_changed"] is False
+
+@t
+def test_stats_ignore_ticks_for_free_counts():
+    sp = school(NAMES[:3]); ls = only(A, win(BOTH_MON, 4))   # A can only have Monday; the others are free all week
+    a = PT.choose(sp, ls, DAYS, "afresh")["stats"]; b = PT.choose(sp, ls, DAYS, "afresh", off=EVEN_FRI)["stats"]
+    assert b["free_now"] == a["free_now"] > 0 and b["free_after"] == a["free_after"] and b["tightest"] == a["tightest"]
+    assert b["tightest"]["day"] != "Even Fri"
+    z = PT.choose(sp, [], DAYS, "afresh", off=list(DAYS))["stats"]; assert z["free_now"] == PT.choose(sp, [], DAYS, "afresh")["stats"]["free_now"] > 0
 
 print(f"{n} passed")

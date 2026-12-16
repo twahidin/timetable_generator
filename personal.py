@@ -4,7 +4,7 @@ Pure functions on a setup (`spec`), a model's placed lessons (dicts with d = ind
 teachers = full names) and `days` (day names: "Mon" for a one-week school, else "Odd Mon", "Even Tues" ...).
 
 An hour is as many whole periods in a row as cover 60 minutes, inside lesson time of some level, never on the teacher's lesson, a
-"Not available" block-out (any strength) or another teacher-only period. The same weekday and time in every week when the teacher has such
+"Not available" block-out (any strength), another teacher-only period, or a day ticked "Never on" (setup key personal_off). The same weekday and time in every week when the teacher has such
 an hour, else one per week. Teachers with the fewest possible hours are placed first (ties: name). Each takes the candidate with, in order:
 no recess period of any level; the fewest teachers already on Personal Time in its busiest period; the most teachers free in its tightest
 period; the earlier weekday; the earlier time. No random choice."""
@@ -55,7 +55,7 @@ def off_days(spec, days, off=None):
 
 
 def _ctx(spec, lessons, days, off=None):
-    """everything the rule reads, once: grids of lesson time, recess, who is busy with what, and the Personal Time rows sorted into kinds"""
+    """everything the rule reads, once (`off`: ticked Never on days, default the saved ones): grids of lesson time, recess, who is busy with what, and the Personal Time rows sorted into kinds"""
     sc = spec["school"]; P = int(sc["periods_per_day"]); pl = int(sc["period_minutes"]); ds = spec.get("day_structure") or {}
     names = []
     for t in spec.get("teachers") or []:
@@ -101,7 +101,7 @@ class _Ctx:
         return f"{m // 60:02d}:{m % 60:02d}"
 
     def why(self, i):
-        """why the Personal Time row i falls on something, or None: lesson, not available, teacher-only period, not lesson time"""
+        """why the Personal Time row i falls on something, or None: lesson, not available, teacher-only period, not lesson time, a day Personal Time is not given (ticked)"""
         row = self.rows[i]; who = row["teachers"][0].strip(); found = set()
         for x in self.by_row[i]:
             cs = self.cells(x)
@@ -128,7 +128,7 @@ class _Ctx:
 
 def clashes(spec, lessons, days, off=None):
     """[dict(id, teacher, why)] for each Personal Time row that falls on a lesson, a block-out, another teacher-only period, a time that is no
-    lesson time for any level, or whose teacher is no longer on step 4. Rows with a hard fault are not listed."""
+    lesson time for any level, a ticked "Never on" day (`off`, default the saved ticks), or whose teacher is no longer on step 4. Rows with a hard fault are not listed."""
     c = _ctx(spec, lessons, days, off); ok = {r["i"]: r for r in c.sorted_rows()[1]}; out = []
     for i in sorted(c.pers):
         row = c.rows[i]; who = row["teachers"][0].strip()
@@ -158,9 +158,10 @@ def choose(spec, lessons, days, mode, off=None):
     gone, valid = c.sorted_rows(); remove = list(gone)
     mine = collections.defaultdict(list)
     for r in valid: mine[r["teacher"]].append(r)
-    free = {n: {d: [d not in c.off and c.lesson[d][p] and not (c.lb[n][d][p] or c.nb[n][d][p] or c.sb[n][d][p]) for p in range(P)] for d in days} for n in names}
+    avail = {n: {d: [c.lesson[d][p] and not (c.lb[n][d][p] or c.nb[n][d][p] or c.sb[n][d][p]) for p in range(P)] for d in days} for n in names}   # really free, ticked day or not
+    free = {n: {d: [d not in c.off and avail[n][d][p] for p in range(P)] for d in days} for n in names}                                         # may be given an hour
     lcells = [(d, p) for d in days for p in range(P) if c.lesson[d][p]]
-    pool = {x: sum(free[n][x[0]][x[1]] for n in names) for x in lcells}              # teachers free with no Personal Time at all
+    pool = {x: sum(avail[n][x[0]][x[1]] for n in names) for x in lcells}              # teachers free with no Personal Time at all
     row_weeks = lambda r: [k for k in weeks if any(x["week"] in ("Both", k) for x in c.by_row[r["i"]])]
     targets = {}                                                                     # teacher -> (weeks to cover, rows replaced)
     for n in names:
@@ -204,7 +205,7 @@ def choose(spec, lessons, days, mode, off=None):
         remove += [r["id"] for r in rs[len(plan):] if r["id"]]
     none.sort()
     mark_changed = {p["teacher"] for p in picks if p["id"]} | {r["teacher"] for r in valid if r["id"] in remove}
-    after = {x: sum(1 for n in names if free[n][x[0]][x[1]] and n not in occ[x]) for x in lcells}
+    after = {x: sum(1 for n in names if avail[n][x[0]][x[1]] and n not in occ[x]) for x in lcells}
     low = min(after, key=lambda x: after[x]) if after else None
     mins = collections.defaultdict(lambda: collections.defaultdict(set)); wdays = collections.defaultdict(set)
     for n, ks, w, m in hours:
