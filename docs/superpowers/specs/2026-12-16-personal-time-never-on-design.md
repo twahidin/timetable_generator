@@ -57,7 +57,7 @@ now.
 - Only Personal Time reads the ticks. Staff meetings and other teacher-only periods are placed by hand and are not
   checked against them.
 - Remove all leaves the ticks as they are.
-- Heads see the line but cannot change it, as with the rest of the card.
+- Heads see nothing of it: the whole Personal Time card and its routes are for the committee only.
 - No new skill version; `ttgen/` is not touched.
 
 ## Left to the builder

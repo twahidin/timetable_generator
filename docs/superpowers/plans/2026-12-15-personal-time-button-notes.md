@@ -137,7 +137,9 @@ The page:
 
 - A saved key that holds only days the timetable no longer has is dropped only at a save that changes the ticks.
 - Only Personal Time reads the ticks. Staff meetings and other teacher-only periods are not checked against them.
-- The History line of a save that carries ticks is filed under "School & day".
+- The History line of a save that carries ticks is filed with step 6's teacher-only periods ("Step 6 · Configuration & constraints"), like the hours.
+- Opening a workbook carries the ticks from the page's own copy of the setup (a workbook has no ticks).
+- A progress file saved before this feature has no ticks, so loading it removes them (History records the replacement).
 - The school setting "Teachers may take two lessons at once on" (the home-based learning day) is not read by the
   ticks. The committee ticks the day itself.
 - A downloaded workbook has no ticks. The skill does not choose Personal Time, so it needs none.

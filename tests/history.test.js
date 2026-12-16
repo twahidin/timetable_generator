@@ -139,6 +139,17 @@ const t = async (name, f) => { try { await f(); } catch (e) { console.error("FAI
     assert.deepStrictEqual(btns.map(b => b.textContent), ["Put back", "Put back these 98 changes", "Put back"]);
     assert.ok(rows[0].textContent.includes("Ann: ") && rows[2].textContent.includes("Ann: "));
   });
+  await t("a personal batch holding only the Never on days is one row, filed with the teacher-only periods", async () => {
+    const SENT = "Personal Time is never on Even Fri";
+    const e = Object.assign({ id: "n1", kind: "setup", batch: "nb", op: "set", section: "top", where: "Step 6 · Configuration & constraints", label: "personal_off", personal: SENT, text: "personal_off: (none) \u2192 Even Fri",
+      back: { unit: "b:nb", n: 1, ok: true, why: null } }, ENTRY);
+    const p = page(() => [200, reply([e])]);
+    await p.settle();
+    const rows = p.$("#list").all().filter(x => x.className.split(" ").includes("e"));
+    assert.strictEqual(rows.length, 1);
+    assert.ok(rows[0].textContent.includes(SENT) && rows[0].textContent.includes("Step 6 \u00b7 Configuration & constraints") && !rows[0].textContent.includes("School & day"), rows[0].textContent);
+  });
+
   await t("the put back of a personal batch is one row too", async () => {
     const SENT = "Put back: Gave 98 teachers Personal Time";
     const mk = i => Object.assign({ id: "q" + i, kind: "setup", batch: "qb", op: "del", where: "Step 6 · Teacher-only periods", label: "Personal Time", personal: SENT, text: "Deleted Personal Time",

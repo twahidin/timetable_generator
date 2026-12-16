@@ -67,8 +67,8 @@ t("Personal Time rows are told apart as the server does", () => {
 t("the card, the folded line and the mode labels", () => {
   assert.strictEqual(SP.cardText(0, 0, 0), "");
   assert.strictEqual(SP.cardText(98, 5, 0), "98 teachers \u00b7 at most 5 away together");
-  assert.strictEqual(SP.cardText(98, 5, 7), "98 teachers \u00b7 7 now fall on a lesson");
-  assert.strictEqual(SP.cardText(1, 1, 1), "1 teacher \u00b7 1 now falls on a lesson");
+  assert.strictEqual(SP.cardText(98, 5, 7), "98 teachers \u00b7 7 must move");
+  assert.strictEqual(SP.cardText(1, 1, 1), "1 teacher \u00b7 1 must move");
   assert.strictEqual(SP.cardText(1, 1, 0), "1 teacher \u00b7 at most 1 away together");
   assert.strictEqual(SP.cardText(98, 0, 0, true), "98 teachers", "no timetable: the count alone");
   assert.strictEqual(SP.cardText(1, 0, 0, true), "1 teacher");

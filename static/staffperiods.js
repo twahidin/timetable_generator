@@ -124,7 +124,7 @@ var StaffPeriods = (function () {
   function cardText(n, together, clashes, noTimetable) {   // noTimetable: no draft and nothing published, so there is nothing to count against: the teachers alone
     if (!(n > 0)) return "";
     if (noTimetable) return count(n, "teacher", "teachers");
-    return count(n, "teacher", "teachers") + " \u00b7 " + (clashes > 0 ? clashes + (clashes === 1 ? " now falls" : " now fall") + " on a lesson" : "at most " + together + " away together");
+    return count(n, "teacher", "teachers") + " \u00b7 " + (clashes > 0 ? clashes + " must move" : "at most " + together + " away together");
   }
   function groupLine(n) { return PERSONAL + " \u00b7 " + count(n, "teacher", "teachers"); }
   function modeLabels(clashes, missing, all) {

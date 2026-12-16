@@ -986,7 +986,7 @@ function ptAsk(id) {   // from render(): the card is asked for again each time t
 }
 const ptHasRows = () => StaffPeriods.owners(S.spec.staff_periods).length > 0;
 const ptDays = () => (PT.data && Array.isArray(PT.data.days) ? PT.data.days : []);
-const ptSaved = () => (PT.data && Array.isArray(PT.data.off) ? PT.data.off : []);
+const ptSaved = () => ptDays().filter(d => S.spec && Array.isArray(S.spec.personal_off) && S.spec.personal_off.includes(d));   // the live setup's ticks (sync keeps it current), the timetable's days only, in its order
 function ptFlip(off, day, on) {   // the ticked days with one change, in the timetable's day order (a day the timetable no longer has is left out)
   const set = new Set(off); if (on) set.add(day); else set.delete(day);
   return ptDays().filter(d => set.has(d));
