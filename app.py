@@ -2664,7 +2664,7 @@ _BULK_SAY = {("give", "timetable"): (("joins", "join"), "the Timetable committee
              ("give", "admin"): (("gets", "get"), "the admin page", "{} is an admin already."),
              ("take", "timetable"): (("leaves", "leave"), "the Timetable committee", "{} is not on the Timetable committee."),
              ("take", "relief"): (("leaves", "leave"), "the relief team", "{} is not on the relief team."),
-             ("take", "exams"): (("loses", "lose"), "the exam committee", "{} is not on the exam committee."),
+             ("take", "exams"): (("leaves", "leave"), "the exam committee", "{} is not on the exam committee."),
              ("take", "events"): (("leaves", "leave"), "the Events committee", "{} is not on the Events committee."),
              ("take", "admin"): (("loses", "lose"), "the admin page", "{} is not an admin.")}
 
@@ -2905,17 +2905,18 @@ def _put_back_account(unit, e):
         items = {p["name"]: p for p in people.staff(pub, d)}
         for n in per:
             if n not in items: raise Refused(f"Can't put back: {n} is no longer on the staff list.")
+        mine = {n: dict(fs) for n, fs in per.items()}
         for n in both:   # events goes back with exams only while it is still the date that line left
-            if people.record(d, n)["extras"]["events"] == per[n]["exams"][1]: per[n]["events"] = per[n]["exams"]
-        for n, fs in per.items():
+            if people.record(d, n)["extras"]["events"] == mine[n]["exams"][1]: mine[n]["events"] = mine[n]["exams"]
+        for n, fs in mine.items():
             if any(_field_now(d, items[n], n, f) != now for f, (was, now) in fs.items()): raise Refused(AGAIN_SINCE)
         before = people.usable_admins(d)
         def want(n, fs):   # a head again keeps the departments they have now: _change would otherwise give them step 4's
             w = {f: was for f, (was, now) in fs.items()}
             if w.get("group") in people.HEADS and "depts" not in w: w["depts"] = list(people.record(d, n)["depts"])
             return w
-        done = {n: _change(d, n, items[n], want(n, fs)) for n, fs in per.items()}
-        touched = [n for n in per if done[n]]
+        done = {n: _change(d, n, items[n], want(n, fs)) for n, fs in mine.items()}
+        touched = [n for n in mine if done[n]]
         if not touched: raise Refused(AGAIN_SINCE)
         _whole(d, touched, before)
         return touched, [c for n in touched for c in done[n]]

@@ -365,6 +365,12 @@ def the_bulk_tick_gives_and_takes_the_events_committee():
     code, j = post(c, "/api/admin/bulk", names=[NUR, WEI], action="take", extra="events", preview=False)
     assert code == 200 and all(rec(x)["extras"]["events"] is None for x in (NUR, WEI)) and rec(RAVI)["extras"]["events"] == UNTIL
     P.update(lambda d: [d["people"][n]["extras"].update(exams=RAVI_UNTIL if n == RAVI else None, events=None) for n in FOUR])    # as the tests after expect
+    P.update(lambda d: d["people"][WEI]["extras"].update(exams=RAVI_UNTIL))
+    code, j = post(c, "/api/admin/bulk", names=[RAVI], action="take", extra="exams", preview=True)
+    assert j["lines"] == [f"{RAVI} leaves the exam committee."], j
+    code, j = post(c, "/api/admin/bulk", names=[RAVI, WEI, NUR], action="take", extra="exams", preview=True)
+    assert j["lines"] == [f"{RAVI} and {WEI} leave the exam committee.", f"{NUR} is not on the exam committee."], j
+    P.update(lambda d: d["people"][WEI]["extras"].update(exams=None))
 
 @t
 def ticking_four_previews_then_applies_all_in_one_entry():
