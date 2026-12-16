@@ -31,7 +31,7 @@ TEACHERS = [dict(name=TINA, dept="SC"), dict(name=HAL, dept="SC", role="HOD"), d
 PW_HASH = PW.hash_pw(secrets.token_hex(8))   # a password session ends when its record holds no password
 RECORDS = {HAL: dict(group="hod", depts=["SC", "MA"], username="hal.ong", pw=PW_HASH),
            RIA: dict(extras=dict(relief=True, exams=None, admin=False)),
-           ELI: dict(extras=dict(relief=False, exams=TOMORROW, admin=False)),
+           ELI: dict(extras=dict(relief=False, exams=TOMORROW, events=None, admin=False)),
            CORA: dict(group="executive", added=True, username="cora.lim", pw=PW_HASH, extras=dict(timetable=True, relief=False, exams=None, admin=False)),
            ADA: dict(group="committee", added=True, username="ada.koh", pw=PW_HASH, extras=dict(relief=False, exams=None, admin=True)),   # the old shape: still an admin
            LEE: dict(group="leader", added=True, username="lee.chua", pw=PW_HASH),
@@ -405,7 +405,7 @@ GUARDS = {
     "students_update": ('committee',),
     "students_skeleton": ('committee',),
     "timetable": ('timetable',),
-    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
+    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'events', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
 }
 
 @t
@@ -523,8 +523,8 @@ def the_known_rights_are_every_right_the_table_gives():
     seen = set()
     for shared in R._SHARED: seen |= R.rights(None, "shared", shared)
     seen |= R.rights(None, "personal")
-    for group, via, timetable, relief, exams, admin in itertools.product(P.GROUPS, ("code", "password"), (False, True), (False, True), (None, TOMORROW), (False, True)):
-        seen |= R.rights(dict(group=group, extras=dict(timetable=timetable, relief=relief, exams=exams, admin=admin)), via)
+    for group, via, timetable, relief, exams, events, admin in itertools.product(P.GROUPS, ("code", "password"), (False, True), (False, True), (None, TOMORROW), (None, TOMORROW), (False, True)):
+        seen |= R.rights(dict(group=group, extras=dict(timetable=timetable, relief=relief, exams=exams, events=events, admin=admin)), via)
     assert seen == A.RIGHTS, (sorted(seen ^ A.RIGHTS))
 
 @t

@@ -27,9 +27,9 @@ def rights(person, via, shared=None, today=None):
     if g in ("leader", "hod", "sh"): r |= {"relief.plan", "relief.settings"}
     if ex.get("timetable"): r |= {"relief.settings", "relief.save"}
     if ex.get("relief"): r |= {"relief", "relief.plan", "relief.settings", "relief.save", "relief.team"}
+    on = (today or school_today()).isoformat()
     for k in ("exams", "events"):
-        until = ex.get(k)
-        if until and until >= (today or school_today()).isoformat(): r.add(k)
+        if ex.get(k) and ex[k] >= on: r.add(k)
     if via in STRONG:
         if ex.get("timetable"):
             r |= {"committee", "setup", "history", "codes", "options", "options.manage"}
@@ -47,7 +47,8 @@ def sees_all(person, today=None):
     if not person: return False
     g, ex = person.get("group"), person.get("extras") or {}
     if g in ("leader", "hod", "sh") or ex.get("timetable") or ex.get("relief") or ex.get("admin"): return True
-    return any(ex.get(k) and ex[k] >= (today or school_today()).isoformat() for k in ("exams", "events"))
+    on = (today or school_today()).isoformat()
+    return any(ex.get(k) and ex[k] >= on for k in ("exams", "events"))
 
 def _day(iso):
     d = datetime.date.fromisoformat(iso)

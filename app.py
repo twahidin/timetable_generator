@@ -695,13 +695,12 @@ def tidy_once_a_day():
     try:
         ended = []
         if people.sweep(copy.deepcopy(people.load()), today):   # write the accounts only when an end date has passed
-            def sweep(d):
-                return people.sweep(d, today)
-            ended = people.update(sweep)
+            ended = people.update(lambda d: people.sweep(d, today))
         if ended:
-            history.add_many([{"kind": "account", "what": "ended", "where": "Admin", "who": None, "as": "The app", "via": "app", "people": [n],
+            labels = dict(people.COMMITTEES)
+            history.add_many([{"kind": "account", "what": "ended", "where": "Admin", "who": None, "as": "The app", "via": "app", "people": [n], "split": True,
                                "changes": [{"name": n, "field": k, "was": until, "now": None}],
-                               "text": f"{dict(people.COMMITTEES)[k]} access ended (until {_day(until)})"} for n, k, until in ended])
+                               "text": f"{labels[k]} access ended (until {_day(until)})"} for n, k, until in ended])
         history.prune(today)
     except Exception as e:
         print(f"WARNING: the daily tidy of the accounts and the history failed ({type(e).__name__})", file=sys.stderr, flush=True)
@@ -2019,7 +2018,7 @@ RESET_REFUSED = "You cannot reset this person's password. Ask an admin."
 def _resettable(pub, d, me):
     """the staff a head may give a new temporary password, in listing order: not themselves, not switched off, not a head
     or a school leader, in one of the head's own departments, and signed in by password they have no right the head lacks
-    (so never a committee, relief team or admin member, nor anyone with a current Exams and events tick)"""
+    (so never a committee, relief team or admin member, nor anyone with a current Exam committee or Events committee tick)"""
     rec = people.record(d, me)
     mine = set(rec["depts"])
     head = dict(group=rec["group"], extras=rec["extras"], off=rec["off"])
@@ -2472,7 +2471,7 @@ if os.environ.get("RELIEF_JOBS") == "on" and relief_tg.on():
 PICK_GROUP = "Pick a role."
 ONLY_COMMITTEE_ADMIN = "Only the timetable committee can be admins."
 LAST_ADMIN = "{} is the last admin: make another admin first."
-EXAMS_UNTIL = "Give the last day of the exams and events access."
+UNTIL_NEEDED = {"exams": "Give the last day of the exam committee access.", "events": "Give the last day of the events committee access."}
 BAD_USERNAME = "A username is 3 to 40 letters, digits, dots, dashes or underscores."
 TAKEN = "That username is taken."
 NOT_A_DEPT = "{} is not one of the school's departments."
@@ -2495,8 +2494,8 @@ REMOVE_ON_TIMETABLE = "{} is on the published timetable, so they cannot be remov
 REMOVE_SELF = "You cannot remove yourself."
 REMOVE_UNLINK = "Their Telegram chat could not be unlinked, so nothing was removed. Try again."
 REMOVED = "{} is removed. What they changed stays in the History."
-EXTRA_LABELS = {"timetable": "Timetable committee", "relief": "Relief team", "exams": "Exams and events", "admin": "Admin", "options": "Timetable options"}
-SIGNS_OUT = {"group", "depts", "timetable", "relief", "exams", "admin", "options", "off"}   # and a username changed or removed
+EXTRA_LABELS = {"timetable": "Timetable committee", "relief": "Relief team", "exams": "Exam committee", "events": "Events committee", "admin": "Admin", "options": "Timetable options"}
+SIGNS_OUT = {"group", "depts", "timetable", "relief", "exams", "events", "admin", "options", "off"}   # and a username changed or removed
 _USERNAME = re.compile(r"[a-z0-9._-]{3,40}")
 _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -2537,12 +2536,12 @@ def _taken(d, u, name):
     """another person's record holds this username (compared ignoring case)"""
     return bool(u) and any(n != name and isinstance(r, dict) and str(r.get("username") or "").lower() == u for n, r in d["people"].items())
 
-def _until(v, today):
-    """an Exams and events end date: an ISO date, today or later; None or False takes the extra away"""
+def _until(v, today, key):
+    """an end date of the committee `key` (exams or events): an ISO date, today or later; None or False takes the extra away"""
     if v is None or v is False: return None
     try: d = datetime.date.fromisoformat(v.strip()) if isinstance(v, str) and _ISO_DAY.fullmatch(v.strip()) else None
     except ValueError: d = None
-    if d is None or d < today: raise Refused(EXAMS_UNTIL)
+    if d is None or d < today: raise Refused(UNTIL_NEEDED[key])
     return d.isoformat()
 
 def _wanted(b, today):
@@ -2563,7 +2562,7 @@ def _wanted(b, today):
         ex = b["extras"]
         if not isinstance(ex, dict) or any(not isinstance(ex[k], bool) for k in ("timetable", "relief", "admin", "options") if k in ex): raise Refused(UNREAD_CHANGE)
         want.update({k: ex[k] for k in ("timetable", "relief", "admin", "options") if k in ex})
-        if "exams" in ex: want["exams"] = _until(ex["exams"], today)
+        want.update({k: _until(ex[k], today, k) for k in people.DATED if k in ex})
     if "username" in b: want["username"] = _username(b["username"])
     if "note" in b:
         if b["note"] is not None and not isinstance(b["note"], str): raise Refused(UNREAD_CHANGE)
@@ -2587,7 +2586,7 @@ def _change(d, name, item, want):
             want["depts"] = list(item["depts"])                      # a new head changes the map for their step-4 departments
     if want.get("timetable") is False and "admin" not in want: want["admin"] = False   # the Admin extra is the committee's
     if "depts" in want and want["depts"] != r["depts"]: put("depts", r["depts"], want["depts"]); r["depts"] = list(want["depts"])
-    for k in ("timetable", "relief", "exams", "admin", "options"):
+    for k in ("timetable", "relief", "exams", "events", "admin", "options"):
         if k in want and want[k] != r["extras"][k]: put(k, r["extras"][k], want[k]); r["extras"][k] = want[k]
     if "username" in want and want["username"] != r["username"]:
         put("username", r["username"], want["username"]); r["username"] = want["username"]
@@ -2623,7 +2622,7 @@ def _said(c):
     if f == "added": return "added to the staff list"
     if f == "group": return f"role {people.LABELS.get(was, was)} → {people.LABELS.get(now, now)}"
     if f == "depts": return "changes the map for " + (", ".join(now) or "no department")
-    if f == "exams": return f"Exams and events until {_day(now)}" if now else "Exams and events taken away"
+    if f in people.DATED: return f"{EXTRA_LABELS[f]} until {_day(now)}" if now else f"{EXTRA_LABELS[f]} taken away"
     if f in ("timetable", "relief", "admin", "options"): return f"{EXTRA_LABELS[f]} {'given' if now else 'taken away'}"
     if f == "username": return f"username {now}" if now else "username and password removed"
     if f == "note": return "note changed"
@@ -2634,13 +2633,13 @@ def _what(out):
     fields = [c["field"] for c in out]
     if "added" in fields: return "add"
     if "off" in fields: return "off" if next(c for c in out if c["field"] == "off")["now"] else "on"
-    for f, what in (("group", "group"), ("timetable", "extras"), ("relief", "extras"), ("exams", "extras"), ("admin", "extras"), ("options", "extras"), ("depts", "depts"), ("username", "username")):
+    for f, what in (("group", "group"), ("timetable", "extras"), ("relief", "extras"), ("exams", "extras"), ("events", "extras"), ("admin", "extras"), ("options", "extras"), ("depts", "depts"), ("username", "username")):
         if f in fields: return what
     return "note"
 
 def _account_entry(what, names, changes, text, by_=None, **more):
     """one kind-account entry; a change is never undone for want of its entry"""
-    try: history.add({"kind": "account", "what": what, "where": "Admin", "people": names, "changes": changes, "text": text, **more, **(by_ or by())})
+    try: history.add({"kind": "account", "what": what, "where": "Admin", "people": names, "changes": changes, "text": text, "split": True, **more, **(by_ or by())})
     except Exception as e: print(f"WARNING: an account change could not be recorded in the history ({type(e).__name__})", file=sys.stderr, flush=True)
 
 def _update_as(me, fn):
@@ -2665,8 +2664,11 @@ _BULK_SAY = {("give", "timetable"): (("joins", "join"), "the Timetable committee
              ("give", "admin"): (("gets", "get"), "the admin page", "{} is an admin already."),
              ("take", "timetable"): (("leaves", "leave"), "the Timetable committee", "{} is not on the Timetable committee."),
              ("take", "relief"): (("leaves", "leave"), "the relief team", "{} is not on the relief team."),
-             ("take", "exams"): (("loses", "lose"), "the exams and events pages", "{} does not have the exams and events pages."),
+             ("take", "exams"): (("loses", "lose"), "the exam committee", "{} is not on the exam committee."),
+             ("take", "events"): (("leaves", "leave"), "the Events committee", "{} is not on the Events committee."),
              ("take", "admin"): (("loses", "lose"), "the admin page", "{} is not an admin.")}
+
+_COMMITTEE_IN = {"exams": "the exam committee", "events": "the Events committee"}
 
 def _bulk_lines(act, key, val, names, done, d):
     """what a change to several people does, naming each person and anything already so ("their" for everyone)"""
@@ -2674,10 +2676,10 @@ def _bulk_lines(act, key, val, names, done, d):
     def verb(one, many): return one if len(moved) == 1 else many
     def had(n, f): return next((c["was"] for c in done[n] if c["field"] == f), None)
     lines = []
-    if act == "give" and key == "exams":
-        if moved: lines.append(f"{_and(moved)} {verb('gets', 'get')} the exams and events pages until {_day(val)}.")
-        lines += [f"{n} has it already: their end date moves to {_day(val)}." for n in moved if had(n, "exams")]
-        lines += [f"{n} has it already, until {_day(val)}: nothing changes for them." for n in same]
+    if act == "give" and key in people.DATED:
+        if moved: lines.append(f"{_and(moved)} {verb('joins', 'join')} {_COMMITTEE_IN[key]} until {_day(val)}.")
+        lines += [f"{n} is on it already: their end date moves to {_day(val)}." for n in moved if had(n, key)]
+        lines += [f"{n} is on it already, until {_day(val)}: nothing changes for them." for n in same]
     elif act in ("give", "take"):
         verbs, what, already = _BULK_SAY[(act, key)]
         if moved: lines.append(f"{_and(moved)} {verb(*verbs)} {what}.")
@@ -2713,10 +2715,10 @@ def _bulk(d, pub, b, today):
     if act in ("give", "take"):
         key = b.get("extra")
         if not isinstance(key, str) or key not in EXTRA_LABELS: raise Refused(PICK_EXTRA)
-        if key != "exams": val = act == "give"
+        if key not in people.DATED: val = act == "give"
         elif act == "take": val = None
-        elif b.get("until") is None or b.get("until") is False: raise Refused(EXAMS_UNTIL)
-        else: val = _until(b["until"], today)
+        elif b.get("until") is None or b.get("until") is False: raise Refused(UNTIL_NEEDED[key])
+        else: val = _until(b["until"], today, key)
     elif act == "group":
         if b.get("group") not in people.GROUPS: raise Refused(PICK_GROUP)
         key, val = "group", b["group"]
@@ -2729,7 +2731,7 @@ def _bulk(d, pub, b, today):
     touched = [n for n in names if done[n]]
     if touched: _whole(d, touched, before)
     them = ", ".join(touched)
-    text = {"give": lambda: f"Gave {EXTRA_LABELS[key]}{' until ' + _day(val) if key == 'exams' else ''} to {them}",
+    text = {"give": lambda: f"Gave {EXTRA_LABELS[key]}{' until ' + _day(val) if key in people.DATED else ''} to {them}",
             "take": lambda: f"Took away {EXTRA_LABELS[key]} from {them}", "group": lambda: f"Set the role of {them} to {people.LABELS[val]}",
             "off": lambda: f"Switched off {them}", "on": lambda: f"Switched on {them}"}[act]()
     return dict(lines=_bulk_lines(act, key, val, names, done, d), touched=touched, changes=[c for n in touched for c in done[n]],
@@ -2887,7 +2889,7 @@ def _field_now(d, item, name, field):
     """what the admin page's _change compares against for one field of one person"""
     r = people.record(d, name)
     if field == "group": return item["group"]
-    if field in ("timetable", "relief", "exams", "admin", "options"): return r["extras"][field]
+    if field in ("timetable", "relief", "exams", "events", "admin", "options"): return r["extras"][field]
     return r[field]                                   # depts, note, off
 
 def _put_back_account(unit, e):
@@ -2898,10 +2900,13 @@ def _put_back_account(unit, e):
     per = {}
     for c in e.get("changes") or []:
         per.setdefault(c["name"], {})[c["field"]] = (c.get("was"), c.get("now"))
+    both = [] if e.get("split") else [n for n, fs in per.items() if "exams" in fs and "events" not in fs]   # a line from before the split put both dates back
     def go(d):
         items = {p["name"]: p for p in people.staff(pub, d)}
         for n in per:
             if n not in items: raise Refused(f"Can't put back: {n} is no longer on the staff list.")
+        for n in both:   # events goes back with exams only while it is still the date that line left
+            if people.record(d, n)["extras"]["events"] == per[n]["exams"][1]: per[n]["events"] = per[n]["exams"]
         for n, fs in per.items():
             if any(_field_now(d, items[n], n, f) != now for f, (was, now) in fs.items()): raise Refused(AGAIN_SINCE)
         before = people.usable_admins(d)
@@ -3056,7 +3061,7 @@ def admin_remove():
             item = _remove_refusal(d, store.published(), me, name)   # again, on the records and the timetable as they are now
             r = people.record(d, name)
             was = dict(role=people.LABELS.get(item["group"], item["group"]), timetable=r["extras"]["timetable"], relief=r["extras"]["relief"],
-                       exams=r["extras"]["exams"], admin=r["extras"]["admin"], options=r["extras"]["options"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])
+                       exams=r["extras"]["exams"], events=r["extras"]["events"], admin=r["extras"]["admin"], options=r["extras"]["options"], depts=list(r["depts"]), username=r["username"], note=r["note"], off=r["off"])
             d["people"].pop(name, None)
             d["removed"][name] = r["n"] + 1
             return was

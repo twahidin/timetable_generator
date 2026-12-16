@@ -232,7 +232,7 @@ def head_reset_refusals():
 @t
 def head_cannot_reset_a_committee_member():
     future = (datetime.date.today() + datetime.timedelta(days=365)).isoformat(); past = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
-    cases = {"Ms Tia Committee": {"timetable": True}, "Ms Rae Relief": {"relief": True}, "Ms Exa Future": {"exams": future}}
+    cases = {"Ms Tia Committee": {"timetable": True}, "Ms Rae Relief": {"relief": True}, "Ms Exa Future": {"exams": future}, "Ms Eve Events": {"events": future, "exams": None}}
     publish(TEACHERS + [dict(name=n, dept="Science") for n in (*cases, "Ms Pat Past")])
     account(ERIC, group="hod", depts=["Science"])
     for n, ex in cases.items(): account(n, group="teacher", extras=ex)

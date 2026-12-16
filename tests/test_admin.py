@@ -23,7 +23,8 @@ FIRST = {"error": "Choose a new password first."}
 NO_ACCOUNTS = "Accounts need SECRET_KEY in Railway variables."
 PICK_GROUP = "Pick a role."
 ONLY_COMMITTEE = "Only the timetable committee can be admins."
-EXAMS_DATE = "Give the last day of the exams and events access."
+EXAMS_DATE = "Give the last day of the exam committee access."
+EVENTS_DATE = "Give the last day of the events committee access."
 BAD_USERNAME = "A username is 3 to 40 letters, digits, dots, dashes or underscores."
 TAKEN = "That username is taken."
 NO_USERNAME = "Give them a username first."
@@ -193,6 +194,8 @@ def one_person_each_check_has_its_sentence():
                        (dict(name=NUR, extras=dict(exams="")), EXAMS_DATE), (dict(name=NUR, extras=dict(exams=YESTERDAY)), EXAMS_DATE),
                        (dict(name=NUR, extras=dict(exams="2027-13-01")), EXAMS_DATE), (dict(name=NUR, extras=dict(exams=True)), EXAMS_DATE),
                        (dict(name=NUR, extras=dict(exams="20271114")), EXAMS_DATE),
+                       (dict(name=NUR, extras=dict(events="")), EVENTS_DATE), (dict(name=NUR, extras=dict(events=YESTERDAY)), EVENTS_DATE),
+                       (dict(name=NUR, extras=dict(events=True)), EVENTS_DATE), (dict(name=NUR, extras=dict(events="20271114")), EVENTS_DATE),
                        (dict(name=NUR, username="ab"), BAD_USERNAME), (dict(name=NUR, username="nur aisyah"), BAD_USERNAME),
                        (dict(name=NUR, username="x" * 41), BAD_USERNAME), (dict(name=NUR, username="LEE.KOKHWA"), TAKEN),
                        (dict(name=SITI, depts=["MA", "XX"]), not_dept("XX")),
@@ -228,7 +231,7 @@ def one_person_changes_each_write_one_entry_and_sign_them_out_when_they_lessen()
     assert j["extras"] == dict(timetable=False, relief=True, exams=RAVI_UNTIL, events=None, admin=False, options=False) and e["what"] == "extras" and rec(RAVI)["n"] == n0 + 1
     assert e["changes"] == [dict(name=RAVI, field="relief", was=False, now=True)], e
     j, e = change(name=RAVI, extras=dict(exams=None))
-    assert j["extras"]["exams"] is None and e["changes"] == [dict(name=RAVI, field="exams", was=RAVI_UNTIL, now=None)]
+    assert j["extras"]["exams"] is None and e["changes"] == [dict(name=RAVI, field="exams", was=RAVI_UNTIL, now=None)] and e["text"] == f"{RAVI}: Exam committee taken away"
     n0 = rec(NUR)["n"]
     j, e = change(name=NUR, username="Nur.Aisyah")                           # a first username: compared and kept in lower case
     assert j["username"] == "nur.aisyah" and rec(NUR)["n"] == n0, "a username given where none was signs no one out"
@@ -310,12 +313,66 @@ def the_timetable_options_tick():
     assert "Timetable options taken away" in accounts()[0]["text"], accounts()[0]["text"]
 
 @t
+def events_committee_is_its_own_tick():
+    c = admin()
+    def change(**body):
+        n = len(accounts()); code, j = post(c, "/api/admin/person", **body); assert code == 200, (body, code, j)
+        got = accounts(); assert len(got) == n + 1, (body, len(got) - n)
+        return j, got[0]
+    j, e = change(name=NUR, extras=dict(events=UNTIL))
+    assert j["extras"]["events"] == UNTIL and j["extras"]["exams"] is None
+    assert e["changes"] == [dict(name=NUR, field="events", was=None, now=UNTIL)] and e["split"] is True and e["what"] == "extras"
+    assert e["text"] == f"{NUR}: Events committee until {day(UNTIL)}"
+    before, n = raw(), len(accounts())
+    for bad in ("", YESTERDAY, True, "20271114"):
+        code, j = post(c, "/api/admin/person", name=NUR, extras=dict(events=bad))
+        assert code == 400 and j == {"error": EVENTS_DATE}, (bad, code, j)
+    assert raw() == before and len(accounts()) == n
+    j, e = change(name=NUR, extras=dict(exams=UNTIL))
+    assert j["extras"]["exams"] == UNTIL and j["extras"]["events"] == UNTIL and e["text"] == f"{NUR}: Exam committee until {day(UNTIL)}"
+    j, e = change(name=NUR, extras=dict(exams=None))
+    assert e["text"] == f"{NUR}: Exam committee taken away" and rec(NUR)["extras"]["events"] == UNTIL
+    j, e = change(name=NUR, extras=dict(events=None))
+    assert e["text"] == f"{NUR}: Events committee taken away" and e["changes"] == [dict(name=NUR, field="events", was=UNTIL, now=None)]
+
+@t
+def unticking_exam_on_an_old_record_keeps_events():
+    P.update(lambda d: d["people"].__setitem__(WEI, {"extras": {"exams": RAVI_UNTIL}}))     # a record from before the split: one date, no events key
+    c = admin()
+    code, j = post(c, "/api/admin/person", name=WEI, extras=dict(exams=None)); assert code == 200, j
+    assert j["extras"]["exams"] is None and j["extras"]["events"] == RAVI_UNTIL
+    assert P.load()["people"][WEI]["extras"]["events"] == RAVI_UNTIL          # written in the new shape
+    P.update(lambda d: d["people"][WEI]["extras"].update(exams=None, events=None))
+
+@t
+def the_bulk_tick_gives_and_takes_the_events_committee():
+    c = admin()
+    P.update(lambda d: [d["people"].setdefault(n, {}).setdefault("extras", {}).update(exams=None, events=RAVI_UNTIL if n == RAVI else None) for n in FOUR])
+    want = [f"{RAVI}, {NUR}, {WEI} and {GRACE} join the Events committee until {day(UNTIL)}.", f"{RAVI} is on it already: their end date moves to {day(UNTIL)}."]
+    code, j = post(c, "/api/admin/bulk", names=FOUR, action="give", extra="events", until=UNTIL, preview=True)
+    assert code == 200 and j["lines"] == want and j["applied"] is False, (code, j)
+    code, j = post(c, "/api/admin/bulk", names=FOUR, action="give", extra="events", until=UNTIL, preview=False)
+    assert code == 200 and j["applied"] is True and all(rec(x)["extras"]["events"] == UNTIL and rec(x)["extras"]["exams"] is None for x in FOUR), j
+    e = accounts()[0]
+    assert e["text"] == f"Gave Events committee until {day(UNTIL)} to {RAVI}, {NUR}, {WEI}, {GRACE}" and e["split"] is True, e
+    assert e["changes"] == [dict(name=x, field="events", was=RAVI_UNTIL if x == RAVI else None, now=UNTIL) for x in FOUR], e["changes"]
+    code, j = post(c, "/api/admin/bulk", names=FOUR, action="give", extra="events", until=UNTIL, preview=True)
+    assert j["lines"] == [f"{x} is on it already, until {day(UNTIL)}: nothing changes for them." for x in FOUR], j
+    code, j = post(c, "/api/admin/bulk", names=[NUR, WEI], action="take", extra="events", preview=True)
+    assert j["lines"] == [f"{NUR} and {WEI} leave the Events committee."], j
+    code, j = post(c, "/api/admin/bulk", names=[NUR, WEI], action="take", extra="exams", preview=True)
+    assert j["lines"] == [f"{NUR} is not on the exam committee.", f"{WEI} is not on the exam committee."], j
+    code, j = post(c, "/api/admin/bulk", names=[NUR, WEI], action="take", extra="events", preview=False)
+    assert code == 200 and all(rec(x)["extras"]["events"] is None for x in (NUR, WEI)) and rec(RAVI)["extras"]["events"] == UNTIL
+    P.update(lambda d: [d["people"][n]["extras"].update(exams=RAVI_UNTIL if n == RAVI else None, events=None) for n in FOUR])    # as the tests after expect
+
+@t
 def ticking_four_previews_then_applies_all_in_one_entry():
     c = admin()
     P.update(lambda d: [d["people"].setdefault(n, {}).setdefault("extras", {}).update(exams=RAVI_UNTIL if n == RAVI else None) for n in FOUR])
     before, n, ns = raw(), len(accounts()), {x: rec(x)["n"] for x in FOUR}
-    want = [f"{RAVI}, {NUR}, {WEI} and {GRACE} get the exams and events pages until {day(UNTIL)}.",
-            f"{RAVI} has it already: their end date moves to {day(UNTIL)}."]
+    want = [f"{RAVI}, {NUR}, {WEI} and {GRACE} join the exam committee until {day(UNTIL)}.",
+            f"{RAVI} is on it already: their end date moves to {day(UNTIL)}."]
     code, j = post(c, "/api/admin/bulk", names=FOUR, action="give", extra="exams", until=UNTIL, preview=True)
     assert code == 200 and j["lines"] == want and j["applied"] is False, (code, j)
     assert raw() == before and len(accounts()) == n, "a preview changes nothing"
@@ -324,10 +381,10 @@ def ticking_four_previews_then_applies_all_in_one_entry():
     assert all(rec(x)["extras"]["exams"] == UNTIL and rec(x)["n"] == ns[x] + 1 for x in FOUR)
     got = accounts(); assert len(got) == n + 1, "one entry for the lot"
     e = got[0]
-    assert (e["what"], e["people"], e["who"], e["text"]) == ("extras", FOUR, ALICIA, f"Gave Exams and events until {day(UNTIL)} to {RAVI}, {NUR}, {WEI}, {GRACE}"), e
+    assert (e["what"], e["people"], e["who"], e["text"]) == ("extras", FOUR, ALICIA, f"Gave Exam committee until {day(UNTIL)} to {RAVI}, {NUR}, {WEI}, {GRACE}"), e
     assert e["changes"] == [dict(name=x, field="exams", was=RAVI_UNTIL if x == RAVI else None, now=UNTIL) for x in FOUR], e["changes"]
     code, j = post(c, "/api/admin/bulk", names=FOUR, action="give", extra="exams", until=UNTIL, preview=False)
-    assert j == dict(lines=[f"{x} has it already, until {day(UNTIL)}: nothing changes for them." for x in FOUR], applied=False) and len(accounts()) == n + 1, j
+    assert j == dict(lines=[f"{x} is on it already, until {day(UNTIL)}: nothing changes for them." for x in FOUR], applied=False) and len(accounts()) == n + 1, j
     code, j = post(c, "/api/admin/bulk", names=[NUR, WEI], action="take", extra="relief", preview=True)
     assert j["lines"] == [f"{NUR} is not on the relief team.", f"{WEI} is not on the relief team."], j
     code, j = post(c, "/api/admin/bulk", names=[WEI], action="group", group="hod", preview=True)
@@ -346,6 +403,7 @@ def ticking_several_with_the_last_admin_is_refused_whole():
                        (dict(names=[ALICIA], action="take", extra="admin"), last_admin(ALICIA)),
                        (dict(names=[NUR, JOSEPH], action="give", extra="admin"), ONLY_COMMITTEE),
                        (dict(names=FOUR, action="give", extra="exams"), EXAMS_DATE), (dict(names=FOUR, action="give", extra="exams", until=YESTERDAY), EXAMS_DATE),
+                       (dict(names=FOUR, action="give", extra="events"), EVENTS_DATE), (dict(names=FOUR, action="give", extra="events", until=YESTERDAY), EVENTS_DATE),
                        (dict(names=[NUR, "Mr Not Here"], action="off"), not_staff("Mr Not Here")), (dict(names=[], action="off"), NO_ONE),
                        (dict(names=[NUR], action="explode"), "Pick what to do."), (dict(names=[NUR], action="give", extra="boss"), "Pick an extra."),
                        (dict(names=[NUR], action="group", group="boss"), PICK_GROUP)):
@@ -1004,7 +1062,7 @@ def a_removed_person_is_gone_and_signed_out():
     e = accounts()[0]
     assert e["what"] == "remove" and e["text"] == f"Removed {ZED}" and e["people"] == [ZED] and e["who"] == ALICIA, e
     assert all(s not in json.dumps(e) for s in SECRETS) and had["pw"] not in json.dumps(e) and "pw" not in json.dumps(e["changes"])
-    assert e["changes"] == [dict(name=ZED, field="removed", now=None, was=dict(role="Executive", timetable=False, relief=False, exams=None, admin=False, options=False,
+    assert e["changes"] == [dict(name=ZED, field="removed", now=None, was=dict(role="Executive", timetable=False, relief=False, exams=None, events=None, admin=False, options=False,
                                                                             depts=[], username="zed.added", note=had["note"], off=False))], e["changes"]
     assert back(c, e["id"]) == (409, {"error": cant_back_removed(ZED)})
     mine = [x for x in c.get("/api/history", query_string=dict(where="Admin")).get_json()["entries"] if x["id"] == e["id"]][0]
