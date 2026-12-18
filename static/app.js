@@ -3311,7 +3311,7 @@ function readStudents(text) {
   return students.length ? { students, left_out_names: leftOut, issues } : { error: "No students found in what you pasted." };
 }
 function stuApply(mode) {
-  const L = S.spec.students;
+  const L = S.spec.students, msg = $("#stuMsg"); if (msg) msg.textContent = "";   /* the line about names describes only the paste just read */
   if (mode === "clear") { if (!confirm(`Remove all ${L.length} students from the list?${pubHasStudents() ? PUB_KEEPS : ""}`)) return; S.spec.students = []; S.stu = { cls: "", q: "" }; unpick(); save(); render(); toast("Student list cleared."); return; }
   const text = $("#stuPaste").value; if (!text.trim()) { toast("Paste the rows, or choose a file, first."); return; }
   const r = readStudents(text); if (r.error) { toast(r.error); return; }

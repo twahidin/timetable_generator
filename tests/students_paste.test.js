@@ -74,4 +74,19 @@ t("no header row naming the columns: nothing is read, the first row must name th
   }
 });
 
+// stuApply: the line about names left out describes only the paste just read
+const stuApply = (() => {
+  const S = { spec: { students: [] }, stu: {} }, els = { "#stuMsg": { textContent: "" }, "#stuPaste": { value: "" } }, toasts = [];
+  const f = new Function("S", "$", "toast", "confirm", "readStudents", "pubHasStudents", "unpick", "save", "render", "stuKey", "PUB_KEEPS", "PUB_REPLACE",
+    block("function stuApply") + "\nreturn stuApply;")(S, q => els[q], m => toasts.push(m), () => true, readStudents, () => false, () => {}, () => {}, () => {}, s => s.id, "", "");
+  return { run: (mode, text) => { els["#stuPaste"].value = text; f(mode); return els["#stuMsg"].textContent; }, S, toasts };
+})();
+t("the names line shows after a paste that had names, and is gone after a refused paste", () => {
+  assert.strictEqual(stuApply.run("replace", "ID\tName\tClass\tGroups\nS1\tAna Lim\t1A\t1ELP"), "Names were left out: the site reads them from the Google Sheet.");
+  assert.strictEqual(stuApply.run("replace", "S1, 1A, 1ELP\nS2, 1B, 1EMP"), "");   /* no header row */
+  assert.strictEqual(stuApply.run("replace", "ID\tName\tClass\tGroups\nS1\tAna Lim\t1A\t1ELP"), "Names were left out: the site reads them from the Google Sheet.");
+  assert.strictEqual(stuApply.run("replace", "Name\tClass\tGroups\nAna Lim\t1A\t1ELP"), "");   /* a row with no ID */
+  assert.strictEqual(stuApply.run("replace", "ID\tClass\tGroups\nS1\t1A\t1ELP"), "");   /* a paste with no names */
+});
+
 console.log(`students_paste: ${n} passed`);
