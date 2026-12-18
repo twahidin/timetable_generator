@@ -141,11 +141,13 @@ def account_rules():
     assert P.why_not(*P.gather(un["id"])[1:]) == adm
     today = datetime.date(2026, 11, 20)
     ex = acc(ANN, [{"name": "Hal", "field": "exams", "was": "2026-11-19", "now": "2027-01-05"}], T0 + 300)
-    assert P.why_not(*P.gather(ex["id"])[1:], today=today) == "Can't put back: the Exams and events date (19 Nov 2026) has passed."
+    assert P.why_not(*P.gather(ex["id"])[1:], today=today) == "Can't put back: the Exam committee date (19 Nov 2026) has passed."
     assert P.why_not(*P.gather(ex["id"])[1:], today=datetime.date(2026, 11, 19)) is None
+    ev = acc(ANN, [{"name": "Hal", "field": "events", "was": "2026-11-19", "now": "2027-01-05"}], T0 + 305)
+    assert P.why_not(*P.gather(ev["id"])[1:], today=today) == "Can't put back: the Events committee date (19 Nov 2026) has passed."
     ex2 = acc(ANN, [{"name": "Ian", "field": "exams", "was": None, "now": "2027-01-05"}], T0 + 310)
     assert P.why_not(*P.gather(ex2["id"])[1:], today=today) is None
-    assert P.why_not(*P.gather(ex["id"])[1:]) == "Can't put back: the Exams and events date (19 Nov 2026) has passed."   # today is the real date
+    assert P.why_not(*P.gather(ex["id"])[1:]) == "Can't put back: the Exam committee date (19 Nov 2026) has passed."   # today is the real date
     assert P.unit_of({"kind": "account", "changes": []}) is None and P.unit_of({"kind": "setup"}) is None
     assert P.unit_of({"kind": "signin", "id": "x"}) is None and P.unit_of({"kind": "setup", "batch": "b9"}) == "b:b9"
 
@@ -224,7 +226,7 @@ def annotate_marks_each_unit():
         assert by_id[e["id"]]["back"] == {"unit": "b:bann", "n": 2, "ok": False, "why": "Can't put back: Bob Tan changed this again on " + H.short_when(c[0]["ts"])}
     assert "back" not in by_id[b[0]["id"]]
     assert by_id[c[0]["id"]]["back"] == {"unit": "b:bcc", "n": 1, "ok": True, "why": None}
-    assert P.PUTTABLE == {"group", "depts", "timetable", "relief", "exams", "admin", "options", "note", "off"}
+    assert P.PUTTABLE == {"group", "depts", "timetable", "relief", "exams", "events", "admin", "options", "note", "off"}
 
 @t
 def skipped_and_unchanged_ops_give_no_entry():
@@ -390,6 +392,64 @@ def a_resent_save_is_recorded_once():
     now = store.setup_record()["spec"]
     assert sync._find(now, "teachers", T["_id"])["short"] == was and sync._find(now, "teachers", "newrow0001") is None
     assert [e["text"] for e in entries()[-2:]] == ["Deleted Zed Ng", T["name"] + ": short ZZ → " + was], entries()[-2:]
+
+@t
+def an_old_exams_line_puts_back_both_or_only_exams():
+    D1, D2 = "2099-01-03", "2099-02-04"
+    PP.update(lambda d: d["people"].update({"Ms Una Admin": dict(group="committee", added=True, username="una.a", pw=PW.hash_pw(secrets.token_hex(8)),
+                                                                   extras=dict(timetable=True, admin=True))}))
+    def person(n, exams, events): PP.update(lambda d: d["people"].update({n: dict(group="teacher", added=True, extras=dict(exams=exams, events=events))}))
+    def line(n, **more): return H.add({"kind": "account", "where": "Admin", "text": f"{n}: Exam committee until 3 Jan 2099", "people": [n], **ANN, **more,
+                                       "changes": [{"name": n, "field": "exams", "was": None, "now": D1}]})
+    def now(n): return PP.record(PP.load(), n)["extras"]
+    ps = as_person("Ms Una Admin")
+    person("Ms Old One", D1, D1)                      # a line from before the split: it put back both ticks, as long as events was still its date
+    assert back(ps, line("Ms Old One")["id"]) == (200, {"done": True, "text": "Put back."})
+    assert (now("Ms Old One")["exams"], now("Ms Old One")["events"]) == (None, None)
+    person("Ms Old Two", D1, D2)                      # events changed on its own since: left alone, the put back goes on
+    assert back(ps, line("Ms Old Two")["id"]) == (200, {"done": True, "text": "Put back."})
+    assert (now("Ms Old Two")["exams"], now("Ms Old Two")["events"]) == (None, D2)
+    person("Ms New One", D1, D1)                      # a line with the split mark never touches events
+    assert back(ps, line("Ms New One", split=True)["id"]) == (200, {"done": True, "text": "Put back."})
+    assert (now("Ms New One")["exams"], now("Ms New One")["events"]) == (None, D1)
+
+@t
+def an_old_line_leaves_events_alone_once_events_was_changed_since():
+    D1 = "2099-01-03"
+    PP.update(lambda d: d["people"].update({"Ms Una Admin": dict(group="committee", added=True, username="una.a", pw=PW.hash_pw(secrets.token_hex(8)),
+                                                                   extras=dict(timetable=True, admin=True))}))
+    def person(n, exams, events): PP.update(lambda d: d["people"].update({n: dict(group="teacher", added=True, extras=dict(exams=exams, events=events))}))
+    def old(n, was, now): return H.add({"kind": "account", "where": "Admin", "text": f"{n}: Exams and events changed", "people": [n], **ANN,
+                                        "changes": [{"name": n, "field": "exams", "was": was, "now": now}]})
+    def new(n, field, was, now): return H.add({"kind": "account", "where": "Admin", "text": f"{n}: {field} changed", "people": [n], **ANN, "split": True,
+                                               "changes": [{"name": n, "field": field, "was": was, "now": now}]})
+    def now(n): return PP.record(PP.load(), n)["extras"]
+    ps = as_person("Ms Una Admin")
+    person("Ms Back One", None, None)                 # taken away before the split; given again and taken away after it: the put back gives Exam committee only
+    e = old("Ms Back One", D1, None)
+    new("Ms Back One", "events", None, D1); new("Ms Back One", "events", D1, None)
+    assert back(ps, e["id"]) == (200, {"done": True, "text": "Put back."})
+    assert (now("Ms Back One")["exams"], now("Ms Back One")["events"]) == (D1, None), now("Ms Back One")
+    person("Ms Back Two", D1, D1)                     # given before the split; taken away and given again after it: the put back takes Exam committee away only
+    e = old("Ms Back Two", None, D1)
+    new("Ms Back Two", "events", D1, None); new("Ms Back Two", "events", None, D1)
+    assert back(ps, e["id"]) == (200, {"done": True, "text": "Put back."})
+    assert (now("Ms Back Two")["exams"], now("Ms Back Two")["events"]) == (None, D1), now("Ms Back Two")
+
+@t
+def a_broken_later_account_line_does_not_break_put_back_of_an_older_one():
+    D1 = "2099-01-03"
+    PP.update(lambda d: d["people"].update({"Ms Una Admin": dict(group="committee", added=True, username="una.a", pw=PW.hash_pw(secrets.token_hex(8)),
+                                                                   extras=dict(timetable=True, admin=True))}))
+    ps = as_person("Ms Una Admin")
+    for i, changes in enumerate(([3], "group", [{"field": "events", "name": ["x"]}])):
+        n = f"Ms Broken {i}"
+        PP.update(lambda d: d["people"].update({n: dict(group="teacher", added=True, extras=dict(exams=D1, events=D1))}))
+        e = H.add({"kind": "account", "where": "Admin", "text": f"{n}: Exam committee until 3 Jan 2099", "people": [n], **ANN, "split": True,
+                   "changes": [{"name": n, "field": "exams", "was": None, "now": D1}]})
+        H.add({"kind": "account", "what": "group", "where": "Admin", "people": [n], "changes": changes, "text": "hand-edited", **ANN})
+        assert back(ps, e["id"]) == (200, {"done": True, "text": "Put back."}), changes
+        x = PP.record(PP.load(), n)["extras"]; assert (x["exams"], x["events"]) == (None, D1), x
 
 def parents_school():
     """a made-up setup using Class Parents: each class has a form teacher"""

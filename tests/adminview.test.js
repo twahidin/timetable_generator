@@ -4,21 +4,23 @@ let n = 0; const t = (name, f) => { f(); n++; };
 
 /* made-up people, in the shape GET /api/admin/people sends */
 const P = (name, group, x, more) => Object.assign({ name, group, depts: [], staff_only: false, off: false, gives: [], strong: false,
-  extras: Object.assign({ timetable: false, relief: false, exams: null, admin: false }, x || {}) }, more || {});
-const ALL = P("Lim Wei Jie", "hod", { timetable: true, relief: true, exams: "2026-12-31", admin: true }, { depts: ["MA"] });
+  extras: Object.assign({ timetable: false, relief: false, exams: null, events: null, admin: false }, x || {}) }, more || {});
+const ALL = P("Lim Wei Jie", "hod", { timetable: true, relief: true, exams: "2026-12-31", events: "2026-12-31", admin: true }, { depts: ["MA"] });
 const NONE = P("Chloe Yeo", "teacher", {}, { depts: ["SC"] });
 const OFF = P("Marcus Goh", "teacher", {}, { off: true, depts: ["HUM"] });
 const OFF_RELIEF = P("Farah Ismail", "teacher", { relief: true }, { off: true, depts: ["EL"] });
 const ADDED = P("Nora Pillai", "executive", {}, { staff_only: true });
 const EXAMS = P("Siti Aminah", "sh", { exams: "2026-01-05" }, { depts: ["MT"] });
-const PEOPLE = [ALL, NONE, OFF, OFF_RELIEF, ADDED, EXAMS];
+const EVENTS = P("Ravi Nair", "teacher", { events: "2026-01-05" }, { depts: ["EL"] });
+const PEOPLE = [ALL, NONE, OFF, OFF_RELIEF, ADDED, EXAMS, EVENTS];
 const names = list => list.map(p => p.name);
 const F = o => Object.assign({ q: "", role: "", committee: "", dept: "" }, o);
 
-t("committees: all three and Admin, in order, with the exams day written out", () => {
+t("committees: all four and Admin, in order, with the exams day written out", () => {
   assert.deepStrictEqual(AdminView.committees(ALL), [
     { key: "timetable", text: "Timetable committee" }, { key: "relief", text: "Relief team" },
-    { key: "exams", text: "Exams and events · to 31 Dec 2026" }, { key: "admin", text: "Admin" }]);
+    { key: "exams", text: "Exam committee · to 31 Dec 2026" }, { key: "events", text: "Events committee · to 31 Dec 2026" },
+    { key: "admin", text: "Admin" }]);
 });
 t("committees: none gives an empty list", () => {
   assert.deepStrictEqual(AdminView.committees(NONE), []);
@@ -29,7 +31,8 @@ t("committees: the Timetable options tick shows after Admin", () => {
   assert.deepStrictEqual(AdminView.committees(P("Ivy Ong", "hod", { timetable: true, admin: true, options: true })).map(c => c.key), ["timetable", "admin", "options"]);
 });
 t("committees: a passed exams day still shows", () => {
-  assert.deepStrictEqual(AdminView.committees(EXAMS), [{ key: "exams", text: "Exams and events · to 5 Jan 2026" }]);
+  assert.deepStrictEqual(AdminView.committees(EXAMS), [{ key: "exams", text: "Exam committee · to 5 Jan 2026" }]);
+  assert.deepStrictEqual(AdminView.committees(EVENTS), [{ key: "events", text: "Events committee · to 5 Jan 2026" }]);
 });
 
 t("shown: no filter shows everyone", () => { assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({}))), names(PEOPLE)); });
@@ -38,7 +41,7 @@ t("shown: search ignores capitals and spaces around it", () => {
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ q: "zzz" }))), []);
 });
 t("shown: role and department", () => {
-  assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ role: "teacher" }))), ["Chloe Yeo", "Marcus Goh", "Farah Ismail"]);
+  assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ role: "teacher" }))), ["Chloe Yeo", "Marcus Goh", "Farah Ismail", "Ravi Nair"]);
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ dept: "MA" }))), ["Lim Wei Jie"]);
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ role: "sh", dept: "MA" }))), []);
 });
@@ -46,10 +49,12 @@ t("shown: each committee and Admin", () => {
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ committee: "timetable" }))), ["Lim Wei Jie"]);
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ committee: "relief" }))), ["Lim Wei Jie", "Farah Ismail"]);
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ committee: "exams" }))), ["Lim Wei Jie", "Siti Aminah"]);
+  assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ committee: "events" }))), ["Lim Wei Jie", "Ravi Nair"]);
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ committee: "admin" }))), ["Lim Wei Jie"]);
 });
 t("shown: switched off people under Switched off, and under No committee only when they have none", () => {
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ committee: "off" }))), ["Marcus Goh", "Farah Ismail"]);
+  assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ committee: "exams" }))).includes("Ravi Nair"), false);
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ committee: "none" }))), ["Chloe Yeo", "Marcus Goh", "Nora Pillai"]);
 });
 t("shown: filters add up", () => {

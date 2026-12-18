@@ -7,9 +7,11 @@ import datetime
 
 import history
 import sync
+from accounts import people
 
 TOUCH_KINDS = {"setup", "app", "setup-replaced", "account"}
-PUTTABLE = {"group", "depts", "timetable", "relief", "exams", "admin", "options", "note", "off"}
+_LABELS = dict(people.COMMITTEES)
+PUTTABLE = {"group", "depts", "timetable", "relief", "exams", "events", "admin", "options", "note", "off"}
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _ADMIN = "Can't put back a new person, a username or a password here: change it on the admin page."
 _OLD = "Can't put back: this change was recorded before Put back existed. Change it on its step."
@@ -148,8 +150,8 @@ def why_not(unit_entries, newer, today=None):
         today = today or datetime.datetime.now(history.SCHOOL_TZ).date()
         for c in changes:
             was = c.get("was")
-            if c.get("field") == "exams" and isinstance(was, str) and was < today.isoformat():
-                return f"Can't put back: the Exams and events date ({_iso_day(was)}) has passed."
+            if c.get("field") in people.DATED and isinstance(was, str) and was < today.isoformat():
+                return f"Can't put back: the {_LABELS[c['field']]} date ({_iso_day(was)}) has passed."
     elif any(e.get("op") == "day" and not e.get("level") for e in unit_entries):
         return _OLD
     unit = unit_of(first)

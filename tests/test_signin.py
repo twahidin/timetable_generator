@@ -479,21 +479,26 @@ def the_school_s_date_ends_the_exams_extra():
         assert rec("Ms Ida Lee")["extras"]["exams"] == last, "the daily tidy ends it by the school's date"
         assert A._tidied_on == school
         assert ["Ms Ida Lee", last] in A._exams_committee(None)
-        assert "Exams and events" in (A._group_label(dict(group="teacher", extras=dict(relief=False, exams=last, admin=False))) or "")
+        assert "Exam committee" in (A._group_label(dict(group="teacher", extras=dict(relief=False, exams=last, events=None, admin=False))) or "")
     finally:
         R.school_today = real; A._tidied_on = None
 
 @t
 def the_daily_tidy():
     today = datetime.date.today(); yesterday = today - datetime.timedelta(days=1)
-    person("Ms Lia Ong", group="teacher", added=True, extras=dict(relief=False, exams=yesterday.isoformat(), admin=False))
-    person("Mr Max Ho", group="teacher", added=True, extras=dict(relief=False, exams=today.isoformat(), admin=False))
+    person("Ms Lia Ong", group="teacher", added=True, extras=dict(relief=False, exams=yesterday.isoformat(), events=None, admin=False))
+    person("Mr Max Ho", group="teacher", added=True, extras=dict(relief=False, exams=today.isoformat(), events=None, admin=False))
+    person("Ms Eve Tan", group="teacher", added=True, extras=dict(relief=False, exams=None, events=yesterday.isoformat(), admin=False))
     old = os.path.join(H.DIR, "2001-01.jsonl"); os.makedirs(H.DIR, exist_ok=True); open(old, "w").close()
     A._tidied_on = None
     assert A.app.test_client().get("/healthz").status_code == 200
     assert rec("Ms Lia Ong")["extras"]["exams"] is None and rec("Mr Max Ho")["extras"]["exams"] == today.isoformat()
     e = last("account")
-    assert e["text"] == f"Exams and events access ended (until {yesterday.day} {yesterday.strftime('%b %Y')})" and e["people"] == ["Ms Lia Ong"], e
+    assert e["text"] == f"Events committee access ended (until {yesterday.day} {yesterday.strftime('%b %Y')})" and e["people"] == ["Ms Eve Tan"], e
+    assert e["changes"] == [{"name": "Ms Eve Tan", "field": "events", "was": yesterday.isoformat(), "now": None}], e
+    e = next(x for x in H.read(kinds=["account"], limit=1000) if x["people"] == ["Ms Lia Ong"])
+    assert e["text"] == f"Exam committee access ended (until {yesterday.day} {yesterday.strftime('%b %Y')})", e
+    assert e["changes"] == [{"name": "Ms Lia Ong", "field": "exams", "was": yesterday.isoformat(), "now": None}], e
     assert (e["what"], e["who"], e["as"], e["via"], e["where"]) == ("ended", None, "The app", "app", "Admin"), e
     assert not os.path.exists(old)                                    # history files over two years old are removed
     n = len(H.read(kinds=["account"], limit=1000))
@@ -507,6 +512,18 @@ def the_daily_tidy():
         with contextlib.redirect_stderr(err): r = A.app.test_client().get("/healthz")
     finally: H.prune = real
     assert r.status_code == 200 and "RuntimeError" in err.getvalue() and "never shown" not in err.getvalue() and err.getvalue().count("\n") == 1, err.getvalue()
+
+@t
+def the_daily_tidy_ends_both_ticks_of_an_old_record():
+    yesterday = datetime.date.today() - datetime.timedelta(days=1)
+    P.update(lambda d: d["people"].__setitem__("Ms Old Both", dict(group="teacher", added=True, extras=dict(relief=False, exams=yesterday.isoformat(), admin=False))))
+    assert "events" not in P.load()["people"]["Ms Old Both"]["extras"]        # from before the split: one date
+    A._tidied_on = None
+    assert A.app.test_client().get("/healthz").status_code == 200
+    when = f"(until {yesterday.day} {yesterday.strftime('%b %Y')})"
+    got = [e["text"] for e in H.read(kinds=["account"], limit=1000) if e["people"] == ["Ms Old Both"]]
+    assert sorted(got) == sorted([f"Exam committee access ended {when}", f"Events committee access ended {when}"]), got
+    x = rec("Ms Old Both")["extras"]; assert (x["exams"], x["events"]) == (None, None), x
 
 @t
 def a_padded_username_shares_the_accounts_lockout():

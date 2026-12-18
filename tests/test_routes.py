@@ -26,12 +26,12 @@ YESTERDAY = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
 # made-up people: four on the published timetable, four added by name
 TINA, HAL, RIA, ELI = "Ms Tina Teo", "Mr Hal Ong", "Ms Ria Tan", "Mr Eli Ng"
 CORA, ADA, LEE, EVE = "Ms Cora Lim", "Ms Ada Koh", "Mr Lee Chua", "Mdm Eve Sim"
-MAX = "Mr Max Ho"   # a teacher added by name whose Exams and events extra ended yesterday
+MAX = "Mr Max Ho"   # a teacher added by name whose Exam committee tick ended yesterday
 TEACHERS = [dict(name=TINA, dept="SC"), dict(name=HAL, dept="SC", role="HOD"), dict(name=RIA, dept="MA"), dict(name=ELI, dept="EL")]
 PW_HASH = PW.hash_pw(secrets.token_hex(8))   # a password session ends when its record holds no password
 RECORDS = {HAL: dict(group="hod", depts=["SC", "MA"], username="hal.ong", pw=PW_HASH),
            RIA: dict(extras=dict(relief=True, exams=None, admin=False)),
-           ELI: dict(extras=dict(relief=False, exams=TOMORROW, admin=False)),
+           ELI: dict(extras=dict(relief=False, exams=TOMORROW, events=None, admin=False)),
            CORA: dict(group="executive", added=True, username="cora.lim", pw=PW_HASH, extras=dict(timetable=True, relief=False, exams=None, admin=False)),
            ADA: dict(group="committee", added=True, username="ada.koh", pw=PW_HASH, extras=dict(relief=False, exams=None, admin=True)),   # the old shape: still an admin
            LEE: dict(group="leader", added=True, username="lee.chua", pw=PW_HASH),
@@ -405,7 +405,7 @@ GUARDS = {
     "students_update": ('committee',),
     "students_skeleton": ('committee',),
     "timetable": ('timetable',),
-    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
+    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'events', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
 }
 
 @t
@@ -450,7 +450,7 @@ def a_shared_code_session_is_sent_from_the_password_page_to_login():
         r = client(dict(role=role)).get("/account/password")
         assert to_login(r), (role, r.status_code, r.headers.get("Location"))
 
-# every exams page and API route: the Exams and events extra (until its end date) or the timetable committee; approving,
+# every exams page and API route: the Exam committee tick (until its end date) or the timetable committee; approving,
 # sending back and withdrawing are then the timetable committee's alone (inside the route: _exams_can_approve)
 EXAMS_ENDPOINTS = ("exams_settings_page", "exams_one_page", "exams_settings_get", "exams_settings_put", "exams_list",
                    "exams_create", "exams_get", "exams_put", "exams_delete", "exams_fill", "exams_papers_download", "exams_papers_upload",
@@ -523,8 +523,8 @@ def the_known_rights_are_every_right_the_table_gives():
     seen = set()
     for shared in R._SHARED: seen |= R.rights(None, "shared", shared)
     seen |= R.rights(None, "personal")
-    for group, via, timetable, relief, exams, admin in itertools.product(P.GROUPS, ("code", "password"), (False, True), (False, True), (None, TOMORROW), (False, True)):
-        seen |= R.rights(dict(group=group, extras=dict(timetable=timetable, relief=relief, exams=exams, admin=admin)), via)
+    for group, via, timetable, relief, exams, events, admin in itertools.product(P.GROUPS, ("code", "password"), (False, True), (False, True), (None, TOMORROW), (None, TOMORROW), (False, True)):
+        seen |= R.rights(dict(group=group, extras=dict(timetable=timetable, relief=relief, exams=exams, events=events, admin=admin)), via)
     assert seen == A.RIGHTS, (sorted(seen ^ A.RIGHTS))
 
 @t
@@ -560,7 +560,7 @@ def tiles(c):
 def home_shows_exactly_the_tiles_of_the_table():
     shown, greyed, page = tiles(client(person(TINA, "code")))
     assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("My exam and event duties", "/exams"), ("Special timetable", "/specials"), ("History", "/history")] and greyed == [], (shown, greyed)
-    assert "Exam timetable" not in page, "no Exams and events extra: her own exam duties only"
+    assert "Exam timetable" not in page, "no Exam committee tick: her own exam duties only"
     assert "Your own changes" in page and "Who changed what, and when" not in page
     assert f"Hello, {TINA}" in page and "Signed in with your code" not in page and "Sign out" not in page and 'id="topbar"' in page   # that line moved into the bar
     shown, greyed, page = tiles(client(person(ADA, "password")))
@@ -785,7 +785,7 @@ def the_plan_with_ai_tile_is_there_only_with_an_ai_and_the_exams_rights():
     real = PAI.enabled
     PAI.enabled = lambda: True
     try:
-        shown, greyed, page = tiles(client(person(ELI, "code")))     # the Exams and events extra until tomorrow
+        shown, greyed, page = tiles(client(person(ELI, "code")))     # the Exam committee tick until tomorrow
         assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), PLAN_TILE, ("History", "/history")], shown
         assert "Plan an exam or a common test by talking it through" in page and greyed == []
         shown, greyed, _ = tiles(client(person(ADA, "password")))    # the timetable committee

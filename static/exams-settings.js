@@ -28,7 +28,7 @@
     return `<div class="setting"><div class="k">${k}${sub ? `<div class="small muted">${sub}</div>` : ""}</div><div class="v">${body}</div></div>`;
   }
 
-  function committee() {   /* the people with the Exams and events extra: kept on the admin page, shown here, never edited */
+  function committee() {   /* the people with the Exam committee tick: kept on the admin page, shown here, never edited */
     const names = (S.d.lists.committee || []).map(([n, until]) => `<span class="pchip" style="padding-right:10px">${esc(n)}${until ? `<span class="muted small">&nbsp;until ${esc(day(until))}</span>` : ""}</span>`).join("");
     const line = S.d.can_admin ? `<a href="/admin">Change these on the admin page.</a>` : "Ask an admin to change these.";
     return `<div class="chiprow" aria-label="The exams committee">${names || `<span class="muted small">No one yet.</span>`}</div><div class="small muted" style="margin-top:6px">${line}</div>`;

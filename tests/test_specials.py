@@ -237,7 +237,7 @@ def states():
     s = sp(PUB, start="main")
     R.put_lesson(s, M, CAL, lesson(D5, 2))
     R.send(s, MAKER, NOW, [])
-    assert s["status"] == "waiting" and R.label(s, date(2026, 10, 1)) == R.LABELS["waiting"] == "Waiting for the Exams and Events committee"
+    assert s["status"] == "waiting" and R.label(s, date(2026, 10, 1)) == R.LABELS["waiting"] == "Waiting for the Events committee"
     R.approve(s, APPROVER, NOW, [])
     assert s["status"] == "approved" and s["approved"] == R.public(s) and s["approved_by"] == APPROVER
     assert R.label(s, date(2026, 10, 1)) == "Approved · laid on top"

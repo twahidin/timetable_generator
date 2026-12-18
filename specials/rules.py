@@ -1,6 +1,6 @@
 """Special timetables: the record and its rules. Pure: reads no files and no clock (callers pass now and today).
 
-A special timetable is made by a teacher for some classes, dates and periods, approved by the Exams and Events committee,
+A special timetable is made by a teacher for some classes, dates and periods, approved by the Events committee,
 and laid over the main timetable. Dates are ISO strings, periods are 0-based in the record and 1-based in sentences."""
 import copy
 import datetime
@@ -13,7 +13,7 @@ from relief.calendar import school_day
 from ttgen.spec import single_rooms
 from timetables import clean_name
 
-LABELS = dict(draft="Draft", waiting="Waiting for the Exams and Events committee", approved="Approved · laid on top",
+LABELS = dict(draft="Draft", waiting="Waiting for the Events committee", approved="Approved · laid on top",
               changes="Approved · changes waiting", withdrawn="Withdrawn")
 CLASS_TWICE = "{cls} has two special lessons at once ({date}, period {p})."
 TEACHER_TWICE = "{teacher} is in two special lessons at once ({date}, period {p})."

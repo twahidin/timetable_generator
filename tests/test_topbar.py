@@ -25,17 +25,19 @@ YESTERDAY = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
 # made-up people: four on the published timetable, four added by name
 TINA, HAL, RIA, ELI = "Ms Tina Teo", "Mr Hal Ong", "Ms Ria Tan", "Mr Eli Ng"
 CORA, ADA, LEE, EVE = "Ms Cora Lim", "Ms Ada Koh", "Mr Lee Chua", "Mdm Eve Sim"
-MAX = "Mr Max Ho"   # a teacher added by name whose Exams and events extra ended yesterday
+MAX = "Mr Max Ho"   # a teacher added by name whose Exam committee tick ended yesterday
+KEN = "Mr Ken Loh"   # a teacher added by name on the Events committee only
 TEACHERS = [dict(name=TINA, dept="SC"), dict(name=HAL, dept="SC", role="HOD"), dict(name=RIA, dept="MA"), dict(name=ELI, dept="EL")]
 PW_HASH = PW.hash_pw(secrets.token_hex(8))   # a password session ends when its record holds no password
 RECORDS = {HAL: dict(group="hod", depts=["SC", "MA"], username="hal.ong", pw=PW_HASH),
            RIA: dict(extras=dict(relief=True, exams=None, admin=False)),
-           ELI: dict(extras=dict(relief=False, exams=TOMORROW, admin=False)),
+           ELI: dict(extras=dict(relief=False, exams=TOMORROW, events=None, admin=False)),   # events=None: a record with only an exams date reads as both ticks
            CORA: dict(group="executive", added=True, username="cora.lim", pw=PW_HASH, extras=dict(timetable=True, relief=False, exams=None, admin=False)),
            ADA: dict(group="committee", added=True, username="ada.koh", pw=PW_HASH, extras=dict(relief=False, exams=None, admin=True)),   # the old shape: still an admin
            LEE: dict(group="leader", added=True, username="lee.chua", pw=PW_HASH),
            EVE: dict(group="executive", added=True),
-           MAX: dict(group="teacher", added=True, extras=dict(relief=False, exams=YESTERDAY, admin=False))}
+           MAX: dict(group="teacher", added=True, extras=dict(relief=False, exams=YESTERDAY, events=None, admin=False)),
+           KEN: dict(group="teacher", added=True, extras=dict(relief=False, exams=None, events=TOMORROW, admin=False))}
 
 def publish():
     """what store.published() reads: a fake school with the teachers, one class and one student"""
@@ -77,6 +79,7 @@ KINDS = {
     "executive by code": (person(EVE, "code"), {"codes.look", "timetable", "files", "history.own"}),
     "teacher on the relief team": (person(RIA, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}),
     "teacher on exams until tomorrow": (person(ELI, "code"), BASE | {"codes.look", "exams", "history.own"}),
+    "teacher on events until tomorrow": (person(KEN, "code"), BASE | {"codes.look", "events", "history.own"}),
     "teacher whose exams ended yesterday": (person(MAX, "code"), BASE | {"codes.look", "history.own"}),
     "admin by password": (person(ADA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "admin", "history.own"}),
     "admin by code": (person(ADA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
@@ -195,9 +198,11 @@ def answer_for_each_kind():
     assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam duties"] and a["subs"]["exams"] == [], a
     a = answer("teacher on exams until tomorrow")
     assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam Timetable"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a
+    a = answer("teacher on events until tomorrow")
+    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam duties"] and a["subs"]["exams"] == [], a
     for kind in KINDS:
         if kind == "nobody": continue
-        want = {"exams": 0} if kind in ("shared committee", "committee by password", "admin by password") else {"specials": 0} if kind == "teacher on exams until tomorrow" else None   # the committee counts exams, the Exams and events right special timetables
+        want = {"exams": 0} if kind in ("shared committee", "committee by password", "admin by password") else {"specials": 0} if kind == "teacher on events until tomorrow" else None   # the committee counts exams, the Events committee right special timetables; the exam committee alone counts neither
         assert answer(kind)["waiting"] == want, (kind, answer(kind)["waiting"])
         assert answer(kind)["school"], kind
 
@@ -213,6 +218,14 @@ def special_timetable_has_its_own_tab():
         assert got == ([("Special Timetable", "/specials", None)] if may else []), (kind, may, got)
         assert may == (bool(keys_.get("who")) or kind == "shared committee"), (kind, may)
         assert "specials" not in keys(a["subs"]["exams"]) and "specials" not in a["subs"], (kind, a["subs"])
+
+@t
+def special_timetable_tile_says_until_for_the_events_committee_only():
+    """the Special timetable tile's line is the Events committee tick's last day; the exam committee's tick does not write it"""
+    d = datetime.date.fromisoformat(TOMORROW)
+    line = lambda kind: re.search(r'<b>Special timetable</b>(.*?)</a>', client(KINDS[kind][0]).get("/home").get_data(as_text=True), re.S).group(1)
+    assert f"Until {d.day} {d.strftime('%b %Y')}" in line("teacher on events until tomorrow"), line("teacher on events until tomorrow")
+    for kind in ("teacher on exams until tomorrow", "teacher by code", "teacher whose exams ended yesterday"): assert "Until" not in line(kind), (kind, line(kind))
 
 @t
 def the_exams_switch():
@@ -257,12 +270,12 @@ def waiting_count():
             return [dict(status="waiting"), dict(status="changes"), dict(status="approved"), dict(status="draft")]
         A.exams_schedules.listing = rows
         assert answer("committee by password")["waiting"] == {"exams": 2}
-        was = P.load()["people"][CORA]["extras"]["exams"]
-        P.update(lambda d: d["people"][CORA]["extras"].update(exams=TOMORROW))
+        was = P.load()["people"][CORA]["extras"].get("events")
+        P.update(lambda d: d["people"][CORA]["extras"].update(events=TOMORROW))
         try:     # both rights: each tab has its own count
             with store_specials(dict(status="waiting"), dict(status="changes"), dict(status="draft"), dict(status="approved"), dict(status="waiting")):
                 assert answer("committee by password")["waiting"] == {"exams": 2, "specials": 3}
-        finally: P.update(lambda d: d["people"][CORA]["extras"].update(exams=was))
+        finally: P.update(lambda d: d["people"][CORA]["extras"].update(events=was))
         assert asked and all(k is not None and "event" in k for k in asked), asked    # the lead's waiting count takes in events too
         def boom(*a, **k): raise RuntimeError("no")
         A.exams_schedules.listing = boom
