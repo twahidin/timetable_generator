@@ -400,7 +400,7 @@ def check_model(m):
             elif gc in by_group: seen_q.update(by_group[gc])
             else: unknown[gc] += 1
         if any(v > 1 for v in seen_q.values()): sclash.append(s)
-    if sclash: probs.append(f"{len(sclash)} students have two lessons at the same time, e.g. {', '.join(s['id'] + ' ' + s['name'] for s in sclash[:5])}.")
+    if sclash: probs.append(f"{len(sclash)} students have two lessons at the same time, e.g. {', '.join(s['id'] for s in sclash[:5])}.")
     if unknown: probs.append(f"Students list group codes that have no lessons: {', '.join(sorted(unknown)[:12])}.")
     lids = collections.OrderedDict()
     for x in L:

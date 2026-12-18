@@ -172,7 +172,7 @@ def student_codes_by_class():
     assert r.status_code == 200 and code in h and r.headers["Cache-Control"] == "no-store"
     assert access.personal_code("S/2 'x'") not in h                # only the one asked for
     e = H.read(kinds=["look"], limit=1)[0]
-    assert len(H.read(kinds=["look"], limit=100)) == n + 1 and e["text"] == "Looked up the code of Sam Student (1A)" and e["who"] == ALICE
+    assert len(H.read(kinds=["look"], limit=100)) == n + 1 and e["text"] == "Looked up the code of S001 (1A)" and e["who"] == ALICE
     r = c.post("/student-codes", data=dict(id="S/2 'x'")); assert r.status_code == 200 and access.personal_code("S/2 'x'") in r.data.decode()
     SECRETS.append(access.personal_code("S/2 'x'"))
 

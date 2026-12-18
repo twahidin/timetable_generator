@@ -13,7 +13,7 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
-import access, checks, compare, draft, history, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
+import access, checks, compare, draft, history, nonames, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -783,6 +783,8 @@ def import_xlsx():
     try: spec = read_template(path)
     except Exception as e: return {"error": f"That does not look like a setup workbook from this app ({e})."}, 400
     finally: os.unlink(path)
+    n = store._no_id(spec)
+    if n: return {"error": nonames.no_id_text(n)}, 400
     return jsonify(spec)
 
 def unfilled_rows(spec):
@@ -859,7 +861,8 @@ def put_setup():
     body = body if isinstance(body, dict) else {}
     spec, why = (body, "Saved") if "school" in body else (body.get("spec"), str(body.get("why") or "Saved")[:80])
     if not isinstance(spec, dict) or "school" not in spec: return {"error": "No setup data sent."}, 400
-    return store.replace_setup(spec, why, by=by())
+    try: return store.replace_setup(spec, why, by=by())
+    except ValueError as e: return {"error": str(e)}, 400
 
 def _changes_reply(since, client, upto=None):
     return {**store.changes_since(since, client, upto), "others": store.seen(client)}
@@ -1084,6 +1087,7 @@ def restore_setup():
     body = request.get_json(force=True, silent=True)
     try: return store.restore(str((body or {}).get("id") or ""), by=by())
     except KeyError: return {"error": "That copy is not there any more."}, 404
+    except ValueError as e: return {"error": str(e)}, 400
 
 @app.get("/api/past-setups")
 @need("committee")
@@ -1091,7 +1095,7 @@ def past_setups():
     """earlier copies to restore emptied student groups and band classes from: who has groups and which bands have
     classes in each (the editor fills only what is empty now)"""
     return {"copies": [dict(id=x["id"], what=x["what"], when=x["when"],
-                            groups={str(s.get("id") or s.get("name") or "").strip(): s["groups"] for s in x["spec"].get("students") or [] if s.get("groups")},
+                            groups={str(s.get("id") or "").strip(): s["groups"] for s in x["spec"].get("students") or [] if s.get("groups")},
                             classes={b["block"]: b["classes"] for b in x["spec"].get("blocks") or [] if b.get("block") and b.get("classes")})
                        for x in store.past_setups()[:12]]}
 
@@ -2004,7 +2008,7 @@ def student_codes_show():
     if not st:
         r = Response(_codes_page(msg=CODES_NO_STUDENT) if pub and access.personal_codes_on() else _codes_page(), status=404 if pub and access.personal_codes_on() else 200, mimetype="text/html")
     else:
-        try: history.add({"kind": "look", "where": "Student codes", "text": f"Looked up the code of {st['name']} ({st['cls']})", "people": [], **by()})
+        try: history.add({"kind": "look", "where": "Student codes", "text": f"Looked up the code of {st['id']} ({st['cls']})", "people": [], **by()})
         except Exception as e: print(f"WARNING: a code look-up could not be recorded in the history ({type(e).__name__})", file=sys.stderr, flush=True)
         r = Response(_codes_page(str(st["cls"]), st), mimetype="text/html")
     r.headers["Cache-Control"] = "no-store"

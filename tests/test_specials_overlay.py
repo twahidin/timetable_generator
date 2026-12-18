@@ -385,7 +385,7 @@ def laid_checks_have_no_false_clash():
     extra = dict(id=999, d=0, p=0, n=1, level="Sec 3", block="", classes=["3B"], subject="Extra", group="3PC1", teachers=[], room="",
                  ext=False, rain="", left=["3A"])   # a real clash for 3B's students in 3PC1 (3B has Mathematics then), none for 3A's
     got = [x for x in E.check_model(dict(LM, lessons=LM["lessons"] + [extra]))["problems"] if "two lessons at the same time" in x]
-    assert len(got) == 1 and got[0].startswith("10 students have two lessons at the same time, e.g. 3B-01 ") and "3A-" not in got[0], got
+    assert len(got) == 1 and got[0].startswith("10 students have two lessons at the same time, e.g. 3B-01, ") and "3A-" not in got[0], got
 
 
 @t

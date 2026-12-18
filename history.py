@@ -25,7 +25,7 @@ WHERE = {"venues": "Step 1 · Venues", "classes": "Step 2 · Classes", "subjects
          "students": "Students", "combinations": "Students", "choices": "Students"}
 _SCHOOL_DAY = "School & day"
 _NAME_FIELD = {"venues": "room", "classes": "class", "subjects": "subject", "teachers": "name", "blocks": "block",
-               "roles": "role", "students": "name"}
+               "roles": "role", "students": "id"}
 _FIELD_WORDS = {"earlier_names": "Earlier names"}   # a field whose key is not a word on the page
 def _word(field): return _FIELD_WORDS.get(field, field) if isinstance(field, str) else field
 SCHOOL_TZ = datetime.timezone(datetime.timedelta(hours=8))   # school time, whatever the server's clock zone

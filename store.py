@@ -2,7 +2,7 @@
 (a Railway volume, so they survive redeploys)."""
 import collections, copy, csv, datetime, io, json, os, pickle, shutil, sys, threading, time
 from ttgen.export import model_from_files, export_all, LOOK
-import sync
+import sync, nonames
 from ttgen import parents
 from access import personal_code, personal_codes_on, norm
 
@@ -71,7 +71,7 @@ def _load():
     x = read_json(SETUP_FILE)
     if not x or not x.get("spec"): return _setup
     _setup.update(spec=x["spec"], saved_at=x.get("saved_at"), ts=x.get("ts") or 0, v=x.get("v") or 0, replaced_v=x.get("replaced_v") or 0)
-    fixed = sync.ensure_ids(_setup["spec"])
+    fixed = sync.ensure_ids(_setup["spec"]) | bool(nonames.strip_spec(_setup["spec"]))   # a setup saved before: no student name stays on the disk
     if parents.derive(_setup["spec"]) or fixed or not _setup["v"]:    # a made row's id needs the class's and the subject's ids
         _setup["v"] += 1
         _write_setup()
@@ -116,6 +116,9 @@ def load_setup():
 def replace_setup(spec, why, by=None):
     """the whole setup replaced (a save of everything, an imported workbook, a restore): everyone fetches it again"""
     with _setup_lock:
+        n = _no_id(spec)
+        if n: raise ValueError(nonames.no_id_text(n))   # nothing is changed: not even a restore point
+        nonames.strip_spec(spec)
         if _load(): restore_point("Before: " + why, by)
         sync.ensure_ids(spec); parents.derive(spec)
         _setup.update(spec=spec, v=_setup.get("v", 0) + 1)
@@ -123,6 +126,11 @@ def replace_setup(spec, why, by=None):
         _stamp(); _log.clear(); _write_setup()
         _record([dict(kind="setup-replaced", v=_setup["v"], text=why, where="Setup", **_by(by))])
         return dict(v=_setup["v"], saved_at=_setup["saved_at"])
+
+def _no_id(spec):
+    """how many student rows of the setup have no Student ID (a row that is not a dict counts as one)"""
+    rows = spec.get("students") if isinstance(spec, dict) else None
+    return sum(1 for s in rows or [] if not isinstance(s, dict) or not str(s.get("id") or "").strip())
 
 def _by(by):
     import history
@@ -168,6 +176,21 @@ def _student_ids(ops):
         if isinstance(i, str) and i and i not in out: out.append(i)
     return out
 
+def _unnamed(ops):
+    """(the operations with no student name, and for each the index of the operation it came from): an operation that only
+    set a student's name is dropped, so the indexes after it move"""
+    kept, at = [], []
+    for i, op in enumerate(ops):
+        out = nonames.strip_ops([op]) if isinstance(op, list) else [op]
+        kept += out; at += [i] * len(out)
+    return kept, at
+
+def _needs_id(op):
+    """an add of a student row, or a set of a student's id, that leaves the Student ID empty (after trimming)"""
+    if not (isinstance(op, list) and len(op) > 2 and op[1] == "students"): return False
+    if op[0] == "add": return isinstance(op[2], dict) and not str(op[2].get("id") or "").strip()
+    return op[0] == "set" and len(op) > 4 and op[3] == "id" and not str(op[4] if op[4] is not None else "").strip()
+
 class Refused(Exception):
     """a change the caller's check turned down; the message is a sentence for the person"""
 
@@ -185,6 +208,7 @@ def apply_changes(ops, client, check=None, since=None, filter=None, by=None, tag
     tag: a dict added to each kind-"setup" entry of the applied operations (not to refused entries or the app's follow-ups)
     told: a dict that, when operations were applied, gets the batch id ("batch") and the student rows they named
     ("students": [(before, after)], deep copies; None for a row added or deleted)"""
+    ops, at = _unnamed(ops)    # no student name goes into the log, the history or a refused line; `at` maps back to the caller's indexes
     with _setup_lock:
         cur = _load()
         if not cur: raise LookupError("no setup")
@@ -192,12 +216,17 @@ def apply_changes(ops, client, check=None, since=None, filter=None, by=None, tag
         if check:
             why = check(cur["spec"], ops)
             if why: raise Refused(why)
-        refused = []; all_ops = ops
-        if filter: ops, refused = filter(cur["spec"], ops)
+        all_ops = ops
+        keep = [i for i, op in enumerate(ops) if not _needs_id(op)]
+        refused = [(i, nonames.NEED_ID) for i in range(len(ops)) if i not in keep]
+        ops = [all_ops[i] for i in keep]
+        if filter:
+            ops, more = filter(cur["spec"], ops)
+            refused = sorted(refused + [(keep[i], why) for i, why in more])
         by = _by(by)
         if not ops:
             _record(_refused_entries(cur["spec"], all_ops, refused, by, cur["v"]))
-            return cur["v"], refused, None
+            return cur["v"], [(at[i], why) for i, why in refused], None
         import history
         if datetime.datetime.now().timestamp() - _last_point[0] > POINT_EVERY or _risky(ops): restore_point("While working", history.by_of(None, "app"))   # taken by the app itself
         batch = "b" + os.urandom(4).hex()
@@ -231,7 +260,7 @@ def apply_changes(ops, client, check=None, since=None, filter=None, by=None, tag
                 except Exception as e: _warn(e)
         _stamp(); _write_setup()
         _record(entries)
-        return cur["v"], refused, mine
+        return cur["v"], [(at[i], why) for i, why in refused], mine
 
 def changes_since(since, client, upto=None):
     """what other clients changed after version since; a reset when the log no longer reaches back that far.
