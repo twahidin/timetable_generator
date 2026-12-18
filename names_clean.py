@@ -2,7 +2,7 @@
 that can hold one is rewritten without it. It runs once (MARK says so), may be started again after a crash (every step
 can be repeated), and never stops the site from starting. The names it finds are held in memory only, never written or
 logged: MARK and report() carry counts and relative paths."""
-import copy, json, os, pickle, shutil, sqlite3, sys, threading
+import copy, json, os, pickle, re, shutil, sqlite3, sys, threading
 
 import nonames, store
 
@@ -119,20 +119,30 @@ def _spec_clean(spec):
     return spec["students"] != before
 
 
-def _drop(x, gone):
-    """x without the IDs in gone: list items equal to one, seat pairs [id, ...] and records {"student": id} or {"id": id}
-    of one, and keys equal to one"""
+STUDENT_KEYS = ("students", "access", "seats", "unseated")   # where an exam schedule (and its approved copy) holds students
+
+
+def _drop(x, gone, on=False):
+    """x without the IDs in gone, only inside STUDENT_KEYS (at any depth): list items equal to one, seat pairs [id, ...] and
+    records {"student": id} or {"id": id} of one, and keys equal to one. Teachers (going, duties, invigilators) are never looked at"""
     if isinstance(x, dict):
-        return {k: _drop(v, gone) for k, v in x.items() if not (isinstance(k, str) and k.strip() in gone)}
+        return {k: _drop(v, gone, on or k in STUDENT_KEYS) for k, v in x.items() if not (on and isinstance(k, str) and k.strip() in gone)}
     if isinstance(x, list):
         out = []
         for v in x:
-            if isinstance(v, str) and v.strip() in gone: continue
-            if isinstance(v, list) and v and isinstance(v[0], str) and v[0].strip() in gone: continue
-            if isinstance(v, dict) and any(isinstance(v.get(k), str) and v[k].strip() in gone for k in ("student", "id")): continue
-            out.append(_drop(v, gone))
+            if on and isinstance(v, str) and v.strip() in gone: continue
+            if on and isinstance(v, list) and v and isinstance(v[0], str) and v[0].strip() in gone: continue
+            if on and isinstance(v, dict) and any(isinstance(v.get(k), str) and v[k].strip() in gone for k in ("student", "id")): continue
+            out.append(_drop(v, gone, on))
         return out
     return x
+
+
+# main's words for a student who followed onto the published timetable named them "<name> (<id>)": the ID is kept
+_PUBLISHED = [(re.compile(r"^Published timetable updated for (.+?) \(([^()]+)\)\."), r"Published timetable updated for \2."),
+              (re.compile(r"(^|\. )((?:(?!\. )[^()])+?) \(([^()]+)\) removed from the published timetable\."), r"\1\3 removed from the published timetable."),
+              (re.compile(r"Published timetable not changed for (.+?) \(([^()]+)\): "), r"Published timetable not changed for \2: ")]
+_LOOK = re.compile(r"^Looked up the code of (.+) \(([^()]*)\)$")
 
 
 def _section(e):
@@ -269,8 +279,15 @@ class _Clean:
                 for s in m.get("students") or []:   # a record whose ID equals its name is a student with no ID (main) or with no name: not told apart here
                     if str(s.get("id") or "").strip() != str(s.get("name") or "").strip(): self.row(s, from_spec=False)
             except Exception as e: self.fail(mp, e)
+        said = set()   # the names main's history words hold: kept apart, as a word there may be an ID no longer on any list
         for e in self.history_entries():
+            t = e.get("text") if isinstance(e.get("text"), str) else ""
+            if e.get("kind") == "look" and _LOOK.match(t): said.add(_LOOK.match(t).group(1).strip())
+            if e.get("kind") == "students-published":
+                for rx, _ in _PUBLISHED:
+                    for g in rx.finditer(t): said.add(g.groups()[-2].strip())
             if _section(e) != "students": continue
+            if isinstance(e.get("label"), str) and e["label"].strip(): said.add(e["label"].strip())
             for k in ("was", "now"):
                 v = e.get(k)
                 if isinstance(v, dict): self.row(v, from_spec=False)
@@ -278,6 +295,7 @@ class _Clean:
             op = e.get("op")
             if isinstance(op, list) and len(op) > 2 and isinstance(op[2], dict): self.row(op[2], from_spec=False)
             elif isinstance(op, list) and len(op) > 4 and op[3] == "name" and isinstance(op[4], str) and op[4].strip(): self.names.add(op[4].strip())
+        self.names |= {n for n in said - self.ids if n not in ("(unnamed)", "(gone)")}
         self.names -= self.ids
         self.gone -= self.ids
         self.words = nonames.Words(self.names)
@@ -357,11 +375,10 @@ class _Clean:
         if kind in ("setup", "setup-refused", "app") and _section(e) == "students":
             self.setup_entry(e, w)
         elif kind == "students-published" and isinstance(text, str):
-            for i, ns in self.pairs.items():
-                for n in sorted(ns, key=len, reverse=True): text = text.replace(f"{n} ({i})", i)
+            for rx, to in _PUBLISHED: text = rx.sub(to, text)
             e["text"] = GONE if w.text(text) else text
-        elif kind == "look" and isinstance(text, str) and text.startswith("Looked up the code of ") and text.endswith(")") and " (" in text:
-            who, cls = text[len("Looked up the code of "):-1].rsplit(" (", 1)
+        elif kind == "look" and isinstance(text, str) and _LOOK.match(text):
+            who, cls = _LOOK.match(text).groups()
             if who not in self.ids:
                 got = sorted(i for i, ns in self.pairs.items() if who in ns)
                 e["text"] = f"Looked up the code of {got[0]} ({cls})" if len(got) == 1 else GONE
@@ -384,7 +401,8 @@ class _Clean:
                 if text.startswith(pre + old): text = pre + sid + text[len(pre + old):]; break
         if sid and e.get("field") == "name": text = ("Refused: " if text.startswith("Refused: ") else "") + f"{sid}: name changed (name removed)"
         if sid: e["label"] = sid
-        elif isinstance(old, str) and w.text(old): e["label"] = None
+        elif not (isinstance(old, str) and old in self.ids):   # no ID: main's label was the name
+            e["label"] = None; text = GONE
         e["text"] = GONE if w.text(text) else text
 
     def runs_files(self):
@@ -423,12 +441,14 @@ class _Clean:
             q = ",".join("?" * len(gone))
             if "student_groups" in tables: con.execute(f"DELETE FROM student_groups WHERE trim(student) IN ({q})", gone)
             if "students" in tables: con.execute(f"DELETE FROM students WHERE trim(id) IN ({q})", gone)
+            n = con.total_changes
             if "meta" in tables:
                 for (v,) in list(con.execute("SELECT value FROM meta WHERE key = 'setup'")):
                     try: sp = json.loads(v)
                     except (TypeError, ValueError): continue
                     if _spec_clean(sp): con.execute("UPDATE meta SET value = ? WHERE key = 'setup'", (json.dumps(sp, default=str),))
             con.commit()
+            if n or con.total_changes: con.execute("VACUUM")   # so the rows removed do not stay in free pages
         finally: con.close()
 
     def drafts(self):
@@ -476,8 +496,8 @@ class _Clean:
                 before = len(m.get("students") or [])
                 m["students"] = [s for s in m.get("students") or [] if str(s.get("id") or "").strip() not in self.gone]
                 gone = before - len(m["students"])
-                for k in ("setup", "checked_setup"): _spec_clean(m.get(k))
-                named = nonames.clean_model(m)
+                rows = [_spec_clean(m.get(k)) for k in ("setup", "checked_setup")]
+                named = nonames.clean_model(m) or any(rows)
                 meta = _load_json(meta_path) if os.path.exists(meta_path) else None
                 if not (named or gone or self.words.walk(meta)):
                     for p in self.upload_paths(store.PUB): self.clean_file(p)

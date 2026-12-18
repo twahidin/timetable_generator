@@ -49,6 +49,9 @@ with open(hist, "a", encoding="utf-8") as f:
     f.write(line(kind="students-published", text=f"Published timetable updated for {SENT} (S001).", where="Students", id="h1799999999999002"))
     f.write(line(kind="look", where="Student codes", text=f"Looked up the code of {SENT} ({CLS})", people=[], id="h1799999999999003"))
     f.write(line(kind="setup", batch="bhand0002", v=4, op="add", section="students", row="noidrow001", field=None, was=None, now={"_id": "noidrow001", "name": NOID, "class": CLS}, label=NOID, depts=[], where="Students", text=f"Added {NOID}", id="h1799999999999004"))
+    f.write(line(kind="setup", batch="bhand0004", v=5, op="set", section="students", row="ghostrow01", field="class", was="1A", now="1B", label=SENT + " Gone", depts=[], where="Students", text=f"{SENT} Gone: class 1A → 1B", id="h1799999999999006"))   # a name found only here
+    f.write(line(kind="students-published", text=f"Published timetable updated for 2 students. {SENT} Ghost (S777) removed from the published timetable.", where="Students", id="h1799999999999007"))
+    f.write(line(kind="look", where="Student codes", text=f"Looked up the code of {SENT} Ghost ({CLS})", people=[], id="h1799999999999008"))
     f.write(line(kind="setup", batch="bhand0003", v=5, op="set", section="classes", row="c1", field="note", was="", now="Tan", label="1A", depts=[], where="Step 2 · Classes", text="1A: note (none) → Tan", id="h1799999999999005"))
 SCHED = dict(id="ex1", kind="exam", name="Mid-year", levels=[LV], classes=[CLS], papers=[dict(id="p1", level=LV, subject="English", paper="1", who="students", students=["S001", NOID], minutes=60)],
              access=[dict(student=NOID, extra=25), dict(student="S001", extra=10)],
@@ -71,10 +74,13 @@ shutil.copytree(OLD, DATA)
 
 # ---- the clean, in this process
 os.environ.update(ENV, DATA_DIR=DATA)
+import contextlib, io  # noqa: E402
 import names_clean, store, nonames  # noqa: E402
 from no_names_scan import watch_models  # noqa: E402
 assert names_clean.report() is None
-r = names_clean.run()
+err = io.StringIO()
+with contextlib.redirect_stderr(err): r = names_clean.run()
+assert err.getvalue().strip() == "warning: the clean of student names left a file as it was (UnicodeDecodeError)", err.getvalue()   # the unreadable restore point, by its kind alone
 assert r["state"] == "done" and r["removed_students"] == 1 and r["changed"] > 10, r
 assert r["left"] == ["setup_history/1.json"], r["left"]
 assert scan(DATA) == ["setup_history/1.json"], scan(DATA)
@@ -96,6 +102,9 @@ assert ents["h1799999999999002"]["text"] == "Published timetable updated for S00
 assert ents["h1799999999999003"]["text"] == f"Looked up the code of S001 ({CLS})"
 assert ents["h1799999999999004"]["text"] == names_clean.GONE and ents["h1799999999999004"]["label"] is None
 assert ents["h1799999999999005"]["text"] == "1A: note (none) → Tan"   # not about a student: as it was
+assert ents["h1799999999999006"]["text"] == names_clean.GONE and ents["h1799999999999006"]["label"] is None   # no ID known: the words go
+assert ents["h1799999999999007"]["text"] == "Published timetable updated for 2 students. S777 removed from the published timetable."
+assert ents["h1799999999999008"]["text"] == names_clean.GONE
 for t in ("Added S003", "S002: name changed (name removed)", "Deleted S003", "Refused: S001: level → P1", "Looked up the code of S001 (" + CLS + ")"):
     assert t in texts, (t, texts)
 ren = next(e for e in ents.values() if e.get("text") == "S002: name changed (name removed)")
@@ -129,6 +138,23 @@ g = c.get("/api/setup").get_json(); assert [s["id"] for s in g["spec"]["students
 dl = next(e for e in ents.values() if e.get("text") == "Deleted S003")
 r2 = c.post("/api/history/back", json=dict(id=dl["id"])); assert r2.status_code in (200, 400, 409), r2.status_code
 r3 = c.post("/api/history/back", json=dict(id="h1799999999999004")); assert r3.status_code in (200, 400, 404, 409), r3.status_code
+r4 = c.post("/api/history/back", json=dict(id=ren["id"])); assert r4.status_code in (200, 400, 409), r4.status_code
+
+# exam schedules lose a removed ID only where students are held: a teacher with the same words stays
+X = {"going": ["Ab Cd"], "papers": [{"id": "p", "students": ["Ab Cd", "S1"]}], "access": [{"student": "Ab Cd", "extra": 5}],
+     "made": {"duties": [{"who": "Ab Cd"}], "seats": {"k": {"Hall": [["Ab Cd", 1], ["S1", 2]]}}, "unseated": {"k": ["Ab Cd"]}},
+     "approved": {"made": {"seats": {"k": {"Ab Cd": [["Ab Cd", 1]]}}}}}
+assert names_clean._drop(X, {"Ab Cd"}) == {"going": ["Ab Cd"], "papers": [{"id": "p", "students": ["S1"]}], "access": [],
+                                          "made": {"duties": [{"who": "Ab Cd"}], "seats": {"k": {"Hall": [["S1", 2]]}}, "unseated": {"k": []}},
+                                          "approved": {"made": {"seats": {"k": {}}}}}
+# a database whose only name was a student with no ID: removed, and not left in its free pages
+dbp = os.path.join(tempfile.mkdtemp(), "t.sqlite"); con = sqlite3.connect(dbp)
+con.execute("CREATE TABLE students (id TEXT PRIMARY KEY, name TEXT, class_name TEXT, level TEXT)"); con.execute("CREATE TABLE student_groups (student TEXT, group_code TEXT)")
+con.execute("CREATE TABLE meta (key TEXT, value TEXT)"); con.execute("INSERT INTO meta VALUES ('setup', ?)", (json.dumps({"students": [{"name": NOID}, {"id": "S1"}]}),))
+con.executemany("INSERT INTO students VALUES (?, ?, '1A', 'P1')", [(NOID, NOID), ("S1", "S1")]); con.execute("INSERT INTO student_groups VALUES (?, 'G')", (NOID,)); con.commit(); con.close()
+k = names_clean._Clean({}); k.gone = {NOID}; k.db_gone(dbp)
+assert SENT.encode() not in open(dbp, "rb").read()
+con = sqlite3.connect(dbp); assert con.execute("SELECT id FROM students").fetchall() == [("S1",)] and json.loads(con.execute("SELECT value FROM meta").fetchone()[0]) == {"students": [{"id": "S1"}]}; con.close()
 
 # a path to look at is cut short before a part that holds a name
 k = names_clean._Clean({}); k.names = {SENT}; k.words = nonames.Words(k.names)

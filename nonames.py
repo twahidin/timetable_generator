@@ -191,7 +191,6 @@ def clean_model(model):
 
 # ------------------------------------------------------------------------------------------------ looking for names in files
 _TOK = re.compile(r"[^\W_]+")                  # a word in text: letters and digits
-_BTOK = re.compile(rb"[A-Za-z0-9\x80-\xff]+")    # a word in UTF-8 bytes (a byte above 127 is part of a letter)
 
 
 MAX_FILE = 512 * 2 ** 20     # a file bigger than this is not read: it is listed, to look at
@@ -208,16 +207,16 @@ class Words:
     """the words to look for, each matched as a whole: "Tan" is found in "Mr Tan" but not in "Tanaka". A word with no letter or digit is never looked for"""
     def __init__(self, words):
         ws = {str(w).strip() for w in words or () if str(w or "").strip()}
-        self._s, self._b = self._index(ws, _TOK, lambda w: w), self._index(ws, _BTOK, lambda w: w.encode("utf-8"))
+        self._s = self._index(ws, _TOK)
 
     def __bool__(self): return bool(self._s)
 
     @staticmethod
-    def _index(ws, tok, enc):
+    def _index(ws, tok):
         out = {}
         for w in ws:
-            e = enc(w); m = tok.search(e)
-            if m: out.setdefault(m.group(), []).append((m.start(), e, bool(tok.fullmatch(e[-1:]))))
+            m = tok.search(w)
+            if m: out.setdefault(m.group(), []).append((m.start(), w, bool(tok.fullmatch(w[-1:]))))
         return out
 
     @staticmethod
@@ -234,8 +233,8 @@ class Words:
         return isinstance(s, str) and self._find(s, _TOK, self._s)
 
     def raw(self, data):
-        """in bytes, as UTF-8, or as UTF-16 of either order at either alignment"""
-        if self._find(data, _BTOK, self._b): return True
+        """in bytes, as UTF-8 (what cannot be read as UTF-8 ends a word), or as UTF-16 of either order at either alignment"""
+        if self._find(data.decode("utf-8", "replace"), _TOK, self._s): return True
         if b"\x00" not in data: return False
         return any(self._find(d.decode(enc, "replace"), _TOK, self._s) for d in (data, data[1:]) for enc in ("utf-16-le", "utf-16-be"))
 

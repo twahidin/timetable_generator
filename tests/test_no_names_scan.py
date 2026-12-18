@@ -60,6 +60,9 @@ assert H(folder(**{"z.zip": zip_bytes({"a.txt": "Tanaka"})}), ["Tan"]) == [] and
 assert H(folder(**{"a.txt": "x"}), []) == [] and H(folder(**{"a.txt": " - "}), [" ", "-"]) == []   # no words, or none with a letter or digit: nothing is looked for
 assert H(folder(**{"a.txt": "Tan", "b.txt": "Tan"}), ["Tan"], skip=[]) == ["a.txt", "b.txt"]
 d = folder(**{"a.txt": "Tan", "b.txt": "Tan"}); assert H(d, ["Tan"], skip=[os.path.join(d, "b.txt")]) == ["a.txt"]
+assert H(folder(**{"q.txt": "said “Tan” then"}), ["Tan"]) == ["q.txt"] and H(folder(**{"q.txt": "Tan… and"}), ["Tan"]) == ["q.txt"]   # beside punctuation above 127
+assert H(folder(**{"q.txt": "「Tan」"}), ["Tan"]) == ["q.txt"] and H(folder(**{"q.txt": b"\xffTan\xfe"}), ["Tan"]) == ["q.txt"]   # CJK marks, bytes that are not UTF-8
+assert nonames.Words(["Tan"]).raw(pickle.dumps(["Tan"], protocol=4))   # a pickled string followed by its memo mark
 # a pickle is read as plain data only: one that would run code is refused, and nothing runs
 ran = os.path.join(tempfile.mkdtemp(), "ran")
 class Evil:

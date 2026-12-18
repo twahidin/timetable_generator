@@ -13,7 +13,7 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
-import access, checks, compare, draft, history, names_clean, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
+import access, checks, compare, draft, history, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -4865,7 +4865,7 @@ def events_who(id):
     except ValueError as e: return {"error": str(e)}, 400
 
 startup_log()
-try: names_clean.run()                                           # once: the files saved before names were left out lose them (a clean cut short finishes in the background)
+try: import names_clean; names_clean.run()                      # once: the files saved before names were left out lose them (a clean cut short finishes in the background)
 except Exception as e: print("warning: the clean of student names did not finish (" + type(e).__name__ + ")", file=sys.stderr, flush=True)
 move_relief_lists()
 try: students.resume_files()                                     # the files to download, if a restart found them behind a student change or made by an older look of the printouts
