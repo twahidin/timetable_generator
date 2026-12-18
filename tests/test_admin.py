@@ -506,7 +506,7 @@ def the_ways_in():
 @t
 def the_students_list():
     j = admin().get("/api/admin/students").get_json()
-    assert j == [{"id": "S001", "name": "Sam Student", "class": "1A"}], j
+    assert j == [{"id": "S001", "name": "S001", "class": "1A"}], j   # no names on the site: the ID stands for it
 
 @t
 def code_slips_for_the_ticked_people():

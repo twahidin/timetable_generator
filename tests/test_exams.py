@@ -999,6 +999,24 @@ def _exam(c):
     return s
 
 @t
+def seat_by_name_needs_the_names_and_other_orders_work():
+    _reset(); _cal(); _rooms_saved()
+    with published(_PUB):
+        c = committee()
+        s = _exam(c)
+        times = {"English": "07:50", "Pure Chemistry": "10:00"}
+        s["papers"] = [dict(p, date="2026-10-05", start=times[p["subject"]]) for p in s["papers"] if p["subject"] in times]
+        s["seating"] = dict(s.get("seating") or {}, order="name")
+        assert c.put("/api/exams/" + s["id"], json=s).status_code == 200
+        assert not A.student_names.ready()
+        r = c.post(f"/api/exams/{s['id']}/make", json={})
+        assert r.status_code == 400 and r.get_json() == {"error": "Seat by name needs the student names from the Google Sheet. Pick another order."}, r.data
+        s["seating"]["order"] = "class"
+        assert c.put("/api/exams/" + s["id"], json=s).status_code == 200
+        assert c.post(f"/api/exams/{s['id']}/make", json={}).status_code == 200
+    _reset()
+
+@t
 def create_fill_make_view():
     _reset(); _cal(); _rooms_saved()
     with published(_PUB):

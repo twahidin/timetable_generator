@@ -13,7 +13,7 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
-import access, checks, compare, draft, history, nonames, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
+import access, checks, compare, draft, history, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -1986,14 +1986,14 @@ def _codes_page(cls=None, shown=None, msg=""):
     classes = sorted({str(x.get("cls", "")) for x in students})
     box = ""
     if shown:
-        box = f"""<div class="notes"><p><strong>{esc(shown["name"])}</strong> ({esc(shown["cls"])})</p>
+        box = f"""<div class="notes"><p><strong>{esc(student_names.name(str(shown["id"])))}</strong> ({esc(shown["cls"])})</p>
 <p>Code: <strong>{esc(access.personal_code(shown["id"]))}</strong></p></div>"""
     links = " ".join(f'<a href="/student-codes?cls={urllib.parse.quote(c, safe="")}">{esc(c)}</a>' for c in classes)
     rows = ""
     if cls is not None:
-        mine = sorted((x for x in students if str(x.get("cls", "")) == cls), key=lambda x: (str(x.get("name", "")).lower(), str(x.get("id", ""))))
+        mine = sorted((x for x in students if str(x.get("cls", "")) == cls), key=lambda x: str(x.get("id", "")))
         if not mine: msg = msg or CODES_EMPTY_CLASS
-        rows = "".join(f"""<form class="srow" method="post" action="/student-codes"><span>{esc(x.get("name", ""))}</span><input type="hidden" name="id" value="{esc(x.get("id", ""))}">
+        rows = "".join(f"""<form class="srow" method="post" action="/student-codes"><span>{esc(student_names.name(str(x.get("id", ""))))}</span><input type="hidden" name="id" value="{esc(x.get("id", ""))}">
 <button type="submit">Show code</button></form>""" for x in mine)
     return _form_page("Student codes", f"{box}<p class='classes'>{links}</p><div class='students'>{rows}</div>", msg, CODES_HINT, tail="", bar=bar)
 
@@ -3404,7 +3404,7 @@ def admin_students():
     stop = _admin_off()
     if stop: return stop
     pub = store.published()
-    return jsonify([{"id": s.get("id"), "name": s.get("name"), "class": s.get("cls")} for s in ((pub or {}).get("model") or {}).get("students") or []])
+    return jsonify([{"id": s.get("id"), "name": student_names.name(str(s.get("id"))), "class": s.get("cls")} for s in ((pub or {}).get("model") or {}).get("students") or []])
 
 def _first_page(msg="", form=True, name="", username=""):
     f = ""
@@ -3950,6 +3950,7 @@ def _exam_changed(id, change, what, words):
 def _exam_make(pub, s, b):
     model, cal = pub["model"], _exam_cal(pub)
     if not model.get("students"): return {"error": NO_STUDENTS}, 409
+    if (s.get("seating") or {}).get("order") == "name" and not student_names.ready(): return {"error": exams_seating.NO_NAMES}, 400
     errors = exams_papers.check(s, model, cal, exams_settings.load(pub)["rules"])["errors"]
     if errors: return {"error": f"Fix the paper times first: {errors[0]}"}, 400
     only = b.get("only")

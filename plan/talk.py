@@ -23,6 +23,7 @@ from plan import facts as _facts
 from plan import steps as _steps
 from plan.names import Names
 from plan.steps import Refused
+import student_names
 
 log = logging.getLogger("plan")
 
@@ -71,6 +72,9 @@ def _fault(e):
     """the type of a fault and its frames, never its text"""
     frames = "; ".join(f"{f.filename.rsplit('/', 1)[-1]}:{f.lineno} {f.name}" for f in traceback.extract_tb(e.__traceback__))
     log.error("plan.talk fault %s at %s", type(e).__name__, frames)
+
+
+NO_NAMES = "Plan with AI cannot start: the site has not read the student names, so it could not hide one typed here."
 
 
 def _hidden_line(n) -> str:
@@ -130,6 +134,8 @@ def open(owner, env, exam=None) -> Talk:
         if s is None:
             raise Refused(GONE)
     pub = env.pub()
+    if (((pub or {}).get("model") or {}).get("students")) and not student_names.ready():
+        raise Refused(NO_NAMES)                  # a name typed here could not be hidden from the AI
     talk = Talk(owner, _names(env, pub), _stamp(pub))
     if s is not None:
         talk.exam, talk.last_rev = s["id"], _schedules.rev_of(s)

@@ -516,7 +516,7 @@
   /* ---------------------------------------------------------------- students and ways in */
   function drawStudents() {
     const q = S.sq.trim().toLowerCase(), all = S.students || [];
-    const list = all.filter(s => !q || `${s.id} ${s.name} ${s.class}`.toLowerCase().includes(q));
+    const list = all.filter(s => !q || `${s.id} ${s.name || ""} ${s.class}`.toLowerCase().includes(q));
     $("#view").innerHTML = `<div class="row" style="margin:0 0 10px"><input type="search" id="sq" placeholder="Search an ID, name or class" aria-label="Search students" value="${esc(S.sq)}" autocomplete="off" style="min-width:220px">
       <span class="w" id="sn"></span><span style="margin-left:auto"></span><button type="button" class="filebtn" data-act="slipsstu">Print code slips</button></div>
       <div class="tw"><div id="stbl"></div></div>`;
@@ -525,7 +525,7 @@
   function drawStudentRows(list, total) {
     $("#sn").textContent = `${list.length} of ${total}`;
     const shownRows = list.slice(0, 500);
-    $("#stbl").innerHTML = `<table><thead><tr><th>ID</th><th>Name</th><th>Class</th></tr></thead><tbody>${shownRows.map(s => `<tr><td>${esc(s.id)}</td><td>${esc(s.name)}</td><td>${esc(s.class)}</td></tr>`).join("")
+    $("#stbl").innerHTML = `<table><thead><tr><th>ID</th><th>Name</th><th>Class</th></tr></thead><tbody>${shownRows.map(s => `<tr><td>${esc(s.id)}</td><td>${esc(s.name || s.id)}</td><td>${esc(s.class)}</td></tr>`).join("")
       || `<tr><td colspan="3" class="w" style="padding:14px">${total ? "No one matches." : "No students list is published yet."}</td></tr>`}</tbody></table>${list.length > shownRows.length ? `<div class="w" style="padding:8px">Showing the first 500. Search to narrow it.</div>` : ""}`;
   }
 
@@ -717,7 +717,7 @@
   document.addEventListener("input", e => {
     if (e.target.id === "uname2" && S.rename) S.rename.value = e.target.value;   /* kept through a redraw of the panel */
     else if (e.target.id === "q") { S.q = e.target.value; drawTable(); }
-    else if (e.target.id === "sq") { S.sq = e.target.value; const q = S.sq.trim().toLowerCase(), all = S.students || []; drawStudentRows(all.filter(s => !q || `${s.id} ${s.name} ${s.class}`.toLowerCase().includes(q)), all.length); }
+    else if (e.target.id === "sq") { S.sq = e.target.value; const q = S.sq.trim().toLowerCase(), all = S.students || []; drawStudentRows(all.filter(s => !q || `${s.id} ${s.name || ""} ${s.class}`.toLowerCase().includes(q)), all.length); }
   });
 
   document.addEventListener("focusout", e => {   /* a redraw held back while the until date was typed */

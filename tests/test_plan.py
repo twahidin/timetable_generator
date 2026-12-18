@@ -11,6 +11,8 @@ sys.path.insert(0, ROOT)
 from exams import fake as F  # noqa: E402
 from relief.pick import HONORIFICS  # noqa: E402
 from plan import names  # noqa: E402
+import student_names  # noqa: E402
+student_names.ready = lambda: True    # the talk tests below take the names as read; the two tests on NO_NAMES put it back
 
 def raises(exc, f, text=None):
     try: f()
@@ -3310,6 +3312,22 @@ def plan_with_ai_is_off_without_an_ai_on_the_server():
     assert "Plan with AI" not in c.get("/home").get_data(as_text=True), "no tile without an AI"
     same(answered(c.get("/api/exams"), 200)["plan"], False)
     same(T._talks, talks)
+
+@t
+def a_talk_does_not_start_while_the_student_names_are_not_read_but_does_with_no_students():
+    fresh(); no_schedules(); w_records()
+    assert W_PUB["model"]["students"]
+    ready = student_names.ready
+    student_names.ready = lambda: False
+    try:
+        with ai_on(Script()):
+            r = w_person(UNA).post("/api/plan/talks", json={}); assert r.status_code >= 400, r.status_code
+            assert r.get_json() == {"error": T.NO_NAMES}, r.get_json()
+        same(T.NO_NAMES, "Plan with AI cannot start: the site has not read the student names, so it could not hide one typed here.")
+        raises(T.Refused, lambda: a_talk(), T.NO_NAMES)
+        bare = F.sample_pub(); bare["model"]["students"] = []
+        T.open("p2", FakeEnv(pub=bare))                                # no students: nothing to hide, it starts
+    finally: student_names.ready = ready
 
 @t
 def the_start_lists_what_the_chat_may_change_for_whoever_may_change_exams():
