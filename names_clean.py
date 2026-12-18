@@ -1,0 +1,512 @@
+"""The one-off clean: on the first start with the code that keeps no student's name, every file already on the data volume
+that can hold one is rewritten without it. It runs once (MARK says so), may be started again after a crash (every step
+can be repeated), and never stops the site from starting. The names it finds are held in memory only, never written or
+logged: MARK and report() carry counts and relative paths."""
+import copy, json, os, pickle, shutil, sqlite3, sys, threading
+
+import nonames, store
+
+MARK = os.path.join(store.DATA, "names_clean.json")
+GONE = "A student change (name removed)"
+TMP = ".names-clean-"          # the start of a temporary file's name, beside the file it replaces (never .json at the end, never timetable.*)
+_run_lock = threading.Lock()
+_bg = dict(thread=None)
+
+
+def report():
+    """MARK's content: dict(state, at, changed, removed_students, left), or None when the clean has not run"""
+    return store.read_json(MARK, None)
+
+
+def run():
+    """None when MARK is there (a clean that was cut short, state "running", is finished in one background thread, so a
+    slow clean cannot hold up the start again); else clean, write MARK and return it"""
+    with _run_lock:
+        if os.path.exists(MARK):
+            m = report()
+            if not (isinstance(m, dict) and m.get("state") == "done"): _background(m if isinstance(m, dict) else {})
+            return None
+        return _Clean({}).go()
+
+
+def _background(prev):
+    if _bg["thread"] is not None and _bg["thread"].is_alive(): return
+    def work():
+        try:
+            _Clean(prev).go()
+            import students
+            students.resume_files()   # the files to download, which the clean marked behind
+        except BaseException as e:
+            print(f"warning: the clean of student names stopped ({type(e).__name__})", file=sys.stderr, flush=True)
+    t = threading.Thread(target=work, name="names-clean", daemon=True)
+    _bg["thread"] = t
+    t.start()
+
+
+def _warn(e):
+    print(f"warning: the clean of student names left a file as it was ({type(e).__name__})", file=sys.stderr, flush=True)
+
+
+def _rel(path): return os.path.relpath(path, store.DATA)
+
+
+def _load_json(path):
+    """a JSON file read strictly: an error goes out"""
+    with open(path, encoding="utf-8") as f: return json.load(f)
+
+
+def _tmp(path): return os.path.join(os.path.dirname(path), TMP + os.path.basename(path))
+
+
+def _replace(tmp, path, check):
+    """check(tmp) reads the new file back (an error goes out), then it is renamed over path; the temporary file never stays"""
+    try:
+        check(tmp)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp): os.remove(tmp)
+
+
+def _put_json(path, obj):
+    tmp = _tmp(path)
+    with open(tmp, "w", encoding="utf-8") as f: json.dump(obj, f, ensure_ascii=False)
+    want = json.loads(json.dumps(obj, ensure_ascii=False))
+    def check(p):
+        if _load_json(p) != want: raise ValueError("read back differs")
+    _replace(tmp, path, check)
+
+
+def _put_bytes(path, data):
+    tmp = _tmp(path)
+    with open(tmp, "wb") as f: f.write(data)
+    def check(p):
+        with open(p, "rb") as f:
+            if f.read() != data: raise ValueError("read back differs")
+    _replace(tmp, path, check)
+
+
+def _put_pickle(path, obj):
+    tmp = _tmp(path)
+    with open(tmp, "wb") as f: pickle.dump(obj, f)
+    def check(p):
+        with open(p, "rb") as f: pickle.load(f)
+    _replace(tmp, path, check)
+
+
+def _check_file(p):
+    from ttgen.database import is_db
+    if is_db(p):
+        con = sqlite3.connect(p)
+        try:
+            if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok": raise ValueError("not ok")
+        finally: con.close()
+    elif p.endswith(".xlsx"):
+        import openpyxl
+        openpyxl.load_workbook(p, read_only=True).close()
+
+
+def _same_bytes(a, b):
+    with open(a, "rb") as f, open(b, "rb") as g: return f.read() == g.read()
+
+
+def _spec_clean(spec):
+    """a setup in place: its student rows with no Student ID removed (their name sits in the ID's place) and the rest without
+    names; True when it changed"""
+    if not isinstance(spec, dict) or not isinstance(spec.get("students"), list): return False
+    before = copy.deepcopy(spec["students"])
+    spec["students"] = [r for r in spec["students"] if isinstance(r, dict) and str(r.get("id") or "").strip()]
+    nonames.strip_spec(spec)
+    return spec["students"] != before
+
+
+def _drop(x, gone):
+    """x without the IDs in gone: list items equal to one, seat pairs [id, ...] and records {"student": id} or {"id": id}
+    of one, and keys equal to one"""
+    if isinstance(x, dict):
+        return {k: _drop(v, gone) for k, v in x.items() if not (isinstance(k, str) and k.strip() in gone)}
+    if isinstance(x, list):
+        out = []
+        for v in x:
+            if isinstance(v, str) and v.strip() in gone: continue
+            if isinstance(v, list) and v and isinstance(v[0], str) and v[0].strip() in gone: continue
+            if isinstance(v, dict) and any(isinstance(v.get(k), str) and v[k].strip() in gone for k in ("student", "id")): continue
+            out.append(_drop(v, gone))
+        return out
+    return x
+
+
+def _section(e):
+    """the list a history entry is about: its section, or a refused entry's operation's (it carries no section)"""
+    op = e.get("op")
+    return e.get("section") or (op[1] if isinstance(op, list) and len(op) > 1 and isinstance(op[1], str) else None)
+
+
+def _row(e):
+    """the _id of the setup row a history entry is about: its row, or a refused set, merge or delete's"""
+    op = e.get("op")
+    return e.get("row") or (op[2] if isinstance(op, list) and len(op) > 2 and isinstance(op[2], str) else None)
+
+
+class _Clean:
+    def __init__(self, prev):
+        self.prev = prev
+        self.left, self.bad = [], set()        # relative paths to look at; absolute paths that are not to be touched
+        self.changed = 0
+        self.names, self.ids, self.gone = set(), set(), set()   # every name seen; every Student ID; the names of students with no ID
+        self.pairs = {}                        # Student ID -> names it was seen with
+        self.rid = {}                          # a setup row's _id -> its Student ID
+        self.words = nonames.Words(())
+
+    # ------------------------------------------------------------------------------------------------ the marker
+    def mark(self, state):
+        """MARK as it stands; a clean that was cut short lends its counts (the names it found are not kept: a run that finishes one
+        knows only those still on the disk)"""
+        def was(k): return self.prev.get(k) if isinstance(self.prev.get(k), int) and not isinstance(self.prev.get(k), bool) else 0
+        out = dict(state=state, at=store.now(), changed=was("changed") + self.changed, removed_students=max(was("removed_students"), len(self.gone)),
+                   left=self.left_list())
+        store.write_json(MARK, out)
+        return out
+
+    def left_list(self):
+        """the paths to look at, each cut short before any part of it that holds a name (a folder then ends with /)"""
+        w = self.words
+        out = []
+        for rel in self.left:
+            parts = rel.split(os.sep); kept = []
+            for p in parts:
+                if w.text(p): break
+                kept.append(p)
+            got = "/".join(kept) if len(kept) == len(parts) else ("/".join(kept) + "/" if kept else "./")
+            if got not in out: out.append(got)
+        return sorted(out)
+
+    def fail(self, path, e):
+        self.bad.add(os.path.abspath(path))
+        if _rel(path) not in self.left: self.left.append(_rel(path))
+        _warn(e)
+
+    def go(self):
+        self.mark("running")              # before the first rewrite: a start that finds it so finishes in the background
+        self.sweep()
+        self.gather()
+        self.mark("running")
+        # the places that tell what the names are (restore points, the published timetable, the setup) come last, so a clean cut short still finds them
+        for step in (self.exams, self.history, self.runs, self.drafts, self.options, self.points, self.published, self.setup):
+            try: step()
+            except Exception as e: _warn(e)
+            self.mark("running")
+        for rel in nonames.holds(store.DATA, self.words, skip=[MARK]):
+            if rel not in self.left: self.left.append(rel)
+        return self.mark("done")
+
+    # ------------------------------------------------------------------------------------------------ what is there
+    def row(self, r, from_spec=True):
+        if not isinstance(r, dict): return
+        i, n = str(r.get("id") or "").strip(), str(r.get("name") or "").strip()
+        if i:
+            self.ids.add(i)
+            if isinstance(r.get("_id"), str) and r["_id"]: self.rid.setdefault(r["_id"], i)
+            if n and n != i: self.names.add(n); self.pairs.setdefault(i, set()).add(n)
+        elif n:
+            self.names.add(n)
+            if from_spec: self.gone.add(n)   # main kept a student with no ID by the name
+
+    def spec(self, spec):
+        if isinstance(spec, dict):
+            for r in spec.get("students") or []: self.row(r)
+
+    def uploads(self, folder):
+        """the setup workbook and the timetable file kept in a folder"""
+        from ttgen.database import is_db
+        if not os.path.isdir(folder): return []
+        out = []
+        for f in sorted(os.listdir(folder)):
+            p = os.path.join(folder, f)
+            if (f == "setup.xlsx" or f.startswith("timetable.")) and os.path.isfile(p): out.append(p)
+        for p in out:
+            try:
+                if is_db(p):
+                    con = sqlite3.connect(p)
+                    try:
+                        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+                        if "students" in tables:
+                            for i, n in con.execute("SELECT id, name FROM students"):   # a student with no ID: main kept the name as the id
+                                if str(i or "").strip() and str(n or "").strip() and str(n).strip() != str(i).strip(): self.row(dict(id=i, name=n))
+                        if "meta" in tables:
+                            for (v,) in con.execute("SELECT value FROM meta WHERE key = 'setup'"):
+                                try: self.spec(json.loads(v))
+                                except (TypeError, ValueError): pass
+                    finally: con.close()
+                else:
+                    for r in nonames.workbook_students(p): self.row(r)
+            except Exception as e: self.fail(p, e)
+        return out
+
+    def folders(self):
+        """the draft, each saved version, each option and the published timetable: the folders that keep uploads"""
+        out = [os.path.join(store.DATA, "draft")]
+        for top in ("draft_versions", "options"):
+            d = os.path.join(store.DATA, top)
+            if os.path.isdir(d): out += [os.path.join(d, x) for x in sorted(os.listdir(d)) if os.path.isdir(os.path.join(d, x)) and not x.endswith(".new")]
+        return out + [store.PUB]
+
+    def gather(self):
+        if os.path.exists(store.SETUP_FILE):
+            try: self.spec(_load_json(store.SETUP_FILE).get("spec"))
+            except Exception as e: self.fail(store.SETUP_FILE, e)
+        for p in self.points_files():
+            try: self.spec(_load_json(p).get("spec"))
+            except Exception as e: self.fail(p, e)
+        for p in self.runs_files():
+            try: self.spec(_load_json(p))
+            except Exception as e: self.fail(p, e)
+        for d in self.folders(): self.uploads(d)
+        mp = os.path.join(store.PUB, "model.pkl")
+        if os.path.exists(mp):
+            try:
+                with open(mp, "rb") as f: m = pickle.load(f)
+                for k in ("setup", "checked_setup"): self.spec(m.get(k))
+                for s in m.get("students") or []:   # a record whose ID equals its name is a student with no ID (main) or with no name: not told apart here
+                    if str(s.get("id") or "").strip() != str(s.get("name") or "").strip(): self.row(s, from_spec=False)
+            except Exception as e: self.fail(mp, e)
+        for e in self.history_entries():
+            if _section(e) != "students": continue
+            for k in ("was", "now"):
+                v = e.get(k)
+                if isinstance(v, dict): self.row(v, from_spec=False)
+                elif e.get("field") == "name" and isinstance(v, str) and v.strip(): self.names.add(v.strip())
+            op = e.get("op")
+            if isinstance(op, list) and len(op) > 2 and isinstance(op[2], dict): self.row(op[2], from_spec=False)
+            elif isinstance(op, list) and len(op) > 4 and op[3] == "name" and isinstance(op[4], str) and op[4].strip(): self.names.add(op[4].strip())
+        self.names -= self.ids
+        self.gone -= self.ids
+        self.words = nonames.Words(self.names)
+
+    # ------------------------------------------------------------------------------------------------ leftovers of a cut-short write
+    def sweep(self):
+        import draft, options
+        def rm(p):
+            if os.path.isdir(p): shutil.rmtree(p, ignore_errors=True)
+        with store._remaking, store._publishing, store._lock:
+            for f in os.listdir(store.DATA):
+                if f in ("published.new", "published.old") or f.startswith("published.files"): rm(os.path.join(store.DATA, f))
+        with draft._lock:
+            rm(os.path.join(store.DATA, "draft.new"))
+            d = os.path.join(store.DATA, "draft_versions")
+            for f in os.listdir(d) if os.path.isdir(d) else []:
+                if f.endswith(".new"): rm(os.path.join(d, f))
+        with options._lock:
+            d = os.path.join(store.DATA, "options")
+            for f in os.listdir(d) if os.path.isdir(d) else []:
+                if f.endswith(".new"): rm(os.path.join(d, f))
+        for dp, dns, fns in os.walk(store.DATA):     # this clean's own temporary files
+            for f in fns:
+                if f.startswith(TMP):
+                    try: os.remove(os.path.join(dp, f))
+                    except OSError: pass
+
+    # ------------------------------------------------------------------------------------------------ each place
+    def exams(self):
+        if not self.gone: return
+        from exams import schedules
+        with schedules.editing():
+            d = schedules.DIR
+            for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+                p = os.path.join(d, f)
+                if not f.endswith(".json") or f.startswith(TMP): continue
+                try:
+                    s = _load_json(p); new = _drop(s, self.gone)
+                    if new != s: _put_json(p, new); self.changed += 1
+                except Exception as e: self.fail(p, e)
+
+    def history_files(self):
+        import history
+        return [os.path.join(history.DIR, n) for n in history._files()]
+
+    def history_entries(self):
+        for p in self.history_files():
+            try:
+                with open(p, "rb") as f: lines = f.read().split(b"\n")
+            except OSError: continue
+            for line in lines:
+                try: e = json.loads(line)
+                except ValueError: continue
+                if isinstance(e, dict): yield e
+
+    def history(self):
+        import history
+        with history._lock:
+            for p in self.history_files():
+                try:
+                    with open(p, "rb") as f: lines = f.read().split(b"\n")
+                    out, n = [], 0
+                    for line in lines:
+                        try: e = json.loads(line)
+                        except ValueError: out.append(line); continue
+                        if isinstance(e, dict) and self.entry(e):
+                            out.append(json.dumps(e, ensure_ascii=False).encode("utf-8")); n += 1
+                        else: out.append(line)
+                    if n: _put_bytes(p, b"\n".join(out)); self.changed += 1
+                except Exception as e: self.fail(p, e)
+
+    def entry(self, e):
+        """a history entry about a student without a name, in place; True when it changed"""
+        before = copy.deepcopy(e)
+        w = self.words
+        kind, text = e.get("kind"), e.get("text")
+        if kind in ("setup", "setup-refused", "app") and _section(e) == "students":
+            self.setup_entry(e, w)
+        elif kind == "students-published" and isinstance(text, str):
+            for i, ns in self.pairs.items():
+                for n in sorted(ns, key=len, reverse=True): text = text.replace(f"{n} ({i})", i)
+            e["text"] = GONE if w.text(text) else text
+        elif kind == "look" and isinstance(text, str) and text.startswith("Looked up the code of ") and text.endswith(")") and " (" in text:
+            who, cls = text[len("Looked up the code of "):-1].rsplit(" (", 1)
+            if who not in self.ids:
+                got = sorted(i for i, ns in self.pairs.items() if who in ns)
+                e["text"] = f"Looked up the code of {got[0]} ({cls})" if len(got) == 1 else GONE
+            if w.text(e["text"]): e["text"] = GONE
+        return e != before
+
+    def setup_entry(self, e, w):
+        for k in ("was", "now"):
+            if isinstance(e.get(k), dict): e[k].pop("name", None)
+        if e.get("field") == "name": e["was"] = e["now"] = None
+        op = e.get("op")
+        if isinstance(op, list):
+            if len(op) > 2 and isinstance(op[2], dict): op[2].pop("name", None)
+            if len(op) > 4 and op[3] == "name": op[4:] = [None] * (len(op) - 4)
+        sid = next((str(v.get("id")).strip() for v in (e.get("now"), e.get("was"), op[2] if isinstance(op, list) and len(op) > 2 else None)
+                    if isinstance(v, dict) and str(v.get("id") or "").strip()), None) or self.rid.get(_row(e))
+        old, text = e.get("label"), e.get("text") if isinstance(e.get("text"), str) else ""
+        if sid and isinstance(old, str) and old and old != sid:
+            for pre in ("Refused: Add ", "Refused: Delete ", "Refused: ", "Added ", "Deleted ", ""):
+                if text.startswith(pre + old): text = pre + sid + text[len(pre + old):]; break
+        if sid and e.get("field") == "name": text = ("Refused: " if text.startswith("Refused: ") else "") + f"{sid}: name changed (name removed)"
+        if sid: e["label"] = sid
+        elif isinstance(old, str) and w.text(old): e["label"] = None
+        e["text"] = GONE if w.text(text) else text
+
+    def runs_files(self):
+        return sorted(p for p in (os.path.join(store.RUNS, d, "work.json") for d in (os.listdir(store.RUNS) if os.path.isdir(store.RUNS) else [])) if os.path.isfile(p))
+
+    def runs(self):
+        for p in self.runs_files():
+            if os.path.abspath(p) in self.bad: continue
+            try:
+                spec = _load_json(p)
+                if _spec_clean(spec): _put_json(p, spec); self.changed += 1
+            except Exception as e: self.fail(p, e)
+
+    def clean_file(self, p):
+        """a kept setup workbook or timetable file without names (and without the students with no ID), through a copy beside it"""
+        from ttgen.database import is_db
+        if os.path.abspath(p) in self.bad: return
+        tmp = _tmp(p)
+        try:
+            shutil.copy2(p, tmp)
+            if is_db(tmp):
+                if self.gone: self.db_gone(tmp)
+                nonames.clean_db(tmp)
+            else: nonames.clean_workbook(tmp)
+            if _same_bytes(p, tmp): os.remove(tmp); return
+            _replace(tmp, p, _check_file); self.changed += 1
+        except Exception as e:
+            if os.path.exists(tmp): os.remove(tmp)
+            self.fail(p, e)
+
+    def db_gone(self, path):
+        gone = sorted(self.gone)
+        con = sqlite3.connect(path)
+        try:
+            tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            q = ",".join("?" * len(gone))
+            if "student_groups" in tables: con.execute(f"DELETE FROM student_groups WHERE trim(student) IN ({q})", gone)
+            if "students" in tables: con.execute(f"DELETE FROM students WHERE trim(id) IN ({q})", gone)
+            if "meta" in tables:
+                for (v,) in list(con.execute("SELECT value FROM meta WHERE key = 'setup'")):
+                    try: sp = json.loads(v)
+                    except (TypeError, ValueError): continue
+                    if _spec_clean(sp): con.execute("UPDATE meta SET value = ? WHERE key = 'setup'", (json.dumps(sp, default=str),))
+            con.commit()
+        finally: con.close()
+
+    def drafts(self):
+        import draft
+        with draft._lock:
+            for d in self.folders():
+                if d == store.PUB or os.path.basename(os.path.dirname(d)) == "options": continue
+                for p in self.upload_paths(d): self.clean_file(p)
+            draft._cache.clear()
+
+    def options(self):
+        import options
+        with options._lock:
+            for d in self.folders():
+                if os.path.basename(os.path.dirname(d)) != "options": continue
+                for p in self.upload_paths(d): self.clean_file(p)
+            options._models.clear()
+
+    @staticmethod
+    def upload_paths(d):
+        if not os.path.isdir(d): return []
+        return [os.path.join(d, f) for f in sorted(os.listdir(d)) if (f == "setup.xlsx" or f.startswith("timetable.")) and os.path.isfile(os.path.join(d, f))]
+
+    def points_files(self):
+        return sorted(os.path.join(store.HIST, f) for f in os.listdir(store.HIST) if f.endswith(".json") and not f.startswith(TMP)) if os.path.isdir(store.HIST) else []
+
+    def points(self):
+        with store._setup_lock:
+            for p in self.points_files():
+                if os.path.abspath(p) in self.bad: continue
+                try:
+                    x = _load_json(p)
+                    if _spec_clean(x.get("spec")): _put_json(p, x); self.changed += 1
+                except Exception as e: self.fail(p, e)
+
+    def published(self):
+        """the published model without names (and without the students with no ID), its checks worked out again; meta.json's
+        problems from them, its files to download gone until they are made again; the kept setup and timetable cleaned"""
+        from ttgen import export as E
+        mp, meta_path = os.path.join(store.PUB, "model.pkl"), os.path.join(store.PUB, "meta.json")
+        if not os.path.exists(mp) or os.path.abspath(mp) in self.bad: return
+        with store._remaking, store._publishing, store._lock:
+            try:
+                with open(mp, "rb") as f: m = pickle.load(f)
+                before = len(m.get("students") or [])
+                m["students"] = [s for s in m.get("students") or [] if str(s.get("id") or "").strip() not in self.gone]
+                gone = before - len(m["students"])
+                for k in ("setup", "checked_setup"): _spec_clean(m.get(k))
+                named = nonames.clean_model(m)
+                meta = _load_json(meta_path) if os.path.exists(meta_path) else None
+                if not (named or gone or self.words.walk(meta)):
+                    for p in self.upload_paths(store.PUB): self.clean_file(p)
+                    return
+                checks = E.check_model(m)
+                if m.get("choice_problems"): checks["problems"] = list(checks["problems"]) + list(m["choice_problems"])
+                checks["ok"] = not checks["problems"]
+                m["checks"] = checks
+                if isinstance(meta, dict):
+                    meta.update(ok=checks["ok"], problems=checks["problems"][:20], students=len(m["students"]), files={}, files_behind=True)
+                    _put_json(meta_path, meta); self.changed += 1
+                for f in os.listdir(store.PUB):       # the files to download hold names until they are made again
+                    p = os.path.join(store.PUB, f)
+                    if f in ("model.pkl", "meta.json", "setup.xlsx") or f.startswith("timetable.") or f.startswith(TMP): continue
+                    if os.path.isdir(p): shutil.rmtree(p)
+                    else: os.remove(p)
+                    self.changed += 1
+                for p in self.upload_paths(store.PUB): self.clean_file(p)
+                _put_pickle(mp, m); self.changed += 1     # last: a clean cut short before this does the whole folder again
+            except Exception as e: self.fail(mp, e)
+            finally: store._cache.update(stamp=None, value=None)
+
+    def setup(self):
+        if not os.path.exists(store.SETUP_FILE) or os.path.abspath(store.SETUP_FILE) in self.bad: return
+        with store._setup_lock:
+            try:
+                x = _load_json(store.SETUP_FILE)
+                if isinstance(x, dict) and _spec_clean(x.get("spec")):
+                    x["v"] = (x.get("v") if isinstance(x.get("v"), int) else 0) + 1   # every browser fetches the setup again
+                    _put_json(store.SETUP_FILE, x); self.changed += 1
+            except Exception as e: self.fail(store.SETUP_FILE, e)
+            finally: store._setup.clear(); store._log.clear()

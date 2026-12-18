@@ -153,4 +153,26 @@ assert SENT not in json.dumps(mm) and [s["name"] for s in mm["students"]] == ["S
 assert nonames.clean_model({"students": []}) == 0
 cm = {"students": [{"id": "S001", "name": SENT}], "checks": {"problems": [f"1 student clashes, e.g. S001 {SENT}."], "ok": False}}
 nonames.clean_model(cm); assert SENT not in json.dumps(cm) and cm["checks"]["problems"] == ["1 student clashes, e.g. S001."]
+
+# an OSError while cleaning goes out as it is: its text (a server path) never becomes the sentence sent to the browser
+real = nonames.clean_workbook
+def disk(p): raise OSError(f"no room at {p}")
+nonames.clean_workbook = disk
+try:
+    try: nonames.clean_files(sf, lx); raise AssertionError("did not raise")
+    except OSError as e: assert not isinstance(e, ValueError) and "no room" in str(e)
+    except ValueError: raise AssertionError("an OSError became a ValueError")
+finally: nonames.clean_workbook = real
+real_rt = nonames.read_template
+nonames.read_template = disk
+try:
+    try: nonames.clean_files(sf, None); raise AssertionError("did not raise")
+    except ValueError: raise AssertionError("an OSError became a ValueError")
+    except OSError: pass
+finally: nonames.read_template = real_rt
+
+# workbook_students: the Students sheet's rows as ID and name
+ws_rows = nonames.workbook_students(bad)
+assert sum(1 for r in ws_rows if r["id"] == "" and SENT in r["name"]) == 1 and all(SENT in r["name"] for r in ws_rows), ws_rows
+assert nonames.workbook_students(lessons_xlsx(sp)) == []
 print("ok")

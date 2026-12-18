@@ -185,6 +185,7 @@ with watch_models() as w:
         assert upload(sf, "setup.xlsx").status_code == 500
     finally: nonames.clean_files = real; A.app.config["PROPAGATE_EXCEPTIONS"] = None; A.app.logger.disabled = False
     assert tt_folders() == [] and c.get("/api/draft").get_json() == d0
+    assert glob.glob(os.path.join(tempfile.tempdir, "tmp*.xlsx")) == []   # /api/import's own temporary file is gone after the fault too
     # publish from the draft: the published model, its files and the zip hold no name
     jd = ok(draft_post(sf, lf)); assert jd["critical"] == 0, [w["text"] for w in jd["warnings"] if w["crit"]]; j = ok(c.post("/api/draft/publish")); assert j["published"] is True and scan(DATA) == [], scan(DATA)
     pub = store.published(); assert all(s["name"] == s["id"] for s in pub["model"]["students"]) and not _walk(pub["model"])

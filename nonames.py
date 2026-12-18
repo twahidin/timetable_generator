@@ -1,7 +1,14 @@
 """Take student names off setups, change ops, workbooks and databases, so no student's name is saved on the site.
 A student is found by their school-made Student ID; the name stays in the school's own Google Sheet."""
+import io
 import json
+import os
+import pickle
+import re
 import sqlite3
+import tempfile
+import zipfile
+import zlib
 
 import openpyxl
 
@@ -66,20 +73,40 @@ def _walk(x, pairs):
     return x
 
 
+def _students_columns(ws):
+    """(heading row, Name column, Student ID column) of a Students sheet, as ttgen/reader.py _table finds them for this sheet (no fallback is
+    given for Students): the row of 1-8 whose first cell is "Student ID", else row 5; a header with a bracket, "Name (2027)", answers to "Name"
+    when no column is called that. No Name column on a sheet with rows under its heading: ValueError"""
+    hr = next((r for r in range(1, 9) if str(ws.cell(r, 1).value or "").strip() == "Student ID"), None) or 5
+    hdr = [str(ws.cell(hr, c).value or "").strip() for c in range(1, ws.max_column + 1)]
+    def find(word): return next((i + 1 for i, h in enumerate(hdr) if h == word), None) or next((i + 1 for i, h in enumerate(hdr) if " (" in h and h.split(" (")[0] == word), None)
+    col = find("Name")
+    if col is None and any(c.value not in (None, "") for row in ws.iter_rows(min_row=hr + 1) for c in row):
+        raise ValueError("The Students sheet could not be read: its heading row is missing.")
+    return hr, col, find("Student ID")
+
+
+def workbook_students(path):
+    """the rows of a workbook's Students sheet as [dict(id, name)] (trimmed text, "" when empty); [] when it has no Students sheet or no Name column"""
+    wb = openpyxl.load_workbook(path, data_only=True)
+    if "Students" not in wb.sheetnames: return []
+    ws = wb["Students"]
+    hr, col, idc = _students_columns(ws)
+    if col is None: return []
+    out = []
+    for r in range(hr + 1, ws.max_row + 1):
+        i, n = (str(ws.cell(r, c).value if c and ws.cell(r, c).value is not None else "").strip() for c in (idc, col))
+        if i or n: out.append(dict(id=i, name=n))
+    return out
+
+
 def clean_workbook(path):
     """empty every cell under the Name header of the Students sheet and save in place; how many were emptied (a workbook with none is not re-saved)"""
     wb = openpyxl.load_workbook(path, data_only=False)
     if "Students" not in wb.sheetnames: return 0
     ws = wb["Students"]
-    # the heading row and the Name column as ttgen/reader.py _table finds them for this sheet (no fallback is given for Students): the row of 1-8 whose first cell is "Student ID", else row 5;
-    # a header with a bracket, "Name (2027)", answers to "Name" when no column is called that
-    hr = next((r for r in range(1, 9) if str(ws.cell(r, 1).value or "").strip() == "Student ID"), None) or 5
-    hdr = [str(ws.cell(hr, c).value or "").strip() for c in range(1, ws.max_column + 1)]
-    col = next((i + 1 for i, h in enumerate(hdr) if h == "Name"), None) or next((i + 1 for i, h in enumerate(hdr) if " (" in h and h.split(" (")[0] == "Name"), None)
-    if col is None:
-        if any(c.value not in (None, "") for row in ws.iter_rows(min_row=hr + 1) for c in row):
-            raise ValueError("The Students sheet could not be read: its heading row is missing.")
-        return 0
+    hr, col, _ = _students_columns(ws)
+    if col is None: return 0
     n = 0
     for r in range(hr + 1, ws.max_row + 1):
         cell = ws.cell(r, col)
@@ -136,6 +163,7 @@ def clean_files(setup_path, timetable_path):
         if timetable_path and is_db(timetable_path):
             sp = read_db(timetable_path)[5]
             if sp: specs.append(sp)
+    except OSError: raise
     except Exception as e: raise ValueError(f"Could not read the files: {e}") from e
     n = max((no_id(s) for s in specs), default=0)
     if n: raise ValueError(no_id_text(n))
@@ -144,7 +172,7 @@ def clean_files(setup_path, timetable_path):
         try:
             if is_db(p): clean_db(p)
             else: clean_workbook(p)
-        except ValueError: raise
+        except (ValueError, OSError): raise   # an OSError goes out as it is: its text (a server path) never becomes a sentence for the browser
         except Exception as e: raise ValueError(f"Could not read the files: {e}") from e
 
 
@@ -159,3 +187,147 @@ def clean_model(model):
     for k in ("setup", "checked_setup"):
         if model.get(k): n += strip_spec(model[k])
     return n
+
+
+# ------------------------------------------------------------------------------------------------ looking for names in files
+_TOK = re.compile(r"[^\W_]+")                  # a word in text: letters and digits
+_BTOK = re.compile(rb"[A-Za-z0-9\x80-\xff]+")    # a word in UTF-8 bytes (a byte above 127 is part of a letter)
+
+
+MAX_FILE = 512 * 2 ** 20     # a file bigger than this is not read: it is listed, to look at
+MAX_MEMBER = 128 * 2 ** 20   # nor a zip member bigger than this
+MAX_DEPTH = 4                # nor zips nested deeper
+
+
+class _Plain(pickle.Unpickler):
+    """a pickle of plain data only (dicts, lists, text, numbers: what the site pickles); any class is refused, so a file on the volume never runs code"""
+    def find_class(self, module, name): raise pickle.UnpicklingError("only plain data is read")
+
+
+class Words:
+    """the words to look for, each matched as a whole: "Tan" is found in "Mr Tan" but not in "Tanaka". A word with no letter or digit is never looked for"""
+    def __init__(self, words):
+        ws = {str(w).strip() for w in words or () if str(w or "").strip()}
+        self._s, self._b = self._index(ws, _TOK, lambda w: w), self._index(ws, _BTOK, lambda w: w.encode("utf-8"))
+
+    def __bool__(self): return bool(self._s)
+
+    @staticmethod
+    def _index(ws, tok, enc):
+        out = {}
+        for w in ws:
+            e = enc(w); m = tok.search(e)
+            if m: out.setdefault(m.group(), []).append((m.start(), e, bool(tok.fullmatch(e[-1:]))))
+        return out
+
+    @staticmethod
+    def _find(data, tok, idx):
+        """True when one of the indexed words is in data as a whole: each word in data (finditer: whole words) that is the first word of one is
+        looked at, and the text after the word must not run on"""
+        for m in tok.finditer(data):
+            for off, e, tail in idx.get(m.group(), ()):
+                at = m.start() - off
+                if at >= 0 and data.startswith(e, at) and not (tail and tok.match(data, at + len(e))): return True
+        return False
+
+    def text(self, s):
+        return isinstance(s, str) and self._find(s, _TOK, self._s)
+
+    def raw(self, data):
+        """in bytes, as UTF-8, or as UTF-16 of either order at either alignment"""
+        if self._find(data, _BTOK, self._b): return True
+        if b"\x00" not in data: return False
+        return any(self._find(d.decode(enc, "replace"), _TOK, self._s) for d in (data, data[1:]) for enc in ("utf-16-le", "utf-16-be"))
+
+    def walk(self, x, seen=None):
+        """True when a word is in any string, key or value of x"""
+        seen = set() if seen is None else seen
+        if isinstance(x, str): return self.text(x)
+        if isinstance(x, bytes): return self.raw(x)
+        if id(x) in seen: return False
+        if isinstance(x, dict):
+            seen.add(id(x)); return any(self.walk(k, seen) or self.walk(v, seen) for k, v in x.items())
+        if isinstance(x, (list, tuple, set, frozenset)):
+            seen.add(id(x)); return any(self.walk(v, seen) for v in x)
+        return False
+
+    def _sqlite(self, data):
+        fd, p = tempfile.mkstemp(suffix=".sqlite"); os.close(fd)
+        try:
+            with open(p, "wb") as f: f.write(data)
+            con = sqlite3.connect(p)
+            try:
+                for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+                    if self.text(t): return True
+                    for row in con.execute(f'SELECT * FROM "{t}"'):
+                        if any(isinstance(v, str) and self.text(v) or isinstance(v, bytes) and self.raw(v) for v in row): return True
+            finally: con.close()
+        except sqlite3.DatabaseError: return False
+        finally: os.remove(p)
+        return False
+
+    def _pdf(self, data):
+        """the PDF's inflated (zlib) streams, and its hex strings <...> decoded. A literal string (...) is not parsed: it is caught by the raw-bytes
+        check of holds_bytes. Content filtered through gzip, bz2, base64 or ASCII85 is not decoded: it is not seen"""
+        for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
+            body = m.group(1)
+            for blob in (body, _inflate(body)):
+                if blob and self.raw(blob): return True
+        for m in re.finditer(rb"<([0-9A-Fa-f\s]{4,})>", data):
+            try: b = bytes.fromhex(re.sub(rb"\s", b"", m.group(1)).decode())
+            except ValueError: continue
+            if self.raw(b): return True
+        return False
+
+    def holds_bytes(self, data, depth=0):
+        """True when this blob holds a word, looking inside what it is: a zip (members' names and content, recursively), a sqlite file, a pickle
+        of plain data, a PDF. A zip member too big to open, or zips nested too deep, count as holding one (a file to look at)"""
+        if self.raw(data): return True
+        if data[:4] in (b"PK\x03\x04", b"PK\x05\x06"):
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as z:
+                    for info in z.infolist():
+                        if self.text(info.filename): return True
+                        if info.file_size > MAX_MEMBER or depth >= MAX_DEPTH: return True
+                        if self.holds_bytes(z.read(info), depth + 1): return True
+            except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, EOFError, zlib.error): pass
+        if data[:15] == b"SQLite format 3" and self._sqlite(data): return True
+        if data[:1] == b"\x80":
+            try:
+                x = _Plain(io.BytesIO(data)).load()
+                if self.walk(json.loads(json.dumps(x, default=str))) or self.text(json.dumps(x, default=str, ensure_ascii=False)): return True
+            except Exception: pass
+        if data[:5] == b"%PDF-" and self._pdf(data): return True
+        return False
+
+
+def _inflate(body):
+    try: return zlib.decompress(body)
+    except zlib.error:
+        try: return zlib.decompressobj().decompress(body)
+        except zlib.error: return b""
+
+
+def holds(folder, words, skip=()):
+    """the paths, relative to folder and sorted, of every file or folder that holds any of the words as a whole: in its own name or anywhere in what
+    it holds (bytes as UTF-8 or UTF-16, zip members, sqlite cells, pickles, PDF streams). A word may be part of something that is not a student's
+    name ("Tan" in "Mr Tan"): a hit is a file to look at. A file that cannot be read is listed too; one gone while looking is not. skip: absolute
+    paths not looked at"""
+    w = words if isinstance(words, Words) else Words(words)
+    if not w: return []
+    skip = {os.path.abspath(p) for p in skip}
+    hits = []
+    for dp, dns, fns in os.walk(folder):
+        for n in dns:
+            if w.text(n): hits.append(os.path.relpath(os.path.join(dp, n), folder))
+        for n in fns:
+            p = os.path.join(dp, n)
+            if os.path.abspath(p) in skip: continue
+            try:
+                if os.path.getsize(p) > MAX_FILE: data = None
+                else:
+                    with open(p, "rb") as f: data = f.read()
+            except FileNotFoundError: continue
+            except OSError: data = None
+            if data is None or w.text(n) or w.holds_bytes(data): hits.append(os.path.relpath(p, folder))
+    return sorted(hits)

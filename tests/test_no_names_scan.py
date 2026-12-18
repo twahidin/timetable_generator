@@ -45,6 +45,34 @@ d = tempfile.mkdtemp(); con = sqlite3.connect(os.path.join(d, "clean.sqlite")); 
 assert scan(d) == []
 
 import nonames  # noqa: E402
+# nonames.holds matches whole names only: a student "Tan" does not flag the teacher "Tanaka", but "Mr Tan" is flagged (a file to look at)
+H = nonames.holds
+assert H(folder(**{"t.json": json.dumps({"teacher": "Ms Tanaka"})}), ["Tan"]) == []
+assert H(folder(**{"t.json": json.dumps({"teacher": "Mr Tan"})}), ["Tan"]) == ["t.json"]
+assert H(folder(**{"t.txt": "xTan"}), ["Tan"]) == [] and H(folder(**{"t.txt": "Tan_1"}), ["Tan"]) == ["t.txt"]   # "_" ends a word
+assert H(folder(**{"t.txt": "S001 Zoë Lim, 1A"}), ["Zoë Lim"]) == ["t.txt"] and H(folder(**{"t.txt": "Zoë Limited"}), ["Zoë Lim"]) == []   # a name of two words, a letter above 127
+assert H(folder(**{"t.txt": "Tanaka".encode("utf-16-le")}), ["Tan"]) == [] and H(folder(**{"t.txt": b"\x00" + "Mr Tan.".encode("utf-16-be")}), ["Tan"]) == ["t.txt"]   # UTF-16, at an odd offset too
+assert H(folder(**{f"Tanaka.txt": "x"}), ["Tan"]) == [] and H(folder(**{f"S1 Tan.pdf": "x"}), ["Tan"]) == ["S1 Tan.pdf"]   # a file's own name
+d = tempfile.mkdtemp(); con = sqlite3.connect(os.path.join(d, "t.sqlite")); con.execute("CREATE TABLE t (a TEXT)"); con.execute("INSERT INTO t VALUES ('Tanaka'), ('S1')"); con.commit(); con.close()
+assert H(d, ["Tan"]) == [] and H(d, ["S1"]) == ["t.sqlite"]   # a sqlite cell: whole cell words, though the record bytes run together
+assert H(folder(**{"m.pkl": pickle.dumps({"t": "Tanaka"})}), ["Tan"]) == [] and H(folder(**{"m.pkl": pickle.dumps({"t": "Mr Tan"})}), ["Tan"]) == ["m.pkl"]
+assert H(folder(**{"z.zip": zip_bytes({"a.txt": "Tanaka"})}), ["Tan"]) == [] and H(folder(**{"z.zip": zip_bytes({"a.txt": "a Tan b"})}), ["Tan"]) == ["z.zip"]
+assert H(folder(**{"a.txt": "x"}), []) == [] and H(folder(**{"a.txt": " - "}), [" ", "-"]) == []   # no words, or none with a letter or digit: nothing is looked for
+assert H(folder(**{"a.txt": "Tan", "b.txt": "Tan"}), ["Tan"], skip=[]) == ["a.txt", "b.txt"]
+d = folder(**{"a.txt": "Tan", "b.txt": "Tan"}); assert H(d, ["Tan"], skip=[os.path.join(d, "b.txt")]) == ["a.txt"]
+# a pickle is read as plain data only: one that would run code is refused, and nothing runs
+ran = os.path.join(tempfile.mkdtemp(), "ran")
+class Evil:
+    def __reduce__(self): return (os.makedirs, (ran,))
+assert H(folder(**{"e.pkl": pickle.dumps(Evil())}), ["Tan"]) == [] and not os.path.exists(ran)
+# too big to open (a file, a zip member) or zips nested too deep: listed, to look at
+lim = (nonames.MAX_FILE, nonames.MAX_MEMBER, nonames.MAX_DEPTH)
+try:
+    nonames.MAX_FILE = 5; assert H(folder(**{"big.txt": "nothing here"}), ["Tan"]) == ["big.txt"]; nonames.MAX_FILE = lim[0]
+    nonames.MAX_MEMBER = 5; assert H(folder(**{"z.zip": zip_bytes({"a.txt": "nothing here"})}), ["Tan"]) == ["z.zip"]; nonames.MAX_MEMBER = lim[1]
+    nonames.MAX_DEPTH = 1; assert H(folder(**{"z.zip": zip_bytes({"in.zip": zip_bytes({"a.txt": "nothing"})})}), ["Tan"]) == ["z.zip"]
+finally: nonames.MAX_FILE, nonames.MAX_MEMBER, nonames.MAX_DEPTH = lim
+assert H(folder(**{"z.zip": zip_bytes({"in.zip": zip_bytes({"a.txt": "nothing"})})}), ["Tan"]) == []
 # a model with the sentinel as one student's name, made as the site makes one
 sp = primary(); sp["students"] = sp["students"][:6]
 sp["students"][0]["name"] = SENT
