@@ -142,16 +142,17 @@ assert c.get("/files/excel").status_code == 200 and not store.files_stale(store.
 g = c.get("/api/setup").get_json(); assert [s["id"] for s in g["spec"]["students"]] == ["S001", "S002"]
 dl = next(e for e in ents.values() if e.get("text") == "Deleted S003")
 def after_back(r, ids):
-    """a put back answers in words; when it was made, the setup still holds no name and the students expected"""
-    assert r.status_code in (200, 400, 404, 409), r.status_code
-    if r.status_code == 200 and r.get_json().get("done"):
-        sp = c.get("/api/setup").get_json()["spec"]["students"]
-        assert all("name" not in x for x in sp) and sorted(x["id"] for x in sp) == ids, sp
-        assert not nonames.Words([SENT]).walk(sp)
-after_back(c.post("/api/history/back", json=dict(id=dl["id"])), ["S001", "S002", "S003"])        # S003 deleted, put back
-now_ids = sorted(x["id"] for x in c.get("/api/setup").get_json()["spec"]["students"])
-after_back(c.post("/api/history/back", json=dict(id="h1799999999999004")), now_ids)
-after_back(c.post("/api/history/back", json=dict(id=ren["id"])), now_ids)
+    """a put back that must be made: it answers 200 "Put back.", and the setup then still holds no name and the students expected"""
+    assert r.status_code == 200 and r.get_json() == {"done": True, "text": "Put back."}, (r.status_code, r.get_json())
+    sp = c.get("/api/setup").get_json()["spec"]["students"]
+    assert all("name" not in x for x in sp) and sorted(x["id"] for x in sp) == ids, sp
+    assert not nonames.Words([SENT]).walk(sp)
+# the delete of S003 (main's entry, cleaned to "Deleted S003"): S003 is not on the list now, so putting it back adds the row, by ID, with no name
+after_back(c.post("/api/history/back", json=dict(id=dl["id"])), ["S001", "S002", "S003"])
+# the rename of S002 (cleaned to "S002: name changed (name removed)"): its was and now are None, so putting it back changes nothing that holds a name
+after_back(c.post("/api/history/back", json=dict(id=ren["id"])), ["S001", "S002", "S003"])
+# (the hand-made entries h1799...: their ids are bigger than any the site writes, so once the site writes a line history.find stops before them
+# and they cannot be put back here; that is the fixture's doing, not the clean's)
 
 # exam schedules lose a removed ID only where students are held: a teacher with the same words stays
 X = {"going": ["Ab Cd"], "papers": [{"id": "p", "students": ["Ab Cd", "S1"]}], "access": [{"student": "Ab Cd", "extra": 5}],
@@ -257,7 +258,10 @@ CHECK = """
 """
 d = shape("s1", lambda d, pub: copy_as(d, pub, ".new", "new"))                  # a publish cut short: .old and a whole .new
 os.rename(os.path.join(d, "draft"), os.path.join(d, "draft.old")); shutil.copytree(os.path.join(d, "draft.old"), os.path.join(d, "draft.new"))   # and a draft swap the same way
-started(CHECK.format(which="new"), d)
+dm = jload(os.path.join(d, "draft.new", "meta.json")); dm["which"] = "new"; jsave(os.path.join(d, "draft.new", "meta.json"), dm)
+started(CHECK.format(which="new") + """
+    import store; assert store.read_json(os.path.join(draft.DIR, "meta.json"), {}).get("which") == "new"
+""", d)
 started(CHECK.format(which="files"), shape("s2", lambda d, pub: copy_as(d, pub, ".files", "files")))   # a remake of the files cut short
 started(CHECK.format(which="old"), shape("s3", lambda d, pub: copy_as(d, pub, ".new", "new", drop="model.pkl")))   # a .new not whole: the .old goes back
 # a published folder whose meta.json is missing: nothing in it is deleted or changed, and it is listed to look at
@@ -268,5 +272,28 @@ started("""
     assert "published" in r["left"] and sorted(os.listdir(store.PUB)) == {kept!r}, (r, os.listdir(store.PUB))
     print("ok")
 """.format(kept=kept), d)
+# ---- a roll-back between two starts: the clean began (started is kept), the old version ran again and wrote a line with a name after that
+# time; the resumed clean cleans that line too, and still leaves a line the new code wrote as it is
+d = os.path.join(SCRATCH, "s5"); shutil.copytree(OLD, d)
+t0 = time.time() - 600
+jsave(os.path.join(d, "names_clean.json"), dict(state="running", at="18 Dec 2026, 09:00", started=t0, changed=0, removed_students=0, left=[]))
+h5 = hist.replace(OLD, d)
+with open(h5, "a", encoding="utf-8") as f:
+    f.write(line(kind="look", where="Student codes", text=f"Looked up the code of {SENT} ({CLS})", people=[], ts=t0 + 60, id="h1799999999999101"))
+    f.write(line(kind="setup", batch="bnew0002", v=9, op="del", section="students", row="row778", field=None, was={"_id": "row778", "id": "S778"}, now=None,
+                 label="S778", depts=[], where="Students", text="Deleted S778", ts=t0 + 120, id="h1799999999999102"))
+before = [l for l in open(h5, encoding="utf-8") if '"h1799999999999102"' in l]
+started("""
+    import names_clean, json
+    from no_names_scan import scan
+    import store
+    r = names_clean._Clean(names_clean.report()).go()
+    assert r["state"] == "done" and r["started"] == {t0!r}, r
+    ents = {{e["id"]: e for e in map(json.loads, (l for l in open({h5!r}, encoding="utf-8") if l.strip()))}}
+    assert ents["h1799999999999101"]["text"] == "Looked up the code of S001 ({cls})", ents["h1799999999999101"]["text"]
+    assert scan(store.DATA) == ["setup_history/1.json"], scan(store.DATA)
+    print("ok")
+""".format(t0=t0, h5=h5, cls=CLS), d)
+assert [l for l in open(h5, encoding="utf-8") if '"h1799999999999102"' in l] == before   # the new code's line: byte for byte as it was
 shutil.rmtree(SCRATCH, ignore_errors=True)
 print("ok")

@@ -415,8 +415,9 @@ class _Clean:
         return ts is None or ts < self.started
 
     def entry(self, e):
-        """a history entry about a student without a name, in place; True when it changed. An entry the new code wrote is left as it is"""
-        if not self.old(e): return False
+        """a history entry about a student without a name, in place; True when it changed. An entry written since the clean first started is left
+        as it is unless it holds a known word (the old version may have run again in between, after a roll-back): then it is cleaned the same way"""
+        if not self.old(e) and not self.words.walk(e): return False
         before = copy.deepcopy(e)
         w = self.words
         kind, text = e.get("kind"), e.get("text")
