@@ -770,7 +770,7 @@ function issues() {
   const ids = {}, per = {}; S.spec.students.forEach((s, i) => { const k = stuKey(s); if (k) ids[k] = (ids[k] || 0) + 1; if (s.class) (per[s.class] = per[s.class] || []).push(i); });
   S.spec.students.forEach((s, i) => {
     const who = stuKey(s) || `Row ${i + 1}`;
-    if (!stuKey(s)) add("students", i, `Row ${i + 1}: no student ID or name.`);
+    if (!stuKey(s)) add("students", i, `Row ${i + 1}: no Student ID.`);
     else if (ids[who] > 1) add("students", i, `${who}: this ID is on the list twice (personal codes are made from the ID).`);
     if (!s.class) add("students", i, `${who}: no class.`); else if (!classNames().includes(s.class)) add("students", i, `${who}: class ${s.class} is not on step 2.`);
     const inBlock = {};
@@ -814,7 +814,7 @@ function issues() {
 const isCrit = (C, k, i, m) => C.has(`${k}|${i}|${m}`);
 /* a row's colour in the step tables: red when one of its problems is critical, amber when it has only warnings */
 const rowCls = (out, crit, k, i) => !out[k][i] ? "" : out[k][i].some(m => isCrit(crit, k, i, m)) ? "bad" : "caution";
-const stuKey = s => String(s.id || s.name || "").trim();
+const stuKey = s => String(s.id || "").trim();   /* the Student ID alone is a student's key */
 function targetOptions(scope) {
   return { School: ["Whole school"], Level: levels(), Class: classNames(), Teacher: teacherNames(), Department: sc().departments || [], Subject: subjectNames(), Block: blockNames(),
     Group: groupCodes(), Room: rooms() }[scope] || [];
@@ -1907,25 +1907,25 @@ const VIEWS = {
       <p class="muted small" style="margin:4px 0 0">They are put on these lessons for every class, all together. You can still change one lesson by hand on step 5.</p></div>
       <div class="card"><h2>Constraints</h2>${strip}${parts.join("")}</div>${giveWay(out, crit, psel, weeks, days)}`;
   },
-  students() {
+  students() {   /* Stage 2: a read-only Name column, filled from the server, goes between Student ID and Class */
     stuCheck();   /* the open student's row moved or went with a change to the list */
     const { out, crit } = issues(); const L = S.spec.students, f = S.stu, q = f.q.trim().toLowerCase(), MAX = 200;
     const combos = (S.spec.combinations || []).map(c => c.code).filter(Boolean);
     const per = {}; L.forEach(s => per[s.class] = (per[s.class] || 0) + 1);
-    const rows = L.map((s, i) => [s, i]).filter(([s]) => (!f.cls || s.class === f.cls) && (!q || `${s.id || ""} ${s.name || ""}`.toLowerCase().includes(q)));
+    const rows = L.map((s, i) => [s, i]).filter(([s]) => (!f.cls || s.class === f.cls) && (!q || `${s.id || ""} ${s.class || ""}`.toLowerCase().includes(q)));
     const P = S.pick; P.shown.students = rows.map(([, i]) => i); const all = rows.length && rows.every(([, i]) => P.students.has(i));
     const clsOpts = [opt("", f.cls, `All classes (${L.length})`), ...S.spec.classes.map(c => opt(c.class, f.cls, `${c.class} · ${per[c.class] || 0} of ${c.size || "?"}`)),
       ...[...new Set(L.map(s => s.class || ""))].filter(c => !classNames().includes(c)).map(c => opt(c, f.cls, c ? `${c} (not on step 2) · ${per[c]}` : `No class · ${L.filter(s => !s.class).length}`))].join("");
     return `<div class="card"><h1>Students <span class="muted" style="font-weight:400;font-size:15px">(after the timetable is made)</span></h1><p class="muted small">Add students class by class once the timetable is out; they are not needed to make it. Have it made again with the list only if you want each student's combination checked for clashes.</p><p class="lead">List each student with their class and the codes of the groups they are in (from step 5). The solver then makes sure no student has two lessons at once, and every student gets their own timetable and a personal sign-in code. Without a list, the students of a class are assumed to be in the same level tag (all G3, all Foundation) in every band, so students on mixed combinations are not checked. To fill groups here, tick students (shift-click for a run, or the box at the top for everyone shown) and add them to a group or move them to a class together.</p>
       ${restoreHelper()}
       <div class="helper"><b>Paste or upload the student list</b>
-        <p class="muted small" style="margin:4px 0 8px">Copy the rows from Excel or a CSV file, with a header row: <b>Student ID</b>, <b>Name</b>, <b>Class</b> and <b>Groups</b> (codes in one cell separated by commas, or one code per column). Without a header, the columns are read as ID, name, class, then groups. Whole-class subjects need no codes: a student has those with their class. Use an ID that stays the same (an admission number, say): personal codes are made from it.</p>
-        <textarea id="stuPaste" rows="5" spellcheck="false" placeholder="Student ID&#9;Name&#9;Class&#9;Groups&#10;S001&#9;Tan Wei Ming&#9;1A&#9;1ELP1, 1MAP1, 1SCP1"></textarea>
+        <p class="muted small" style="margin:4px 0 8px">Copy the rows from Excel or a CSV file. The first row must name the columns, and one must be <b>Student ID</b>; the others are <b>Class</b> and <b>Groups</b> (codes in one cell separated by commas, or one code per column). A Name column is left out: the site reads names from the Google Sheet, never from here. Whole-class subjects need no codes: a student has those with their class. Use the ID the school gave: personal codes are made from it.</p>
+        <textarea id="stuPaste" rows="5" spellcheck="false" placeholder="Student ID&#9;Class&#9;Groups&#10;S001&#9;1A&#9;1ELP1, 1MAP1, 1SCP1"></textarea>
         <div class="row" style="margin-top:8px"><label class="filebtn">Choose a file (.xlsx or .csv)<input type="file" id="stuFile" accept=".xlsx,.csv,.tsv,.txt" hidden></label><button class="primary" data-stu="replace">Replace the list</button><button data-stu="add">Add to the list</button><span class="muted small" id="stuMsg"></span></div></div></div>
       ${stuStatusHTML()}${stuScreen()}<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">The list</h2>
-        <div class="row"><button data-stuopen="-1">+ Add student</button><select id="stuCls">${clsOpts}</select><input id="stuQ" type="search" placeholder="Search ID or name" title="Type, then press Enter" value="${esc(f.q)}" style="width:190px"><span class="muted small">${rows.length === L.length ? `${L.length} students` : `${rows.length} of ${L.length}`}</span>${L.length ? `<button class="small danger" data-stu="clear">Remove all</button>` : ""}</div></div>
-      ${stuBar()}${L.length ? `<div class="tablewrap" style="margin-top:10px"><table><tr><th><input type="checkbox" data-pickall="students" title="Tick every student shown (${rows.length})" ${all ? "checked" : ""}></th><th></th><th>Student ID</th><th>Name</th><th>Class</th><th>Level</th>${combos.length ? "<th>Combination</th>" : ""}<th>Groups (click to pick)</th><th>Note</th><th></th></tr>
-      ${rows.slice(0, MAX).map(([s, i]) => `<tr id="students-${i}" class="${rowCls(out, crit, "students", i)}${P.students.has(i) || (S.stuSaved && stuKey(s) === S.stuSaved) ? " picked" : ""}" title="${esc((out.students[i] || []).join(" "))}"><td><input type="checkbox" data-pick="students.${i}" ${P.students.has(i) ? "checked" : ""}></td><td><button class="small" data-stuopen="${i}" title="Open this student: groups and week">Open</button></td><td>${inp(`spec.students.${i}.id`, s.id, "text", 'style="width:110px"')}</td><td style="min-width:190px">${inp(`spec.students.${i}.name`, s.name)}</td><td style="min-width:88px">${sel(`spec.students.${i}.class`, s.class, classNames())}</td><td class="calc">${esc(clsLevel(s.class) || s.level || "")}</td>${combos.length ? `<td>${sel(`spec.students.${i}.combination`, s.combination, combos)}</td>` : ""}<td style="min-width:260px">${chips(`spec.students.${i}.groups`, s.groups, "groups", `data-cls="${esc(s.class || "")}"`)}</td><td>${inp(`spec.students.${i}.note`, s.note)}</td><td>${delBtn("students", i)}</td></tr>`).join("")}
+        <div class="row"><button data-stuopen="-1">+ Add student</button><select id="stuCls">${clsOpts}</select><input id="stuQ" type="search" placeholder="Search ID or class" title="Type, then press Enter" value="${esc(f.q)}" style="width:190px"><span class="muted small">${rows.length === L.length ? `${L.length} students` : `${rows.length} of ${L.length}`}</span>${L.length ? `<button class="small danger" data-stu="clear">Remove all</button>` : ""}</div></div>
+      ${stuBar()}${L.length ? `<div class="tablewrap" style="margin-top:10px"><table><tr><th><input type="checkbox" data-pickall="students" title="Tick every student shown (${rows.length})" ${all ? "checked" : ""}></th><th></th><th>Student ID</th><th>Class</th><th>Level</th>${combos.length ? "<th>Combination</th>" : ""}<th>Groups (click to pick)</th><th>Note</th><th></th></tr>
+      ${rows.slice(0, MAX).map(([s, i]) => `<tr id="students-${i}" class="${rowCls(out, crit, "students", i)}${P.students.has(i) || (S.stuSaved && stuKey(s) === S.stuSaved) ? " picked" : ""}" title="${esc((out.students[i] || []).join(" "))}"><td><input type="checkbox" data-pick="students.${i}" ${P.students.has(i) ? "checked" : ""}></td><td><button class="small" data-stuopen="${i}" title="Open this student: groups and week">Open</button></td><td>${inp(`spec.students.${i}.id`, s.id, "text", 'style="width:110px"')}</td><td style="min-width:88px">${sel(`spec.students.${i}.class`, s.class, classNames())}</td><td class="calc">${esc(clsLevel(s.class) || s.level || "")}</td>${combos.length ? `<td>${sel(`spec.students.${i}.combination`, s.combination, combos)}</td>` : ""}<td style="min-width:260px">${chips(`spec.students.${i}.groups`, s.groups, "groups", `data-cls="${esc(s.class || "")}"`)}</td><td>${inp(`spec.students.${i}.note`, s.note)}</td><td>${delBtn("students", i)}</td></tr>`).join("")}
       </table></div>${rows.length > MAX ? `<p class="muted small">Showing the first ${MAX}. Pick a class or search to see the rest.</p>` : ""}`
         : `<p class="muted" style="margin-top:10px">No students yet. Paste or upload a list above, or add students one by one.</p>`}
       <div class="row" style="margin-top:10px"><button data-stuopen="-1">+ Add student</button></div></div>`;
@@ -2247,6 +2247,7 @@ document.addEventListener("change", async e => {
   if (tkp && tkp[2] === "dept2") { tkSecond(Number(tkp[1]), el.value); return; }   // the Second department box: as a dropped chip is
   if (el.type === "checkbox") { setPath(path, el.checked); save(); render(); return; }
   let v = el.value; if (el.type === "number") v = v === "" ? null : Number(v); if (v === "") v = null;
+  if (/^spec\.students\.\d+\.id$/.test(path)) { v = v === null ? null : v.trim() || null; if (v === null) { toast("Give the Student ID."); render(); return; } }   /* a student's ID cannot be emptied: the box goes back */
   if (/\.(from|to)$/.test(path) && v !== null) v = Number(v);
   if (/^spec\.school\.(weeks|periods_per_day|period_minutes|lesson_length)$/.test(path)) v = Number(v);
   if (/^spec\.choices\.\d+\.second$/.test(path) && v === null) v = "no limit";   // a number setting's second choice left blank
@@ -2307,9 +2308,7 @@ function addRow(k, scope) {   // scope: a preset for a rule added from a tab of 
     venuerule: { scope: "Subject", target: subjectNames().find(n => /physical education|^pe$/i.test(n)) || null, rule: "Only in venues", week: "Both", day: "All", from: periodAt("11:00"), to: Number(sc().periods_per_day) - 1,
       venues: [], strength: "Must", note: "Late in the day only in these rooms" },
     roles: { role: "", what: "", allowance: null, group: "" },
-    staffp: StaffPeriods.blank(),
-    students: { id: "", name: "", level: clsLevel(S.stu.cls) || null, class: S.stu.cls || null, groups: [] } }[k];
-  if (k === "students") S.stu.q = "";
+    staffp: StaffPeriods.blank() }[k];   /* no blank student row: a student row exists only once its panel is saved with a Student ID */
   const into = { staffp: "staff_periods", avail: "rules", fixed: "rules", fixedall: "rules", hbl: "rules", venuerule: "rules", typed: "rules" }[k] || k; S.spec[into] = S.spec[into] || [];
   const row = JSON.parse(JSON.stringify(blank));
   if (k === "lessons" && myDepts()) {   /* a head signed in as a person: a row of one of their subjects (the server refuses a row with none), the one the table shows if it is theirs */
@@ -2817,7 +2816,7 @@ function bulkTeachers(k) {   // step 4: one change for every ticked teacher
    scroll where each of the panel's areas was scrolled to, elsewhere: the row was changed by someone else while this had changes. Nothing
    in S.spec changes until Save, and Save writes only what was changed here. S.skel: the published skeleton, false when nothing is
    published, undefined before it is fetched. */
-const SV_TEXT = { svName: "name", svId: "id", svNote: "note" };
+const SV_TEXT = { svId: "id", svNote: "note" };
 const stuCodes = () => lessonInfo().map(x => x.code);
 const stuSkelFor = () => S.practice ? null : S.skel || null;
 const stuTrim = v => String(v || "").trim();
@@ -2825,7 +2824,7 @@ function stuExempt(note, cls) {   /* the bands of the class the Note exempts the
   const out = {}; StudentView.bands(S.spec, stuCodes(), cls || "").bands.forEach(b => { if (exemptFrom(note, b.band)) out[b.band] = true; }); return out;
 }
 function stuView(codes) { const o = S.stuOpen; return StudentView.view(S.spec, codes || stuCodes(), stuSkelFor(), o.orig, o.picks); }
-const stuTyped = o => ["id", "name", "note"].filter(k => stuTrim(o.row[k]) !== stuTrim(o.orig[k]));   /* the boxes changed here */
+const stuTyped = o => ["id", "note"].filter(k => stuTrim(o.row[k]) !== stuTrim(o.orig[k]));   /* the boxes changed here */
 function stuExemptMoved(o, v) {   /* a band whose Exempt was picked or taken off here */
   const was = o.picks.exemptWas || {};
   return [...new Set([...v.bands.map(b => b.band), ...Object.keys(was)])].some(b => ((v.bands.find(x => x.band === b) || {}).pick === StudentView.EXEMPT) !== !!was[b]);
@@ -2850,7 +2849,7 @@ async function stuSkel() {   /* the published timetable's shape, fetched once; S
   stuDraw();
 }
 function stuFrom(s) {   /* the panel's start for a row as it is now (or a new student) */
-  const orig = { id: (s && s.id) || "", name: (s && s.name) || "", class: (s && s.class) || "", note: (s && s.note) || "", groups: [...((s && s.groups) || [])] };
+  const orig = { id: (s && s.id) || "", class: (s && s.class) || "", note: (s && s.note) || "", groups: [...((s && s.groups) || [])] };
   return { orig, row: { ...orig, groups: [...orig.groups] }, picks: StudentView.open(S.spec, stuCodes(), orig, stuExempt(orig.note, orig.class)) };
 }
 function stuOpen(i) {
@@ -2880,7 +2879,7 @@ document.addEventListener("scroll", e => {   /* where each of the panel's areas 
   (S.stuOpen.scroll = S.stuOpen.scroll || {})[k] = [e.target.scrollTop, e.target.scrollLeft];
 }, true);
 function stuSame(s, g) {   /* the row is still as the panel took it */
-  return ["id", "name", "class", "note"].every(k => stuTrim(s[k]) === stuTrim(g[k])) && (s.groups || []).join("\n") === (g.groups || []).join("\n");
+  return ["id", "class", "note"].every(k => stuTrim(s[k]) === stuTrim(g[k])) && (s.groups || []).join("\n") === (g.groups || []).join("\n");
 }
 function stuCheck() {   /* the list changed under the open panel: find the row again by its id (or close when it is gone); a change made elsewhere is taken in, or named when this has changes too */
   const o = S.stuOpen; if (!o || o.i < 0) return;
@@ -2966,12 +2965,12 @@ function stuWeekHTML(v, skel, cls) {
 function stuScreen() {   /* the panel for the open student, over the page */
   const o = S.stuOpen; if (!o) return "";
   const codes = stuCodes(), skel = stuSkelFor(), v = StudentView.view(S.spec, codes, skel, o.orig, o.picks), r = o.row, cls = o.picks.cls || "", names = classNames();
-  const title = o.i < 0 ? "A new student" : o.orig.name || o.orig.id || "A student";
+  const title = o.i < 0 ? "A new student" : o.orig.id || "A student";
   const clsSel = `<select id="svCls">${o.i < 0 || !cls ? opt("", cls, "") : ""}${names.map(c => opt(c, cls)).join("")}${cls && !names.includes(cls) ? opt(cls, cls, `${cls} (not on step 2)`) : ""}</select>`;
   const plain = S.skel === false || S.practice;
   return `<div class="sv-back" id="stuBack"><div class="card sv-card" id="stuCard" data-svn="${o.n}" role="dialog" aria-label="${esc(title)}">
     <div class="sv-head"><h2>${esc(title)}</h2>
-    <div class="sv-top"><label class="f">Name<input id="svName" type="text" value="${esc(r.name)}" autocomplete="off"></label><label class="f">Student ID<input id="svId" type="text" value="${esc(r.id)}" autocomplete="off"></label><label class="f">Class${clsSel}</label><span class="f sv-lv">Level<b>${esc(clsLevel(cls) || "–")}</b></span></div>
+    <div class="sv-top"><label class="f">Student ID<input id="svId" type="text" value="${esc(r.id)}" autocomplete="off"></label><label class="f">Class${clsSel}</label><span class="f sv-lv">Level<b>${esc(clsLevel(cls) || "–")}</b></span></div>
     <p class="muted small sv-codeline" id="svCode">${esc(stuCodeLine())}</p>
     ${o.elsewhere ? `<p class="sv-warn" id="svWarn">This student was changed elsewhere while this was open. Save keeps both: only what you changed here is written.</p>` : ""}</div>
     <div class="sv-body" data-svscroll="body"><div class="sv-bands" data-svscroll="bands">${stuBandsHTML(v, skel, cls, codes)}<label class="f sv-note">Note<input id="svNote" type="text" value="${esc(r.note)}" autocomplete="off"></label></div>
@@ -3005,19 +3004,16 @@ function stuSave() {   /* writes only what was changed here: the boxes changed, 
   Object.entries(SV_TEXT).forEach(([id, k]) => { const el = document.getElementById(id); if (el) o.row[k] = el.value; });
   stuCheck(); if (S.stuOpen !== o) { render(); return; }
   const isNew = o.i < 0, cur = isNew ? null : S.spec.students[o.i], typed = stuTyped(o), cls = o.picks.cls || "", clsMoved = cls !== stuTrim(o.orig.class);
-  const val = k => typed.includes(k) || !cur ? stuTrim(o.row[k]) : stuTrim(cur[k]), id = val("id"), name = val("name");
-  if (isNew) {
-    if (!id) { toast("Type the student's ID."); return; }
-    if (!name) { toast("Type the student's name."); return; }
-    if (!cls) { toast("Pick the student's class."); return; }
-  } else if (!id && !name) { toast("Type the student's ID."); return; }
+  const val = k => typed.includes(k) || !cur ? stuTrim(o.row[k]) : stuTrim(cur[k]), id = val("id");
+  if (!id) { toast("Give the Student ID."); return; }   /* the ID is the student's key: no row without one */
+  if (isNew && !cls) { toast("Pick the student's class."); return; }
   const v = stuView(), exMoved = stuExemptMoved(o, v);
   if (!isNew && !typed.length && !v.changed && !exMoved) { stuClose(); return; }   /* nothing changed: nothing written */
   if (id && (isNew || typed.includes("id")) && S.spec.students.some((s, j) => j !== o.i && stuKey(s) === id)) { toast(`${id} is already on the list.`); return; }
   if (v.asks.length && !confirm(v.asks.join("\n") + "\n\nSave anyway?")) return;
   const now = StudentView.groupsOf(o.picks), gone = o.orig.groups.filter(c => !now.includes(c)), joined = now.filter(c => !o.orig.groups.includes(c));
   let st;
-  if (isNew) { st = { id, name, class: cls, level: clsLevel(cls) || null, groups: StudentView.apply(o.orig, o.picks).groups, note: stuTrim(o.row.note) || null }; S.spec.students.push(st); }
+  if (isNew) { st = { id, class: cls, level: clsLevel(cls) || null, groups: StudentView.apply(o.orig, o.picks).groups, note: stuTrim(o.row.note) || null }; S.spec.students.push(st); }
   else {
     st = cur;
     typed.forEach(k => { st[k] = stuTrim(o.row[k]) || null; });
@@ -3031,7 +3027,7 @@ function stuSave() {   /* writes only what was changed here: the boxes changed, 
   save();
   S.stuSaved = stuKey(st); S.stuSent = S.practice ? null : S.stuSaved; S.stuOpen = null;   /* stuSent: the save's answer is said under the status line (nothing reaches it in a practice copy) */
   const q = S.stu.q.trim().toLowerCase();
-  if ((S.stu.cls && S.stu.cls !== st.class) || (q && !`${st.id || ""} ${st.name || ""}`.toLowerCase().includes(q))) S.stu = { cls: classNames().includes(st.class) ? st.class : "", q: "" };
+  if ((S.stu.cls && S.stu.cls !== st.class) || (q && !`${st.id || ""} ${st.class || ""}`.toLowerCase().includes(q))) S.stu = { cls: classNames().includes(st.class) ? st.class : "", q: "" };
   render();
   const at = S.spec.students.indexOf(st);
   if (!document.getElementById(`students-${at}`) && classNames().includes(st.class) && S.stu.cls !== st.class) { S.stu = { cls: st.class, q: "" }; render(); }   /* past the first 200 shown: its class alone */
@@ -3058,7 +3054,7 @@ function stuStatusHTML() {
   const n = Number(p.differ_n) || 0, differ = Array.isArray(p.differ) ? p.differ : [], more = n - differ.length;
   const first = !n ? `<p class="okmsg">On the published timetable: ${Number(p.students) || 0} students, all as listed here.</p>`
     : `<p class="issue soft">${n === 1 ? "1 student here differs from the published timetable:" : `${n} students here differ from the published timetable:`}</p>`;
-  const list = n ? `<ul class="sv-differ">${differ.map(d => `<li>${esc([stuTrim(d.id), stuTrim(d.name)].filter(Boolean).join(" "))}: ${esc(d.why)}</li>`).join("")}${more > 0 ? `<li class="muted">and ${more} more</li>` : ""}</ul>` : "";
+  const list = n ? `<ul class="sv-differ">${differ.map(d => `<li>${esc(stuTrim(d.id))}: ${esc(d.why)}</li>`).join("")}${more > 0 ? `<li class="muted">and ${more} more</li>` : ""}</ul>` : "";
   const files = p.files_behind ? `<p class="muted small">The files to download are being refreshed.</p>` : "";
   const btn = p.can_update ? `<div class="row"><button class="primary" data-stuupdate="1"${S.pubUpd ? " disabled" : ""}>Update the published timetable</button></div>` : "";
   return `<div class="card sv-status" id="stuStatus" tabindex="-1">${first}${saidHTML}${list}${files}${btn}</div>`;
@@ -3150,7 +3146,7 @@ function stuHeard(j, key, seq) {
 }
 function stuDelOk(i) {   /* ✕ on a student row: asked first while a timetable with students is published */
   const s = S.spec.students[i]; if (!s || !pubHasStudents()) return true;
-  const who = [stuTrim(s.id), stuTrim(s.name)].filter(Boolean).join(" "); if (!who) return true;
+  const who = stuTrim(s.id); if (!who) return true;
   return confirm(`Remove ${who} from the list and from the published timetable?`);
 }
 function stuLeave() {   /* Cancel and Esc: asked first when the panel has changes */
@@ -3290,55 +3286,44 @@ function readStudents(text) {
     }
     return out;
   });
-  // a header row (within the first 20) names the columns; otherwise the class column is the one whose cells are class names
+  // the first row names the columns (a header row within the first 20 is found); a student's name is never read: only counted as left out
   let h = rows.slice(0, 20).findIndex(r => r.some(c => /^(form\s*)?class$/i.test(c)) && r.some(c => /\bid\b|name|group/i.test(c)));
+  if (h < 0) return { error: "The first row must name the columns, and one must be Student ID." };
   const col = { id: -1, name: -1, cls: -1, level: -1, combo: -1, note: -1, groups: [] };
-  if (h >= 0) {
-    rows[h].forEach((c, j) => {
-      if (/^(form\s*)?class$/i.test(c)) col.cls = j; else if (/\bid\b|admission|index|register/i.test(c) && col.id < 0) col.id = j;
-      else if (/name/i.test(c) && col.name < 0) col.name = j; else if (/^level$/i.test(c)) col.level = j; else if (/combination/i.test(c)) col.combo = j;
-      else if (/^notes?$/i.test(c)) col.note = j; else if (/group|code|subject/i.test(c)) col.groups.push(j);
-    });
-    if (col.groups.length && col.groups[col.groups.length - 1] === rows[h].length - 1) for (let j = rows[h].length; j < Math.max(...rows.map(r => r.length)); j++) col.groups.push(j);
-  } else {
-    const width = Math.max(...rows.map(r => r.length));
-    for (let j = 0; j < width && col.cls < 0; j++) if (rows.filter(r => cls[String(r[j] || "").toLowerCase()]).length >= rows.length / 2) col.cls = j;
-    if (col.cls < 0) return { error: "Could not find the Class column. Add a header row (Student ID, Name, Class, Groups) or check the class names match step 2." };
-    if (col.cls >= 2) { col.id = col.cls - 2; col.name = col.cls - 1; } else if (col.cls === 1) col.name = 0;
-    for (let j = col.cls + 1; j < width; j++) col.groups.push(j);
-  }
+  rows[h].forEach((c, j) => {
+    if (/^(form\s*)?class$/i.test(c)) col.cls = j; else if (/\bid\b|admission|index|register/i.test(c) && col.id < 0) col.id = j;
+    else if (/name/i.test(c) && col.name < 0) col.name = j; else if (/^level$/i.test(c)) col.level = j; else if (/combination/i.test(c)) col.combo = j;
+    else if (/^notes?$/i.test(c)) col.note = j; else if (/group|code|subject/i.test(c)) col.groups.push(j);
+  });
+  if (col.groups.length && col.groups[col.groups.length - 1] === rows[h].length - 1) for (let j = rows[h].length; j < Math.max(...rows.map(r => r.length)); j++) col.groups.push(j);
   const get = (r, j) => (j >= 0 ? String(r[j] ?? "").trim() : "");
+  let leftOut = 0;
   const students = rows.slice(h + 1).map(r => {
-    const c = canon(get(r, col.cls)), id = get(r, col.id), name = get(r, col.name);
-    if (!c && !id && !name) return null;
+    const c = canon(get(r, col.cls)), id = get(r, col.id);
+    if (get(r, col.name)) leftOut++;
+    if (!c && !id) return null;
     const groups = [...new Set(col.groups.flatMap(j => cellCodes(get(r, j))))];
-    const s = { id: id || null, name: name || null, level: clsLevel(c) || get(r, col.level) || null, class: c || null, groups };
+    const s = { id: id || null, level: clsLevel(c) || get(r, col.level) || null, class: c || null, groups };
     if (get(r, col.combo)) s.combination = get(r, col.combo); if (get(r, col.note)) s.note = get(r, col.note);
     return s;
   }).filter(Boolean);
-  return students.length ? { students } : { error: "No students found in what you pasted." };
-}
-function fillIds() {
-  // a student without an ID gets one from their class (1A-01, 1A-02, ...), skipping IDs already used
-  const used = new Set(S.spec.students.map(s => String(s.id || "")).filter(Boolean)), n = {};
-  for (const s of S.spec.students) {
-    if (s.id) continue; const c = s.class || "S"; let id;
-    do { n[c] = (n[c] || 0) + 1; id = `${c}-${String(n[c]).padStart(2, "0")}`; } while (used.has(id));
-    s.id = id; used.add(id);
-  }
+  const issues = []; students.forEach((s, i) => { if (!s.id) issues.push(`Row ${i + 1}: no Student ID.`); });   /* no ID is made up: the row says so */
+  return students.length ? { students, left_out_names: leftOut, issues } : { error: "No students found in what you pasted." };
 }
 function stuApply(mode) {
   const L = S.spec.students;
   if (mode === "clear") { if (!confirm(`Remove all ${L.length} students from the list?${pubHasStudents() ? PUB_KEEPS : ""}`)) return; S.spec.students = []; S.stu = { cls: "", q: "" }; unpick(); save(); render(); toast("Student list cleared."); return; }
   const text = $("#stuPaste").value; if (!text.trim()) { toast("Paste the rows, or choose a file, first."); return; }
   const r = readStudents(text); if (r.error) { toast(r.error); return; }
+  if (r.issues.length) { toast(`${r.issues[0]}${r.issues.length > 1 ? ` (${r.issues.length} rows have none)` : ""} Nothing was changed: give every student their Student ID.`); return; }   /* the site never saves a student without one */
   let updated = 0;
   if (mode === "replace") { if (L.length && !confirm(`Replace the ${L.length} students on the list with these ${r.students.length}?${pubHasStudents() ? PUB_REPLACE : ""}`)) return; S.spec.students = r.students; }
   else {
     const at = new Map(L.map((s, i) => [stuKey(s), i]));
     for (const s of r.students) { const k = stuKey(s); if (k && at.has(k)) { L[at.get(k)] = s; updated++; } else L.push(s); }
   }
-  fillIds(); S.stu = { cls: "", q: "" }; unpick(); save(); render();
+  S.stu = { cls: "", q: "" }; unpick(); save(); render();
+  if (r.left_out_names) { const m = $("#stuMsg"); if (m) m.textContent = "Names were left out: the site reads them from the Google Sheet."; }
   const nc = new Set(r.students.map(s => s.class)).size;
   toast(`Read ${r.students.length} students in ${nc} class${nc === 1 ? "" : "es"}${updated ? ` (${updated} already on the list were updated)` : ""}.`);
 }

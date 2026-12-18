@@ -330,4 +330,37 @@ t("a_size_below_one_is_no_size", () => {
   const sk = skeleton(); sk.groups["3GEO2"].seats = -1;
   assert.strictEqual(opt(SV.view(spec, CODES, sk, chen, SV.open(spec, CODES, chen, {})), HUM, "3GEO2").size, null);
 });
+// The new-student panel as app.js draws and saves it (stuScreen, stuSave), run as written with the page around it stubbed
+const fs = require("fs"), path = require("path");
+const appSrc = fs.readFileSync(path.join(__dirname, "../static/app.js"), "utf8");
+const fn = head => { const at = appSrc.indexOf("\nfunction " + head + "("); assert.ok(at >= 0, head + " not found in static/app.js"); return appSrc.slice(at + 1, appSrc.indexOf("\n}\n", at) + 2); };
+const line = head => { const m = appSrc.match(new RegExp("^const " + head + " = .*$", "m")); assert.ok(m, head + " not found in static/app.js"); return m[0]; };
+const panel = (spec, o) => {
+  const toasts = [], S = { spec, stuOpen: o, skel: false, practice: false, stu: { cls: "", q: "" } };
+  const els = {};
+  const api = new Function("S", "StudentView", "toast", "document", "classNames", "clsLevel", "esc", "opt", "stuBandsHTML", "stuWeekHTML", "stuCodes", "stuCheck", "stuView", "stuExemptMoved",
+    line("stuTrim") + "\n" + line("stuSkelFor") + "\n" + line("stuTyped") + "\n" + line("SV_TEXT") + "\n" + fn("stuCodeLine") + "\n" + fn("stuScreen") + "\n" + fn("stuSave") + "\nreturn { stuScreen, stuSave };")(
+    S, SV, m => toasts.push(m), { getElementById: id => els[id] || null }, () => ["3B", "3C"], () => "Sec 3", x => String(x ?? ""), (v, cur, label) => `<option>${label ?? v}</option>`,
+    () => "", () => "", () => CODES, () => {}, () => ({ asks: [], bands: [], changed: false }), () => false);
+  return { api, toasts, els, S };
+};
+const openRow = (id, cls) => { const orig = { id, class: cls, note: "", groups: [] }; return { i: -1, n: 1, orig, row: { ...orig, groups: [] }, picks: { cls, band: {} }, scroll: {} }; };
+t("the_new_student_panel_has_no_name_box", () => {
+  const { api } = panel(fixture(), openRow("", "3B")); const html = api.stuScreen();
+  assert.ok(html.includes('id="svId"'), "the Student ID box is gone");
+  assert.ok(!/svName|Name</.test(html), "the panel still has a Name box");
+});
+t("the_new_student_panel_refuses_save_without_an_id", () => {
+  const spec = fixture(), before = spec.students.length, { api, toasts, els } = panel(spec, openRow("", "3B"));
+  els.svId = { value: "   " };
+  api.stuSave();
+  assert.deepStrictEqual(toasts, ["Give the Student ID."]); assert.strictEqual(spec.students.length, before);
+});
+t("a_saved_row_cannot_be_given_an_empty_id", () => {
+  const spec = fixture(), orig = { ...spec.students[0], groups: [...spec.students[0].groups], note: "" }, o = { i: 0, n: 1, orig, row: { ...orig }, picks: { cls: "3B", band: {} }, scroll: {} };
+  const { api, toasts, els } = panel(spec, o); els.svId = { value: "" };
+  api.stuSave();
+  assert.deepStrictEqual(toasts, ["Give the Student ID."]); assert.strictEqual(spec.students[0].id, "S1");
+});
+
 console.log(`${n} cases passed`);
