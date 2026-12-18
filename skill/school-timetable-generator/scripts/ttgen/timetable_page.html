@@ -491,7 +491,7 @@ function listItems(tab) {
   if (tab === "classes") return CLS.filter(c => busyClasses.has(c.name)).map(c => ({ key: c.name, label: c.name, small: c.home, group: c.level }));
   if (tab === "teachers") return TCH.filter(MINE).sort((a, b) => String(a.dept || "~").localeCompare(String(b.dept || "~")) || a.name.localeCompare(b.name)).map(t => ({ key: t.name, label: t.name, small: t.short !== t.name ? t.short : "", group: t.dept || (MODE === "staff" ? "" : "Other") }));
   if (tab === "rooms") return ROOMS.filter(r => busyRooms.has(r.name)).map((r, i) => [r, i]).sort((a, b) => String(a[0].kind).localeCompare(String(b[0].kind)) || a[1] - b[1]).map(([r]) => r).map(r => ({ key: r.name, label: r.name, small: "", group: r.kind || "Other" }));
-  if (tab === "students") return STU.map(s => ({ key: s.id, label: s.name, small: s.id, group: s.cls }));
+  if (tab === "students") return STU.map(s => ({ key: s.id, label: s.name, small: s.name === s.id ? "" : s.id, group: s.cls }));
   return [];
 }
 function renderTabs() { $("#tabs").innerHTML = TABS.map(([k, n, c]) => `<button class="${S.tab === k ? "on" : ""}" data-tab="${k}">${n}${c !== "" ? `<span class="n">${c}</span>` : ""}</button>`).join(""); }
@@ -779,7 +779,7 @@ const INDEX = [
   ...CLS.filter(c => busyClasses.has(c.name)).map(c => ({ t: "classes", k: c.name, label: c.name, s: `${c.name} ${c.level}`, type: "Class" })),
   ...TCH.filter(MINE).map(t => ({ t: "teachers", k: t.name, label: t.name, s: `${t.name} ${t.short} ${t.dept}`, type: "Teacher" })),
   ...ROOMS.filter(r => busyRooms.has(r.name)).map(r => ({ t: "rooms", k: r.name, label: r.name, s: `${r.name} ${r.kind}`, type: "Room" })),
-  ...STU.map(s => ({ t: "students", k: s.id, label: `${s.name} (${s.id})`, s: `${s.name} ${s.id} ${s.cls}`, type: "Student" })),
+  ...STU.map(s => ({ t: "students", k: s.id, label: s.name === s.id ? s.id : `${s.name} (${s.id})`, s: `${s.name} ${s.id} ${s.cls}`, type: "Student" })),
   ...uniq(L.map(x => x.subject)).map(s => ({ t: "lessons", f: { subject: s }, label: s, s: `${s} ${short(s)}`, type: "Subject" })),
   ...uniq(L.filter(x => x.group !== ENTIRE).map(x => x.group)).map(g => ({ t: "lessons", f: { group: g }, label: g, s: g, type: "Group" })),
   ...uniq(L.map(x => x.block).filter(Boolean)).map(b => ({ t: "lessons", f: { block: b }, label: b, s: b, type: "Band" }))];

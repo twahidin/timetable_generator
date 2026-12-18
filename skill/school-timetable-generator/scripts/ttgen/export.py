@@ -55,6 +55,15 @@ def block_label(block, level):
     if level and s.lower().startswith(str(level).lower() + " "): s = s[len(str(level)) + 1:]
     return s
 
+def student_label(s):
+    """a student's label: the ID alone when the name is empty or the same, else "<id> <name>" (the skill's own files still carry real names)"""
+    i, n = str(s.get("id") or "").strip(), str(s.get("name") or "").strip()
+    return i if not n or n == i else f"{i} {n}"
+
+def student_title_label(key, title):
+    """student_label for a view's key and title"""
+    return student_label(dict(id=key, name=title))
+
 def safe_name(s):
     return re.sub(r'[\\/:*?"<>|]+', "-", str(s)).strip(" .") or "untitled"
 
@@ -949,14 +958,14 @@ def write_pdfs(m, outdir, kinds=KINDS, individual=True, log=print):
             key = f"{kind}-{i}"; c.bookmarkPage(key)
             if v["group"] != last_group:
                 c.addOutlineEntry(str(v["group"] or "-"), key, level=0); last_group = v["group"]
-            c.addOutlineEntry(f"{v['key']} {v['title']}" if kind == "students" else v["title"], key, level=1)
+            c.addOutlineEntry(student_title_label(v['key'], v['title']) if kind == "students" else v["title"], key, level=1)
             draw_page(c, m, v, page=(i, len(vs))); c.showPage()
         c.showOutline(); c.save(); files.append(path)
         if individual:
             for v in vs:
                 sub = os.path.join(outdir, BOOK[kind], safe_name(v["group"])) if kind == "students" else os.path.join(outdir, BOOK[kind])
                 os.makedirs(sub, exist_ok=True)
-                name = f"{v['key']} {v['title']}" if kind == "students" else v["key"]
+                name = student_title_label(v['key'], v['title']) if kind == "students" else v["key"]
                 p = os.path.join(sub, safe_name(name) + ".pdf"); c = _canvas(p, m, v["title"]); draw_page(c, m, v); c.showPage(); c.save()
         log(f"  PDF {BOOK[kind].lower()}: {len(vs)} pages")
     return files
@@ -1082,7 +1091,7 @@ def write_excel(m, path, log=print):
         per_row = 6
         for i in range(0, len(items), per_row):
             for j, (v, row) in enumerate(items[i:i + per_row]):
-                label = f"{v['key']} {v['title']}" if name == "Students" else v["key"]
+                label = student_title_label(v['key'], v['title']) if name == "Students" else v["key"]
                 c = cs.cell(r, 1 + j, label); c.hyperlink = f"#'{name}'!A{row}"; c.font = XF(size=9, color="1B5FAA", underline="single")
             r += 1
         r += 1

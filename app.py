@@ -2276,7 +2276,7 @@ def pdf_custom():
 @app.get("/pdf/<kind>/<path:key>")
 @need("timetable")
 def pdf_one(kind, key):
-    from ttgen.export import class_view, teacher_view, room_view, student_view
+    from ttgen.export import class_view, teacher_view, room_view, student_view, student_label
     pub = store.published()
     if not pub: abort(404)
     if shared() == "student" and kind != "classes": abort(403)   # the shared student code: class timetables only
@@ -2287,7 +2287,7 @@ def pdf_one(kind, key):
     if kind == "rooms" and key in m["room_ix"]: return _pdf(m, room_view(m, key), f"Room {key}")
     if kind == "students":
         s = next((x for x in m["students"] if x["id"] == key), None)
-        if s: return _pdf(m, student_view(m, s), f"{s['id']} {s['name']}")
+        if s: return _pdf(m, student_view(m, s), student_label(s))
     abort(404)
 
 @app.get("/files/<what>")

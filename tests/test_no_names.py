@@ -189,7 +189,23 @@ with watch_models() as w:
     jd = ok(draft_post(sf, lf)); assert jd["critical"] == 0, [w["text"] for w in jd["warnings"] if w["crit"]]; j = ok(c.post("/api/draft/publish")); assert j["published"] is True and scan(DATA) == [], scan(DATA)
     pub = store.published(); assert all(s["name"] == s["id"] for s in pub["model"]["students"]) and not _walk(pub["model"])
     with zipfile.ZipFile(os.path.join(store.PUB, pub["meta"]["files"]["zip"])) as z: names = z.namelist()
-    assert "Students/" + UP["students"][0]["class"] + "/S001 S001.pdf" in names, names[:20]   # ttgen/export.py names a student's file "<id> <title>", and the title is the ID now: "S001 S001.pdf" (not "S001.pdf": ttgen is not this task's)
+    assert "Students/" + UP["students"][0]["class"] + "/S001.pdf" in names, names[:20]   # the ID once, never "S001 S001.pdf"
+    books = [n for n in names if n.startswith("Students") and n.endswith(".pdf") and n.count("/") == 0]
+    from ttgen import export as _E
+    assert _E.student_label(dict(id="S001", name="S001")) == "S001" and _E.student_label(dict(id="S001", name="")) == "S001" and _E.student_label(dict(id="S001", name="Made Up")) == "S001 Made Up"
+    pdir = tempfile.mkdtemp(); mm_ = dict(pub["model"]); mm_["students"] = [dict(pub["model"]["students"][0], name="Made Up")]
+    _E.write_pdfs(mm_, pdir, kinds=("students",), individual=True, log=lambda *a: None)
+    assert any(f == "S001 Made Up.pdf" for _, _, fs in os.walk(pdir) for f in fs), [f for _, _, fs in os.walk(pdir) for f in fs]   # a real name still gives "<id> <name>.pdf" (the skill)
+    pdir = tempfile.mkdtemp(); _E.write_pdfs(pub["model"], pdir, kinds=("students",), individual=True, log=lambda *a: None)
+    assert any(f == "S001.pdf" for _, _, fs in os.walk(pdir) for f in fs)
+    with zipfile.ZipFile(os.path.join(store.PUB, pub["meta"]["files"]["zip"])) as z: assert not any("S001 S001" in n for n in z.namelist())
+    from reportlab.pdfgen import canvas as _cv   # the Students book's outline entries, as write_pdfs makes them
+    titles, real = [], _cv.Canvas.addOutlineEntry
+    _cv.Canvas.addOutlineEntry = lambda self, t, *a, **k: (titles.append(t), real(self, t, *a, **k))[1]
+    try: _E.write_pdfs(pub["model"], tempfile.mkdtemp(), kinds=("students",), individual=False, log=lambda *a: None)
+    finally: _cv.Canvas.addOutlineEntry = real
+    ol = titles
+    assert "S001" in ol and "S001 S001" not in ol, ol
     st = students.status(); assert st["can_update"] is False and st["differ_n"] == 0 and st["same"] == st["listed"] == 6, st   # nothing to update
     # a student change follows onto the published timetable, then the files are made again
     sid = next(s["_id"] for s in get_spec()["spec"]["students"] if s["id"] == "S002")
