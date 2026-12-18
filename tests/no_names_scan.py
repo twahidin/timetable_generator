@@ -40,7 +40,8 @@ def _sqlite(data):
 
 
 def _pdf(data):
-    """the PDF's inflated streams, and its literal and hex strings"""
+    """the PDF's inflated (zlib) streams, and its hex strings <...> decoded. A literal string (...) is not parsed: it is caught by the raw-bytes check of _bytes_hold.
+    Content filtered through gzip, bz2, base64 or ASCII85 is not decoded: the scan does not see it"""
     for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
         body = m.group(1)
         for blob in (body, _inflate(body)):

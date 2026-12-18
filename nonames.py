@@ -39,8 +39,9 @@ def strip_ops(ops):
 
 
 def no_id(spec):
-    """how many student rows have no Student ID"""
-    return sum(1 for s in spec.get("students") or [] if not str((s or {}).get("id") or "").strip())
+    """how many student rows have no Student ID (a row that is not a dict counts as one)"""
+    rows = spec.get("students") if isinstance(spec, dict) else None
+    return sum(1 for s in rows or [] if not isinstance(s, dict) or not str(s.get("id") or "").strip())
 
 
 def _pairs(students):
@@ -127,18 +128,24 @@ def clean_db(path):
 
 
 def clean_files(setup_path, timetable_path):
-    """read the setup the files carry, refuse (ValueError) if a student has no ID, then clean each file in place by its kind"""
+    """read the setup the files carry, refuse (ValueError) if a student has no ID, then clean each file in place by its kind. A file that cannot be read is a
+    ValueError too ("Could not read the files: ..."); any other error is a fault and goes out as it is. A timetable workbook (a Lessons sheet) is cleaned, not checked"""
     specs = []
-    if setup_path: specs.append(read_template(setup_path))
-    if timetable_path and is_db(timetable_path):
-        sp = read_db(timetable_path)[5]
-        if sp: specs.append(sp)
+    try:
+        if setup_path: specs.append(read_template(setup_path))
+        if timetable_path and is_db(timetable_path):
+            sp = read_db(timetable_path)[5]
+            if sp: specs.append(sp)
+    except Exception as e: raise ValueError(f"Could not read the files: {e}") from e
     n = max((no_id(s) for s in specs), default=0)
     if n: raise ValueError(no_id_text(n))
     for p in (setup_path, timetable_path):
         if not p: continue
-        if is_db(p): clean_db(p)
-        else: clean_workbook(p)
+        try:
+            if is_db(p): clean_db(p)
+            else: clean_workbook(p)
+        except ValueError: raise
+        except Exception as e: raise ValueError(f"Could not read the files: {e}") from e
 
 
 def clean_model(model):

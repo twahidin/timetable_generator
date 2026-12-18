@@ -85,3 +85,12 @@ with watch_models() as w:   # the page text of a PDF: the view handed to the PDF
     assert "write_pdfs" in w.dirty() and "student_view" in w.dirty(), w.dirty()
 assert E.export_all is orig
 print("ok")
+
+# code_slips_pdf is watched too: a model with a name, and a clean one
+with watch_models() as w:
+    mm = dict(m, students=[dict(m["students"][0], name=SENT)]); E.code_slips_pdf(mm, {m["students"][0]["id"]: "AAAA-BBBB"}, "http://x/student", os.path.join(tempfile.mkdtemp(), "slips.pdf"))
+    assert w.calls == ["code_slips_pdf"] and w.dirty() == ["code_slips_pdf"], (w.calls, w.dirty())
+with watch_models() as w:
+    mm = dict(m, students=[dict(m["students"][0], name=m["students"][0]["id"])]); E.code_slips_pdf(mm, {m["students"][0]["id"]: "AAAA-BBBB"}, "http://x/student", os.path.join(tempfile.mkdtemp(), "slips.pdf"))
+    assert w.calls == ["code_slips_pdf"] and w.dirty() == [], (w.calls, w.dirty())
+assert E.code_slips_pdf is not None and getattr(E.code_slips_pdf, "__wrapped__", None) is None   # the original is back

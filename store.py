@@ -3,6 +3,7 @@
 import collections, copy, csv, datetime, io, json, os, pickle, shutil, sys, threading, time
 from ttgen.export import model_from_files, export_all, LOOK
 import sync, nonames
+from ttgen.database import is_db
 from ttgen import parents
 from access import personal_code, personal_codes_on, norm
 
@@ -116,7 +117,7 @@ def load_setup():
 def replace_setup(spec, why, by=None):
     """the whole setup replaced (a save of everything, an imported workbook, a restore): everyone fetches it again"""
     with _setup_lock:
-        n = _no_id(spec)
+        n = nonames.no_id(spec)
         if n: raise ValueError(nonames.no_id_text(n))   # nothing is changed: not even a restore point
         nonames.strip_spec(spec)
         if _load(): restore_point("Before: " + why, by)
@@ -126,11 +127,6 @@ def replace_setup(spec, why, by=None):
         _stamp(); _log.clear(); _write_setup()
         _record([dict(kind="setup-replaced", v=_setup["v"], text=why, where="Setup", **_by(by))])
         return dict(v=_setup["v"], saved_at=_setup["saved_at"])
-
-def _no_id(spec):
-    """how many student rows of the setup have no Student ID (a row that is not a dict counts as one)"""
-    rows = spec.get("students") if isinstance(spec, dict) else None
-    return sum(1 for s in rows or [] if not isinstance(s, dict) or not str(s.get("id") or "").strip())
 
 def _by(by):
     import history
@@ -406,10 +402,12 @@ def publish(setup_xlsx, timetable_path, run_id=None, source=None, log=print, spe
     or the skill made (it holds its setup). source names a timetable made outside the app (the file it came from).
     spec: the setup to check it against (the file's own setup then only lends its configuration id); extra: more for meta.json;
     edit: applied to the lessons read from the file (the draft's fixes)."""
+    nonames.clean_files(setup_xlsx, timetable_path)   # the files copied into the folder lose their student names (a student with no ID: ValueError)
     with _publishing:
         tmp, old = PUB + ".new", PUB + ".old"
         shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
         m = model_from_files(setup_xlsx, timetable_path, spec=spec, edit=edit); m["fixes"] = (extra or {}).get("fixes") or []
+        nonames.clean_model(m)   # the published model names a student by ID alone, and so do the files made from it
         log("Making the Excel workbook, the timetable finder, the PDFs and the timetable database...")
         out = export_all(m, tmp, log=lambda *a: None)
         if setup_xlsx: shutil.copy(setup_xlsx, os.path.join(tmp, "setup.xlsx"))
@@ -455,6 +453,7 @@ def swap_model(model, **meta):
     meta0 = _published_meta(meta_path)
     tmp, swapped = os.path.join(PUB, "model.pkl.tmp"), False
     try:
+        nonames.clean_model(model)
         with open(tmp, "wb") as f: pickle.dump(model, f)
         os.replace(tmp, os.path.join(PUB, "model.pkl")); swapped = True
         write_json(meta_path, {**meta0, **meta})
@@ -482,6 +481,7 @@ def remake_files():
             if not os.path.exists(meta_path): return None
             meta0 = _published_meta(meta_path, need_at=True)   # unreadable or with no published_at: stop, nothing written
             with open(os.path.join(PUB, "model.pkl"), "rb") as f: m = pickle.load(f)   # its own copy: export_all may change it
+        legacy = nonames.clean_model(m) > 0       # a model published before names were left out: the files made from it, and its copy, are cleaned
         tmp, old = PUB + ".files", PUB + ".old"
         shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
         try:
@@ -497,6 +497,12 @@ def remake_files():
                     shutil.rmtree(tmp, ignore_errors=True); return True   # a publish made its own files
                 for f in os.listdir(PUB):         # what the export does not make: the model, the setup and the timetable it was published from
                     if f in ("model.pkl", "setup.xlsx") or f.startswith("timetable."): shutil.copy(os.path.join(PUB, f), os.path.join(tmp, f))
+                if legacy:                        # the copies are the old ones, with names: made clean here (the model may be newer than m, so it is read again)
+                    for f in os.listdir(tmp):
+                        if f == "setup.xlsx" or f.startswith("timetable."): (nonames.clean_db if is_db(os.path.join(tmp, f)) else nonames.clean_workbook)(os.path.join(tmp, f))
+                    with open(os.path.join(tmp, "model.pkl"), "rb") as f: newer = pickle.load(f)
+                    nonames.clean_model(newer)
+                    with open(os.path.join(tmp, "model.pkl"), "wb") as f: pickle.dump(newer, f)
                 behind = _turns["swap"] != turns["swap"] or meta.get("students_at") != meta0.get("students_at")
                 write_json(os.path.join(tmp, "meta.json"), {**meta, "files": files, "files_at": now(), "files_behind": behind, "files_look": LOOK})
                 with _lock:

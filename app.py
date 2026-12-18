@@ -778,13 +778,15 @@ def build():
 def import_xlsx():
     f = request.files.get("file")
     if not f: return {"error": "No file."}, 400
-    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
-        f.save(tmp.name); path = tmp.name
-    try: spec = read_template(path)
-    except Exception as e: return {"error": f"That does not look like a setup workbook from this app ({e})."}, 400
+    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp: path = tmp.name
+    try:
+        f.save(path)
+        try: spec = read_template(path)
+        except Exception as e: return {"error": f"That does not look like a setup workbook from this app ({e})."}, 400
+        try: nonames.clean_files(path, None)   # a student with no ID is refused; the file loses its student names
+        except ValueError as e: return {"error": str(e)}, 400
     finally: os.unlink(path)
-    n = store._no_id(spec)
-    if n: return {"error": nonames.no_id_text(n)}, 400
+    nonames.strip_spec(spec)   # the browser is never sent a student's name
     return jsonify(spec)
 
 def unfilled_rows(spec):
@@ -1111,10 +1113,12 @@ def _save_uploads(work):
     elif not is_db(tp): raise ValueError("Send the setup workbook too (only a timetable database from this app can come alone).")
     return sp, tp
 
-def _uploaded_timetable(work):
-    """the files sent with the request, read against their own setup: (setup path or None, timetable path, export model)"""
+def _uploaded_timetable(work, keep_names=False):
+    """the files sent with the request, read against their own setup: (setup path or None, timetable path, export model). The files lose their
+    student names first (a student with no ID is a ValueError) unless keep_names: /api/export keeps nothing"""
     from ttgen.export import model_from_files
     sp, tp = _save_uploads(work)
+    if not keep_names: nonames.clean_files(sp, tp)
     try: m = model_from_files(sp, tp)
     except Exception as e: raise ValueError(f"Could not read the files: {e}")
     if not m["lessons"]: raise ValueError("The timetable has no lessons.")
@@ -1139,7 +1143,7 @@ def export_printouts():
     from ttgen.export import export_all, safe_name
     work = tempfile.mkdtemp(prefix="tt-")
     try:
-        try: _, _, m = _uploaded_timetable(work)
+        try: _, _, m = _uploaded_timetable(work, keep_names=True)
         except ValueError as e: return {"error": str(e)}, 400
         base = safe_name(f"{m['school']['name']} {m['school']['timetable']}")
         out = os.path.join(work, "out", base)

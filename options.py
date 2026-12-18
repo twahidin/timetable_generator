@@ -2,7 +2,7 @@
 never against the live setup. A folder holds timetable.sqlite, setup.xlsx (only when the setup workbook came with it) and option.json.
 Nothing here touches the live setup, the draft, the saved versions or the published timetable. One RLock guards every write and the folder listing."""
 import os, re, secrets, shutil, sys, tempfile, threading, time
-import store, draft, versions, timetables
+import store, draft, versions, timetables, nonames
 from ttgen.export import model_from_files
 from ttgen.database import is_db, read_db, write_db
 
@@ -98,6 +98,7 @@ def add_files(setup_path, timetable_path, name, source, by):
     """keep a timetable (a Lessons workbook with its setup workbook, or a database) as an option, read against its own setup. ValueError with a sentence when refused;
     a refused add leaves no folder behind. A database sent alone that holds its setup is copied as it is (sent with a setup workbook, the workbook is its setup: read with it, written with it inside, and kept as setup.xlsx)."""
     name = _name(name)
+    nonames.clean_files(setup_path, timetable_path)   # the files lose their student names before any is kept (a student with no ID: ValueError)
     with _lock:
         if len(_all()) >= MAX: raise ValueError(FULL)
         oid = secrets.token_hex(6); tmp = _dir(oid) + ".new"

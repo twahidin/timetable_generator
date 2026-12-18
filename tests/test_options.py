@@ -545,7 +545,7 @@ def test_a_reader_page_holds_nothing_of_the_students():
     m = direct_model(rows); p = os.path.join(tempfile.mkdtemp(), "own.sqlite"); write_db(m, p, spec=spec)
     e = options.add_files(None, p, "Clash", "own.sqlite", "T"); om = options.model(e["id"]); first = spec["students"][0]
     mine = READER.get(f"/options/{e['id']}").get_data(as_text=True); boss = c.get(f"/options/{e['id']}").get_data(as_text=True)
-    assert "students have two lessons at the same time, e.g. " in boss and first['id'] in boss and "periods timetabled" in boss
+    assert "students have two lessons at the same time, e.g. " in boss and first['id'] in boss and "periods timetabled" in boss and A.sample("primary")["students"][0]["name"] not in boss and A.sample("primary")["students"][0]["name"] not in mine
     assert any("two lessons at the same time" in x for x in om["checks"]["problems"]), "the fixture must make the clash"
     for s in om["students"]: assert s["id"] not in mine and s["name"] not in mine, s
     assert "periods timetabled" not in mine and "two lessons at the same time" not in mine

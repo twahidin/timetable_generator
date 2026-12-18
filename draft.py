@@ -6,7 +6,7 @@ from ttgen.export import ENTIRE, PALETTE, _split_list, model_from_files, staff_c
 from ttgen.database import write_db
 from ttgen.spec import typed_rules, names_twice
 from ttgen import choices, verify
-import store, sync, fixes, helper, typed
+import store, sync, fixes, helper, typed, nonames
 import ask as lookups   # the look-ups of Ask about this (this module has its own ask)
 
 DIR = os.path.join(store.DATA, "draft")
@@ -80,6 +80,7 @@ def save(setup_path, timetable_path, source, spec, replace=False, by="Committee"
     good draft); returns the model, for info(model=). The draft it replaces is first kept as a version (kind upload; out["kept"] is that version, or None when the same draft
     is already kept or there was none); replace is accepted and ignored. A new upload starts with no decisions."""
     import versions
+    nonames.clean_files(setup_path, timetable_path)   # the files lose their student names before any is kept (a student with no ID: ValueError); done again when the route has done it
     with _lock:
         new = DIR + ".new"
         shutil.rmtree(new, ignore_errors=True)

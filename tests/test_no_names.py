@@ -1,5 +1,5 @@
 """Plain-assert tests that no student's name is saved on the site's disk and saved words name a student by ID: .venv/bin/python tests/test_no_names.py"""
-import copy, io, json, os, secrets, sys, tempfile
+import contextlib, copy, glob, io, json, os, secrets, shutil, sys, tempfile, zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tests"))
 DATA = tempfile.mkdtemp(); tempfile.tempdir = tempfile.mkdtemp()
@@ -14,13 +14,17 @@ c = A.app.test_client()
 assert c.post("/login", data={"as": "committee", "code": CODE}).status_code == 302
 store.POINT_EVERY = 0   # a restore point at every change
 
+def jload(path):
+    with open(path) as f: return json.load(f)
+def jsave(path, x):
+    with open(path, "w") as f: json.dump(x, f)
+
 def ok(r, code=200): assert r.status_code == code, (r.status_code, r.get_data(as_text=True)[:300]); return r.get_json()
 def put(spec, why="Saved"): return c.put("/api/setup", json=dict(spec=spec, why=why))
 def get_spec(): return c.get("/api/setup").get_json()
 def ids(): return sorted(s["id"] for s in get_spec()["spec"]["students"])
 def s1_id(): return next(s["id"] for s in get_spec()["spec"]["students"] if s["_id"] == S1)
 def post(ops, v): return c.post("/api/setup/changes", json=dict(client="t1", since=v, ops=ops))
-def row(i, name, **k): return dict(id=i, name=name, **{"class": "1A", "level": "P1", "groups": []}, **k)
 
 base = A.sample("primary"); base["students"] = []
 cls, lv = base["classes"][0]["class"], base["classes"][0]["level"]
@@ -36,14 +40,15 @@ two = copy.deepcopy(base); two["students"] = [stu("", "A"), stu("", "B")]
 assert put(two).get_json()["error"].startswith("2 students have no Student ID")
 assert get_spec() == before
 p = os.path.join(tempfile.mkdtemp(), "bad.xlsx"); write_template(bad, p)
-r = c.post("/api/import", data=dict(file=(open(p, "rb"), "bad.xlsx")), content_type="multipart/form-data")
+def upload(path, name, field="file", url="/api/import"):
+    with open(path, "rb") as f: return c.post(url, data={field: (f, name)}, content_type="multipart/form-data")
+r = upload(p, "bad.xlsx")
 assert r.status_code == 400 and r.get_json()["error"].startswith("1 student has no Student ID"), r.get_data(as_text=True)
-r = c.post("/api/import", data=dict(file=(open(p.replace("bad", "bad"), "rb"), "bad.xlsx")), content_type="multipart/form-data")
 write_template(good, p)
-assert c.post("/api/import", data=dict(file=(open(p, "rb"), "good.xlsx")), content_type="multipart/form-data").status_code == 200
+assert upload(p, "good.xlsx").status_code == 200
 store.restore_point("test no-id point")   # a point from before this rule, with a no-ID student, made by hand
 pt = sorted(f for f in os.listdir(store.HIST) if f.endswith(".json"))[-1]
-x = json.load(open(os.path.join(store.HIST, pt))); x["spec"]["students"].append(stu("", SENT)); json.dump(x, open(os.path.join(store.HIST, pt), "w"))
+x = jload(os.path.join(store.HIST, pt)); x["spec"]["students"].append(stu("", SENT)); jsave(os.path.join(store.HIST, pt), x)
 r = c.post("/api/setup/restore", json=dict(id="save-" + pt[:-5]))
 assert r.status_code == 400 and r.get_json()["error"].startswith("1 student has no Student ID"), r.get_data(as_text=True)
 assert get_spec()["spec"]["students"] == before["spec"]["students"]
@@ -96,10 +101,10 @@ assert scan(DATA) == [], scan(DATA)
 
 # an old setup.json with names is cleaned on the first read, and re-saved
 store._setup.clear(); store._log.clear()
-old = json.load(open(store.SETUP_FILE)); old["spec"]["students"][0]["name"] = SENT; v0 = old["v"]; json.dump(old, open(store.SETUP_FILE, "w"))
+old = jload(store.SETUP_FILE); old["spec"]["students"][0]["name"] = SENT; v0 = old["v"]; jsave(store.SETUP_FILE, old)
 assert scan(DATA) != []
 g = get_spec(); assert g["v"] == v0 + 1 and all("name" not in s for s in g["spec"]["students"])
-assert SENT not in open(store.SETUP_FILE).read()
+assert SENT not in json.dumps(jload(store.SETUP_FILE))
 
 # ---- published students: the record is the ID alone, and the words say the ID
 assert students.key({"id": " S001 ", "name": "x"}) == "S001" and students.key({"name": SENT}) == ""
@@ -109,4 +114,97 @@ assert students.why_not({"name": SENT, "class": cls}, dict(class_ix={}, lessons=
 t = students._text([dict(id="S001", name="S001")], [], [], 0); assert t == "Published timetable updated for S001.", t
 assert students._text([], [dict(id="S002", name="S002")], [], 0) == "S002 removed from the published timetable."
 assert students._text([], [], [dict(id="S003", name="S003", why="no class")], 0) == "Published timetable not changed for S003: no class."
+
+# ---- an upload is cleaned before anything is kept
+import openpyxl, pickle  # noqa: E402
+from no_names_scan import watch_models, _walk  # noqa: E402
+from ttgen.database import write_db  # noqa: E402
+from ttgen.export import model_from_files  # noqa: E402
+from ttgen.samples import primary  # noqa: E402
+
+def tt_folders(): return glob.glob(os.path.join(tempfile.gettempdir(), "tt-*"))
+def lessons_xlsx(sp, path, rows=1):
+    lv = sp["classes"][0]["level"]; days = list(sp["day_structure"][lv]); wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Lessons"
+    ws.append(["Lesson ID", "Day", "Start period", "End period", "Periods", "Starts", "Ends", "Level", "Block", "Classes", "Subject", "Group", "Teachers", "Room", "After school", "Rain room"])
+    for i in range(rows):
+        p1 = sp["day_structure"][lv][days[i]].index("L")
+        ws.append([i + 1, days[i], p1, p1, 1, "", "", lv, "", sp["classes"][0]["class"], sp["subjects"][i]["subject"], "Entire Class", sp["teachers"][i]["name"], "", "", ""])
+    wb.save(path); return path
+def made_spec():
+    sp = primary(); sp["students"] = [dict(s, id=f"S{i + 1:03d}", name=f"{SENT} Stu{i + 1}", groups=[]) for i, s in enumerate(sp["students"][:6])]
+    return sp
+def tmpf(name): return os.path.join(tempfile.mkdtemp(), name)
+def draft_post(setup, tl, tname="timetable.xlsx"):
+    with contextlib.ExitStack() as st:
+        d = {"timetable": (st.enter_context(open(tl, "rb")), tname)}
+        if setup: d["setup"] = (st.enter_context(open(setup, "rb")), "setup.xlsx")
+        return c.post("/api/draft", data=d, content_type="multipart/form-data")
+
+UP = made_spec(); ok(put(UP))
+sf = tmpf("setup.xlsx"); write_template(UP, sf); lf = lessons_xlsx(UP, tmpf("timetable.xlsx"), 2); lf1 = lessons_xlsx(UP, tmpf("timetable.xlsx"), 1)
+mm = model_from_files(sf, lf); dbf = tmpf("tt.sqlite"); write_db(mm, dbf, spec=mm["setup"])
+for f in (sf, dbf): assert scan(os.path.dirname(f)) != [], "the made file must hold the name"
+assert tt_folders() == []
+
+with watch_models() as w:
+    # /api/import answers with a setup that has no student names
+    r = ok(upload(sf, "setup.xlsx")); assert len(r["students"]) == 6 and all("name" not in s for s in r["students"]) and SENT not in json.dumps(r)
+    assert tt_folders() == []
+    # the draft upload: a workbook pair, then a database alone
+    j = ok(draft_post(sf, lf)); assert SENT not in json.dumps(j) and scan(DATA) == [], scan(DATA)
+    j = ok(draft_post(None, dbf, "tt.sqlite")); assert scan(DATA) == [], scan(DATA)
+    j = ok(draft_post(sf, lf1)); assert scan(DATA) == [], scan(DATA)          # replaces the draft: the one before is kept as a version
+    assert tt_folders() == []
+    # Save a version, Open a version
+    v = ok(c.post("/api/draft/versions", json=dict(name="Mine"))); assert scan(DATA) == [], scan(DATA)
+    ok(draft_post(None, dbf, "tt.sqlite"))
+    ok(c.post(f"/api/draft/versions/{v['id']}/open")); assert scan(DATA) == [], scan(DATA)
+    # an option added by upload and from the draft
+    with open(sf, "rb") as a, open(lf, "rb") as b: o1 = ok(c.post("/api/options", data=dict(setup=(a, "setup.xlsx"), timetable=(b, "timetable.xlsx"), name="By upload"), content_type="multipart/form-data"))
+    with open(dbf, "rb") as b: ok(c.post("/api/options", data=dict(timetable=(b, "tt.sqlite"), name="By database"), content_type="multipart/form-data"))
+    ok(c.post("/api/options/draft", json=dict(name="From draft"))); assert scan(DATA) == [], scan(DATA)
+    assert tt_folders() == []
+    # an upload with a no-ID student is refused and the draft is as it was
+    NOID = made_spec(); NOID["students"][2]["id"] = ""
+    bsf = tmpf("setup.xlsx"); write_template(NOID, bsf); bdb = tmpf("bad.sqlite"); bm = model_from_files(bsf, lf); write_db(bm, bdb, spec=bm["setup"])
+    d0 = c.get("/api/draft").get_json()
+    for args in ((bsf, lf), (None, bdb, "bad.sqlite")):
+        r = draft_post(*args); assert r.status_code == 400 and r.get_json()["error"].startswith("1 student has no Student ID"), r.get_data(as_text=True)
+    assert c.get("/api/draft").get_json() == d0 and scan(DATA) == [] and tt_folders() == []
+    r = upload(bsf, "bad.xlsx"); assert r.status_code == 400 and r.get_json()["error"].startswith("1 student has no Student ID")
+    with open(bsf, "rb") as a, open(lf, "rb") as b: r = c.post("/api/options", data=dict(setup=(a, "s.xlsx"), timetable=(b, "t.xlsx")), content_type="multipart/form-data")
+    assert r.status_code == 400 and r.get_json()["error"].startswith("1 student has no Student ID") and scan(DATA) == []
+    # a fault inside the cleaning is a server error and leaves no folder behind
+    real = nonames.clean_files
+    def boom(*a, **k): raise RuntimeError("boom")
+    nonames.clean_files = boom; A.app.logger.disabled = True   # the faults are meant: no trace in the output
+    try:
+        A.app.config["PROPAGATE_EXCEPTIONS"] = False
+        for args in ((sf, lf), (None, dbf, "tt.sqlite")):
+            assert draft_post(*args).status_code == 500
+        assert upload(sf, "setup.xlsx").status_code == 500
+    finally: nonames.clean_files = real; A.app.config["PROPAGATE_EXCEPTIONS"] = None; A.app.logger.disabled = False
+    assert tt_folders() == [] and c.get("/api/draft").get_json() == d0
+    # publish from the draft: the published model, its files and the zip hold no name
+    jd = ok(draft_post(sf, lf)); assert jd["critical"] == 0, [w["text"] for w in jd["warnings"] if w["crit"]]; j = ok(c.post("/api/draft/publish")); assert j["published"] is True and scan(DATA) == [], scan(DATA)
+    pub = store.published(); assert all(s["name"] == s["id"] for s in pub["model"]["students"]) and not _walk(pub["model"])
+    with zipfile.ZipFile(os.path.join(store.PUB, pub["meta"]["files"]["zip"])) as z: names = z.namelist()
+    assert "Students/" + UP["students"][0]["class"] + "/S001 S001.pdf" in names, names[:20]   # ttgen/export.py names a student's file "<id> <title>", and the title is the ID now: "S001 S001.pdf" (not "S001.pdf": ttgen is not this task's)
+    st = students.status(); assert st["can_update"] is False and st["differ_n"] == 0 and st["same"] == st["listed"] == 6, st   # nothing to update
+    # a student change follows onto the published timetable, then the files are made again
+    sid = next(s["_id"] for s in get_spec()["spec"]["students"] if s["id"] == "S002")
+    r = ok(post([["set", "students", sid, "name", SENT + " Again"], ["set", "students", sid, "class", UP["classes"][1]["class"]]], get_spec()["v"]))
+    students.update_all(history.by_of("Tester", "password")); assert scan(DATA) == [], scan(DATA)
+    assert next(x for x in store.published()["model"]["students"] if x["id"] == "S002")["cls"] == UP["classes"][1]["class"]   # it did follow
+    # a published model from before this rule still holds names: the files made again from it do not
+    with open(os.path.join(store.PUB, "model.pkl"), "rb") as f: old = pickle.load(f)
+    old["students"][0]["name"] = SENT + " Old"; old["setup"]["students"][0]["name"] = SENT
+    with open(os.path.join(store.PUB, "model.pkl"), "wb") as f: pickle.dump(old, f)
+    assert scan(DATA) != []
+    store.remake_files(); assert scan(DATA) == [], scan(DATA)
+    assert tt_folders() == []
+assert w.dirty() == [] and "export_all" in w.calls, (w.dirty(), w.calls)
+# /api/export keeps nothing and is not cleaned: the names it is given go into the zip the browser downloads, and nowhere on the disk
+with open(sf, "rb") as a, open(lf, "rb") as b: r = c.post("/api/export", data=dict(setup=(a, "s.xlsx"), timetable=(b, "t.xlsx")), content_type="multipart/form-data")
+assert r.status_code == 200 and SENT.encode() in zipfile.ZipFile(io.BytesIO(r.data)).read(next(n for n in zipfile.ZipFile(io.BytesIO(r.data)).namelist() if n.endswith(".sqlite"))) and scan(DATA) == [] and tt_folders() == []
 print("ok")

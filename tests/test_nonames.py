@@ -65,6 +65,7 @@ assert SENT not in json.dumps(out)
 # no_id
 assert nonames.no_id({"students": [{"id": ""}, {"id": "  "}, {"name": "x"}, {"id": "S1"}, {"id": None}]}) == 4
 assert nonames.no_id({}) == 0
+assert nonames.no_id({"students": [{"id": "S1"}, "S2", None, 5, [], {"id": " S3 "}]}) == 4 and nonames.no_id({"students": None}) == 0 and nonames.no_id([]) == 0   # a row that is not a dict counts as one
 assert nonames.NO_ID.format(n=3).startswith("3 students have no Student ID.") and nonames.no_id_text(1).startswith("1 student has no Student ID. Give every")
 assert nonames.no_id_text(2) == nonames.NO_ID.format(n=2) and nonames.NEED_ID.startswith("Give every student")
 
