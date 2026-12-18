@@ -53,9 +53,8 @@ def _pairs(students):
 
 
 def _scrub(text, pairs):
-    """text with each "<id> <name>" turned into "<id>", then any other exact student name into that student's id; longest names first"""
+    """text with each "<id> <name>" turned into "<id>", longest names first. A bare name is never replaced: it could be a teacher's (a student "Tan", a teacher "Mr Tan")"""
     for i, n in sorted(pairs.items(), key=lambda kv: -len(kv[1])): text = text.replace(f"{i} {n}", i)
-    for i, n in sorted(pairs.items(), key=lambda kv: -len(kv[1])): text = text.replace(n, i)
     return text
 
 
@@ -71,9 +70,15 @@ def clean_workbook(path):
     wb = openpyxl.load_workbook(path, data_only=False)
     if "Students" not in wb.sheetnames: return 0
     ws = wb["Students"]
-    hr = next((r for r in range(1, 9) if str(ws.cell(r, 1).value or "").strip() == "Student ID"), None) or 5   # as ttgen.reader._table finds it
-    col = next((c for c in range(1, ws.max_column + 1) if str(ws.cell(hr, c).value or "").strip() == "Name"), None)
-    if col is None: return 0
+    # the heading row and the Name column as ttgen/reader.py _table finds them for this sheet (no fallback is given for Students): the row of 1-8 whose first cell is "Student ID", else row 5;
+    # a header with a bracket, "Name (2027)", answers to "Name" when no column is called that
+    hr = next((r for r in range(1, 9) if str(ws.cell(r, 1).value or "").strip() == "Student ID"), None) or 5
+    hdr = [str(ws.cell(hr, c).value or "").strip() for c in range(1, ws.max_column + 1)]
+    col = next((i + 1 for i, h in enumerate(hdr) if h == "Name"), None) or next((i + 1 for i, h in enumerate(hdr) if " (" in h and h.split(" (")[0] == "Name"), None)
+    if col is None:
+        if any(c.value not in (None, "") for row in ws.iter_rows(min_row=hr + 1) for c in row):
+            raise ValueError("The Students sheet could not be read: its heading row is missing.")
+        return 0
     n = 0
     for r in range(hr + 1, ws.max_row + 1):
         cell = ws.cell(r, col)
@@ -101,10 +106,11 @@ def clean_db(path):
                 if not isinstance(v, str) or not v: continue
                 try: parsed = json.loads(v)
                 except ValueError: parsed = None
-                if isinstance(parsed, (dict, list, str)):
+                if k == "setup" and isinstance(parsed, dict):   # the setup only loses its students' names: never scrubbed as text
+                    strip_spec(parsed); nv = json.dumps(parsed, default=str)
+                elif isinstance(parsed, (dict, list, str)):
                     new = _walk(parsed, pairs)
-                    if k == "setup" and isinstance(new, dict): strip_spec(new)
-                    nv = json.dumps(new, default=str) if (new != parsed or k == "setup") else v
+                    nv = json.dumps(new, default=str) if new != parsed else v
                 else:
                     nv = _scrub(v, pairs)
                 if nv != v: con.execute("UPDATE meta SET value = ? WHERE key = ?", (nv, k)); changed = True

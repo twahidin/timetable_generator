@@ -97,6 +97,28 @@ notdb = tmp("n.sqlite", b"this is not a database at all"); raises(ValueError, la
 other = tmp("o.sqlite"); os.remove(other); c = sqlite3.connect(other); c.execute("CREATE TABLE a (x)"); c.commit(); c.close()
 raises(ValueError, lambda: nonames.clean_db(other))
 
+# clean_workbook: header on another row, deleted header row, a Name column with no names
+sp = named_spec(); p = setup_file(sp); wb = openpyxl.load_workbook(p); ws = wb["Students"]
+hr = next(r for r in range(1, 9) if ws.cell(r, 1).value == "Student ID")
+ws.insert_rows(hr, 2); wb.save(p)   # the heading row now sits two rows lower
+assert [s.get("name") for s in read_template(p)["students"]][:1] == [SENT + " 0"]
+assert nonames.clean_workbook(p) == 6 and all(not s.get("name") for s in read_template(p)["students"])
+p = setup_file(sp); wb = openpyxl.load_workbook(p); ws = wb["Students"]
+hr = next(r for r in range(1, 9) if ws.cell(r, 1).value == "Student ID"); ws.delete_rows(hr, 1); wb.save(p)
+raises(ValueError, lambda: nonames.clean_workbook(p), "The Students sheet could not be read: its heading row is missing.")
+p = setup_file(sp); nonames.clean_workbook(p); b0 = open(p, "rb").read(); assert nonames.clean_workbook(p) == 0 and open(p, "rb").read() == b0
+
+# clean_db leaves a teacher called like a student alone
+sp = named_spec(); sp["students"][0].update(id="S001", name="Tan"); sp["teachers"][0]["name"] = "Mr Tan"
+m = model_from_files(setup_file(named_spec()), lessons_xlsx(sp)); m["setup"] = sp
+m["checks"]["problems"] = ["1 student clashes, e.g. S001 Tan.", "Mr Tan has two lessons at once."]
+db = tmp("x.sqlite"); os.remove(db); database.write_db(m, db, spec=sp)
+con = sqlite3.connect(db); con.execute("UPDATE students SET name = 'Tan' WHERE id = 'S001'"); con.commit(); con.close()
+nonames.clean_db(db)
+con = sqlite3.connect(db); mt = dict(con.execute("SELECT key, value FROM meta")); con.close()
+assert json.loads(mt["checks"])["problems"] == ["1 student clashes, e.g. S001.", "Mr Tan has two lessons at once."]
+st = json.loads(mt["setup"]); assert st["teachers"][0]["name"] == "Mr Tan" and all("name" not in x for x in st["students"])
+
 # clean_db also scrubs the stored checks text
 sp = named_spec(); m = model_from_files(setup_file(sp), lessons_xlsx(sp)); sid = m["students"][0]["id"]
 m["checks"]["problems"] = [f"2 students have two lessons at the same time, e.g. {sid} {SENT} 0, {m['students'][1]['id']} {SENT} 1."]
