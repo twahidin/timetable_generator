@@ -12,8 +12,9 @@ it) hold IDs only. Uploaded workbooks and databases are cleaned before they are 
 the first start takes names out of everything already saved. Until Stage 2, everyone sees IDs where a name was shown, Plan with
 AI does not start on a timetable that has students, and seating by name is refused.
 
-Commit range: `097e89e..8ffb1b6` (20 commits: the design, the plan and its fixes, then the build). `git log --oneline 097e89e..HEAD`
-at the time of writing ends at 8ffb1b6, `Names: the kept-file check looks only for "<id> <name>" and label places; ...`.
+Commit range: `097e89e..fcd2aba` (23 commits: the design, the plan and its fixes, the build, the first version of these notes
+at 328b27c, then the final fix wave: fe10756 code and tests, fcd2aba docs). The first version of these notes was written at
+8ffb1b6 (20 commits to there); the final fix wave came after the whole-branch review, below.
 
 ## Rulings made during the build
 
@@ -53,6 +54,14 @@ Each is the controller's, written in the ledger at the time.
    605 real names are one word). If wrong: a bare name written somewhere unexpected in a hand-edited file is kept. The site's own
    exporter writes none.
 
+9. **The final listing scan runs in the background (final wave, I3).** The clean's rewrites run before the site answers; the
+   scan that lists what is left (it changes nothing, and reads the whole volume, attachments too) now runs in a thread. The
+   marker says `listing` until it ends, then `done`. Why: the start time must not grow with attachments. If wrong: for a few
+   minutes after the first start `left` is not yet known.
+10. **Every Students column with "name" in its heading is a name column (final wave, I2).** Emptied on clean, checked after
+    cleaning. The first rule looked at a column headed exactly "Name" only; a column headed "Student Name" or "Full name" kept
+    names on disk (probed by the whole-branch review). The real Students sheet has one column with "name" in its heading.
+
 Smaller rulings recorded in the ledger:
 
 - Task 4 (the page file only) was built before Task 3 while Task 2 was under review, because the files do not overlap.
@@ -62,11 +71,11 @@ Smaller rulings recorded in the ledger:
 
 ## What was checked and what it showed
 
-**The suites.** On 8ffb1b6: 106 of 106 passed, 0 failed. That covers every `tests/test_*.py`, `tests/smoke.py`, every `node tests/*.test.js`,
+**The suites.** On fcd2aba, run by the controller: 106 of 106 passed, 0 failed. That covers every `tests/test_*.py`, `tests/smoke.py`, every `node tests/*.test.js`,
 `node --check static/app.js`, and the `--full` runs of `test_typed`, `test_helper`, `test_fixes` and `smoke` (smoke full: 108 checks).
-`ttgen/timetable_page.html` is unchanged since 97021b3, where its script was `node --check`ed in Task 3. The ledger does not say
-who ran this final run; it records that it was dispatched together with the last re-review. Earlier runs: 102 of 102 on d80e6cd
-(a background run for the controller), and 105 of 106 on fd27a3c, where `smoke.py --full` failed (below).
+`ttgen/timetable_page.html` is unchanged since 97021b3, where its script was `node --check`ed in Task 3. Earlier runs: 106 of 106
+on 8ffb1b6 (the controller, before the final fix wave), 102 of 102 on d80e6cd (a background run for the controller), and
+105 of 106 on fd27a3c, where `smoke.py --full` failed (below).
 
 **The browser check** (an agent dispatched by the controller, a scratch server, made-up data, in Task 7 step 2, before the Task 7 fixes):
 
@@ -83,13 +92,17 @@ who ran this final run; it records that it was dispatched together with the last
 It saw: the Admin Students "Name" column repeated the ID; the "Names were left out" line stayed after a refused paste;
 `/api/students/skeleton` answered 404 before a publish (the same route answers the same on main 097e89e). The first two were
 fixed afterwards (fec22f6); the third is old behaviour. The pane answers No to `confirm()`, so the agent replaced `window.confirm` by script to publish.
-The browser check was not repeated after the fixes.
+The browser check was not repeated after the Task 7 fixes, nor after fec22f6 and the commits after it (so the Admin Students
+change was never seen on screen).
 
 **The real setup, counts only** (the controller, the newest real setup, on a data folder made by main's code: setup load, a draft upload, one saved version, publish):
 
 - First run (on fd27a3c's code): 605 students, 0 with no ID, 605 with a name. The data folder was 61 MB, 28 files. The clean on a copy took 20 s, changed 16 files, removed 0 students, left 0. Published students: 605, all name equal to ID. An independent search with the 605 names found 15 hits in the uncleaned folder (the control), 0 after the clean, 0 after the downloads were remade (the remake took 169 s, 5 files).
 - Repeat at 8ffb1b6, the data now also holding the site's own Excel export of the timetable (names inside), uploaded as a draft and a version: 17 files held names before (control). The clean took 92 s, changed 18 files, removed 0, left 0. 0 hits after the clean and 0 after the downloads were remade. The 3 kept `timetable.xlsx` have no Students sheet and keep Lessons.
 - Through the branch's own upload path at fe122b2 (a real setup and a database timetable): import 200, 605 students with 0 name keys, save 200, draft 200 with 0 critical, publish 200.
+- Through the branch's own upload paths at 328b27c, the controller, with the real setup files and main's own Excel export of the timetable (names inside), uploaded as draft, version, option and publish: files holding a name 0 after import and save, 0 after a database draft, version and option, 0 after publish and downloads, 0 after the Excel export upload; the 4 kept `timetable.xlsx` have no Students sheet and keep Lessons. The pairs seen by the kept-file check were 605 on the setup-only import, on each database upload and on each Excel upload, and 0 only at publish (the files were already clean). Main's export itself holds names (the control).
+- **At fcd2aba, the controller, counts only.** A data folder made by main 097e89e's code (setup load, a database draft, version and publish, then main's own Excel export with names inside as a draft and version): 17 files held a name before. The clean's rewrites took 73 s and changed 18 files, removed 0 students. The site-start call returned at 73 s in state "listing". The listing ended at 76 s with 0 files to look at. 0 files held a name after the clean and 0 after the downloads were remade. The kept Excel timetables have no Students sheet and keep Lessons. 605 published students.
+- **Whole-change privacy search, the controller (097e89e..fcd2aba, 50 files, 3,395 lines added):** 0 hits for the school's full name, private paths or the site's address; 0 of 605 real student names and 0 of 98 real teacher names appear in the added lines.
 
 **Red runs shown** (the new test fails on the old code):
 
@@ -100,8 +113,9 @@ The browser check was not repeated after the fixes.
 - Task 7 gap: the new upload test fails with `['draft/timetable.xlsx']` (builder).
 - Task 7 fix round 1: `test_names_clean` run on the fec22f6 code in a scratch clone fails at the `left` assertion (builder).
 - Task 7 smoke fix: the grid-sheet unit test failed first (builder).
+- Final fix wave (builder, red output in `task-7-fixes-report.md`): item 1 (a Students list sheet kept) fails with the "still in an uploaded file after cleaning" refusal; item 2 (name columns) fails at `tests/test_nonames.py` with `('Student Name', None)`; item 3 (listing in the background) fails because the first run answers `done`, not `listing`.
 
-Not shown red: the Task 5 fix (below), and `test_names_clean` against the first gap fix ("not re-run on old code", the builder says).
+Not shown red: the Task 5 fix (below), the three test points of the final wave (they add checks to existing tests), and `test_names_clean` against the first gap fix ("not re-run on old code", the builder says).
 
 ## Faults found late, and how
 
@@ -126,6 +140,16 @@ rule was still wrong. Replaced in 8ffb1b6 by the three-part rule in ruling 8, wi
 and `/api/draft`. The review's smaller points went in the same round: sheet titles and defined names scrubbed, a workbook is a
 timetable when it has Lessons and no Settings, `names_clean` checks a kept setup has Settings and a timetable has Lessons.
 
+**4. Found by the whole-branch review (opus, 097e89e..328b27c): no Critical; ready after fixes.** All six were fixed in the
+final fix wave (fe10756, fcd2aba) and a scoped re-review (opus, 328b27c..fcd2aba) found all six addressed and no new Critical or
+Important. No second wave was run.
+- I1: a Students list sheet in a timetable workbook was always refused with a misleading sentence. Now refused only when it is a grid (no Student ID heading in rows 1 to 8); a list sheet gets the same name-column check as a setup, and `clean_workbook` always cleans a timetable workbook (the list sheet and its links are kept).
+- I2, a real leak: a Students column headed "Student Name" or "Full name" was never emptied or checked, so names stayed on disk (probed). Now every heading containing "name" is a name column (ruling 10); `workbook_students` also yields those columns' names so the clean can find them.
+- I3: the clean's final listing scan read the whole volume before the site answered. Now in the background (ruling 9). A restart that finds `listing` does only the listing; with no names left on disk it cannot look, so it marks done with `listed: false`, keeps the earlier counts and `left`, and prints "could not look for what is left".
+- M1: the printed line lacked the counts. There are now two lines, counts only: "... took N s and changed M files, removed K students with no ID." after the rewrites, and "... found L files to look at." after the listing.
+- M2: README and `docs/DEPLOY.md` lines were false; fixed, and a DEPLOY section "Student names" added.
+- Three weak tests strengthened: `test_no_names` now calls `student_view` and `code_slips_pdf` and asserts they are watched; the bare-word loop asserts the kept setup's Name column is empty; the sentinel placed only in the timetable file is scanned clean after upload.
+
 Earlier, smaller faults found by reviews and fixed before each task closed: Task 1 (a bare-name replace could rewrite a teacher's name;
 a Students sheet whose header row was deleted was read but not cleaned); Task 3 (the "S001 S001" label); Task 5 (Plan with AI rebuilt its names
 with no check, ruling 4); Task 6 (the leftover sweep could delete the only published copy, ruling 5; a search blind to JSON `\u`-escaped and
@@ -138,15 +162,19 @@ Be blunt: these are not covered.
 **Not seen in a browser or by hand**
 - Plan with AI's refusal sentence and the seat-by-name sentence were not seen on screen (no AI key, no calendar). Tests cover them on the server.
 - File upload on the Students step, downloads, print and phone width were not tried.
-- A real timetable `.xlsx` upload with names through the branch's own upload path was not tried. The lead's folder holds `.sqlite` timetables only; the one-off clean saw an Excel export, the upload path did not.
-- The browser check was done before the Task 7 fixes and not repeated.
+- The browser check was done before the Task 7 fixes and not repeated, and not re-opened after commits fec22f6 and later: the Admin Students change was never seen on screen.
 - The inline ID-box refusal and a paste with an ID-less row (`stuApply`) have no test (Task 4 minor); the ledger asks that both be checked by hand.
 
 **How the new tests were judged**
 - The Task 5 re-reviewer judged by reading, not by running, that the new tests fail on the pre-fix code.
 
+**Not tried at all**
+- The 600-second edge (a clean cut off by the health check and finished in the background on the next deploy) was tried on made-up data only.
+- Whether Railway keeps the old version serving after a failed health check, with a volume attached, is unverified.
+- The clean is one-way on the only volume. A Railway backup first is the lead's call, and it would hold names until it is deleted.
+
 **What the clean cannot do**
-- The live volume's size is unknown. The copy used was 61 MB; the live volume has more kept copies (versions, options, restore points, runs, history). The measured cost was about 20 s per 60 MB, and each kept Excel timetable with 605 student grids costs tens of seconds. A live volume with many kept Excel timetables could pass 600 s.
+- The live volume's size is unknown. The real-setup copy was 61 MB; the live volume has more kept copies (versions, options, restore points, runs, history). The measured cost was about 20 s per 60 MB without kept Excel timetables, and 73 s of rewrites once they were in; each kept Excel timetable with 605 student grids costs tens of seconds. A live volume with many kept Excel timetables could pass 600 s.
 - A PDF's page text cannot be searched (the embedded font is a subset). PDFs are checked through their outlines, titles and file names, and the downloads are deleted and remade.
 - Files outside the list (`runs/` outputs, relief attachments, specials, `exams/` other than schedules) are searched, never rewritten. So `left` may not be empty on the live site; the lead is told the paths.
 - A name typed in a Note column (or any other free-text place) is out of scope.
@@ -164,28 +192,39 @@ Be blunt: these are not covered.
 - Task 4: no test of `stuApply` refusing a paste with an ID-less row, nor of the inline ID-box refusal. `fn()` slicing in `studentview.test.js` is fragile. A header with no ID column gives per-row issues, not the one sentence.
 - Task 5: `name()` with a `None` id; `name()` per row (carry below). The talk's step can set order "name" without a warning. `confirm_list` proceeds when names are no longer read (it sends no typed text).
 - Task 6: `back()` prefers `published.new` by presence, not by time. Test s1 cannot tell which draft was put back (a marker was added in round 2). `_a_student` misses NFC/NFD forms (the final scan still lists them). The put-back of the hand-made no-ID add (entry 004) is no longer exercised: its id sorts after the ids the site writes, so it answers 404 (give it a lower id). The files-outside-the-list, PDF and openpyxl limits above.
-- Task 7: see the open minor below; the `_clean_timetable` and `_students_list` docstrings still say "(a Lessons sheet)"; a scrubbed sheet title equal to another sheet's name.
+- Task 7: a scrubbed sheet title equal to another sheet's name. (The `_clean_timetable` and `_students_list` docstrings were fixed in the final wave.)
+- Parked after the last re-review (the controller's rulings, left as they are):
+  1. `removed_students` may count a no-ID row with two name columns twice (old files; the figure is only a count).
+  2. `docs/DEPLOY.md` line 73 says a database's Name is "emptied" when `clean_db` sets it to the ID; wording only.
+  3. `clean_files` takes its pairs from the "Name" column only, so names under another "name" heading are emptied in the setup but not scrubbed from a timetable workbook made from a different copy. The Students grid is removed anyway and nothing else in the site's own workbook holds a name. Cost if wrong: an `<id> <name>` phrase with such a name in a hand-made workbook is kept.
 
-**The one open minor from the last re-review (open on 8ffb1b6).** A timetable workbook (it has Lessons and no Settings) that carries a
-Students *list* sheet is always refused, with a misleading sentence. It should refuse only a grid, or check the list's Name column.
-The site's own exporter does not make such a workbook. The ledger defers it "to the final fix wave"; no fix was built.
+**The earlier open minor is fixed.** A timetable workbook that carries a Students *list* sheet was always refused with a misleading
+sentence (open on 8ffb1b6). Fixed in fe10756 (final wave, I1 above).
 
 ## For the deploy
 
 What the lead will see on the first start:
-- The clean runs before the site answers. The site does not answer while it runs. Measured on a copy: 20 s for 61 MB, and 92 s once kept Excel timetables were in it.
-- One printed line, with no name or path: "The clean of student names took N s and changed M files."
-- A marker file, `names_clean.json`, with the state, the time, the first start, counts, and `left` (relative paths cut short before any part that could hold a name). It says `running` while it works and `done` at the end. A second start finds `done` and does nothing.
+- The rewrites run before the site answers; the site does not answer while they run. Measured on a copy: 20 s for 61 MB, and 73 s (rewrites) once kept Excel timetables were in it (fcd2aba). The listing of what is left then runs in the background (76 s in that run).
+- Two printed lines, counts only, no name or path: "The clean of student names took N s and changed M files, removed K students with no ID." after the rewrites, and "... found L files to look at." after the listing. If a restart finds the listing unfinished and no names left on disk, it prints that it could not look for what is left.
+- A marker file, `names_clean.json`, with the state, the time, the first start, counts, and `left` (relative paths cut short before any part that could hold a name). It says `running` while the rewrites work, `listing` while the background listing runs, and `done` at the end. A second start finds `done` and does nothing.
+- Until the listing ends (a few minutes after the first start), `left` is not yet known, and the downloads are missing while they are remade.
 - `left` may list paths the clean could not rewrite: an unreadable restore point, or files outside the list (relief attachments, specials) that still hold a name. Those are the lead's to look at.
 - A paste, an upload or a seat remake that meets a student with no ID is refused with the count. The site had been keeping such a student by name. An old draft with a no-ID student refuses to publish until it is cleaned or replaced; the clean removes such rows (the live site's students are expected to have IDs, count 0).
 
-If the deploy fails its healthcheck (the clean passed 600 s): deploy again. The marker is still `running`, and the next start does not
-clean at import; it starts the site and finishes the clean in a background thread. If the lead rolls back after a failed first deploy, the `started` rule (ruling 7) still
+If the deploy fails its healthcheck (the rewrites passed 600 s): deploy again. The marker is still `running`, and the next start does not
+clean at import; it starts the site and finishes the clean in a background thread. This was tried on made-up data only; whether
+Railway keeps the old version serving after a failed health check with a volume attached is unverified.
+The clean is one-way on the only volume: a Railway backup first is the lead's call, and it would hold names until deleted. If the lead rolls back after a failed first deploy, the `started` rule (ruling 7) still
 cleans a line the old code wrote afterwards when it holds a known name.
 
 `railway.json` now says `"healthcheckTimeout": 600` (ruling 6).
 
 The real student list must not be loaded before Stage 1 is live. Stage 1 alone is safe to deploy: everyone sees IDs and the Student ID is required.
+
+**What Stage 1 looks like on its own until Stage 2** (from the whole-branch review): Plan with AI is off while students are
+published; seating by name is refused; the ID shows twice on code slips, exam seat cards and attendance lists; lists are by ID, so
+form teachers cannot hand out code slips by name; downloads are missing for a few minutes after the first start while they are
+remade; old history lines may read "A student change (name removed)".
 
 A skill version change goes with it: the skill's version moves from `2026-11.13` to `2026-12.1`
 (the checks text now names IDs), and `ttgen/` and the skill's copy stay byte-equal (`tests/test_rules.py` passes).
@@ -195,7 +234,7 @@ A skill version change goes with it: the skill's version moves from `2026-11.13`
 - **Task 9:** edit `ttgen/timetable_page.html` in both copies (the second edit). The page's Students list already shows no second ID when the name equals the ID; the names block must keep that.
 - **Task 10:** gate the `exams.js` "seat by name needs the names" sentence on `ready()`; today it shows whenever "name" is chosen. Seat-by-name is refused only in Make; the remake orders by ID (ruling 3). Consider whether `plan/ai.py`, which still offers seat order "name", should stop offering it without names.
 - **Task 11:** `name()` is called per row; use `get()` once per page. `static/admin.js` shows its Name column only when some row's name differs from its ID (`hasNames`); the read-only Name column on the Students step goes where Task 4 left a comment in `students()`. The Students step's search placeholder reads "Search ID or class".
-- **Task 12:** the Student names card reads `names_clean.report()` (state, `started`, changed, removed, left). `left` holds paths only; the card lists them.
+- **Task 12:** the Student names card reads `names_clean.report()` (state, `started`, changed, removed, left; state can now be `listing`, and `listed: false` when a restart could not look). `left` holds paths only; the card lists them.
 - **Task 13:** the talk's step can set order "name" without a warning (Task 5 minor).
 - **Task 14:** extend the sentinel test with names read. Run the browser check again, including the pieces not tried here (the two refusal sentences, upload on the Students step, downloads, print, phone width). Counts on the real setup again.
-- The Task 7 open minor (a Students list sheet in a timetable workbook) and the deferred minors above, if the lead wants them.
+- The deferred and parked minors above, if the lead wants them.
