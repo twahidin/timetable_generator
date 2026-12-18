@@ -1,7 +1,7 @@
 """Plain-assert tests of the one-off clean of student names on a data folder as main (097e89e) left it: .venv/bin/python tests/test_names_clean.py
 The old-shape folder is made at test time by main's own code (tests/make_old_data.py run in a scratch worktree of main), then hand-made
 additions are laid on it; nothing of it is kept."""
-import json, os, pickle, secrets, shutil, sqlite3, subprocess, sys, tempfile, textwrap, time
+import json, os, pickle, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, textwrap, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tests"))
 tempfile.tempdir = tempfile.mkdtemp()
@@ -52,6 +52,8 @@ with open(hist, "a", encoding="utf-8") as f:
     f.write(line(kind="setup", batch="bhand0004", v=5, op="set", section="students", row="ghostrow01", field="class", was="1A", now="1B", label=SENT + " Gone", depts=[], where="Students", text=f"{SENT} Gone: class 1A → 1B", id="h1799999999999006"))   # a name found only here
     f.write(line(kind="students-published", text=f"Published timetable updated for 2 students. {SENT} Ghost (S777) removed from the published timetable.", where="Students", id="h1799999999999007"))
     f.write(line(kind="look", where="Student codes", text=f"Looked up the code of {SENT} Ghost ({CLS})", people=[], id="h1799999999999008"))
+    f.write(line(kind="setup", batch="bnew0001", v=9, op="del", section="students", row="row777", field=None, was={"_id": "row777", "id": "S777"}, now=None, label="S777",
+                 depts=[], where="Students", text="Deleted S777", ts=time.time() + 3600, id="h1799999999999009"))   # written by the new code (after the clean started): left as it is
     f.write(line(kind="setup", batch="bhand0003", v=5, op="set", section="classes", row="c1", field="note", was="", now="Tan", label="1A", depts=[], where="Step 2 · Classes", text="1A: note (none) → Tan", id="h1799999999999005"))
 SCHED = dict(id="ex1", kind="exam", name="Mid-year", levels=[LV], classes=[CLS], papers=[dict(id="p1", level=LV, subject="English", paper="1", who="students", students=["S001", NOID], minutes=60)],
              access=[dict(student=NOID, extra=25), dict(student="S001", extra=10)],
@@ -80,7 +82,9 @@ from no_names_scan import watch_models  # noqa: E402
 assert names_clean.report() is None
 err = io.StringIO()
 with contextlib.redirect_stderr(err): r = names_clean.run()
-assert err.getvalue().strip() == "warning: the clean of student names left a file as it was (UnicodeDecodeError)", err.getvalue()   # the unreadable restore point, by its kind alone
+said = err.getvalue().strip().split("\n")
+assert said[0] == "warning: the clean of student names left a file as it was (UnicodeDecodeError)", said   # the unreadable restore point, by its kind alone
+assert len(said) == 2 and re.fullmatch(r"The clean of student names took \d+ s and changed \d+ files\.", said[1]), said
 assert r["state"] == "done" and r["removed_students"] == 1 and r["changed"] > 10, r
 assert r["left"] == ["setup_history/1.json"], r["left"]
 assert scan(DATA) == ["setup_history/1.json"], scan(DATA)
@@ -105,6 +109,7 @@ assert ents["h1799999999999005"]["text"] == "1A: note (none) → Tan"   # not ab
 assert ents["h1799999999999006"]["text"] == names_clean.GONE and ents["h1799999999999006"]["label"] is None   # no ID known: the words go
 assert ents["h1799999999999007"]["text"] == "Published timetable updated for 2 students. S777 removed from the published timetable."
 assert ents["h1799999999999008"]["text"] == names_clean.GONE
+assert ents["h1799999999999009"]["text"] == "Deleted S777" and ents["h1799999999999009"]["label"] == "S777"   # the new code's words: not touched
 for t in ("Added S003", "S002: name changed (name removed)", "Deleted S003", "Refused: S001: level → P1", "Looked up the code of S001 (" + CLS + ")"):
     assert t in texts, (t, texts)
 ren = next(e for e in ents.values() if e.get("text") == "S002: name changed (name removed)")
@@ -136,25 +141,35 @@ assert c.get("/files/excel").status_code == 200 and not store.files_stale(store.
 # the setup reads as before, and Put back of a cleaned entry answers in words
 g = c.get("/api/setup").get_json(); assert [s["id"] for s in g["spec"]["students"]] == ["S001", "S002"]
 dl = next(e for e in ents.values() if e.get("text") == "Deleted S003")
-r2 = c.post("/api/history/back", json=dict(id=dl["id"])); assert r2.status_code in (200, 400, 409), r2.status_code
-r3 = c.post("/api/history/back", json=dict(id="h1799999999999004")); assert r3.status_code in (200, 400, 404, 409), r3.status_code
-r4 = c.post("/api/history/back", json=dict(id=ren["id"])); assert r4.status_code in (200, 400, 409), r4.status_code
+def after_back(r, ids):
+    """a put back answers in words; when it was made, the setup still holds no name and the students expected"""
+    assert r.status_code in (200, 400, 404, 409), r.status_code
+    if r.status_code == 200 and r.get_json().get("done"):
+        sp = c.get("/api/setup").get_json()["spec"]["students"]
+        assert all("name" not in x for x in sp) and sorted(x["id"] for x in sp) == ids, sp
+        assert not nonames.Words([SENT]).walk(sp)
+after_back(c.post("/api/history/back", json=dict(id=dl["id"])), ["S001", "S002", "S003"])        # S003 deleted, put back
+now_ids = sorted(x["id"] for x in c.get("/api/setup").get_json()["spec"]["students"])
+after_back(c.post("/api/history/back", json=dict(id="h1799999999999004")), now_ids)
+after_back(c.post("/api/history/back", json=dict(id=ren["id"])), now_ids)
 
 # exam schedules lose a removed ID only where students are held: a teacher with the same words stays
 X = {"going": ["Ab Cd"], "papers": [{"id": "p", "students": ["Ab Cd", "S1"]}], "access": [{"student": "Ab Cd", "extra": 5}],
      "made": {"duties": [{"who": "Ab Cd"}], "seats": {"k": {"Hall": [["Ab Cd", 1], ["S1", 2]]}}, "unseated": {"k": ["Ab Cd"]}},
-     "approved": {"made": {"seats": {"k": {"Ab Cd": [["Ab Cd", 1]]}}}}}
+     "approved": {"made": {"seats": {"k": {"Ab Cd": [["Ab Cd", 1]]}}}}, "rooms": {"Ab Cd": {"seats": 30}}}
 assert names_clean._drop(X, {"Ab Cd"}) == {"going": ["Ab Cd"], "papers": [{"id": "p", "students": ["S1"]}], "access": [],
                                           "made": {"duties": [{"who": "Ab Cd"}], "seats": {"k": {"Hall": [["S1", 2]]}}, "unseated": {"k": []}},
-                                          "approved": {"made": {"seats": {"k": {}}}}}
+                                          "approved": {"made": {"seats": {"k": {"Ab Cd": []}}}}, "rooms": {"Ab Cd": {"seats": 30}}}   # a room or sitting named like a student stays
 # a database whose only name was a student with no ID: removed, and not left in its free pages
 dbp = os.path.join(tempfile.mkdtemp(), "t.sqlite"); con = sqlite3.connect(dbp)
 con.execute("CREATE TABLE students (id TEXT PRIMARY KEY, name TEXT, class_name TEXT, level TEXT)"); con.execute("CREATE TABLE student_groups (student TEXT, group_code TEXT)")
 con.execute("CREATE TABLE meta (key TEXT, value TEXT)"); con.execute("INSERT INTO meta VALUES ('setup', ?)", (json.dumps({"students": [{"name": NOID}, {"id": "S1"}]}),))
+con.execute("INSERT INTO meta VALUES ('checks', ?)", (json.dumps({"problems": [f"1 student has two lessons at the same time, e.g. {NOID}."]}),))   # main's check words: the ID was the name
 con.executemany("INSERT INTO students VALUES (?, ?, '1A', 'P1')", [(NOID, NOID), ("S1", "S1")]); con.execute("INSERT INTO student_groups VALUES (?, 'G')", (NOID,)); con.commit(); con.close()
 k = names_clean._Clean({}); k.gone = {NOID}; k.db_gone(dbp)
 assert SENT.encode() not in open(dbp, "rb").read()
-con = sqlite3.connect(dbp); assert con.execute("SELECT id FROM students").fetchall() == [("S1",)] and json.loads(con.execute("SELECT value FROM meta").fetchone()[0]) == {"students": [{"id": "S1"}]}; con.close()
+con = sqlite3.connect(dbp); assert con.execute("SELECT id FROM students").fetchall() == [("S1",)] and json.loads(con.execute("SELECT value FROM meta WHERE key = 'setup'").fetchone()[0]) == {"students": [{"id": "S1"}]}
+assert json.loads(con.execute("SELECT value FROM meta WHERE key = 'checks'").fetchone()[0]) == {"problems": ["1 student has two lessons at the same time, e.g. a student."]}; con.close()
 
 # a path to look at is cut short before a part that holds a name
 k = names_clean._Clean({}); k.names = {SENT}; k.words = nonames.Words(k.names)
@@ -215,5 +230,43 @@ o = started("""
     print("ok")
 """, D3)
 assert SENT not in o.stdout + o.stderr
+
+# ---- a start cut between a folder swap's two renames: no published/ (or draft/), only the leftovers. The most complete one is put back and cleaned
+def shape(name, make):
+    d = os.path.join(SCRATCH, name); shutil.copytree(OLD, d)
+    pub = os.path.join(d, "published")
+    meta = jload(os.path.join(pub, "meta.json")); meta["which"] = "old"; jsave(os.path.join(pub, "meta.json"), meta)
+    os.rename(pub, pub + ".old")
+    make(d, pub)
+    return d
+def copy_as(d, pub, suffix, which, drop=None):
+    shutil.copytree(pub + ".old", pub + suffix)
+    m = jload(os.path.join(pub + suffix, "meta.json")); m["which"] = which; jsave(os.path.join(pub + suffix, "meta.json"), m)
+    if drop: os.remove(os.path.join(pub + suffix, drop))
+CHECK = """
+    import names_clean, store, os
+    from no_names_scan import scan
+    r = names_clean.run()
+    assert r["state"] == "done" and r["left"] == ["setup_history/1.json"], r
+    pub = store.published(); assert pub is not None and pub["meta"]["which"] == {which!r}, pub and pub["meta"].get("which")
+    assert sorted(x["id"] for x in pub["model"]["students"]) == ["S001", "S002"] and pub["meta"]["files_behind"] is True
+    assert not [f for f in os.listdir(store.DATA) if f.startswith(("published.", "draft."))], os.listdir(store.DATA)
+    assert scan(store.DATA) == ["setup_history/1.json"], scan(store.DATA)
+    import draft; assert draft.exists()
+    print("ok")
+"""
+d = shape("s1", lambda d, pub: copy_as(d, pub, ".new", "new"))                  # a publish cut short: .old and a whole .new
+os.rename(os.path.join(d, "draft"), os.path.join(d, "draft.old")); shutil.copytree(os.path.join(d, "draft.old"), os.path.join(d, "draft.new"))   # and a draft swap the same way
+started(CHECK.format(which="new"), d)
+started(CHECK.format(which="files"), shape("s2", lambda d, pub: copy_as(d, pub, ".files", "files")))   # a remake of the files cut short
+started(CHECK.format(which="old"), shape("s3", lambda d, pub: copy_as(d, pub, ".new", "new", drop="model.pkl")))   # a .new not whole: the .old goes back
+# a published folder whose meta.json is missing: nothing in it is deleted or changed, and it is listed to look at
+d = os.path.join(SCRATCH, "s4"); shutil.copytree(OLD, d); os.remove(os.path.join(d, "published", "meta.json")); kept = sorted(os.listdir(os.path.join(d, "published")))
+started("""
+    import names_clean, store, os
+    r = names_clean.run()
+    assert "published" in r["left"] and sorted(os.listdir(store.PUB)) == {kept!r}, (r, os.listdir(store.PUB))
+    print("ok")
+""".format(kept=kept), d)
 shutil.rmtree(SCRATCH, ignore_errors=True)
 print("ok")

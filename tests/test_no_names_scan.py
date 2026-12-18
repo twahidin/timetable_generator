@@ -1,5 +1,5 @@
 """Plain-assert tests proving tests/no_names_scan.py sees the sentinel in each kind of file: .venv/bin/python tests/test_no_names_scan.py"""
-import io, json, os, pickle, sqlite3, sys, tempfile, zipfile
+import io, json, os, pickle, sqlite3, sys, tempfile, unicodedata, zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tests"))
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), SECRET_KEY="x", COMMITTEE_CODE="x")
@@ -63,6 +63,30 @@ d = folder(**{"a.txt": "Tan", "b.txt": "Tan"}); assert H(d, ["Tan"], skip=[os.pa
 assert H(folder(**{"q.txt": "said “Tan” then"}), ["Tan"]) == ["q.txt"] and H(folder(**{"q.txt": "Tan… and"}), ["Tan"]) == ["q.txt"]   # beside punctuation above 127
 assert H(folder(**{"q.txt": "「Tan」"}), ["Tan"]) == ["q.txt"] and H(folder(**{"q.txt": b"\xffTan\xfe"}), ["Tan"]) == ["q.txt"]   # CJK marks, bytes that are not UTF-8
 assert nonames.Words(["Tan"]).raw(pickle.dumps(["Tan"], protocol=4))   # a pickled string followed by its memo mark
+# a name kept as JSON \\u escapes, or decomposed (NFD), is found by the word as typed: in a .json file and in a database's meta cell
+for nm in ("Zoë Lim", "Ann O’Neil", "陈小明"):
+    for text in (json.dumps({"n": nm}), json.dumps({"n": nm}, ensure_ascii=False), json.dumps({"n": unicodedata.normalize("NFD", nm)}, ensure_ascii=False)):
+        assert H(folder(**{"a.json": text}), [nm]) == ["a.json"], (nm, text)
+        d = tempfile.mkdtemp(); con = sqlite3.connect(os.path.join(d, "m.sqlite")); con.execute("CREATE TABLE meta (key TEXT, value TEXT)")
+        con.execute("INSERT INTO meta VALUES ('checks', ?)", (text,)); con.commit(); con.close()
+        assert H(d, [nm]) == ["m.sqlite"], (nm, text)
+assert H(folder(**{"a.json": json.dumps({"n": "Zoë Limited"})}), ["Zoë Lim"]) == []
+# a big file is read in parts: a word over the edge of a part is found, one that runs on over it is not
+lim = nonames.CHUNK
+try:
+    nonames.CHUNK = 16
+    for k in range(0, 40):
+        pad = "." * k
+        assert H(folder(**{"b.txt": pad + " Zyx Wvq " + pad}), ["Zyx Wvq"]) == ["b.txt"], k
+        assert H(folder(**{"b.txt": pad + " Zyx Wvqponm " + pad}), ["Zyx Wvq"]) == [], k
+        assert H(folder(**{"b.txt": pad + " Tanaka " + pad}), ["Tan"]) == [], k
+        assert H(folder(**{"b.txt": (pad + " Zoë Lim " + pad).encode("utf-16-le")}), ["Zoë Lim"]) == ["b.txt"], k
+        assert H(folder(**{"b.txt": (pad + " Zoë Limit " + pad).encode("utf-8")}), ["Zoë Lim"]) == [], k
+    big = zip_bytes({"a.txt": "x" * 50 + " Tan " + "y" * 50})
+    assert H(folder(**{"z.zip": big}), ["Tan"]) == ["z.zip"] and H(folder(**{"z.zip": big}), ["Lim"]) == []   # a big zip, member by member, in parts
+    d = tempfile.mkdtemp(); con = sqlite3.connect(os.path.join(d, "t.sqlite")); con.execute("CREATE TABLE t (a TEXT)"); con.execute("INSERT INTO t VALUES ('S1Tan')"); con.commit(); con.close()
+    assert H(d, ["Tan"]) == [] and H(d, ["S1Tan"]) == ["t.sqlite"]   # a big database, read in place
+finally: nonames.CHUNK = lim
 # a pickle is read as plain data only: one that would run code is refused, and nothing runs
 ran = os.path.join(tempfile.mkdtemp(), "ran")
 class Evil:

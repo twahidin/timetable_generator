@@ -7,6 +7,8 @@ import pickle
 import re
 import sqlite3
 import tempfile
+import unicodedata
+import urllib.parse
 import zipfile
 import zlib
 
@@ -195,6 +197,9 @@ _TOK = re.compile(r"[^\W_]+")                  # a word in text: letters and dig
 
 MAX_FILE = 512 * 2 ** 20     # a file bigger than this is not read: it is listed, to look at
 MAX_MEMBER = 128 * 2 ** 20   # nor a zip member bigger than this
+CHUNK = 32 * 2 ** 20         # a file or zip member bigger than this is read in parts of this size (its words only: a zip by its members, a database
+                             # in place, a PDF or pickle above MAX_WHOLE is listed)
+MAX_WHOLE = 128 * 2 ** 20
 MAX_DEPTH = 4                # nor zips nested deeper
 
 
@@ -206,8 +211,11 @@ class _Plain(pickle.Unpickler):
 class Words:
     """the words to look for, each matched as a whole: "Tan" is found in "Mr Tan" but not in "Tanaka". A word with no letter or digit is never looked for"""
     def __init__(self, words):
-        ws = {str(w).strip() for w in words or () if str(w or "").strip()}
+        ws = set()
+        for w in {str(w).strip() for w in words or () if str(w or "").strip()}:   # each word as typed, composed (NFC) and decomposed (NFD), and as JSON writes it with \\u escapes
+            for f in {w, unicodedata.normalize("NFC", w), unicodedata.normalize("NFD", w)}: ws |= {f, json.dumps(f)[1:-1]}
         self._s = self._index(ws, _TOK)
+        self.longest = max((len(w) for w in ws), default=0)
 
     def __bool__(self): return bool(self._s)
 
@@ -220,13 +228,14 @@ class Words:
         return out
 
     @staticmethod
-    def _find(data, tok, idx):
-        """True when one of the indexed words is in data as a whole: each word in data (finditer: whole words) that is the first word of one is
-        looked at, and the text after the word must not run on"""
+    def _find(data, tok, idx, lo=0, hi=None):
+        """True when one of the indexed words is in data as a whole, starting at lo or after and before hi: each word in data (finditer: whole
+        words) that is the first word of one is looked at, and the text after the word must not run on"""
+        hi = len(data) if hi is None else hi
         for m in tok.finditer(data):
             for off, e, tail in idx.get(m.group(), ()):
                 at = m.start() - off
-                if at >= 0 and data.startswith(e, at) and not (tail and tok.match(data, at + len(e))): return True
+                if lo <= at < hi and data.startswith(e, at) and not (tail and tok.match(data, at + len(e))): return True
         return False
 
     def text(self, s):
@@ -234,9 +243,43 @@ class Words:
 
     def raw(self, data):
         """in bytes, as UTF-8 (what cannot be read as UTF-8 ends a word), or as UTF-16 of either order at either alignment"""
-        if self._find(data.decode("utf-8", "replace"), _TOK, self._s): return True
-        if b"\x00" not in data: return False
-        return any(self._find(d.decode(enc, "replace"), _TOK, self._s) for d in (data, data[1:]) for enc in ("utf-16-le", "utf-16-be"))
+        return self._window(data, 0, len(data), 0)
+
+    def _window(self, blob, lo, hi, s0):
+        """True when a word starts in blob[lo:hi] (blob begins at s0 in its file): the bytes around that part are read too, so a word running over
+        its edges, and what is before and after the word, are seen. Each part is cut where a character starts (for UTF-8: not on a continuation
+        byte; for UTF-16: on the alignment), worked out from the position in the file, so two windows that meet cut at the same place"""
+        def text(pieces):
+            ts = [p.decode(enc, "replace") for p in pieces]
+            return "".join(ts), len(ts[0]), len(ts[0]) + len(ts[1])
+        def cut8(x):
+            n = 0
+            while x < len(blob) and n < 3 and 0x80 <= blob[x] <= 0xBF: x += 1; n += 1
+            return x
+        enc = "utf-8"
+        a, b = cut8(lo), cut8(hi)
+        t, l, h = text((blob[:a], blob[a:b], blob[b:]))
+        if self._find(t, _TOK, self._s, l, h): return True
+        if b"\x00" not in blob: return False
+        for al in (0, 1):
+            def even(x): return x + ((s0 + x - al) % 2)
+            st, a, b = even(0), even(lo), even(hi)
+            for enc in ("utf-16-le", "utf-16-be"):
+                t, l, h = text((blob[st:max(st, a)], blob[max(st, a):b], blob[b:]))
+                if self._find(t, _TOK, self._s, l, h): return True
+        return False
+
+    def raw_stream(self, f, chunk=None):
+        """raw(), read from a file object in parts of chunk bytes (CHUNK) with the bytes either side of each part, so a big file is never held whole"""
+        chunk = chunk or CHUNK
+        ov = 4 * self.longest + 16      # more than a word and a character either side of it, in any of the encodings
+        prev, start = b"", 0
+        cur = f.read(chunk)
+        while cur:
+            nxt = f.read(chunk)
+            if self._window(prev + cur + nxt[:ov], len(prev), len(prev) + len(cur), start - len(prev)): return True
+            prev, start, cur = (prev + cur)[-ov:], start + len(cur), nxt
+        return False
 
     def walk(self, x, seen=None):
         """True when a word is in any string, key or value of x"""
@@ -254,7 +297,13 @@ class Words:
         fd, p = tempfile.mkstemp(suffix=".sqlite"); os.close(fd)
         try:
             with open(p, "wb") as f: f.write(data)
-            con = sqlite3.connect(p)
+            return self._sqlite_path(p)
+        finally: os.remove(p)
+
+    def _sqlite_path(self, p):
+        """a sqlite file's table names and cells, opened read-only"""
+        try:
+            con = sqlite3.connect("file:" + urllib.parse.quote(os.path.abspath(p)) + "?mode=ro", uri=True)
             try:
                 for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
                     if self.text(t): return True
@@ -262,7 +311,6 @@ class Words:
                         if any(isinstance(v, str) and self.text(v) or isinstance(v, bytes) and self.raw(v) for v in row): return True
             finally: con.close()
         except sqlite3.DatabaseError: return False
-        finally: os.remove(p)
         return False
 
     def _pdf(self, data):
@@ -278,6 +326,40 @@ class Words:
             if self.raw(b): return True
         return False
 
+    def _zip(self, z, depth):
+        for info in z.infolist():
+            if self.text(info.filename): return True
+            if info.file_size > MAX_MEMBER or depth >= MAX_DEPTH: return True
+            if info.file_size > CHUNK:      # its words, in parts; what it is inside is not opened: listed when it is a zip, a PDF or a pickle
+                with z.open(info) as m:
+                    head = m.read(16)
+                    if head[:4] in (b"PK\x03\x04", b"PK\x05\x06") or head[:5] == b"%PDF-" or head[:1] == b"\x80" or head.startswith(b"SQLite format 3"): return True
+                with z.open(info) as m:
+                    if self.raw_stream(m): return True
+            elif self.holds_bytes(z.read(info), depth + 1): return True
+        return False
+
+    def holds_file(self, p):
+        """holds_bytes for a file on disk; a big one (over CHUNK) is read in parts: a zip by its members, a database in place, a PDF or pickle up to
+        MAX_WHOLE whole; over MAX_FILE, or a PDF or pickle over MAX_WHOLE, it is listed (True)"""
+        size = os.path.getsize(p)
+        if size > MAX_FILE: return True
+        if size <= CHUNK:
+            with open(p, "rb") as f: return self.holds_bytes(f.read())
+        with open(p, "rb") as f:
+            head = f.read(16); f.seek(0)
+            if self.raw_stream(f): return True
+        if head[:4] in (b"PK\x03\x04", b"PK\x05\x06"):
+            try:
+                with zipfile.ZipFile(p) as z: return self._zip(z, 1)
+            except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, EOFError, zlib.error): return False
+        if head.startswith(b"SQLite format 3"): return self._sqlite_path(p)
+        if head[:5] == b"%PDF-" or head[:1] == b"\x80":
+            if size > MAX_WHOLE: return True
+            with open(p, "rb") as f: data = f.read()
+            return self._pdf(data) if head[:5] == b"%PDF-" else self.holds_bytes(data)
+        return False
+
     def holds_bytes(self, data, depth=0):
         """True when this blob holds a word, looking inside what it is: a zip (members' names and content, recursively), a sqlite file, a pickle
         of plain data, a PDF. A zip member too big to open, or zips nested too deep, count as holding one (a file to look at)"""
@@ -285,10 +367,7 @@ class Words:
         if data[:4] in (b"PK\x03\x04", b"PK\x05\x06"):
             try:
                 with zipfile.ZipFile(io.BytesIO(data)) as z:
-                    for info in z.infolist():
-                        if self.text(info.filename): return True
-                        if info.file_size > MAX_MEMBER or depth >= MAX_DEPTH: return True
-                        if self.holds_bytes(z.read(info), depth + 1): return True
+                    if self._zip(z, depth): return True
             except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, EOFError, zlib.error): pass
         if data[:15] == b"SQLite format 3" and self._sqlite(data): return True
         if data[:1] == b"\x80":
@@ -322,11 +401,8 @@ def holds(folder, words, skip=()):
         for n in fns:
             p = os.path.join(dp, n)
             if os.path.abspath(p) in skip: continue
-            try:
-                if os.path.getsize(p) > MAX_FILE: data = None
-                else:
-                    with open(p, "rb") as f: data = f.read()
+            try: hit = w.text(n) or w.holds_file(p)
             except FileNotFoundError: continue
-            except OSError: data = None
-            if data is None or w.text(n) or w.holds_bytes(data): hits.append(os.path.relpath(p, folder))
+            except OSError: hit = True      # cannot be read: listed, to look at
+            if hit: hits.append(os.path.relpath(p, folder))
     return sorted(hits)

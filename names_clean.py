@@ -1,8 +1,13 @@
 """The one-off clean: on the first start with the code that keeps no student's name, every file already on the data volume
 that can hold one is rewritten without it. It runs once (MARK says so), may be started again after a crash (every step
 can be repeated), and never stops the site from starting. The names it finds are held in memory only, never written or
-logged: MARK and report() carry counts and relative paths."""
-import copy, json, os, pickle, re, shutil, sqlite3, sys, threading
+logged: MARK and report() carry counts and relative paths. When it finishes it prints one line: the seconds it took and how
+many files it changed.
+
+To time it on a real-size folder without touching the real one, run it on a copy (DATA_DIR is read when store is imported):
+    cp -R <data folder> /tmp/copy && DATA_DIR=/tmp/copy .venv/bin/python -c "import names_clean; r = names_clean.run(); print(r['changed'], r['removed_students'], len(r['left']))"
+(the copy then holds the cleaned files and the marker; delete it afterwards)."""
+import copy, json, os, pickle, re, shutil, sqlite3, sys, threading, time
 
 import nonames, store
 
@@ -119,22 +124,19 @@ def _spec_clean(spec):
     return spec["students"] != before
 
 
-STUDENT_KEYS = ("students", "access", "seats", "unseated")   # where an exam schedule (and its approved copy) holds students
-
-
-def _drop(x, gone, on=False):
-    """x without the IDs in gone, only inside STUDENT_KEYS (at any depth): list items equal to one, seat pairs [id, ...] and
-    records {"student": id} or {"id": id} of one, and keys equal to one. Teachers (going, duties, invigilators) are never looked at"""
+def _drop(x, gone, under=None):
+    """an exam schedule (and its approved copy, at any depth) without the IDs in gone, only where an item is a student's ID (exams/schedules.py,
+    exams/make.py): a paper's students [id], made seats {sitting: {room: [[id, seat]]}} (a seat pair), unseated {sitting: [id]} and access
+    [{student: id}]. No key is ever dropped (sittings and rooms stay) and teachers (going, duties, invigilators) are never looked at"""
     if isinstance(x, dict):
-        return {k: _drop(v, gone, on or k in STUDENT_KEYS) for k, v in x.items() if not (on and isinstance(k, str) and k.strip() in gone)}
+        return {k: _drop(v, gone, k if k in ("students", "access", "seats", "unseated") else under) for k, v in x.items()}
     if isinstance(x, list):
-        out = []
-        for v in x:
-            if on and isinstance(v, str) and v.strip() in gone: continue
-            if on and isinstance(v, list) and v and isinstance(v[0], str) and v[0].strip() in gone: continue
-            if on and isinstance(v, dict) and any(isinstance(v.get(k), str) and v[k].strip() in gone for k in ("student", "id")): continue
-            out.append(_drop(v, gone, on))
-        return out
+        def out(v):
+            if under in ("students", "unseated"): return isinstance(v, str) and v.strip() in gone
+            if under == "seats": return isinstance(v, list) and len(v) == 2 and isinstance(v[0], str) and v[0].strip() in gone
+            if under == "access": return isinstance(v, dict) and isinstance(v.get("student"), str) and v["student"].strip() in gone
+            return False
+        return [_drop(v, gone, under) for v in x if not out(v)]
     return x
 
 
@@ -143,6 +145,14 @@ _PUBLISHED = [(re.compile(r"^Published timetable updated for (.+?) \(([^()]+)\)\
               (re.compile(r"(^|\. )((?:(?!\. )[^()])+?) \(([^()]+)\) removed from the published timetable\."), r"\1\3 removed from the published timetable."),
               (re.compile(r"Published timetable not changed for (.+?) \(([^()]+)\): "), r"Published timetable not changed for \2: ")]
 _LOOK = re.compile(r"^Looked up the code of (.+) \(([^()]*)\)$")
+
+
+def _a_student(text, gone):
+    """text with each of the names in gone (as a whole word, as typed or as JSON writes it with \\u escapes) put as the words a student"""
+    for n in sorted(gone, key=len, reverse=True):
+        for f in dict.fromkeys((n, json.dumps(n)[1:-1])):
+            text = re.sub(r"(?<![^\W_])" + re.escape(f) + r"(?![^\W_])", "a student", text)
+    return text
 
 
 def _section(e):
@@ -166,13 +176,15 @@ class _Clean:
         self.pairs = {}                        # Student ID -> names it was seen with
         self.rid = {}                          # a setup row's _id -> its Student ID
         self.words = nonames.Words(())
+        st = prev.get("started")
+        self.started = st if isinstance(st, (int, float)) and not isinstance(st, bool) else time.time()   # history written from here on is the new code's: it holds no name
 
     # ------------------------------------------------------------------------------------------------ the marker
     def mark(self, state):
         """MARK as it stands; a clean that was cut short lends its counts (the names it found are not kept: a run that finishes one
         knows only those still on the disk)"""
         def was(k): return self.prev.get(k) if isinstance(self.prev.get(k), int) and not isinstance(self.prev.get(k), bool) else 0
-        out = dict(state=state, at=store.now(), changed=was("changed") + self.changed, removed_students=max(was("removed_students"), len(self.gone)),
+        out = dict(state=state, at=store.now(), started=self.started, changed=was("changed") + self.changed, removed_students=max(was("removed_students"), len(self.gone)),
                    left=self.left_list())
         store.write_json(MARK, out)
         return out
@@ -196,6 +208,7 @@ class _Clean:
         _warn(e)
 
     def go(self):
+        self.t0 = time.time()
         self.mark("running")              # before the first rewrite: a start that finds it so finishes in the background
         self.sweep()
         self.gather()
@@ -207,7 +220,9 @@ class _Clean:
             self.mark("running")
         for rel in nonames.holds(store.DATA, self.words, skip=[MARK]):
             if rel not in self.left: self.left.append(rel)
-        return self.mark("done")
+        out = self.mark("done")
+        print(f"The clean of student names took {time.time() - self.t0:.0f} s and changed {out['changed']} files.", file=sys.stderr, flush=True)
+        return out
 
     # ------------------------------------------------------------------------------------------------ what is there
     def row(self, r, from_spec=True):
@@ -279,8 +294,12 @@ class _Clean:
                 for s in m.get("students") or []:   # a record whose ID equals its name is a student with no ID (main) or with no name: not told apart here
                     if str(s.get("id") or "").strip() != str(s.get("name") or "").strip(): self.row(s, from_spec=False)
             except Exception as e: self.fail(mp, e)
-        said = set()   # the names main's history words hold: kept apart, as a word there may be an ID no longer on any list
+        # Words taken from history: only from lines main wrote (before this clean first started), and only where main's words put a NAME
+        # (a look-up's "<name> (<class>)", a follow line's "<name> (<id>)", a student entry's label); never a word that is the ID of any student
+        # row seen anywhere (setup, restore points, published, uploads, history rows), so an ID is never searched for as a name
+        said = set()
         for e in self.history_entries():
+            if not self.old(e): continue
             t = e.get("text") if isinstance(e.get("text"), str) else ""
             if e.get("kind") == "look" and _LOOK.match(t): said.add(_LOOK.match(t).group(1).strip())
             if e.get("kind") == "students-published":
@@ -305,11 +324,33 @@ class _Clean:
         import draft, options
         def rm(p):
             if os.path.isdir(p): shutil.rmtree(p, ignore_errors=True)
+        # store.publish, store.remake_files and draft.swap_in each swap folders with two renames (the folder -> .old, the new one -> the folder):
+        # a start cut between them finds no folder, only .old and .new (or .files). Then the most complete leftover is put back first, and only
+        # once the folder is there are the others removed
+        def back(folder, news, complete):
+            if os.path.exists(folder): return
+            for c in news + [folder + ".old"]:
+                if os.path.isdir(c) and complete(c):
+                    os.replace(c, folder); return
+        def pub_ok(d):
+            try:
+                with open(os.path.join(d, "model.pkl"), "rb") as f: pickle.load(f)
+                return isinstance(_load_json(os.path.join(d, "meta.json")), dict)
+            except Exception: return False
+        def draft_ok(d):
+            try: return isinstance(_load_json(os.path.join(d, "meta.json")), dict) and any(f.startswith("timetable.") for f in os.listdir(d))
+            except Exception: return False
         with store._remaking, store._publishing, store._lock:
-            for f in os.listdir(store.DATA):
-                if f in ("published.new", "published.old") or f.startswith("published.files"): rm(os.path.join(store.DATA, f))
+            back(store.PUB, [store.PUB + ".new"] + sorted(os.path.join(store.DATA, f) for f in os.listdir(store.DATA) if f.startswith("published.files")), pub_ok)
+            if os.path.exists(store.PUB):
+                for f in os.listdir(store.DATA):
+                    if f in ("published.new", "published.old") or f.startswith("published.files"): rm(os.path.join(store.DATA, f))
+            store._cache.update(stamp=None, value=None)
         with draft._lock:
-            rm(os.path.join(store.DATA, "draft.new"))
+            back(draft.DIR, [draft.DIR + ".new"], draft_ok)
+            if os.path.exists(draft.DIR):
+                for f in ("draft.new", "draft.old"): rm(os.path.join(store.DATA, f))
+            draft._cache.clear()
             d = os.path.join(store.DATA, "draft_versions")
             for f in os.listdir(d) if os.path.isdir(d) else []:
                 if f.endswith(".new"): rm(os.path.join(d, f))
@@ -367,8 +408,15 @@ class _Clean:
                     if n: _put_bytes(p, b"\n".join(out)); self.changed += 1
                 except Exception as e: self.fail(p, e)
 
+    def old(self, e):
+        """a history entry main wrote: before this clean first started (an entry with no time that can be read counts as old)"""
+        import history
+        ts = history.ts_of(e)
+        return ts is None or ts < self.started
+
     def entry(self, e):
-        """a history entry about a student without a name, in place; True when it changed"""
+        """a history entry about a student without a name, in place; True when it changed. An entry the new code wrote is left as it is"""
+        if not self.old(e): return False
         before = copy.deepcopy(e)
         w = self.words
         kind, text = e.get("kind"), e.get("text")
@@ -447,6 +495,9 @@ class _Clean:
                     try: sp = json.loads(v)
                     except (TypeError, ValueError): continue
                     if _spec_clean(sp): con.execute("UPDATE meta SET value = ? WHERE key = 'setup'", (json.dumps(sp, default=str),))
+                for k, v in list(con.execute("SELECT key, value FROM meta WHERE key != 'setup'")):   # the checks' and notes' words: the name was its ID
+                    nv = _a_student(v, self.gone) if isinstance(v, str) else v
+                    if nv != v: con.execute("UPDATE meta SET value = ? WHERE key = ?", (nv, k))
             con.commit()
             if n or con.total_changes: con.execute("VACUUM")   # so the rows removed do not stay in free pages
         finally: con.close()
@@ -499,6 +550,8 @@ class _Clean:
                 rows = [_spec_clean(m.get(k)) for k in ("setup", "checked_setup")]
                 named = nonames.clean_model(m) or any(rows)
                 meta = _load_json(meta_path) if os.path.exists(meta_path) else None
+                if not isinstance(meta, dict):        # nothing can say the files are behind: the folder is left as it is, to look at
+                    self.fail(store.PUB, ValueError("no meta.json")); return
                 if not (named or gone or self.words.walk(meta)):
                     for p in self.upload_paths(store.PUB): self.clean_file(p)
                     return
@@ -506,9 +559,8 @@ class _Clean:
                 if m.get("choice_problems"): checks["problems"] = list(checks["problems"]) + list(m["choice_problems"])
                 checks["ok"] = not checks["problems"]
                 m["checks"] = checks
-                if isinstance(meta, dict):
-                    meta.update(ok=checks["ok"], problems=checks["problems"][:20], students=len(m["students"]), files={}, files_behind=True)
-                    _put_json(meta_path, meta); self.changed += 1
+                meta.update(ok=checks["ok"], problems=checks["problems"][:20], students=len(m["students"]), files={}, files_behind=True)
+                _put_json(meta_path, meta); self.changed += 1
                 for f in os.listdir(store.PUB):       # the files to download hold names until they are made again
                     p = os.path.join(store.PUB, f)
                     if f in ("model.pkl", "meta.json", "setup.xlsx") or f.startswith("timetable.") or f.startswith(TMP): continue
