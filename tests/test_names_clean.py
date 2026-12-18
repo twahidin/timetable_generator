@@ -72,6 +72,9 @@ for where in ("setup.json", "setup_history/1.json", "setup_history/1797000000000
               "published/model.pkl", "published/setup.xlsx", "history/", "exams/schedules/ex1.json"):
     assert any(b == where or (where.endswith("/") and b.startswith(where)) for b in before), (where, before)
 assert any(b.startswith("published/") and b.endswith(".zip") for b in before), before
+for where in ("draft/timetable.xlsx", "published/timetable.xlsx"):   # the timetable workbooks are the exporter's, with the Students grid that holds the name
+    assert where in before and "Students" in __import__("openpyxl").load_workbook(os.path.join(OLD, where), read_only=True).sheetnames, (where, before)
+assert any(b.startswith("draft_versions/") and b.endswith("/timetable.xlsx") for b in before), before
 shutil.copytree(OLD, DATA)
 
 # ---- the clean, in this process

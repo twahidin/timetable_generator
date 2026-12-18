@@ -221,6 +221,20 @@ with watch_models() as w:
     store.remake_files(); assert scan(DATA) == [], scan(DATA)
     assert tt_folders() == []
 assert w.dirty() == [] and "export_all" in w.calls, (w.dirty(), w.calls)
+# ---- a timetable workbook the exporter made from a setup with names (its Students grid, titles and contents links hold them): kept without them
+from ttgen import export as _X  # noqa: E402
+xf = tmpf("exported.xlsx"); _X.write_excel(mm, xf, log=lambda *a: None)
+assert scan(os.path.dirname(xf)) != [], "the exporter's workbook must hold the name"
+assert openpyxl.load_workbook(xf)["Students"]["A1"].value.startswith(SENT)
+jx = ok(draft_post(sf, xf)); assert scan(DATA) == [], scan(DATA)
+vx = ok(c.post("/api/draft/versions", json=dict(name="Exported"))); assert scan(DATA) == [], scan(DATA)
+ok(draft_post(sf, xf)); ok(c.post(f"/api/draft/versions/{vx['id']}/open")); assert scan(DATA) == [], scan(DATA)
+with open(sf, "rb") as a, open(xf, "rb") as b: ok(c.post("/api/options", data=dict(setup=(a, "setup.xlsx"), timetable=(b, "timetable.xlsx"), name="Exported"), content_type="multipart/form-data"))
+ok(c.post("/api/options/draft", json=dict(name="Exported draft"))); assert scan(DATA) == [], scan(DATA)
+jx = ok(draft_post(sf, xf)); assert jx["critical"] == 0, [w["text"] for w in jx["warnings"] if w["crit"]]
+assert ok(c.post("/api/draft/publish"))["published"] is True and scan(DATA) == [], scan(DATA)
+kept = [os.path.join(dp, f) for dp, _, fs in os.walk(DATA) for f in fs if f.startswith("timetable.") and f.endswith(".xlsx")]
+assert kept and all(openpyxl.load_workbook(k, read_only=True).sheetnames[:1] for k in kept)
 # /api/export keeps nothing and is not cleaned: the names it is given go into the zip the browser downloads, and nowhere on the disk
 with open(sf, "rb") as a, open(lf, "rb") as b: r = c.post("/api/export", data=dict(setup=(a, "s.xlsx"), timetable=(b, "t.xlsx")), content_type="multipart/form-data")
 assert r.status_code == 200 and SENT.encode() in zipfile.ZipFile(io.BytesIO(r.data)).read(next(n for n in zipfile.ZipFile(io.BytesIO(r.data)).namelist() if n.endswith(".sqlite"))) and scan(DATA) == [] and tt_folders() == []

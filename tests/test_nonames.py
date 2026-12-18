@@ -119,8 +119,29 @@ hr = next(r for r in range(1, 9) if ws.cell(r, 1).value == "Student ID"); ws.cel
 assert nonames.clean_workbook(p) == 6
 wb = openpyxl.Workbook(); wl = wb.active; wl.title = "Lessons"; wl.append(["Lesson ID", "Day"]); wl.append([1, "Mon"])
 wg = wb.create_sheet("Students"); wg.append(["1A-01"]); wg.append(["Day", "1", "2"]); [wg.append([d, "Maths", "English"]) for d in ("Mon", "Tue", "Wed", "Thu", "Fri")]   # the grid of student timetables a solved workbook carries: no Student ID heading
-p = tmp("grid.xlsx"); wb.save(p); b0 = open(p, "rb").read()
-assert nonames.clean_workbook(p) == 0 and nonames.workbook_students(p) == [] and open(p, "rb").read() == b0
+p = tmp("grid.xlsx"); wb.save(p)
+assert nonames.workbook_students(p) == [] and nonames.clean_workbook(p) == 1 and "Students" not in openpyxl.load_workbook(p).sheetnames   # the grid sheet is not read as a list, and is taken out of the kept copy
+assert nonames.clean_workbook(p) == 0
+
+# clean_files on a timetable workbook the exporter made: the Students grid goes, "<id> <name>" elsewhere becomes the ID, a name left over refuses the upload
+from ttgen import export as X  # noqa: E402
+sp = named_spec(); sf = setup_file(sp); m = model_from_files(sf, lessons_xlsx(sp)); sid, snm = sp["students"][0]["id"], sp["students"][0]["name"]
+xf = os.path.join(tempfile.mkdtemp(), "t.xlsx"); X.write_excel(m, xf, log=lambda *a: None)
+wb = openpyxl.load_workbook(xf); assert snm in str(wb["Students"]["A1"].value) and "Students" in wb.sheetnames
+wb["Read me"]["A30"] = f"Clash for {sid} {snm}."; wb["Read me"]["A30"].hyperlink = f"#'Teachers'!A1"; wb["Read me"]["A30"].comment = openpyxl.comments.Comment(f"{sid} {snm}", "t"); wb.save(xf)
+words = nonames.Words([sp["students"][i]["name"] for i in range(6)]); assert words.holds_file(xf)
+nonames.clean_files(None, xf)   # no setup beside it: the Students grid and its contents entries still go
+wb = openpyxl.load_workbook(xf); assert "Students" not in wb.sheetnames and "Lessons" in wb.sheetnames
+assert not any(c.hyperlink is not None and "Students" in (c.hyperlink.location or "") for r in wb["Contents"].iter_rows() for c in r)
+assert not any(isinstance(c.value, str) and c.value.startswith("Students (") for r in wb["Contents"].iter_rows() for c in r)
+xf = os.path.join(tempfile.mkdtemp(), "t.xlsx"); X.write_excel(m, xf, log=lambda *a: None)
+wb = openpyxl.load_workbook(xf); wb["Read me"]["A30"] = f"Clash for {sid} {snm}."; wb["Read me"]["A31"].comment = openpyxl.comments.Comment(f"{sid} {snm}", "t"); wb.save(xf)
+nonames.clean_files(sf, xf)
+assert not words.holds_file(xf) and not words.holds_file(sf) and openpyxl.load_workbook(xf)["Read me"]["A30"].value == f"Clash for {sid}."
+xf = os.path.join(tempfile.mkdtemp(), "t.xlsx"); X.write_excel(m, xf, log=lambda *a: None)
+wb = openpyxl.load_workbook(xf); wb["Read me"]["A30"] = snm; wb.save(xf)   # a bare name outside a student label: refused, with no name in the sentence
+try: nonames.clean_files(setup_file(sp), xf); raise AssertionError("kept a bare name")
+except ValueError as e: assert SENT not in str(e) and "not kept" in str(e), str(e)
 
 # clean_db leaves a teacher called like a student alone
 sp = named_spec(); sp["students"][0].update(id="S001", name="Tan"); sp["teachers"][0]["name"] = "Mr Tan"
@@ -169,7 +190,7 @@ nonames.clean_model(cm); assert SENT not in json.dumps(cm) and cm["checks"]["pro
 
 # an OSError while cleaning goes out as it is: its text (a server path) never becomes the sentence sent to the browser
 real = nonames.clean_workbook
-def disk(p): raise OSError(f"no room at {p}")
+def disk(p, pairs=None): raise OSError(f"no room at {p}")
 nonames.clean_workbook = disk
 try:
     try: nonames.clean_files(sf, lx); raise AssertionError("did not raise")

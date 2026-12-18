@@ -64,7 +64,8 @@ def _pairs(students):
 
 def _scrub(text, pairs):
     """text with each "<id> <name>" turned into "<id>", longest names first. A bare name is never replaced: it could be a teacher's (a student "Tan", a teacher "Mr Tan")"""
-    for i, n in sorted(pairs.items(), key=lambda kv: -len(kv[1])): text = text.replace(f"{i} {n}", i)
+    flat = [(i, n) for i, ns in pairs.items() for n in ([ns] if isinstance(ns, str) else ns)]   # a name, or a collection of names an ID has had
+    for i, n in sorted(flat, key=lambda kv: -len(kv[1])): text = text.replace(f"{i} {n}", i)
     return text
 
 
@@ -111,11 +112,39 @@ def workbook_students(path):
     return out
 
 
-def clean_workbook(path):
-    """empty every cell under the Name header of the Students sheet and save in place; how many were emptied (a workbook with none is not re-saved)"""
+def _clean_timetable(wb, pairs):
+    """a timetable workbook the exporter made (a Lessons sheet) without student names: the Students grid sheet (its titles are the names) is taken out with its
+    entries on Contents, and every "<id> <name>" in any other cell, sheet title, link, comment or defined name becomes "<id>". The site reads this workbook's
+    Lessons, Rule report, Read me, Recess and Choices used sheets only. How many things changed"""
+    n = 0
+    if "Students" in wb.sheetnames: del wb["Students"]; n += 1
+    for nm in [k for k, d in list(wb.defined_names.items()) if "Students" in str(getattr(d, "attr_text", "") or "")]: del wb.defined_names[nm]; n += 1
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for c in row:
+                link, v = c.hyperlink, c.value
+                if link is not None and "Students" in f"{link.location or ''}{link.target or ''}":
+                    c.value = None; c.hyperlink = None; n += 1; continue
+                if isinstance(v, str) and ws.title == "Contents" and re.fullmatch(r"\s*Students \(\d+\)\s*", v): c.value = None; n += 1; continue
+                if pairs:
+                    if isinstance(v, str) and _scrub(v, pairs) != v: c.value = _scrub(v, pairs); n += 1
+                    if link is not None:
+                        for a in ("location", "target", "tooltip", "display"):
+                            t = getattr(link, a, None)
+                            if isinstance(t, str) and _scrub(t, pairs) != t: setattr(link, a, _scrub(t, pairs)); n += 1
+                    if c.comment is not None and _scrub(c.comment.text or "", pairs) != (c.comment.text or ""): c.comment.text = _scrub(c.comment.text, pairs); n += 1
+    return n
+
+
+def clean_workbook(path, pairs=None):
+    """take student names off a workbook and save in place; how many things changed (a workbook with none is not re-saved). A setup: every cell under the Name
+    header of its Students sheet is emptied. A timetable workbook the exporter made: _clean_timetable, with pairs ({id: name}, see _pairs)"""
     wb = openpyxl.load_workbook(path, data_only=False)
     ws = _students_list(wb)
-    if ws is None: return 0
+    if ws is None:
+        n = _clean_timetable(wb, pairs or {}) if "Lessons" in wb.sheetnames else 0
+        if n: wb.save(path)
+        return n
     hr, col, _ = _students_columns(ws)
     if col is None: return 0
     n = 0
@@ -178,13 +207,19 @@ def clean_files(setup_path, timetable_path):
     except Exception as e: raise ValueError(f"Could not read the files: {e}") from e
     n = max((no_id(s) for s in specs), default=0)
     if n: raise ValueError(no_id_text(n))
+    pairs = {}
+    for sp in specs: pairs.update({i: nm for i, nm in _pairs(sp.get("students")).items() if i not in pairs})   # read before the names are taken off
     for p in (setup_path, timetable_path):
         if not p: continue
         try:
             if is_db(p): clean_db(p)
-            else: clean_workbook(p)
+            else: clean_workbook(p, pairs)
         except (ValueError, OSError): raise   # an OSError goes out as it is: its text (a server path) never becomes a sentence for the browser
         except Exception as e: raise ValueError(f"Could not read the files: {e}") from e
+    if pairs:   # a name still in a file that is kept: the upload is refused, not kept
+        words = Words(pairs.values())
+        for p in (setup_path, timetable_path):
+            if p and words.holds_file(p): raise ValueError("A student's name is still in an uploaded file after cleaning, so it was not kept. Take the names out of the file and upload it again.")
 
 
 def clean_model(model):

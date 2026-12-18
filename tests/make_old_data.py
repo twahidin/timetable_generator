@@ -55,6 +55,8 @@ def main(checkout, out):
     ws.append(["Lesson ID", "Day", "Start period", "End period", "Periods", "Starts", "Ends", "Level", "Block", "Classes", "Subject", "Group", "Teachers", "Room", "After school", "Rain room"])
     ws.append([1, day, p1, p1, 1, "", "", lv, "", cls[0], cur["subjects"][0]["subject"], "Entire Class", cur["teachers"][0]["name"], "", "", ""])
     wb.save(lf)
+    from ttgen.export import model_from_files, write_excel   # the timetable workbook is the one the exporter makes, with the Students grid, titles and contents links
+    write_excel(model_from_files(sf, lf), lf, log=lambda *a: None)
     def files():
         st = contextlib.ExitStack(); return st, dict(setup=(st.enter_context(open(sf, "rb")), "setup.xlsx"), timetable=(st.enter_context(open(lf, "rb")), "timetable.xlsx"))
     st, data = files()

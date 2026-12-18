@@ -475,7 +475,7 @@ class _Clean:
             if is_db(tmp):
                 if self.gone: self.db_gone(tmp)
                 nonames.clean_db(tmp)
-            else: nonames.clean_workbook(tmp)
+            else: nonames.clean_workbook(tmp, self.pairs)   # a timetable workbook the exporter made: its Students grid goes, "<id> <name>" elsewhere becomes the ID
             if _same_bytes(p, tmp): os.remove(tmp); return
             _replace(tmp, p, _check_file); self.changed += 1
         except Exception as e:
