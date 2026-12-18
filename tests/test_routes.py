@@ -837,7 +837,7 @@ def the_kept_staff_page_holds_no_teacher_only_period():
         store._cache.update(stamp=None, value=None); assert store.published()["views"] == {}
     def data(r):
         assert r.status_code == 200, r.status_code; text = r.get_data(as_text=True)
-        return text, json.loads(re.search(r"<script>const DATA = (.*?);</script>", text, re.S).group(1).replace("<\\/", "</"))
+        return text, json.loads(re.search(r"<script>const DATA = (.*?), NAMES = /\*__NAMES__\*/null;[^<]*</script>", text, re.S).group(1).replace("<\\/", "</"))
     P.update(lambda d: [d["people"].setdefault(n, {}).update(group="teacher", added=True, username=n.split()[2].lower(), pw=PW_HASH) for n in (TA, TB)])
     admin = client(KINDS["admin by password"][0])
     try:

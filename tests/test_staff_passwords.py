@@ -465,7 +465,7 @@ def publish_real(teachers=TEACHERS):
 
 def page_data(c):
     r = c.get("/timetable"); assert r.status_code == 200, r.status_code
-    m = re.search(r"<script>const DATA = (.*?);</script>", r.data.decode(), re.S); assert m, "no DATA on the page"
+    m = re.search(r"<script>const DATA = (.*?), NAMES = /\*__NAMES__\*/null;[^<]*</script>", r.data.decode(), re.S); assert m, "no DATA on the page"
     return json.loads(m.group(1))
 
 def signed_in(name, group="teacher", **fields):

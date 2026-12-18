@@ -796,14 +796,14 @@ def test_the_preview_is_the_draft_as_the_published_page_would_show_it():
     fresh()
     r = NOSE.get("/draft/preview"); assert r.status_code == 302 and r.headers["Location"].endswith("/login")   # the committee only
     r = c.get("/draft/preview"); html = r.get_data(as_text=True); assert r.status_code == 200 and r.mimetype == "text/html"
-    data = json.loads(re.search(r"<script>const DATA = (.*?);</script>", html, re.S).group(1).replace("<\\/", "</"))
+    data = json.loads(re.search(r"<script>const DATA = (.*?), NAMES = /\*__NAMES__\*/null;[^<]*</script>", html, re.S).group(1).replace("<\\/", "</"))
     m = draft._now()[0]; assert sorted({x[0] for x in data["lessons"]}) == sorted({x["id"] for x in m["lessons"]}) and data["lessons"]   # the draft's lessons, as they are now
     app_cfg = data["app"]; assert app_cfg["pdf"] is False and app_cfg["files"] == [] and app_cfg["tabs"] is None and app_cfg["home"] == "/" and app_cfg["mode"] == "committee"   # nothing on it leads to the published files
     assert app_cfg["banner"].startswith("Preview: this is the draft as it stands, not the published timetable.") and "Not placed" not in app_cfg["banner"]
     assert app_cfg["topbar"] == {"area": "committee", "page": ""} and '<body><link rel="stylesheet" href="/static/topbar.css"><script defer src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="committee" data-page="" data-dark></header>\n<header class="top">' in html   # the shared top bar, the Committee tab lit
     assert "Preview" in re.search(r"<title>(.*?)</title>", html, re.S).group(1)
     n = len({x[0] for x in data["lessons"]}); draft.fix(dict(kind="lift", id=PLAIN_ID))   # a lesson lifted out is not on the page, and the banner says so
-    data = json.loads(re.search(r"<script>const DATA = (.*?);</script>", c.get("/draft/preview").get_data(as_text=True), re.S).group(1).replace("<\\/", "</"))
+    data = json.loads(re.search(r"<script>const DATA = (.*?), NAMES = /\*__NAMES__\*/null;[^<]*</script>", c.get("/draft/preview").get_data(as_text=True), re.S).group(1).replace("<\\/", "</"))
     assert len({x[0] for x in data["lessons"]}) == n - 1 and "1 lesson waiting in Not placed is not on it." in data["app"]["banner"] and "critical mistake" in data["app"]["banner"]
     assert store.published() is None   # looking at the preview publishes nothing
     shutil.rmtree(draft.DIR)
@@ -898,7 +898,7 @@ def test_the_preview_shows_a_teacher_only_period_from_the_setup_as_it_is_now():
     assert c.put("/api/setup", json=dict(spec=dict(SPEC, staff_periods=staff), why="a zone class")).status_code == 200
     try:
         fresh(); html = c.get("/draft/preview").get_data(as_text=True)
-        data = json.loads(re.search(r"<script>const DATA = (.*?);</script>", html, re.S).group(1).replace("<\\/", "</"))
+        data = json.loads(re.search(r"<script>const DATA = (.*?), NAMES = /\*__NAMES__\*/null;[^<]*</script>", html, re.S).group(1).replace("<\\/", "</"))
         assert data["staff"] and all(r[0] == who and r[4] == "Zone computing class" for r in data["staff"]) and list(data["staff_lines"]) == [who], data["staff"]
     finally:
         assert c.put("/api/setup", json=dict(spec=SPEC, why="back")).status_code == 200; save_draft(ROWS)

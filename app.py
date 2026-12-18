@@ -2256,7 +2256,7 @@ def timetable():
         text = text.replace(mark, '"me":' + _me_text(me))
     text = _with_lines(text, _timetable_lines(book, pub, on))
     if r in ("staff", "student"): return Response(text, mimetype="text/html")   # no student rows on these pages
-    return _with_names(text, [x["id"] for x in pub["model"]["students"]])   # the committee's and a teacher's code page: every student; asked for now, never put in pub["views"]
+    return _with_names(text, [x["id"] for x in pub["model"].get("students") or []])   # the committee's and a teacher's code page: every student; asked for now, never put in pub["views"]
 
 @app.get("/draft/preview")
 @need("committee")

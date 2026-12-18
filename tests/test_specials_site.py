@@ -46,7 +46,7 @@ with committee.session_transaction() as s: s.update(role="committee")
 
 def data_of(r):
     text = r.get_data(as_text=True)
-    return json.loads(text.split("const DATA = ", 1)[1].split(";</script>", 1)[0])
+    return json.loads(text.split("const DATA = ", 1)[1].split(", NAMES = ", 1)[0])
 
 def digest(x): return hashlib.sha256(json.dumps(x, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()[:16]
 

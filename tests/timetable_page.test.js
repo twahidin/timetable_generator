@@ -106,7 +106,7 @@ function boot(answers, app, tweak, narrow, opt = {}) {   /* opt.day: the device 
   ctx.dlg = reg.get("dlg");
   vm.createContext(ctx);
   const d = data(app); if (tweak) tweak(d);   /* tweak: the data as the server cuts it for this view */
-  vm.runInContext(`const DATA = ${JSON.stringify(d)};`, ctx);
+  vm.runInContext(`const DATA = ${JSON.stringify(d)}, NAMES = null;`, ctx);
   vm.runInContext(SCRIPT, ctx);
   const tick = () => new Promise(r => setImmediate(r)).then(() => new Promise(r => setImmediate(r))).then(() => new Promise(r => setImmediate(r)));
   const pick = async iso => { reg.get("onDate").listeners.change[0]({ target: { value: iso } }); await tick(); };
