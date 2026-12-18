@@ -175,7 +175,9 @@ committee changes any of this.
 **Step 3's two views.** Step 3 shows the subjects as **Cards** (a subject and its G-levels are one card: the name is typed once, the G-levels are ticked, and one periods grid has a row per G-level) or as the **Table** (a row per subject and G-level). To make a subject with its G-levels, press **+ Add a subject** in a department, type the name and code, and tick the G-levels; unticking one, or Delete, asks first when step 5 uses it, and Undo takes any of these back. The choice is remembered in your browser; department heads see both and can change nothing.
 
 The student list goes in on the **Students** step, after the timetable is made (it is not needed to make one): paste it from Excel or a CSV, or upload an .xlsx or
-.csv, with each student's ID, name, class and group codes; the committee can then edit each student's groups there.
+.csv, with each student's ID, class and group codes; the committee can then edit each student's groups there. A student is known by their
+**Student ID** only and the ID is required: a row with no ID is refused. A Name column in what you paste or upload is left out, and names are
+not saved on the site (a later stage reads them from a Google Sheet). See "Student names" in docs/DEPLOY.md for what a deploy does about names already saved.
 To fill groups in the app, tick students (shift-click for a run, or the top box for everyone shown) and **Add to group**,
 **Remove from group** or **Move to class** for all of them at once; a group in a band replaces the student's other group
 in that band.

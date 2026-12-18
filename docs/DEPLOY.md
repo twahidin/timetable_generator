@@ -376,9 +376,30 @@ the server refuses their changes to anything but groups, bands, who teaches whic
 only to people who may see the student list. Teachers and students never receive the setup.
 
 What an outside AI agent sees is what the committee gives it: the configuration workbook from step 7. That workbook
-holds teachers' names, and the **Students** sheet once students have been added. The timetable does not need the
-student list: download the workbook before adding students, or delete the Students sheet from the copy you hand over,
-if the agent should not see students' names.
+holds teachers' names, and the **Students** sheet once students have been added: each student's Student ID, class,
+level and groups, with no name, because names are not saved on the site. The timetable does not need the student
+list: download the workbook before adding students, or delete the Students sheet from the copy you hand over,
+if the agent should not see the student list at all.
+
+## Student names
+
+Students are known by **Student ID** only, and the ID is required (a row with no ID is refused). The site saves no student's name: a Name column in a
+pasted or uploaded list, a setup workbook, a timetable workbook or a database is emptied before the file is kept (so is any column headed with "name",
+such as "Student Name"). Stage 2 will read names from a Google Sheet; until then the timetables show IDs.
+
+**The first start with this version runs a one-off clean before the site answers.** It rewrites the files already on the volume (the setup, restore
+points, history, drafts, saved versions, options, the published timetable and its files, exam schedules) without student names, and removes any student
+with no ID. It prints two lines in the deploy log, counts only (no names, no file paths):
+
+- `The clean of student names took N s and changed M files, removed K students with no ID.` the rewrites are done and the site starts answering.
+- `The clean of student names found L files to look at.` printed later, from a background pass that only looks over every file on the volume for what is
+  left and changes nothing. Until it ends, `names_clean.json` says `"listing"`. L files are ones the clean could not rewrite (for example an unreadable
+  restore point) or that still hold a name; their paths are in `names_clean.json`, never in the log.
+
+A line `warning: the clean of student names left a file as it was (…)` names only the kind of error. The clean is marked done in `names_clean.json` in the data
+folder (state `done`); it never runs again once it says so, and delete nothing there. `railway.json` sets `healthcheckTimeout` to 600 seconds so a long clean
+does not fail the health check. If a deploy still fails its health check, deploy again: the clean is cut short safely, and the next start finishes it in
+the background (and, if it was only the listing that was cut short, does the listing alone) while the site answers.
 
 ## Coming from an earlier version
 
