@@ -1745,7 +1745,7 @@ def _option_page(title, text):
 def option_page(oid):
     """one timetable option in the published look, under its own banner: the whole page for the timetable committee, and for a reader with only the tick every class,
     teacher and room but no students and no planning data"""
-    try: return Response(options.page(oid, has("options.manage"), tabs=[t for t in TABS["teacher"] if t != "students"]), mimetype="text/html")
+    try: return _no_store(Response(options.page(oid, has("options.manage"), tabs=[t for t in TABS["teacher"] if t != "students"], names=names_block), mimetype="text/html"))   # may carry the names
     except options.Missing as e: return _option_page("No such option", str(e)), 404
     except ValueError as e:
         if str(e) != options.UNREADABLE: raise   # a fault elsewhere is a fault, not an unreadable file
@@ -2182,6 +2182,31 @@ def _me_text(me):
     return json.dumps(me, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "\\u003c!--")
 
 
+_NAMES_MARK = "/*__NAMES__*/null"
+
+def names_block(text, ids):
+    """the page's second data block: replaces /*__NAMES__*/null with {Student ID: name} for these IDs from student_names.get(), as the page is asked for. The
+    names are put in the text sent and never kept: not in a kept page, a cache, a file or a log line. "</", "<!--" and the two line separators are escaped
+    as the page's data is. No name read, or none for these IDs: text as it is (the page shows the IDs)"""
+    names = student_names.get()
+    if not names or _NAMES_MARK not in text: return text
+    pick = {i: names[i] for i in dict.fromkeys(str(x) for x in ids) if names.get(i)}
+    if not pick: return text
+    js = json.dumps(pick, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "\\u003c!--").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    head, _, tail = text.rpartition(_NAMES_MARK)   # the last one: the page's own data comes before it, and a name in that data cannot be taken for it
+    return head + js + tail
+
+def _no_store(r):
+    r.headers["Cache-Control"] = "private, no-store"
+    return r
+
+def _with_names(text, ids):
+    """a Response for a page that may carry names: names in it make it for the one who asked and no cache"""
+    named = names_block(text, ids)
+    r = Response(named, mimetype="text/html")
+    return _no_store(r) if named != text else r
+
+
 @app.get("/timetable")
 @need("timetable")
 def timetable():
@@ -2219,13 +2244,15 @@ def timetable():
         mark = '"me":' + json.dumps(_ME)
         if text.count(mark) != 1: abort(500)
         text = text.replace(mark, '"me":' + _me_text(me))
-    return Response(_with_lines(text, _timetable_lines(book, pub, on)), mimetype="text/html")
+    text = _with_lines(text, _timetable_lines(book, pub, on))
+    if r in ("staff", "student"): return Response(text, mimetype="text/html")   # no student rows on these pages
+    return _with_names(text, [x["id"] for x in pub["model"]["students"]])   # the committee's and a teacher's code page: every student; asked for now, never put in pub["views"]
 
 @app.get("/draft/preview")
 @need("committee")
 def draft_preview_page():
     """the draft as the published page would show it, before it is published (step 8's and step 9's Preview)"""
-    try: return Response(draft.preview_page(), mimetype="text/html")
+    try: return _no_store(Response(draft.preview_page(names=names_block), mimetype="text/html"))   # may carry the names: for the committee who asked, no cache
     except draft.NoDraft:
         return page("Preview", "<main class='login'><h1>Nothing to preview</h1><p class='muted'>There is no draft. Upload the timetable on step 8 first.</p><p><a href='/'>Back to the committee page</a></p></main>"), 404
     except LookupError:
@@ -2244,7 +2271,7 @@ def me():
     own = _own_on(pub, shown, on)
     if own: app_cfg["on"] = own
     if _laid_stamp(pub, shown) is not None: app_cfg["laid"] = _laid_stamp(pub, shown)   # as /timetable's
-    return Response(_with_lines(render_html(shown["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, shown, on, base="/me", cls=next(x["cls"] for x in pub["model"]["students"] if x["id"] == sid))), mimetype="text/html")
+    return _with_names(_with_lines(render_html(shown["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, shown, on, base="/me", cls=next(x["cls"] for x in pub["model"]["students"] if x["id"] == sid))), [sid])   # this one student only
 
 def _pdf(m, v, name):
     from ttgen.export import pdf_bytes, safe_name

@@ -386,10 +386,10 @@ def printouts(out_dir, individual):
     export_all(m, os.path.join(out_dir, base), individual=individual, zip_individual=False, log=lambda *x: None)
     return m, base
 
-def preview_page():
+def preview_page(names=None):
     """the draft as the published timetable page would show it, as HTML: ttgen.export.render_html on the draft's model as it is now (a lesson
     waiting in Not placed is not on it), for the committee, with no link to the published files and a banner that says it is a preview and
-    what still stands in the way of publishing. Nothing is published or stored. NoDraft without a draft."""
+    what still stands in the way of publishing. Nothing is published or stored. NoDraft without a draft. names(text, ids) puts the students' names in as the page is asked for."""
     from ttgen.export import render_html
     if not exists(): raise NoDraft("There is no draft.")
     m, rec, fx = model_now(); j = _finish(_build(m, rec, fx)); waiting, crit = _count(fx["pool"]), j["critical"]   # checked with its edits, as info() does: without fx the answers to its own warnings would be dropped
@@ -397,7 +397,8 @@ def preview_page():
     if waiting: banner += " 1 lesson waiting in Not placed is not on it." if waiting == 1 else f" {waiting} lessons waiting in Not placed are not on it."
     if crit: banner += " " + critical_text(crit, critical_steps(j["warnings"]))
     app = dict(mode="committee", tabs=None, pdf=False, files=[], home="/", homeLabel="Back to the committee page", banner=banner, topbar=dict(area="committee", page=""))
-    return render_html(m, "full", app=app, title=f"Preview · {m['school']['name']} · {m['school']['timetable']}")
+    text = render_html(m, "full", app=app, title=f"Preview · {m['school']['name']} · {m['school']['timetable']}")
+    return names(text, [x["id"] for x in m["students"]]) if names else text   # names: the app's names_block, given by the route (this module never reads the names); the text kept nowhere
 
 # ------------------------------------------------------------------------------------------------ the grid and the fixes
 

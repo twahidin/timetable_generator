@@ -163,7 +163,7 @@ html:has(#topbar){scroll-padding-top:var(--tb-h,52px)}   /* a box brought into v
   <section id="view"></section>
 </main>
 <dialog id="dlg"><div class="dh"><div id="dlgT"></div><button class="btn" onclick="dlg.close()">Close</button></div><div class="db" id="dlgB"></div></dialog>
-<script>const DATA = /*__DATA__*/null;</script>
+<script>const DATA = /*__DATA__*/null, NAMES = /*__NAMES__*/null;   /* {Student ID: name} put in when a page is asked for (the site never saves it); null: each student's own name in DATA */</script>
 <script>
 "use strict";
 const D = DATA, $ = (s, el = document) => el.querySelector(s);
@@ -182,7 +182,7 @@ const PNAME = D.parents_name || "Form teachers";
 const parentsLine = c => { const ps = (cIx.get(c) || {}).parents || []; return ps.length ? ` · ${PNAME}: ${ps.join(", ")}` : ""; };
 const TCH = D.teachers.map(r => ({ name: r[0], short: r[1], dept: r[2], allowance: r[3] }));
 const ROOMS = D.rooms.map(r => ({ name: r[0], kind: r[1], cap: r[2], equipment: r[3] || [], config: r[4] || "", parts: r[5] || [] }));   // an older page's data has three elements; a combined venue lists its rooms in the sixth
-const STU = D.students.map(r => ({ id: String(r[0]), name: r[1], cls: r[2], groups: r[3] }));
+const STU = D.students.map(r => ({ id: String(r[0]), name: (NAMES && NAMES[String(r[0])]) || r[1], cls: r[2], groups: r[3] }));   /* NAMES: the names read for this page; else the row's own */
 const cIx = new Map(CLS.map(c => [c.name, c])), tIx = new Map(TCH.map(t => [t.name, t])), rIx = new Map(ROOMS.map(r => [r.name, r])), sIx = new Map(STU.map(s => [s.id, s])), singles = n => (rIx.get(n) || {}).parts && rIx.get(n).parts.length ? rIx.get(n).parts : [n];   // the single rooms a venue stands for
 const uniq = a => [...new Set(a)];
 const short = s => (D.subjects[s] || [s])[0];
