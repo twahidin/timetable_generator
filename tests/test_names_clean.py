@@ -83,6 +83,11 @@ import contextlib, io  # noqa: E402
 import names_clean, store, nonames  # noqa: E402
 from no_names_scan import watch_models  # noqa: E402
 assert names_clean.report() is None
+import openpyxl  # a kept file is never replaced by one the site cannot read
+for nm, sheet, good in (("timetable.xlsx", "Lessons", True), ("timetable.xlsx", "Students", False), ("setup.xlsx", "Settings", True), ("setup.xlsx", "Lessons", False)):
+    d = tempfile.mkdtemp(); fp = os.path.join(d, nm); w_ = openpyxl.Workbook(); w_.active.title = sheet; w_.save(fp)
+    try: names_clean._check_file(fp); assert good, (nm, sheet)
+    except ValueError: assert not good, (nm, sheet)
 err = io.StringIO()
 with contextlib.redirect_stderr(err): r = names_clean.run()
 said = err.getvalue().strip().split("\n")

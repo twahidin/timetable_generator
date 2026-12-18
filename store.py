@@ -481,6 +481,7 @@ def remake_files():
             if not os.path.exists(meta_path): return None
             meta0 = _published_meta(meta_path, need_at=True)   # unreadable or with no published_at: stop, nothing written
             with open(os.path.join(PUB, "model.pkl"), "rb") as f: m = pickle.load(f)   # its own copy: export_all may change it
+        old_pairs = nonames._pairs(m.get("students"))   # the names a legacy model holds, read before they are taken off: the kept timetable workbook is scrubbed with them
         legacy = nonames.clean_model(m) > 0       # a model published before names were left out: the files made from it, and its copy, are cleaned
         tmp, old = PUB + ".files", PUB + ".old"
         shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
@@ -499,7 +500,7 @@ def remake_files():
                     if f in ("model.pkl", "setup.xlsx") or f.startswith("timetable."): shutil.copy(os.path.join(PUB, f), os.path.join(tmp, f))
                 if legacy:                        # the copies are the old ones, with names: made clean here (the model may be newer than m, so it is read again)
                     for f in os.listdir(tmp):
-                        if f == "setup.xlsx" or f.startswith("timetable."): (nonames.clean_db if is_db(os.path.join(tmp, f)) else nonames.clean_workbook)(os.path.join(tmp, f))
+                        if f == "setup.xlsx" or f.startswith("timetable."): (nonames.clean_db(os.path.join(tmp, f)) if is_db(os.path.join(tmp, f)) else nonames.clean_workbook(os.path.join(tmp, f), old_pairs))
                     with open(os.path.join(tmp, "model.pkl"), "rb") as f: newer = pickle.load(f)
                     nonames.clean_model(newer)
                     with open(os.path.join(tmp, "model.pkl"), "wb") as f: pickle.dump(newer, f)

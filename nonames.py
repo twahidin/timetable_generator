@@ -89,12 +89,17 @@ def _students_columns(ws):
     return hr, col, find("Student ID")
 
 
+def _is_timetable(wb):
+    """a timetable workbook the exporter made: a Lessons sheet and no Settings sheet (the reader needs Settings for a setup, so a setup with a Lessons sheet added by hand is still a setup)"""
+    return "Lessons" in wb.sheetnames and "Settings" not in wb.sheetnames
+
+
 def _students_list(wb):
     """the Students sheet that is a student list, else None: no such sheet, or a timetable workbook (a Lessons sheet) whose Students sheet is the grid of
     student timetables, with no "Student ID" heading (the setup's own sheet is read as ttgen/reader.py reads it, so one that cannot be read still raises)"""
     if "Students" not in wb.sheetnames: return None
     ws = wb["Students"]
-    if "Lessons" in wb.sheetnames and not any(str(ws.cell(r, 1).value or "").strip() == "Student ID" for r in range(1, 9)): return None
+    if _is_timetable(wb) and not any(str(ws.cell(r, 1).value or "").strip() == "Student ID" for r in range(1, 9)): return None
     return ws
 
 
@@ -118,7 +123,13 @@ def _clean_timetable(wb, pairs):
     Lessons, Rule report, Read me, Recess and Choices used sheets only. How many things changed"""
     n = 0
     if "Students" in wb.sheetnames: del wb["Students"]; n += 1
-    for nm in [k for k, d in list(wb.defined_names.items()) if "Students" in str(getattr(d, "attr_text", "") or "")]: del wb.defined_names[nm]; n += 1
+    for ws in wb.worksheets:
+        if pairs and _scrub(ws.title, pairs) != ws.title: ws.title = _scrub(ws.title, pairs)[:31]; n += 1   # links to it are scrubbed the same way below
+    for names in [wb.defined_names] + [ws.defined_names for ws in wb.worksheets]:
+        for nm, d in list(names.items()):
+            t = str(getattr(d, "attr_text", "") or "")
+            if "Students" in t: del names[nm]; n += 1
+            elif pairs and _scrub(t, pairs) != t: d.attr_text = _scrub(t, pairs); n += 1
     for ws in wb.worksheets:
         for row in ws.iter_rows():
             for c in row:
@@ -142,7 +153,7 @@ def clean_workbook(path, pairs=None):
     wb = openpyxl.load_workbook(path, data_only=False)
     ws = _students_list(wb)
     if ws is None:
-        n = _clean_timetable(wb, pairs or {}) if "Lessons" in wb.sheetnames else 0
+        n = _clean_timetable(wb, pairs or {}) if _is_timetable(wb) else 0
         if n: wb.save(path)
         return n
     hr, col, _ = _students_columns(ws)
@@ -196,7 +207,7 @@ def clean_db(path):
 
 def clean_files(setup_path, timetable_path):
     """read the setup the files carry, refuse (ValueError) if a student has no ID, then clean each file in place by its kind. A file that cannot be read is a
-    ValueError too ("Could not read the files: ..."); any other error is a fault and goes out as it is. A timetable workbook (a Lessons sheet) is cleaned, not checked"""
+    ValueError too ("Could not read the files: ..."); any other error is a fault and goes out as it is. A timetable workbook is cleaned of its Students grid and of "<id> <name>" text; every kept file is then checked (_check_kept): only what cleaning is meant to remove refuses"""
     specs = []
     try:
         if setup_path: specs.append(read_template(setup_path))
@@ -216,10 +227,32 @@ def clean_files(setup_path, timetable_path):
             else: clean_workbook(p, pairs)
         except (ValueError, OSError): raise   # an OSError goes out as it is: its text (a server path) never becomes a sentence for the browser
         except Exception as e: raise ValueError(f"Could not read the files: {e}") from e
-    if pairs:   # a name still in a file that is kept: the upload is refused, not kept
-        words = Words(pairs.values())
-        for p in (setup_path, timetable_path):
-            if p and words.holds_file(p): raise ValueError("A student's name is still in an uploaded file after cleaning, so it was not kept. Take the names out of the file and upload it again.")
+    _check_kept(setup_path, timetable_path, pairs)
+
+
+def _check_kept(setup_path, timetable_path, pairs):
+    """refuse (ValueError, no name in the sentence) only what cleaning is meant to have removed: an "<id> <name>" phrase of a known student anywhere in a kept file,
+    a name left in the setup's Students Name column, or a Students grid sheet left in a timetable workbook. A bare name elsewhere (a teacher's surname, a subject,
+    a class code, template words) is not a student's name on disk and is never looked for"""
+    left = ValueError("A student's name is still in an uploaded file after cleaning, so it was not kept. Take the names out of the file and upload it again.")
+    words = Words([f"{i} {n}" for i, n in pairs.items()])
+    for p in (setup_path, timetable_path):
+        if not p: continue
+        if words and words.holds_file(p): raise left
+        if is_db(p): continue
+        wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
+        try:
+            if _is_timetable(wb):
+                if "Students" in wb.sheetnames: raise left
+            elif "Students" in wb.sheetnames:
+                rows = list(wb["Students"].iter_rows(values_only=True))
+                hr = next((k for k, r in enumerate(rows[:8]) if str(r[0] or "").strip() == "Student ID"), 4)   # as _students_columns: the row of 1-8 headed Student ID, else row 5
+                if hr < len(rows):
+                    hdr = [str(v or "").strip() for v in rows[hr]]
+                    col = next((k for k, h in enumerate(hdr) if h == "Name"), None)
+                    if col is None: col = next((k for k, h in enumerate(hdr) if " (" in h and h.split(" (")[0] == "Name"), None)
+                    if col is not None and any(len(r) > col and str(r[col] if r[col] is not None else "").strip() for r in rows[hr + 1:]): raise left
+        finally: wb.close()
 
 
 def clean_model(model):

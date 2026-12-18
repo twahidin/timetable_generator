@@ -107,7 +107,11 @@ def _check_file(p):
         finally: con.close()
     elif p.endswith(".xlsx"):
         import openpyxl
-        openpyxl.load_workbook(p, read_only=True).close()
+        wb = openpyxl.load_workbook(p, read_only=True)
+        try: names = wb.sheetnames
+        finally: wb.close()
+        need = "Settings" if p.endswith("setup.xlsx") else "Lessons" if p.endswith("timetable.xlsx") else None   # a kept file is never replaced by one the site cannot read
+        if need and need not in names: raise ValueError(f"no {need} sheet")
 
 
 def _same_bytes(a, b):

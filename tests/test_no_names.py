@@ -234,7 +234,14 @@ ok(c.post("/api/options/draft", json=dict(name="Exported draft"))); assert scan(
 jx = ok(draft_post(sf, xf)); assert jx["critical"] == 0, [w["text"] for w in jx["warnings"] if w["crit"]]
 assert ok(c.post("/api/draft/publish"))["published"] is True and scan(DATA) == [], scan(DATA)
 kept = [os.path.join(dp, f) for dp, _, fs in os.walk(DATA) for f in fs if f.startswith("timetable.") and f.endswith(".xlsx")]
-assert kept and all(openpyxl.load_workbook(k, read_only=True).sheetnames[:1] for k in kept)
+assert kept and all("Students" not in (n := openpyxl.load_workbook(k, read_only=True).sheetnames) and "Lessons" in n for k in kept), kept
+# a student named like a teacher's surname, a subject, a class code or a template word is kept: no upload is refused for a bare word that is not a student's label
+for word in ("Tan", "English", UP["classes"][0]["class"], "Student"):
+    w1 = made_spec(); w1["students"][0]["name"] = word; w1["teachers"][0]["name"] = "Adeline Tan"; w1["subjects"][0]["subject"] = "English"
+    f1 = tmpf("setup.xlsx"); write_template(w1, f1); m1 = model_from_files(f1, lessons_xlsx(w1, tmpf("timetable.xlsx"), 1)); x1 = tmpf("exported.xlsx"); _X.write_excel(m1, x1, log=lambda *a: None)
+    r = upload(f1, "setup.xlsx"); assert r.status_code == 200, (word, r.get_data(as_text=True)[:200])
+    r = draft_post(f1, x1); assert r.status_code == 200, (word, r.get_data(as_text=True)[:200])
+    assert scan(DATA) == [], scan(DATA)
 # /api/export keeps nothing and is not cleaned: the names it is given go into the zip the browser downloads, and nowhere on the disk
 with open(sf, "rb") as a, open(lf, "rb") as b: r = c.post("/api/export", data=dict(setup=(a, "s.xlsx"), timetable=(b, "t.xlsx")), content_type="multipart/form-data")
 assert r.status_code == 200 and SENT.encode() in zipfile.ZipFile(io.BytesIO(r.data)).read(next(n for n in zipfile.ZipFile(io.BytesIO(r.data)).namelist() if n.endswith(".sqlite"))) and scan(DATA) == [] and tt_folders() == []

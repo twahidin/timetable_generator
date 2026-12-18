@@ -3,6 +3,7 @@ import copy, io, json, os, sqlite3, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import openpyxl  # noqa: E402
+import openpyxl.worksheet.hyperlink  # noqa: E402
 import nonames  # noqa: E402
 from ttgen import database  # noqa: E402
 from ttgen.export import model_from_files  # noqa: E402
@@ -139,9 +140,34 @@ wb = openpyxl.load_workbook(xf); wb["Read me"]["A30"] = f"Clash for {sid} {snm}.
 nonames.clean_files(sf, xf)
 assert not words.holds_file(xf) and not words.holds_file(sf) and openpyxl.load_workbook(xf)["Read me"]["A30"].value == f"Clash for {sid}."
 xf = os.path.join(tempfile.mkdtemp(), "t.xlsx"); X.write_excel(m, xf, log=lambda *a: None)
-wb = openpyxl.load_workbook(xf); wb["Read me"]["A30"] = snm; wb.save(xf)   # a bare name outside a student label: refused, with no name in the sentence
-try: nonames.clean_files(setup_file(sp), xf); raise AssertionError("kept a bare name")
+wb = openpyxl.load_workbook(xf); wb.properties.title = f"{sid} {snm}"; wb.save(xf)   # an "<id> <name>" phrase in a place cleaning does not reach: refused, with no name in the sentence
+try: nonames.clean_files(setup_file(sp), xf); raise AssertionError("kept a name")
 except ValueError as e: assert SENT not in str(e) and "not kept" in str(e), str(e)
+# a bare name that is not in a student label is not a student's name on disk: a student named like a teacher's surname, a subject, a class code or a template word is kept
+for word in ("Tan", "English", "1A", "Student"):
+    sp1 = named_spec(); sp1["students"][0]["name"] = word; sp1["teachers"][0]["name"] = "Adeline Tan"; sp1["subjects"][0]["subject"] = "English"
+    sid1 = sp1["students"][0]["id"]
+    m1 = model_from_files(setup_file(sp1), lessons_xlsx(sp1))
+    for kind in ("none", "workbook", "sqlite"):
+        sf1 = setup_file(sp1)
+        if kind == "none": tl = None
+        elif kind == "workbook": tl = os.path.join(tempfile.mkdtemp(), "t.xlsx"); X.write_excel(m1, tl, log=lambda *a: None)
+        else: tl = tmp("x.sqlite"); os.remove(tl); database.write_db(m1, tl, spec=sp1)
+        try: nonames.clean_files(sf1, tl)
+        except ValueError as e: raise AssertionError(f"{word} {kind}: refused: {e}")
+        assert all(not r.get("name") for r in nonames.workbook_students(sf1)), (word, kind)
+        if kind == "workbook": assert "Students" not in openpyxl.load_workbook(tl).sheetnames
+# a setup with a Lessons sheet added by hand is still a setup: its Students names are emptied, not treated as a timetable
+sp2 = named_spec(); sf2 = setup_file(sp2); wb = openpyxl.load_workbook(sf2); wb.create_sheet("Lessons").append(["Lesson ID"]); wb.save(sf2)
+assert nonames.clean_workbook(sf2) == 6 and "Students" in openpyxl.load_workbook(sf2).sheetnames and all(not r["name"] for r in nonames.workbook_students(sf2))
+# a sheet title and a defined name that hold "<id> <name>" are scrubbed, and a link to the sheet follows
+xf = os.path.join(tempfile.mkdtemp(), "t.xlsx"); X.write_excel(m, xf, log=lambda *a: None)
+wb = openpyxl.load_workbook(xf); ws = wb.create_sheet(f"{sid} {snm}"); ws["A1"] = "x"; wb["Read me"]["A40"].value = "go"; wb["Read me"]["A40"].hyperlink = openpyxl.worksheet.hyperlink.Hyperlink(ref="A40", location=f"'{sid} {snm}'!A1")
+from openpyxl.workbook.defined_name import DefinedName  # noqa: E402
+wb.defined_names["mine"] = DefinedName("mine", attr_text=f"'{sid} {snm}'!$A$1"); wb.save(xf)
+nonames.clean_files(setup_file(sp), xf); wb = openpyxl.load_workbook(xf)
+assert sid in wb.sheetnames and not any(snm in t for t in wb.sheetnames) and wb["Read me"]["A40"].hyperlink.location == f"'{sid}'!A1", (wb.sheetnames, wb["Read me"]["A40"].hyperlink.location)
+assert snm not in wb.defined_names["mine"].attr_text and not words.holds_file(xf)
 
 # clean_db leaves a teacher called like a student alone
 sp = named_spec(); sp["students"][0].update(id="S001", name="Tan"); sp["teachers"][0]["name"] = "Mr Tan"
