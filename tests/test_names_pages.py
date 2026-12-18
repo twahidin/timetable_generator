@@ -20,9 +20,10 @@ def t(f):
     f(); COUNT += 1
     return f
 
-NASTY = SENT + " O'Neil </script><b>x</b> \u2028 \u00e9 \\ \"q\" <!--"     # a made-up name that tries to end the script
+RAW = SENT + " O'Neil </script><b>x</b> \u2028 \u00e9 \\ \"q\" <!--"     # a made-up name that tries to end the script
+NASTY = re.sub(r"\s+", " ", RAW)    # as the source reads it: the line separator is one space
 OTHER = SENT + "Other Two"
-rows = [["Student ID", "Name"], ["S001", NASTY], ["S002", OTHER]]
+rows = [["Student ID", "Name"], ["S001", RAW], ["S002", OTHER]]
 N._reset()
 def fake_fetch(): return [list(r) for r in rows]
 N.fetch = fake_fetch
@@ -109,7 +110,7 @@ def nothing_is_kept():
 def a_name_follows_the_sheet_and_a_failing_read_gives_ids():
     on(); rows[1][1] = SENT + "Changed"; N.refresh()
     assert block(page(C).get_data(as_text=True))["S001"] == SENT + "Changed"
-    rows[1][1] = NASTY
+    rows[1][1] = RAW
     N.fetch = lambda: (_ for _ in ()).throw(RuntimeError("down")); off(); os.environ.update(STUDENT_NAMES_SHEET="Sheet-Id-Test1", STUDENT_NAMES_KEY=json.dumps({"made_up": "k"}))
     with contextlib.redirect_stderr(io.StringIO()):
         N._reset(); tx = page(C).get_data(as_text=True)

@@ -74,6 +74,8 @@ def ok(c, url):
     r = c.get(url); assert r.status_code == 200, (url, r.status_code, r.data[:200]); return r
 def no_store(r): assert r.headers["Cache-Control"] == "private, no-store", (r.request.path, r.headers.get("Cache-Control"))
 def csv_rows(r): return list(csv.reader(io.StringIO(r.get_data(as_text=True).lstrip("\ufeff"))))
+from ttgen.export import student_view as A_view0  # noqa: E402
+def A_view(m): return A_view0(m, m["students"][0])
 sids = [s["id"] for s in model["students"]]; cls1 = {s["id"]: s["cls"] for s in model["students"]}
 assert sids[:3] == ["S001", "S002", "S003"]
 
@@ -110,12 +112,12 @@ def code_slips_and_the_codes_file_carry_names_when_made():
     assert out[0] == ["Class", "Student ID", "Name", "Personal code"], out[0]
     assert [cls1["S001"], "S001", SENT, access.personal_code("S001")] == out[1], out[1]
     assert out[2][2] == TRICKY and out[3][2] == "'" + FORMULA, out[3]       # a name that begins = + - @ or a tab is never a formula
-    for lead in ("+", "-", "@"):
+    for lead in ("+", "-", "@", " =", "\r="):
         rows[3][1] = lead + SENT; N.refresh()
-        assert csv_rows(ok(C, "/api/codes.csv"))[3][2] == "'" + lead + SENT, lead
+        assert csv_rows(ok(C, "/api/codes.csv"))[3][2] == "'" + lead.strip() + SENT, lead
     rows[3][1] = FORMULA; N.refresh()
-    m2 = N.join(model); m2["students"][0]["name"] = "\tTabbed"    # the sheet's own reading trims a tab, the file guards it all the same
-    assert csv.reader(io.StringIO(store.codes_csv(m2).lstrip("\ufeff"))).__next__() and "'\tTabbed" in store.codes_csv(m2)
+    m2 = N.join(model); m2["students"][0]["name"] = "\t=Tabbed"    # the sheet's own reading trims a tab; the file looks at the trimmed value it writes
+    assert ",'=Tabbed," in store.codes_csv(m2) and "\t" not in store.codes_csv(m2)
 
 @t
 def with_no_names_the_id_is_shown_once_and_nothing_looks_broken():
@@ -125,7 +127,7 @@ def with_no_names_the_id_is_shown_once_and_nothing_looks_broken():
     assert "S001" in seen and not any("S001" in x and x != "S001" for x in seen), [x for x in seen if "S001" in x]   # the big line is the ID; the class line has no ID again
     assert any(x == "Class " + cls1["S001"] for x in seen), seen[:20]; assert "no-store" not in (r.headers.get("Cache-Control") or "")
     out = csv_rows(ok(C, "/api/codes.csv"))
-    assert out[0] == ["Class", "Student ID", "Personal code"] and out[1] == [cls1["S001"], "S001", access.personal_code("S001")], out[:2]
+    assert out[0] == ["Class", "Student ID", "Name", "Personal code"] and out[1] == [cls1["S001"], "S001", "", access.personal_code("S001")], out[:2]   # the Name column stays, blank
     with drawn() as seen:
         r = ok(mine("S001"), "/pdf/me")
     assert 'filename="S001 timetable.pdf"' in r.headers["Content-Disposition"] and "S001" in seen
@@ -138,8 +140,29 @@ def with_no_names_the_id_is_shown_once_and_nothing_looks_broken():
         down()
         with contextlib.redirect_stderr(io.StringIO()):
             for c, u in ((C, "/api/codes.csv"), (C, "/api/code-slips.pdf"), (C, "/pdf/students/S001"), (mine("S001"), "/pdf/me")): ok(c, u)
-            assert csv_rows(ok(C, "/api/codes.csv"))[0] == ["Class", "Student ID", "Personal code"]
+            assert csv_rows(ok(C, "/api/codes.csv"))[1][2] == ""
     finally: N.fetch = fake_fetch
+
+@t
+def a_name_with_a_line_break_or_control_characters_still_gives_a_clean_download():
+    rows[1][1] = SENT + " Ann\nLee\t\x00Z"; on()
+    try:
+        for c, u in ((mine("S001"), "/pdf/me"), (C, "/pdf/students/S001")):
+            r = ok(c, u); cd = r.headers["Content-Disposition"]
+            assert "\n" not in cd and "\r" not in cd and "\x00" not in cd and r.data.startswith(b"%PDF"), (u, cd)
+        assert SENT + " Ann Lee Z" in ok(mine("S001"), "/pdf/me").headers["Content-Disposition"]
+        from app import _pdf
+        with A.app.test_request_context():
+            r = _pdf(model, A_view(model), "\n\x00\t", [])      # nothing usable left: a plain file name
+        assert "\n" not in r.headers["Content-Disposition"] and ".pdf" in r.headers["Content-Disposition"]
+    finally: rows[1][1] = SENT; N.refresh()
+
+@t
+def a_slip_with_an_empty_name_still_prints_the_id():
+    from ttgen.export import code_slips_pdf
+    m3 = N.join(model); m3["students"][0]["name"] = ""
+    with drawn() as seen: code_slips_pdf(m3, {"S001": "c"}, "http://x/student", io.BytesIO())
+    assert any("S001" in x for x in seen), seen[:12]
 
 @t
 def a_name_mixed_with_missing_names_keeps_the_column():

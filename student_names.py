@@ -129,6 +129,11 @@ def fetch() -> list:
 
 # ---- reading the rows ----
 
+def _one_line(x) -> str:
+    """text with every run of white space and control characters (a line break from Alt-Enter in a cell, a tab, U+2028) made one space, then trimmed"""
+    return re.sub(r"[\s\x00-\x1f\x7f\u2028\u2029]+", " ", str(x)).strip()
+
+
 def parse(rows) -> tuple:
     """({Student ID: name}, dict(twice=n, no_id=n)). The header row is the first with a cell headed Student ID (or ID)
     and one headed Name (any case); IDs are trimmed text; the first row wins for an ID met twice."""
@@ -143,8 +148,8 @@ def parse(rows) -> tuple:
     if hdr is None: raise ValueError(NO_HEADER)
     names, twice, no_id = {}, 0, 0
     for row in rows[hdr + 1:]:
-        sid = str(row[idc]).strip() if idc < len(row) else ""
-        nm = str(row[namec]).strip() if namec < len(row) else ""
+        sid = _one_line(row[idc]) if idc < len(row) else ""
+        nm = _one_line(row[namec]) if namec < len(row) else ""
         if not nm: continue                  # nothing to show for this row
         if not sid: no_id += 1; continue
         if sid in names: twice += 1; continue

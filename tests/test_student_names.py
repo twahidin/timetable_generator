@@ -37,6 +37,10 @@ for bad in ([], [["Student ID", "Notes"]], [["Name"], ["x"]], [["Class", "Surnam
     try: N.parse(bad); raise AssertionError("no ValueError")
     except ValueError as e: assert str(e) == "The sheet needs a column headed Student ID and one headed Name."
 
+# ---- white space and control characters inside a name or an ID become one space ----
+n2, _ = N.parse([["Student ID", "Name"], ["S1", "Ann\nLee"], ["S\t2", "A\t\tB"], ["S3", "C\x00D\u2028E\x7fF "], ["S4", "\n\t"]])
+assert n2 == {"S1": "Ann Lee", "S 2": "A B", "S3": "C D E F"}, n2
+
 # ---- settings are read at call time; either missing means nothing is fetched ----
 KEY = json.dumps({"made_up": "Key-Qq9Wv3"})
 SHEET = "Sheet-Id-Zz81xK"

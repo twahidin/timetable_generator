@@ -520,15 +520,14 @@ def remake_files():
 
 def codes_csv(model):
     """Class, Student ID, Name, Personal code: one row a student. The names are on the model given (student_names.join) and the file is made for one
-    request, never kept. A student with no name read has the ID alone, so the column is left out when no student has a name, rather than the ID twice;
+    request, never kept. The Name cell is empty when no name is known (never the ID again);
     a name that begins with = + - @ or a tab gets an apostrophe first, so Excel never reads it as a formula (names come from a sheet others type in)"""
     def own(s):
-        raw = str(s.get("name") or ""); n = raw.strip()
-        return "" if not n or n == str(s["id"]).strip() else ("'" + raw if raw[:1] in "=+-@\t\r" else n)
+        n = str(s.get("name") or "").strip()
+        return "" if not n or n == str(s["id"]).strip() else ("'" + n if n[:1] in "=+-@\t\r" else n)    # the value written is the one looked at
     buf = io.StringIO(); w = csv.writer(buf)
     order = {c["name"]: i for i, c in enumerate(model["classes"])}
     studs = sorted(model["students"], key=lambda s: (order.get(s["cls"], 999), s["id"]))
-    named = any(own(s) for s in studs)
-    w.writerow(["Class", "Student ID"] + (["Name"] if named else []) + ["Personal code"])
-    for s in studs: w.writerow([s["cls"], s["id"]] + ([own(s)] if named else []) + [personal_code(s["id"])])
+    w.writerow(["Class", "Student ID", "Name", "Personal code"])
+    for s in studs: w.writerow([s["cls"], s["id"], own(s), personal_code(s["id"])])
     return "\ufeff" + buf.getvalue()

@@ -2286,6 +2286,7 @@ def me():
 def _pdf(m, v, name, named=()):
     """a PDF as a download (named: the student IDs whose names it carries, which make it for the one who asked and no cache)"""
     from ttgen.export import pdf_bytes, safe_name
+    name = re.sub(r"[\s\x00-\x1f\x7f\u2028\u2029]+", " ", str(name)).strip()   # one clean line: a header cannot hold a line break
     return _no_store_if_named(send_file(io.BytesIO(pdf_bytes(m, v)), as_attachment=True, download_name=safe_name(name) + ".pdf", mimetype="application/pdf"), named)
 
 @app.get("/pdf/me")
@@ -2325,7 +2326,8 @@ def pdf_one(kind, key):
     if kind == "teachers" and key in m["teacher_ix"]: return _pdf(m, teacher_view(m, key), key)
     if kind == "rooms" and key in m["room_ix"]: return _pdf(m, room_view(m, key), f"Room {key}")
     if kind == "students":
-        s = next((x for x in student_names.join(m)["students"] if x["id"] == key), None)   # names put on as it is made; never saved
+        s = next((x for x in m["students"] if x["id"] == key), None)
+        if s: s = dict(s, name=student_names.name(key))   # this one student's name, put on as it is made; never saved
         if s: return _pdf(m, student_view(m, s), student_label(s), [key])
     abort(404)
 
