@@ -815,6 +815,28 @@ const isCrit = (C, k, i, m) => C.has(`${k}|${i}|${m}`);
 /* a row's colour in the step tables: red when one of its problems is critical, amber when it has only warnings */
 const rowCls = (out, crit, k, i) => !out[k][i] ? "" : out[k][i].some(m => isCrit(crit, k, i, m)) ? "bad" : "caution";
 const stuKey = s => String(s.id || "").trim();   /* the Student ID alone is a student's key */
+/* The Students step's Name column: names are read from the Google Sheet, held in stuNames (memory only: never in the setup, a save, or any storage) and shown, read-only,
+   when the sheet has been read. Not read (no sheet set up, Google down): no column and no line, the step is as it was with IDs only. */
+const stuNames = { names: {}, ready: false, asked: false };
+const NO_NAME_MARK = "no name in the sheet";
+const stuNameOf = s => { const k = stuKey(s); return k && Object.prototype.hasOwnProperty.call(stuNames.names, k) ? String(stuNames.names[k]) : ""; };
+const stuNameTh = () => stuNames.ready ? "<th>Name</th>" : "";
+const stuNameTd = s => stuNames.ready ? `<td class="calc">${stuNameOf(s) ? esc(stuNameOf(s)) : `<span class="muted">${NO_NAME_MARK}</span>`}</td>` : "";
+const stuHit = (s, q) => `${s.id || ""} ${stuNames.ready ? stuNameOf(s) : ""} ${s.class || ""}`.toLowerCase().includes(q);   /* q: trimmed, lower case */
+const stuNameNote = () => stuNames.ready ? `<p class="muted small" id="stuNamesNote">Names are kept in the Google Sheet and cannot be changed here.</p>` : "";
+async function stuNamesLoad() {   /* once for the page's life: not per row, not per keystroke; the search filters what is in memory */
+  if (stuNames.asked || S.practice) return;
+  stuNames.asked = true;
+  try {
+    const r = await fetch("/api/student-names?for=setup", { credentials: "same-origin" });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (!j || !j.ready || !j.names || typeof j.names !== "object") return;
+    stuNames.names = j.names; stuNames.ready = true;
+  } catch (e) { return; }
+  const box = document.getElementById("stuPaste");
+  if (G.shown === "students" && !S.stuOpen && !(box && box.value)) render();   /* a half-typed paste or an open panel is not redrawn from under the person: the names show at the next drawing */
+}
 function targetOptions(scope) {
   return { School: ["Whole school"], Level: levels(), Class: classNames(), Teacher: teacherNames(), Department: sc().departments || [], Subject: subjectNames(), Block: blockNames(),
     Group: groupCodes(), Room: rooms() }[scope] || [];
@@ -1118,6 +1140,7 @@ function render() {
   if (fk) { const el = main.querySelector(fk); if (el) el.focus({ preventScroll: true }); }
   renderIssues(); saveState(); window.scrollTo(0, y); stuAfter();   /* the student panel: the page behind locked while it is open, its areas scrolled back */
   stuPubWatch(!same);   /* the Students step: its status line from the server */
+  if (id === "students") stuNamesLoad();   /* its names, once */
   paintPublished();
   if (id === "edit" || id === "publish") { const again = G.refetch; G.refetch = false; loadDraft(again); if (id === "publish") loadRenames(again); }   // again: the person opened the step: the draft, and the renamed teachers (whatever their signature), are fetched again
   if (id === "download") fitCheck();
@@ -1912,7 +1935,7 @@ const VIEWS = {
     const { out, crit } = issues(); const L = S.spec.students, f = S.stu, q = f.q.trim().toLowerCase(), MAX = 200;
     const combos = (S.spec.combinations || []).map(c => c.code).filter(Boolean);
     const per = {}; L.forEach(s => per[s.class] = (per[s.class] || 0) + 1);
-    const rows = L.map((s, i) => [s, i]).filter(([s]) => (!f.cls || s.class === f.cls) && (!q || `${s.id || ""} ${s.class || ""}`.toLowerCase().includes(q)));
+    const rows = L.map((s, i) => [s, i]).filter(([s]) => (!f.cls || s.class === f.cls) && (!q || stuHit(s, q)));
     const P = S.pick; P.shown.students = rows.map(([, i]) => i); const all = rows.length && rows.every(([, i]) => P.students.has(i));
     const clsOpts = [opt("", f.cls, `All classes (${L.length})`), ...S.spec.classes.map(c => opt(c.class, f.cls, `${c.class} · ${per[c.class] || 0} of ${c.size || "?"}`)),
       ...[...new Set(L.map(s => s.class || ""))].filter(c => !classNames().includes(c)).map(c => opt(c, f.cls, c ? `${c} (not on step 2) · ${per[c]}` : `No class · ${L.filter(s => !s.class).length}`))].join("");
@@ -1923,10 +1946,10 @@ const VIEWS = {
         <textarea id="stuPaste" rows="5" spellcheck="false" placeholder="Student ID&#9;Class&#9;Groups&#10;S001&#9;1A&#9;1ELP1, 1MAP1, 1SCP1"></textarea>
         <div class="row" style="margin-top:8px"><label class="filebtn">Choose a file (.xlsx or .csv)<input type="file" id="stuFile" accept=".xlsx,.csv,.tsv,.txt" hidden></label><button class="primary" data-stu="replace">Replace the list</button><button data-stu="add">Add to the list</button><span class="muted small" id="stuMsg"></span></div></div></div>
       ${stuStatusHTML()}${stuScreen()}<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">The list</h2>
-        <div class="row"><button data-stuopen="-1">+ Add student</button><select id="stuCls">${clsOpts}</select><input id="stuQ" type="search" placeholder="Search ID or class" title="Type, then press Enter" value="${esc(f.q)}" style="width:190px"><span class="muted small">${rows.length === L.length ? `${L.length} students` : `${rows.length} of ${L.length}`}</span>${L.length ? `<button class="small danger" data-stu="clear">Remove all</button>` : ""}</div></div>
-      ${stuBar()}${L.length ? `<div class="tablewrap" style="margin-top:10px"><table><tr><th><input type="checkbox" data-pickall="students" title="Tick every student shown (${rows.length})" ${all ? "checked" : ""}></th><th></th><th>Student ID</th><th>Class</th><th>Level</th>${combos.length ? "<th>Combination</th>" : ""}<th>Groups (click to pick)</th><th>Note</th><th></th></tr>
-      ${rows.slice(0, MAX).map(([s, i]) => `<tr id="students-${i}" class="${rowCls(out, crit, "students", i)}${P.students.has(i) || (S.stuSaved && stuKey(s) === S.stuSaved) ? " picked" : ""}" title="${esc((out.students[i] || []).join(" "))}"><td><input type="checkbox" data-pick="students.${i}" ${P.students.has(i) ? "checked" : ""}></td><td><button class="small" data-stuopen="${i}" title="Open this student: groups and week">Open</button></td><td>${inp(`spec.students.${i}.id`, s.id, "text", 'style="width:110px"')}</td><td style="min-width:88px">${sel(`spec.students.${i}.class`, s.class, classNames())}</td><td class="calc">${esc(clsLevel(s.class) || s.level || "")}</td>${combos.length ? `<td>${sel(`spec.students.${i}.combination`, s.combination, combos)}</td>` : ""}<td style="min-width:260px">${chips(`spec.students.${i}.groups`, s.groups, "groups", `data-cls="${esc(s.class || "")}"`)}</td><td>${inp(`spec.students.${i}.note`, s.note)}</td><td>${delBtn("students", i)}</td></tr>`).join("")}
-      </table></div>${rows.length > MAX ? `<p class="muted small">Showing the first ${MAX}. Pick a class or search to see the rest.</p>` : ""}`
+        <div class="row"><button data-stuopen="-1">+ Add student</button><select id="stuCls">${clsOpts}</select><input id="stuQ" type="search" placeholder="${stuNames.ready ? "Search ID, name or class" : "Search ID or class"}" title="Type, then press Enter" value="${esc(f.q)}" style="width:190px"><span class="muted small">${rows.length === L.length ? `${L.length} students` : `${rows.length} of ${L.length}`}</span>${L.length ? `<button class="small danger" data-stu="clear">Remove all</button>` : ""}</div></div>
+      ${stuBar()}${L.length ? `<div class="tablewrap" style="margin-top:10px"><table><tr><th><input type="checkbox" data-pickall="students" title="Tick every student shown (${rows.length})" ${all ? "checked" : ""}></th><th></th><th>Student ID</th>${stuNameTh()}<th>Class</th><th>Level</th>${combos.length ? "<th>Combination</th>" : ""}<th>Groups (click to pick)</th><th>Note</th><th></th></tr>
+      ${rows.slice(0, MAX).map(([s, i]) => `<tr id="students-${i}" class="${rowCls(out, crit, "students", i)}${P.students.has(i) || (S.stuSaved && stuKey(s) === S.stuSaved) ? " picked" : ""}" title="${esc((out.students[i] || []).join(" "))}"><td><input type="checkbox" data-pick="students.${i}" ${P.students.has(i) ? "checked" : ""}></td><td><button class="small" data-stuopen="${i}" title="Open this student: groups and week">Open</button></td><td>${inp(`spec.students.${i}.id`, s.id, "text", 'style="width:110px"')}</td>${stuNameTd(s)}<td style="min-width:88px">${sel(`spec.students.${i}.class`, s.class, classNames())}</td><td class="calc">${esc(clsLevel(s.class) || s.level || "")}</td>${combos.length ? `<td>${sel(`spec.students.${i}.combination`, s.combination, combos)}</td>` : ""}<td style="min-width:260px">${chips(`spec.students.${i}.groups`, s.groups, "groups", `data-cls="${esc(s.class || "")}"`)}</td><td>${inp(`spec.students.${i}.note`, s.note)}</td><td>${delBtn("students", i)}</td></tr>`).join("")}
+      </table></div>${rows.length > MAX ? `<p class="muted small">Showing the first ${MAX}. Pick a class or search to see the rest.</p>` : ""}${stuNameNote()}`
         : `<p class="muted" style="margin-top:10px">No students yet. Paste or upload a list above, or add students one by one.</p>`}
       <div class="row" style="margin-top:10px"><button data-stuopen="-1">+ Add student</button></div></div>`;
   },

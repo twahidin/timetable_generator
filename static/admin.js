@@ -103,7 +103,11 @@
     for (const n of [...S.ticked]) if (!person(n)) S.ticked.delete(n);
     if (S.sel && !person(S.sel)) closePanel();
   }
-  async function loadStudents() { S.students = await api("/api/admin/students"); }
+  /* the list (IDs and classes) and, once, the names for it: they are held in memory here and nowhere else, and a failed names answer only means "not read" */
+  async function loadStudents() {
+    const [list, nm] = await Promise.all([api("/api/admin/students"), api("/api/student-names?for=admin").catch(() => null)]);
+    S.students = list; S.names = nm && nm.ready && nm.names && typeof nm.names === "object" ? nm.names : {}; S.namesReady = !!(nm && nm.ready);
+  }
   function setWays(w) { S.ways = w; S.staffOff = !!(w && w.staff_codes && w.staff_codes.off != null); }
   async function loadWays() { setWays(await api("/api/admin/ways")); }
 
@@ -514,21 +518,19 @@
   }
 
   /* ---------------------------------------------------------------- students and ways in */
-  /* a name is real once it differs from the ID; until names are read, every row's name is empty or the ID and the Name column stays hidden */
-  function hasNames(rows) { return rows.some(s => s.name && String(s.name).trim() && String(s.name).trim() !== String(s.id).trim()); }
   function drawStudents() {
-    const q = S.sq.trim().toLowerCase(), all = S.students || [], named = hasNames(all);
-    const list = all.filter(s => !q || `${s.id} ${named ? s.name || "" : ""} ${s.class}`.toLowerCase().includes(q));
+    const named = !!S.namesReady;
     $("#view").innerHTML = `<div class="row" style="margin:0 0 10px"><input type="search" id="sq" placeholder="${named ? "Search an ID, name or class" : "Search an ID or class"}" aria-label="Search students" value="${esc(S.sq)}" autocomplete="off" style="min-width:220px">
       <span class="w" id="sn"></span><span style="margin-left:auto"></span><button type="button" class="filebtn" data-act="slipsstu">Print code slips</button></div>
       <div class="tw"><div id="stbl"></div></div>`;
-    drawStudentRows(list, all.length, named);
+    drawStudentRows();
   }
-  function drawStudentRows(list, total, named) {
-    $("#sn").textContent = `${list.length} of ${total}`;
-    const shownRows = list.slice(0, 500);
-    $("#stbl").innerHTML = `<table><thead><tr><th>ID</th>${named ? "<th>Name</th>" : ""}<th>Class</th></tr></thead><tbody>${shownRows.map(s => `<tr><td>${esc(s.id)}</td>${named ? `<td>${esc(s.name || s.id)}</td>` : ""}<td>${esc(s.class)}</td></tr>`).join("")
-      || `<tr><td colspan="${named ? 3 : 2}" class="w" style="padding:14px">${total ? "No one matches." : "No students list is published yet."}</td></tr>`}</tbody></table>${list.length > shownRows.length ? `<div class="w" style="padding:8px">Showing the first 500. Search to narrow it.</div>` : ""}`;
+  function drawStudentRows() {   /* the table from what is in memory and the search box: no request */
+    const total = (S.students || []).length, v = AdminView.studentRows(S.students, S.names, S.namesReady, S.sq), named = v.named;
+    $("#sn").textContent = `${v.rows.length} of ${total}`;
+    const shownRows = v.rows.slice(0, 500);
+    $("#stbl").innerHTML = `<table><thead><tr><th>ID</th>${named ? "<th>Name</th>" : ""}<th>Class</th></tr></thead><tbody>${shownRows.map(s => `<tr><td>${esc(s.id)}</td>${named ? `<td>${s.name ? esc(s.name) : `<span class="w">${esc(AdminView.NO_NAME)}</span>`}</td>` : ""}<td>${esc(s.class)}</td></tr>`).join("")
+      || `<tr><td colspan="${named ? 3 : 2}" class="w" style="padding:14px">${total ? "No one matches." : "No students list is published yet."}</td></tr>`}</tbody></table>${v.rows.length > shownRows.length ? `<div class="w" style="padding:8px">Showing the first 500. Search to narrow it.</div>` : ""}${named ? `<div class="w" style="padding:8px">Names are kept in the Google Sheet and cannot be changed here.</div>` : ""}`;
   }
 
   const SHARED_NAMES = AdminView.SHARED_NAMES;
@@ -719,7 +721,7 @@
   document.addEventListener("input", e => {
     if (e.target.id === "uname2" && S.rename) S.rename.value = e.target.value;   /* kept through a redraw of the panel */
     else if (e.target.id === "q") { S.q = e.target.value; drawTable(); }
-    else if (e.target.id === "sq") { S.sq = e.target.value; const q = S.sq.trim().toLowerCase(), all = S.students || [], named = hasNames(all); drawStudentRows(all.filter(s => !q || `${s.id} ${named ? s.name || "" : ""} ${s.class}`.toLowerCase().includes(q)), all.length, named); }
+    else if (e.target.id === "sq") { S.sq = e.target.value; drawStudentRows(); }
   });
 
   document.addEventListener("focusout", e => {   /* a redraw held back while the until date was typed */

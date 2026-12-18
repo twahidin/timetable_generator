@@ -160,4 +160,71 @@ t("slipsSaved: what the message line says once the two files are saved", () => {
   assert.strictEqual(AdminView.slipsSaved(1), "Sign-in slips for 1 staff are saved: sign-in slips.pdf to print, and sign-in slips.csv for a mail merge.");
 });
 
+/* the Students tab: names joined in memory from GET /api/student-names (the list itself carries IDs only) */
+const STUS = [{ id: "S10", class: "1B" }, { id: "S2", class: "1A" }, { id: "S3", class: "1A" }, { id: "S1", class: "1A" }];
+const NM = { S10: "ann bee", S2: "Ann Bee", S1: "Ödön Kis" };
+t("studentRows: with names read, sorted by name (locale-aware, ties by ID), a student the sheet lacks shows the muted mark", () => {
+  const r = AdminView.studentRows(STUS, NM, true, "");
+  assert.strictEqual(r.named, true);
+  assert.deepStrictEqual(r.rows.map(x => x.id), ["S2", "S10", "S1", "S3"]);   // "Ann Bee" and "ann bee" tie (the ID breaks it, S2 before S10), then Ödön; S3 has no name and goes last
+  assert.deepStrictEqual(r.rows.map(x => x.name), ["Ann Bee", "ann bee", "Ödön Kis", ""]);
+  assert.strictEqual(AdminView.NO_NAME, "no name in the sheet");
+});
+t("studentRows: names not read (not ready): no Name column, sorted by ID, a name in the answer is not used", () => {
+  const r = AdminView.studentRows(STUS, NM, false, "");
+  assert.strictEqual(r.named, false);
+  assert.deepStrictEqual(r.rows.map(x => x.id), ["S1", "S2", "S3", "S10"]);
+  assert.ok(r.rows.every(x => x.name === ""));
+});
+t("studentRows: search matches the ID, the name (only while names are read) and the class", () => {
+  const ids = (q, ready) => AdminView.studentRows(STUS, NM, ready, q).rows.map(x => x.id);
+  assert.deepStrictEqual(ids("ödön", true), ["S1"]);
+  assert.deepStrictEqual(ids("ödön", false), []);
+  assert.deepStrictEqual(ids("  ANN ", true), ["S2", "S10"]);
+  assert.deepStrictEqual(ids("1b", true), ["S10"]);
+  assert.deepStrictEqual(ids("s3", true), ["S3"]);
+});
+t("studentRows: an ID is looked up as trimmed text and the answer's names are left as they were", () => {
+  const nm = { S1: "Kim" }; const r = AdminView.studentRows([{ id: " S1 ", class: "1A" }], nm, true, "");
+  assert.strictEqual(r.rows[0].name, "Kim"); assert.deepStrictEqual(nm, { S1: "Kim" });
+});
+t("studentRows: nothing in the list is an own property of the names object (an ID like constructor has no name)", () => {
+  const r = AdminView.studentRows([{ id: "constructor", class: "1A" }, { id: "toString", class: "1A" }], {}, true, "");
+  assert.deepStrictEqual(r.rows.map(x => x.name), ["", ""]);
+});
+
+/* the Students tab as admin.js draws it (drawStudentRows, run as written with the page around it stubbed) */
+const fs = require("fs"), path = require("path");
+const adminSrc = fs.readFileSync(path.join(__dirname, "../static/admin.js"), "utf8");
+const fnSrc = head => { const at = adminSrc.indexOf("  function " + head + "("); assert.ok(at >= 0, head + " not found in static/admin.js"); return adminSrc.slice(at, adminSrc.indexOf("\n  }\n", at) + 5); };
+const drawn = (S) => {
+  const els = { "#sn": { textContent: "" }, "#stbl": { innerHTML: "" } };
+  const esc = x => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  new Function("S", "AdminView", "$", "esc", fnSrc("drawStudentRows") + "\ndrawStudentRows();")(S, AdminView, q => els[q], esc);
+  return { count: els["#sn"].textContent, html: els["#stbl"].innerHTML };
+};
+const HOSTILE = "Zyxwvqponm <img src=x onerror=alert(1)> & \"q\"";
+t("the Students tab with names read: a Name column, the muted mark, the note under the table, a name escaped", () => {
+  const { count, html } = drawn({ students: STUS, names: { S2: HOSTILE, S1: "Ödön Kis" }, namesReady: true, sq: "" });
+  assert.strictEqual(count, "4 of 4");
+  assert.ok(html.includes("<th>Name</th>") && html.includes('<span class="w">no name in the sheet</span>'), html);
+  assert.ok(html.includes("Names are kept in the Google Sheet and cannot be changed here."), html);
+  assert.ok(!html.includes("<img") && html.includes("&lt;img src=x onerror=alert(1)&gt; &amp; &quot;q&quot;"), html);
+  assert.ok(html.indexOf("Ödön") < html.indexOf("&lt;img") && html.indexOf("&lt;img") < html.indexOf(">S3<"), "sorted by name, the one with no name last");
+});
+t("the Students tab with names not read: no Name column, no mark, no note", () => {
+  const { html } = drawn({ students: STUS, names: {}, namesReady: false, sq: "" });
+  assert.ok(!html.includes("Name") && !html.includes("no name in the sheet") && !html.includes("Google Sheet"), html);
+  assert.ok(html.indexOf(">S1<") < html.indexOf(">S2<") && html.indexOf(">S2<") < html.indexOf(">S10<"), "by ID");
+});
+t("the Students tab: a search that matches no one, and no list published", () => {
+  assert.ok(drawn({ students: STUS, names: NM, namesReady: true, sq: "zzz" }).html.includes('colspan="3" class="w" style="padding:14px">No one matches.'));
+  assert.ok(drawn({ students: [], names: {}, namesReady: true, sq: "" }).html.includes("No students list is published yet."));
+});
+t("admin.js keeps names in memory only: no storage, and no name goes into a request body", () => {
+  const lines = adminSrc.split("\n");
+  assert.ok(lines.filter(l => /localStorage|sessionStorage/.test(l)).every(l => !/S\.names|S\.students|namesReady/.test(l)), "a name is stored");
+  assert.ok(lines.filter(l => /JSON\.stringify|body:/.test(l)).every(l => !/S\.names|namesReady/.test(l)), "a name is sent");
+});
+
 console.log(`adminview: ${n} passed`);

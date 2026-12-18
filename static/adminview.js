@@ -115,7 +115,27 @@ var AdminView = (function () {
     return "Sign-in slips for " + count(n) + " staff are saved: sign-in slips.pdf to print, and sign-in slips.csv for a mail merge.";
   }
 
-  return { day: day, wholeDay: wholeDay, committees: committees, shown: shown, canRemove: canRemove, noPassword: noPassword,
+  /* ---- the Students tab: the list (IDs and classes) with the names read from the sheet, in memory only */
+  var NO_NAME = "no name in the sheet";
+  var collator = typeof Intl !== "undefined" ? new Intl.Collator(undefined, { sensitivity: "accent", numeric: true }) : null;
+  function compare(a, b) { return collator ? collator.compare(a, b) : a < b ? -1 : a > b ? 1 : 0; }
+
+  /* {named, rows: [{id, name, class}]}. named: the Name column is shown (the sheet has been read); name is "" for an ID the sheet lacks.
+     Sorted by name (ties by ID, students without a name after them, by ID); by ID when no names are read. q filters on ID, name and class */
+  function studentRows(list, names, ready, q) {
+    var named = !!ready, want = String(q || "").trim().toLowerCase(), has = Object.prototype.hasOwnProperty;
+    var rows = (list || []).map(function (s) {
+      var id = String(s.id == null ? "" : s.id).trim();
+      return { id: id, name: named && names && has.call(names, id) && typeof names[id] === "string" ? names[id] : "", "class": s["class"] };
+    }).filter(function (r) { return !want || (r.id + " " + r.name + " " + (r["class"] == null ? "" : r["class"])).toLowerCase().indexOf(want) !== -1; });
+    rows.sort(function (a, b) {
+      if (named && !a.name !== !b.name) return a.name ? -1 : 1;
+      return (named && a.name ? compare(a.name, b.name) : 0) || compare(a.id, b.id);
+    });
+    return { named: named, rows: rows };
+  }
+
+  return { studentRows: studentRows, NO_NAME: NO_NAME, day: day, wholeDay: wholeDay, committees: committees, shown: shown, canRemove: canRemove, noPassword: noPassword,
            SHARED_NAMES: SHARED_NAMES, offSince: offSince, staffOffAsk: staffOffAsk, waysRows: waysRows, barSlips: barSlips, slipsSaved: slipsSaved };
 })();
 if (typeof module !== "undefined") module.exports = AdminView;

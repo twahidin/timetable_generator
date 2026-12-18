@@ -363,4 +363,60 @@ t("a_saved_row_cannot_be_given_an_empty_id", () => {
   assert.deepStrictEqual(toasts, ["Give the Student ID."]); assert.strictEqual(spec.students[0].id, "S1");
 });
 
-console.log(`${n} cases passed`);
+// The Students step's Name column (stuNames and its helpers as app.js writes them), run with the page around it stubbed
+const SENTW = "Zyxwvqponm";
+const esc0 = x => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const asyncFn = head => { const at = appSrc.indexOf("\nasync function " + head + "("); assert.ok(at >= 0, head + " not found in static/app.js"); return appSrc.slice(at + 1, appSrc.indexOf("\n}\n", at) + 2); };
+const later = []; const ta = (name, f) => later.push(f().then(() => { n++; }));   // the async cases are waited for before the count is printed
+const names = (reply, sh = { shown: "students" }, S0 = {}) => {
+  const calls = [], renders = [], els = {};
+  const S = Object.assign({ practice: false, stuOpen: null }, S0), G = sh;
+  const fetch = async (url, o) => { calls.push(url); if (reply instanceof Error) throw reply; return reply; };
+  const body = line("stuKey") + "\n" + line("stuNames") + "\n" + line("NO_NAME_MARK") + "\n" + line("stuNameOf") + "\n" + line("stuNameTh") + "\n" + line("stuNameTd") + "\n" +
+    line("stuHit") + "\n" + line("stuNameNote") + "\n" + asyncFn("stuNamesLoad") + "\nreturn { stuNames, stuNameTh, stuNameTd, stuHit, stuNameNote, stuNamesLoad };";
+  const api = new Function("S", "G", "esc", "fetch", "render", "document", body)(S, G, esc0, fetch, () => renders.push(1), { getElementById: id => els[id] || null });
+  return { api, calls, renders, els, S };
+};
+const ok = j => ({ ok: true, json: async () => j });
+const stuA = { id: "S1", class: "3B" }, stuB = { id: "S2", class: "3C" };
+t("names_not_read: no Name column, no note, search by ID and class only", () => {
+  const { api } = names(ok({ names: {}, ready: false }));
+  assert.strictEqual(api.stuNameTh(), ""); assert.strictEqual(api.stuNameTd(stuA), ""); assert.strictEqual(api.stuNameNote(), "");
+  assert.ok(api.stuHit(stuA, "3b") && !api.stuHit(stuA, "nobody"));
+});
+ta("names_read: a Name cell, the muted mark for an ID the sheet lacks, the note, a search that matches a name", async () => {
+  const { api, calls, renders } = names(ok({ names: { S1: "Ana <b>" + SENTW }, ready: true }));
+  await api.stuNamesLoad();
+  assert.deepStrictEqual(calls, ["/api/student-names?for=setup"]); assert.strictEqual(renders.length, 1);
+  assert.strictEqual(api.stuNameTh(), "<th>Name</th>");
+  assert.strictEqual(api.stuNameTd(stuA), `<td class="calc">Ana &lt;b&gt;${SENTW}</td>`);
+  assert.strictEqual(api.stuNameTd(stuB), '<td class="calc"><span class="muted">no name in the sheet</span></td>');
+  assert.ok(api.stuNameNote().includes("Names are kept in the Google Sheet and cannot be changed here."));
+  assert.ok(api.stuHit(stuA, "ana") && !api.stuHit(stuB, "ana") && api.stuHit(stuB, "s2"));
+  assert.ok(api.stuNameTd({ id: "constructor", class: "x" }).includes("no name in the sheet"), "an inherited key is not a name");
+});
+ta("names_asked_once_and_never_for_practice_or_after_a_refusal", async () => {
+  const a = names(ok({ names: { S1: "Ana" }, ready: true })); await a.api.stuNamesLoad(); await a.api.stuNamesLoad(); assert.strictEqual(a.calls.length, 1);
+  const p = names(ok({ names: { S1: "Ana" }, ready: true }), { shown: "students" }, { practice: true }); await p.api.stuNamesLoad(); assert.strictEqual(p.calls.length, 0);
+  const no = names({ ok: false, status: 403, json: async () => ({ error: "x" }) }); await no.api.stuNamesLoad(); assert.strictEqual(no.api.stuNames.ready, false); assert.strictEqual(no.renders.length, 0);
+  const down = names(new Error("offline")); await down.api.stuNamesLoad(); assert.strictEqual(down.api.stuNames.ready, false);
+  const nr = names(ok({ names: { S1: "Ana" }, ready: false })); await nr.api.stuNamesLoad(); assert.strictEqual(nr.api.stuNames.ready, false, "names are not used while not ready");
+});
+ta("names_do_not_redraw_over_a_half_typed_paste_or_when_the_step_was_left", async () => {
+  const a = names(ok({ names: { S1: "Ana" }, ready: true }), { shown: "students" }); a.els.stuPaste = { value: "S9\t3B" }; await a.api.stuNamesLoad(); assert.strictEqual(a.renders.length, 0); assert.strictEqual(a.api.stuNames.ready, true);
+  const b = names(ok({ names: { S1: "Ana" }, ready: true }), { shown: "teachers" }); await b.api.stuNamesLoad(); assert.strictEqual(b.renders.length, 0);
+});
+ta("names_never_reach_the_setup_a_save_or_storage", async () => {
+  assert.ok(/stuNamesLoad\(\)/.test(appSrc));
+  const lines = appSrc.split("\n");
+  const bad = lines.filter(l => /stuNames|stuNameOf/.test(l) && /localStorage|sessionStorage|JSON\.stringify|S\.spec|body:|ops/.test(l) && !/^const stuNames = /.test(l));
+  assert.deepStrictEqual(bad, [], "a name is near a save or storage");
+  // a save op is made from the setup alone: with names loaded the setup, and so the ops, are untouched
+  const Sync = require("../static/sync.js"); const spec = { students: [{ id: "S1", class: "3B", groups: [] }] }; Sync.ensureIds(spec); const base = JSON.parse(JSON.stringify(spec));
+  const k = names(ok({ names: { S1: "Ana " + SENTW }, ready: true })); await k.api.stuNamesLoad(); {
+    assert.deepStrictEqual(Sync.diff(base, spec), []); assert.ok(!JSON.stringify(spec).includes(SENTW));
+    spec.students[0].class = "3C"; const ops = Sync.diff(base, spec); assert.ok(ops.length && !JSON.stringify(ops).includes(SENTW) && !JSON.stringify(ops).includes('"name"'), JSON.stringify(ops));
+  }
+});
+
+Promise.all(later).then(() => console.log(`${n} cases passed`));

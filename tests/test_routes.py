@@ -172,6 +172,7 @@ GUARDS = {
     "admin_students": ('admin',),
     "admin_ways": ('admin',),
     "api_blank": ('committee',),
+    "api_student_names": ('setup', 'admin'),
     "api_compare": ('committee',),
     "api_compare_xlsx": ('committee',),
     "api_history": ('history', 'history.dept', 'history.own'),

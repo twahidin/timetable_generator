@@ -1992,9 +1992,11 @@ def _codes_page(cls=None, shown=None, msg=""):
     links = " ".join(f'<a href="/student-codes?cls={urllib.parse.quote(c, safe="")}">{esc(c)}</a>' for c in classes)
     rows = ""
     if cls is not None:
-        mine = sorted((x for x in students if str(x.get("cls", "")) == cls), key=lambda x: str(x.get("id", "")))
+        names = student_names.get()    # read once for the whole list
+        mine = [x for x in students if str(x.get("cls", "")) == cls]
+        mine.sort(key=(lambda x: (str(names.get(str(x.get("id", ""))) or x.get("id", "")).casefold(), str(x.get("id", "")))) if names else (lambda x: str(x.get("id", ""))))   # by name, ties by ID; by ID when no names are read
         if not mine: msg = msg or CODES_EMPTY_CLASS
-        rows = "".join(f"""<form class="srow" method="post" action="/student-codes"><span>{esc(student_names.name(str(x.get("id", ""))))}</span><input type="hidden" name="id" value="{esc(x.get("id", ""))}">
+        rows = "".join(f"""<form class="srow" method="post" action="/student-codes"><span>{esc(names.get(str(x.get("id", ""))) or x.get("id", ""))}</span><input type="hidden" name="id" value="{esc(x.get("id", ""))}">
 <button type="submit">Show code</button></form>""" for x in mine)
     return _form_page("Student codes", f"{box}<p class='classes'>{links}</p><div class='students'>{rows}</div>", msg, CODES_HINT, tail="", bar=bar)
 
@@ -3445,7 +3447,32 @@ def admin_students():
     stop = _admin_off()
     if stop: return stop
     pub = store.published()
-    return jsonify([{"id": s.get("id"), "name": student_names.name(str(s.get("id"))), "class": s.get("cls")} for s in ((pub or {}).get("model") or {}).get("students") or []])
+    return jsonify([{"id": s.get("id"), "class": s.get("cls")} for s in ((pub or {}).get("model") or {}).get("students") or []])   # IDs only: the page asks /api/student-names for names, once
+
+ONLY_NAMES = "Only the timetable committee, a head or an admin can see student names here."
+NAMES_FOR = ("setup", "admin")
+
+@app.get("/api/student-names")
+@need("setup", "admin")
+def api_student_names():
+    """{names: {Student ID: name}, ready}: the names of the students the caller could already see listed on a page, read from the sheet as it is asked and
+    never kept. ?for=setup: the saved setup's students (the setup right); ?for=admin: the published students (the admin right); neither: the lists of
+    every right the caller holds. Never the whole sheet: it may hold people who are not on the site. The guard turns away anyone with neither right (signed out,
+    a teacher, a student) as it does on every route: 401 "Please sign in again."; a ?for= the caller lacks the right for is 403"""
+    want = request.args.get("for")
+    if want is not None and want not in NAMES_FOR: return {"error": "Ask for the setup list or the admin list."}, 400
+    kinds = [k for k in NAMES_FOR if want in (None, k) and has(k)]
+    if not kinds: return {"error": ONLY_NAMES}, 403
+    ids = set()
+    if "setup" in kinds:
+        spec, _ = store.load_setup()
+        ids |= {str(s.get("id") or "").strip() for s in (spec or {}).get("students") or [] if isinstance(s, dict)}
+    if "admin" in kinds:
+        pub = store.published()
+        ids |= {str(s.get("id") or "").strip() for s in ((pub or {}).get("model") or {}).get("students") or []}
+    ids.discard("")
+    names = student_names.as_dict(ids)
+    return _no_store(jsonify(names=names, ready=student_names.ready()))
 
 def _first_page(msg="", form=True, name="", username=""):
     f = ""
