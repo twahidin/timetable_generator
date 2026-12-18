@@ -43,6 +43,29 @@ def no_id(spec):
     return sum(1 for s in spec.get("students") or [] if not str((s or {}).get("id") or "").strip())
 
 
+def _pairs(students):
+    """{id: name} for students whose name is filled and differs from their id"""
+    out = {}
+    for s in students or []:
+        i, n = str((s or {}).get("id") or "").strip(), str((s or {}).get("name") or "").strip()
+        if i and n and n != i: out[i] = n
+    return out
+
+
+def _scrub(text, pairs):
+    """text with each "<id> <name>" turned into "<id>", then any other exact student name into that student's id; longest names first"""
+    for i, n in sorted(pairs.items(), key=lambda kv: -len(kv[1])): text = text.replace(f"{i} {n}", i)
+    for i, n in sorted(pairs.items(), key=lambda kv: -len(kv[1])): text = text.replace(n, i)
+    return text
+
+
+def _walk(x, pairs):
+    if isinstance(x, str): return _scrub(x, pairs)
+    if isinstance(x, list): return [_walk(v, pairs) for v in x]
+    if isinstance(x, dict): return {k: _walk(v, pairs) for k, v in x.items()}
+    return x
+
+
 def clean_workbook(path):
     """empty every cell under the Name header of the Students sheet and save in place; how many were emptied (a workbook with none is not re-saved)"""
     wb = openpyxl.load_workbook(path, data_only=False)
@@ -67,15 +90,27 @@ def clean_db(path):
             tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if not {"meta", "lessons"} <= tables: raise ValueError("That file is not a timetable database.")
             n = 0
+            pairs = _pairs({"id": r[0], "name": r[1]} for r in con.execute("SELECT id, name FROM students")) if "students" in tables else {}
+            meta = list(con.execute("SELECT key, value FROM meta"))
+            for k, v in meta:
+                if k == "setup" and v:
+                    try: pairs.update({i: nm for i, nm in _pairs(json.loads(v).get("students")).items() if i not in pairs})
+                    except (ValueError, AttributeError): pass
+            changed = False
+            for k, v in meta:
+                if not isinstance(v, str) or not v: continue
+                try: parsed = json.loads(v)
+                except ValueError: parsed = None
+                if isinstance(parsed, (dict, list, str)):
+                    new = _walk(parsed, pairs)
+                    if k == "setup" and isinstance(new, dict): strip_spec(new)
+                    nv = json.dumps(new, default=str) if (new != parsed or k == "setup") else v
+                else:
+                    nv = _scrub(v, pairs)
+                if nv != v: con.execute("UPDATE meta SET value = ? WHERE key = ?", (nv, k)); changed = True
             if "students" in tables:
                 n = con.execute("UPDATE students SET name = id WHERE name IS NOT id").rowcount
-            changed = n > 0
-            row = con.execute("SELECT value FROM meta WHERE key = 'setup'").fetchone()
-            if row and row[0]:
-                try: spec = json.loads(row[0])
-                except ValueError: spec = None
-                if isinstance(spec, dict) and strip_spec(spec):
-                    con.execute("UPDATE meta SET value = ? WHERE key = 'setup'", (json.dumps(spec, default=str),)); changed = True
+                changed = changed or n > 0
             con.commit()
             if changed: con.execute("VACUUM")   # so the removed text does not stay in free pages
             return n
@@ -103,8 +138,11 @@ def clean_files(setup_path, timetable_path):
 def clean_model(model):
     """a published model: each student's name becomes their ID, the setups it holds lose student names; how many names were removed"""
     n = 0
+    pairs = _pairs(model.get("students"))
     for s in model.get("students") or []:
         if s.get("name") != s.get("id"): s["name"] = s.get("id"); n += 1
+    ch = model.get("checks")
+    if pairs and isinstance(ch, dict) and isinstance(ch.get("problems"), (list, str)): ch["problems"] = _walk(ch["problems"], pairs)
     for k in ("setup", "checked_setup"):
         if model.get(k): n += strip_spec(model[k])
     return n

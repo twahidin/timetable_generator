@@ -97,6 +97,16 @@ notdb = tmp("n.sqlite", b"this is not a database at all"); raises(ValueError, la
 other = tmp("o.sqlite"); os.remove(other); c = sqlite3.connect(other); c.execute("CREATE TABLE a (x)"); c.commit(); c.close()
 raises(ValueError, lambda: nonames.clean_db(other))
 
+# clean_db also scrubs the stored checks text
+sp = named_spec(); m = model_from_files(setup_file(sp), lessons_xlsx(sp)); sid = m["students"][0]["id"]
+m["checks"]["problems"] = [f"2 students have two lessons at the same time, e.g. {sid} {SENT} 0, {m['students'][1]['id']} {SENT} 1."]
+db = tmp("w.sqlite"); os.remove(db); database.write_db(m, db, spec=m["setup"])
+con = sqlite3.connect(db); chk = con.execute("SELECT value FROM meta WHERE key = 'checks'").fetchone()[0]; con.close()
+assert SENT in chk and SENT.encode() in open(db, "rb").read()
+nonames.clean_db(db)
+con = sqlite3.connect(db); chk = json.loads(con.execute("SELECT value FROM meta WHERE key = 'checks'").fetchone()[0]); con.close()
+assert SENT.encode() not in open(db, "rb").read() and chk["problems"] == [f"2 students have two lessons at the same time, e.g. {sid}, {m['students'][1]['id']}."], chk
+
 # clean_files
 sp = named_spec(blank_id=2); bad = setup_file(sp); b0 = open(bad, "rb").read()
 raises(ValueError, lambda: nonames.clean_files(bad, lessons_xlsx(sp)), "1 student has no Student ID")
@@ -118,4 +128,6 @@ mm = {"students": [{"id": "S1", "name": SENT, "cls": "1A"}, {"id": "S2", "name":
 assert nonames.clean_model(mm) == 4
 assert SENT not in json.dumps(mm) and [s["name"] for s in mm["students"]] == ["S1", "S2"] and mm["setup"]["teachers"] == [{"name": "T"}]
 assert nonames.clean_model({"students": []}) == 0
+cm = {"students": [{"id": "S001", "name": SENT}], "checks": {"problems": [f"1 student clashes, e.g. S001 {SENT}."], "ok": False}}
+nonames.clean_model(cm); assert SENT not in json.dumps(cm) and cm["checks"]["problems"] == ["1 student clashes, e.g. S001."]
 print("ok")
