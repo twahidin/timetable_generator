@@ -109,6 +109,19 @@ hr = next(r for r in range(1, 9) if ws.cell(r, 1).value == "Student ID"); ws.del
 raises(ValueError, lambda: nonames.clean_workbook(p), "The Students sheet could not be read: its heading row is missing.")
 p = setup_file(sp); nonames.clean_workbook(p); b0 = open(p, "rb").read(); assert nonames.clean_workbook(p) == 0 and open(p, "rb").read() == b0
 
+# clean_workbook / workbook_students accept every workbook the app reads: no students listed, no Students sheet, a timetable workbook's own grid sheet
+sp0 = primary(); sp0["students"] = []; p = setup_file(sp0)
+assert nonames.clean_workbook(p) == 0 and nonames.workbook_students(p) == [] and read_template(p)["students"] == []
+wb = openpyxl.load_workbook(p); del wb["Students"]; wb.save(p)
+assert nonames.clean_workbook(p) == 0 and nonames.workbook_students(p) == []
+p = setup_file(named_spec()); wb = openpyxl.load_workbook(p); ws = wb["Students"]
+hr = next(r for r in range(1, 9) if ws.cell(r, 1).value == "Student ID"); ws.cell(hr, 2).value = "Name (2027)"; wb.save(p)   # a bracketed heading still answers to Name
+assert nonames.clean_workbook(p) == 6
+wb = openpyxl.Workbook(); wl = wb.active; wl.title = "Lessons"; wl.append(["Lesson ID", "Day"]); wl.append([1, "Mon"])
+wg = wb.create_sheet("Students"); wg.append(["1A-01"]); wg.append(["Day", "1", "2"]); [wg.append([d, "Maths", "English"]) for d in ("Mon", "Tue", "Wed", "Thu", "Fri")]   # the grid of student timetables a solved workbook carries: no Student ID heading
+p = tmp("grid.xlsx"); wb.save(p); b0 = open(p, "rb").read()
+assert nonames.clean_workbook(p) == 0 and nonames.workbook_students(p) == [] and open(p, "rb").read() == b0
+
 # clean_db leaves a teacher called like a student alone
 sp = named_spec(); sp["students"][0].update(id="S001", name="Tan"); sp["teachers"][0]["name"] = "Mr Tan"
 m = model_from_files(setup_file(named_spec()), lessons_xlsx(sp)); m["setup"] = sp

@@ -88,11 +88,20 @@ def _students_columns(ws):
     return hr, col, find("Student ID")
 
 
+def _students_list(wb):
+    """the Students sheet that is a student list, else None: no such sheet, or a timetable workbook (a Lessons sheet) whose Students sheet is the grid of
+    student timetables, with no "Student ID" heading (the setup's own sheet is read as ttgen/reader.py reads it, so one that cannot be read still raises)"""
+    if "Students" not in wb.sheetnames: return None
+    ws = wb["Students"]
+    if "Lessons" in wb.sheetnames and not any(str(ws.cell(r, 1).value or "").strip() == "Student ID" for r in range(1, 9)): return None
+    return ws
+
+
 def workbook_students(path):
     """the rows of a workbook's Students sheet as [dict(id, name)] (trimmed text, "" when empty); [] when it has no Students sheet or no Name column"""
     wb = openpyxl.load_workbook(path, data_only=True)
-    if "Students" not in wb.sheetnames: return []
-    ws = wb["Students"]
+    ws = _students_list(wb)
+    if ws is None: return []
     hr, col, idc = _students_columns(ws)
     if col is None: return []
     out = []
@@ -105,8 +114,8 @@ def workbook_students(path):
 def clean_workbook(path):
     """empty every cell under the Name header of the Students sheet and save in place; how many were emptied (a workbook with none is not re-saved)"""
     wb = openpyxl.load_workbook(path, data_only=False)
-    if "Students" not in wb.sheetnames: return 0
-    ws = wb["Students"]
+    ws = _students_list(wb)
+    if ws is None: return 0
     hr, col, _ = _students_columns(ws)
     if col is None: return 0
     n = 0
