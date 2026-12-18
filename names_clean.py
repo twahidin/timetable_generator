@@ -1,11 +1,13 @@
 """The one-off clean: on the first start with the code that keeps no student's name, every file already on the data volume
 that can hold one is rewritten without it. It runs once (MARK says so), may be started again after a crash (every step
 can be repeated), and never stops the site from starting. The names it finds are held in memory only, never written or
-logged: MARK and report() carry counts and relative paths. When it finishes it prints one line: the seconds it took and how
-many files it changed.
+logged: MARK and report() carry counts and relative paths. The rewrites run before the site answers; the last pass, which only looks
+at every file on the volume for what is left (and changes nothing), runs in a background thread: MARK says state "listing" until it
+ends, then "done". Two lines are printed: after the rewrites (seconds, files changed, students with no ID removed) and after the listing (how
+many files are left to look at).
 
 To time it on a real-size folder without touching the real one, run it on a copy (DATA_DIR is read when store is imported):
-    cp -R <data folder> /tmp/copy && DATA_DIR=/tmp/copy .venv/bin/python -c "import names_clean; r = names_clean.run(); print(r['changed'], r['removed_students'], len(r['left']))"
+    cp -R <data folder> /tmp/copy && DATA_DIR=/tmp/copy .venv/bin/python -c "import names_clean; r = names_clean.run(); print('rewrites done'); r = names_clean.wait(); print(r['changed'], r['removed_students'], len(r['left']))"
 (the copy then holds the cleaned files and the marker; delete it afterwards)."""
 import copy, json, os, pickle, re, shutil, sqlite3, sys, threading, time
 
@@ -18,8 +20,16 @@ _run_lock = threading.Lock()
 _bg = dict(thread=None)
 
 
+def wait(timeout=600):
+    """wait for the background listing (or a clean finished in the background) to end; MARK's content then. For tests and for timing"""
+    t = _bg["thread"]
+    if t is not None: t.join(timeout)
+    return report()
+
+
 def report():
-    """MARK's content: dict(state, at, changed, removed_students, left), or None when the clean has not run"""
+    """MARK's content: dict(state, at, changed, removed_students, left[, listed]), or None when the clean has not run. state: "running", "listing" (the rewrites are
+    done; the files left to look at are still being looked for) or "done"; listed is False when a restart found no name to look for"""
     return store.read_json(MARK, None)
 
 
@@ -31,14 +41,14 @@ def run():
             m = report()
             if not (isinstance(m, dict) and m.get("state") == "done"): _background(m if isinstance(m, dict) else {})
             return None
-        return _Clean({}).go()
+        return _Clean({}).go()   # the rewrites, then the listing in a thread: this returns MARK as it stands then (state "listing")
 
 
 def _background(prev):
     if _bg["thread"] is not None and _bg["thread"].is_alive(): return
     def work():
         try:
-            _Clean(prev).go()
+            _Clean(prev).go(background=True)
             import students
             students.resume_files()   # the files to download, which the clean marked behind
         except BaseException as e:
@@ -211,8 +221,14 @@ class _Clean:
         if _rel(path) not in self.left: self.left.append(_rel(path))
         _warn(e)
 
-    def go(self):
+    def go(self, background=False):
+        """the rewrites, then the listing: in a thread of its own, unless this is itself the background thread. A restart that finds state "listing" does
+        only the listing (the rewrites were done): the names come from what is still on the disk, and with none found it cannot look: done, listed False"""
         self.t0 = time.time()
+        if self.prev.get("state") == "listing":
+            self.left = [l.replace("/", os.sep) for l in self.prev.get("left") or [] if isinstance(l, str)]   # what the first part found to look at
+            self.gather(); self.gone.clear()
+            return self.list_left(background=True, restart=True)
         self.mark("running")              # before the first rewrite: a start that finds it so finishes in the background
         self.sweep()
         self.gather()
@@ -222,11 +238,26 @@ class _Clean:
             try: step()
             except Exception as e: _warn(e)
             self.mark("running")
-        for rel in nonames.holds(store.DATA, self.words, skip=[MARK]):
-            if rel not in self.left: self.left.append(rel)
-        out = self.mark("done")
-        print(f"The clean of student names took {time.time() - self.t0:.0f} s and changed {out['changed']} files.", file=sys.stderr, flush=True)
+        out = self.mark("listing")
+        print(f"The clean of student names took {time.time() - self.t0:.0f} s and changed {out['changed']} files, removed {out['removed_students']} students with no ID.", file=sys.stderr, flush=True)
+        if background: return self.list_left(background=True)
+        t = threading.Thread(target=self.list_left, kwargs=dict(background=True), name="names-clean-listing", daemon=True)
+        _bg["thread"] = t; t.start()
         return out
+
+    def list_left(self, background=False, restart=False):
+        """the files that still hold a name (nonames.holds over the whole volume: it reads every file, so it is slow on a big one); changes nothing"""
+        try:
+            for rel in nonames.holds(store.DATA, self.words, skip=[MARK]):
+                if rel not in self.left: self.left.append(rel)
+            out = self.mark("done")
+            if restart and not self.words: out["listed"] = False; store.write_json(MARK, out)   # nothing left on the disk to look for: not looked
+            n = len(out["left"])
+            print("The clean of student names " + (f"found {n} files to look at." if out.get("listed", True) else f"could not look for what is left (its names are no longer on the disk); {n} files were listed before.") , file=sys.stderr, flush=True)
+            return out
+        except BaseException as e:
+            print(f"warning: the listing of what the clean of student names left stopped ({type(e).__name__})", file=sys.stderr, flush=True)
+            if not background: raise
 
     # ------------------------------------------------------------------------------------------------ what is there
     def row(self, r, from_spec=True):

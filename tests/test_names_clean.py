@@ -76,6 +76,11 @@ for where in ("draft/timetable.xlsx", "published/timetable.xlsx"):   # the timet
     assert where in before and "Students" in __import__("openpyxl").load_workbook(os.path.join(OLD, where), read_only=True).sheetnames, (where, before)
 assert any(b.startswith("draft_versions/") and b.endswith("/timetable.xlsx") for b in before), before
 shutil.copytree(OLD, DATA)
+import openpyxl as _ox   # an old kept setup.xlsx with a second column of names under another heading: the clean empties it too (the reader never read it)
+_vs = next(os.path.join(DATA, "draft_versions", d, "setup.xlsx") for d in sorted(os.listdir(os.path.join(DATA, "draft_versions"))))
+_wb = _ox.load_workbook(_vs); _ws = _wb["Students"]; _hr = next(r for r in range(1, 9) if _ws.cell(r, 1).value == "Student ID"); _c = _ws.max_column + 1
+_ws.cell(_hr, _c).value = "Student Name"; _ws.cell(_hr + 1, _c).value = SENT + " Extra"; _wb.save(_vs)
+assert os.path.join("draft_versions", os.path.basename(os.path.dirname(_vs)), "setup.xlsx") in scan(DATA)
 
 # ---- the clean, in this process
 os.environ.update(ENV, DATA_DIR=DATA)
@@ -89,11 +94,16 @@ for nm, sheet, good in (("timetable.xlsx", "Lessons", True), ("timetable.xlsx", 
     try: names_clean._check_file(fp); assert good, (nm, sheet)
     except ValueError: assert not good, (nm, sheet)
 err = io.StringIO()
-with contextlib.redirect_stderr(err): r = names_clean.run()
+with contextlib.redirect_stderr(err):
+    r0 = names_clean.run()
+    assert r0["state"] == "listing" and r0["removed_students"] == 1 and r0["changed"] > 10, r0   # the rewrites are done and the site may answer: the listing runs in the background
+    assert names_clean.report()["state"] in ("listing", "done")
+    r = names_clean.wait()
 said = err.getvalue().strip().split("\n")
 assert said[0] == "warning: the clean of student names left a file as it was (UnicodeDecodeError)", said   # the unreadable restore point, by its kind alone
-assert len(said) == 2 and re.fullmatch(r"The clean of student names took \d+ s and changed \d+ files\.", said[1]), said
-assert r["state"] == "done" and r["removed_students"] == 1 and r["changed"] > 10, r
+assert len(said) == 3 and re.fullmatch(r"The clean of student names took \d+ s and changed \d+ files, removed 1 students with no ID\.", said[1]), said
+assert said[2] == "The clean of student names found 1 files to look at.", said
+assert r["state"] == "done" and "listed" not in r and r["removed_students"] == 1 and r["changed"] == r0["changed"], r
 assert r["left"] == ["setup_history/1.json"], r["left"]
 assert scan(DATA) == ["setup_history/1.json"], scan(DATA)
 assert names_clean.report() == r and names_clean.run() is None and names_clean.report() == r   # once
@@ -204,7 +214,7 @@ o = started("""
     import names_clean
     assert names_clean.report() is None
     import app
-    r = names_clean.report()
+    r = names_clean.wait()
     assert r and r["state"] == "done" and r["removed_students"] == 1 and r["left"] == ["setup_history/1.json"], r
     from no_names_scan import scan
     import store
@@ -213,6 +223,19 @@ o = started("""
 """, D2)
 assert SENT not in o.stdout + o.stderr
 
+# ---- a restart during the listing does only the listing, in the background: with no name left on the disk it cannot look, says so (listed False) and keeps what was listed
+D6 = os.path.join(SCRATCH, "d6"); shutil.copytree(DATA, D6)
+jsave(os.path.join(D6, "names_clean.json"), dict(state="listing", at="18 Dec 2026, 09:00", changed=7, removed_students=1, left=["setup_history/1.json"]))
+o = started("""
+    import names_clean
+    import app
+    r = names_clean.wait()
+    assert r["state"] == "done" and r["listed"] is False and r["changed"] == 7 and r["removed_students"] == 1 and r["left"] == ["setup_history/1.json"], r
+    assert names_clean.run() is None
+    print("ok")
+""", D6)
+assert SENT not in o.stdout + o.stderr and "could not look for what is left" in o.stderr, o.stderr
+
 # ---- a start that finds the clean cut short ("running") answers at once and finishes it in the background
 D3 = os.path.join(SCRATCH, "d3"); shutil.copytree(OLD, D3)
 jsave(os.path.join(D3, "names_clean.json"), dict(state="running", at="18 Dec 2026, 09:00", changed=3, removed_students=0, left=[]))
@@ -220,9 +243,9 @@ o = started("""
     import threading, time
     import names_clean
     gate = threading.Event(); real = names_clean._Clean.go
-    def slow(self):
+    def slow(self, background=False):
         assert gate.wait(60)
-        return real(self)
+        return real(self, background)
     names_clean._Clean.go = slow   # the clean in the background waits until the site has answered
     t = time.time()
     import app
@@ -255,7 +278,7 @@ def copy_as(d, pub, suffix, which, drop=None):
 CHECK = """
     import names_clean, store, os
     from no_names_scan import scan
-    r = names_clean.run()
+    names_clean.run(); r = names_clean.wait()
     assert r["state"] == "done" and r["left"] == ["setup_history/1.json"], r
     pub = store.published(); assert pub is not None and pub["meta"]["which"] == {which!r}, pub and pub["meta"].get("which")
     assert sorted(x["id"] for x in pub["model"]["students"]) == ["S001", "S002"] and pub["meta"]["files_behind"] is True
@@ -276,7 +299,7 @@ started(CHECK.format(which="old"), shape("s3", lambda d, pub: copy_as(d, pub, ".
 d = os.path.join(SCRATCH, "s4"); shutil.copytree(OLD, d); os.remove(os.path.join(d, "published", "meta.json")); kept = sorted(os.listdir(os.path.join(d, "published")))
 started("""
     import names_clean, store, os
-    r = names_clean.run()
+    names_clean.run(); r = names_clean.wait()
     assert "published" in r["left"] and sorted(os.listdir(store.PUB)) == {kept!r}, (r, os.listdir(store.PUB))
     print("ok")
 """.format(kept=kept), d)
@@ -295,7 +318,7 @@ started("""
     import names_clean, json
     from no_names_scan import scan
     import store
-    r = names_clean._Clean(names_clean.report()).go()
+    r = names_clean._Clean(names_clean.report()).go(background=True)
     assert r["state"] == "done" and r["started"] == {t0!r}, r
     ents = {{e["id"]: e for e in map(json.loads, (l for l in open({h5!r}, encoding="utf-8") if l.strip()))}}
     assert ents["h1799999999999101"]["text"] == "Looked up the code of S001 ({cls})", ents["h1799999999999101"]["text"]

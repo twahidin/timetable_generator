@@ -169,6 +169,31 @@ nonames.clean_files(setup_file(sp), xf); wb = openpyxl.load_workbook(xf)
 assert sid in wb.sheetnames and not any(snm in t for t in wb.sheetnames) and wb["Read me"]["A40"].hyperlink.location == f"'{sid}'!A1", (wb.sheetnames, wb["Read me"]["A40"].hyperlink.location)
 assert snm not in wb.defined_names["mine"].attr_text and not words.holds_file(xf)
 
+# final wave 1: a timetable workbook that carries a Students LIST sheet (a Student ID heading) is cleaned like a list and kept, not refused
+xf = os.path.join(tempfile.mkdtemp(), "t.xlsx"); X.write_excel(m, xf, log=lambda *a: None)
+wb = openpyxl.load_workbook(xf); del wb["Students"]; wl = wb.create_sheet("Students"); wl.append(["Student ID", "Name", "Class"]); wl.append([sid, snm, "1A"]); wb.save(xf)
+nonames.clean_files(setup_file(sp), xf); wb = openpyxl.load_workbook(xf)
+assert "Students" in wb.sheetnames and wb["Students"]["B2"].value is None and wb["Students"]["A2"].value == sid and not words.holds_file(xf)
+# final wave 2: EVERY column headed with "name" on a Students list sheet is emptied (the template's own headings: Student ID, Name, Level, Class, Combination, Choice 1-3, Merit, Groups (codes), Source: only "Name" has the word)
+def with_headings(extra=None, rename=None):
+    f = setup_file(named_spec()); wb = openpyxl.load_workbook(f); ws = wb["Students"]
+    hr = next(r for r in range(1, 9) if ws.cell(r, 1).value == "Student ID")
+    if rename: ws.cell(hr, 2).value = rename
+    if extra:   # a second column of names, after the last heading
+        c = ws.max_column + 1; ws.cell(hr, c).value = extra
+        for r in range(hr + 1, hr + 7): ws.cell(r, c).value = f"{SENT} Extra {r}"
+    wb.save(f); return f
+for extra, rename in (("Student Name", None), ("Name of student", None), ("Chinese name", None), (None, "Full name"), (None, "Student Name"), ("NAME", None)):
+    f = with_headings(extra, rename)
+    assert nonames.Words([SENT]).holds_file(f)
+    try: nonames.clean_files(f, None)
+    except ValueError as e: raise AssertionError(f"{extra} {rename}: refused: {e}")
+    assert not nonames.Words([SENT]).holds_file(f), (extra, rename)
+    assert nonames.clean_workbook(f) == 0 and all(not r["name"] for r in nonames.workbook_students(f))
+# a Students sheet that has rows and no heading with "name" in it still cannot be read
+f = setup_file(named_spec()); wb = openpyxl.load_workbook(f); ws = wb["Students"]; hr = next(r for r in range(1, 9) if ws.cell(r, 1).value == "Student ID"); ws.delete_rows(hr, 1); wb.save(f)
+raises(ValueError, lambda: nonames.clean_files(f, None))
+
 # clean_db leaves a teacher called like a student alone
 sp = named_spec(); sp["students"][0].update(id="S001", name="Tan"); sp["teachers"][0]["name"] = "Mr Tan"
 m = model_from_files(setup_file(named_spec()), lessons_xlsx(sp)); m["setup"] = sp

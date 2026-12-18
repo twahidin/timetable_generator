@@ -189,6 +189,8 @@ with watch_models() as w:
     # publish from the draft: the published model, its files and the zip hold no name
     jd = ok(draft_post(sf, lf)); assert jd["critical"] == 0, [w["text"] for w in jd["warnings"] if w["crit"]]; j = ok(c.post("/api/draft/publish")); assert j["published"] is True and scan(DATA) == [], scan(DATA)
     pub = store.published(); assert all(s["name"] == s["id"] for s in pub["model"]["students"]) and not _walk(pub["model"])
+    from ttgen import export as _W   # a student's own view and the code slips are made from the published model: watched, and they see no name
+    _W.student_view(pub["model"], pub["model"]["students"][0]); _W.code_slips_pdf(pub["model"], {x["id"]: "code" for x in pub["model"]["students"]}, "http://x/student", io.BytesIO())
     with zipfile.ZipFile(os.path.join(store.PUB, pub["meta"]["files"]["zip"])) as z: names = z.namelist()
     assert "Students/" + UP["students"][0]["class"] + "/S001.pdf" in names, names[:20]   # the ID once, never "S001 S001.pdf"
     books = [n for n in names if n.startswith("Students") and n.endswith(".pdf") and n.count("/") == 0]
@@ -220,7 +222,7 @@ with watch_models() as w:
     assert scan(DATA) != []
     store.remake_files(); assert scan(DATA) == [], scan(DATA)
     assert tt_folders() == []
-assert w.dirty() == [] and "export_all" in w.calls, (w.dirty(), w.calls)
+assert w.dirty() == [] and {"export_all", "student_view", "code_slips_pdf"} <= set(w.calls), (w.dirty(), w.calls)
 # ---- a timetable workbook the exporter made from a setup with names (its Students grid, titles and contents links hold them): kept without them
 from ttgen import export as _X  # noqa: E402
 xf = tmpf("exported.xlsx"); _X.write_excel(mm, xf, log=lambda *a: None)
@@ -242,6 +244,21 @@ for word in ("Tan", "English", UP["classes"][0]["class"], "Student"):
     r = upload(f1, "setup.xlsx"); assert r.status_code == 200, (word, r.get_data(as_text=True)[:200])
     r = draft_post(f1, x1); assert r.status_code == 200, (word, r.get_data(as_text=True)[:200])
     assert scan(DATA) == [], scan(DATA)
+    kept1 = nonames.workbook_students(os.path.join(DATA, "draft", "setup.xlsx"))   # the bare-word student's own name is gone from the kept setup's Name column
+    assert len(kept1) == 6 and all(not r["name"] for r in kept1), (word, kept1)
+# the sentinel only in the timetable file (the setup's Name column is empty, the exporter workbook's Students grid holds it): kept without it
+w0 = made_spec()
+for x in w0["students"]: x["name"] = ""
+f0 = tmpf("setup.xlsx"); write_template(w0, f0); assert scan(os.path.dirname(f0)) == []
+r = draft_post(f0, xf); assert r.status_code == 200, r.get_data(as_text=True)[:200]; assert scan(DATA) == [], scan(DATA)
+# a second column of names under another heading (Student Name, Full name) is emptied too
+for extra, rename in (("Student Name", None), (None, "Full name")):
+    f2 = tmpf("setup.xlsx"); write_template(UP, f2); wb = openpyxl.load_workbook(f2); ws = wb["Students"]; hr = next(r for r in range(1, 9) if ws.cell(r, 1).value == "Student ID")
+    if rename: ws.cell(hr, 2).value = rename
+    else: ws.cell(hr, ws.max_column + 1).value = extra; [ws.cell(r, ws.max_column).__setattr__("value", SENT + " Extra") for r in range(hr + 1, hr + 4)]
+    wb.save(f2); assert scan(os.path.dirname(f2)) != []
+    r = draft_post(f2, lf); assert r.status_code == 200, (extra, rename, r.get_data(as_text=True)[:200]); assert scan(DATA) == [], (extra, rename, scan(DATA))
+    r = upload(f2, "setup.xlsx"); assert r.status_code == 200 and SENT not in json.dumps(r.get_json()), (extra, rename); assert scan(DATA) == []
 # /api/export keeps nothing and is not cleaned: the names it is given go into the zip the browser downloads, and nowhere on the disk
 with open(sf, "rb") as a, open(lf, "rb") as b: r = c.post("/api/export", data=dict(setup=(a, "s.xlsx"), timetable=(b, "t.xlsx")), content_type="multipart/form-data")
 assert r.status_code == 200 and SENT.encode() in zipfile.ZipFile(io.BytesIO(r.data)).read(next(n for n in zipfile.ZipFile(io.BytesIO(r.data)).namelist() if n.endswith(".sqlite"))) and scan(DATA) == [] and tt_folders() == []

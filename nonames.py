@@ -76,17 +76,24 @@ def _walk(x, pairs):
     return x
 
 
+def _name_columns(hdr):
+    """the 1-based columns of a Students list sheet that hold a person's name: every heading that contains "name", any case (Name, Name (2027), Student Name, Full name,
+    Chinese name ...). ttgen/template.py writes the headings Student ID, Name, Level, Class, Combination, Choice 1-3, Merit, Groups (codes) and Source: only "Name" has the
+    word, so there is no exception to list"""
+    return [i + 1 for i, h in enumerate(hdr) if "name" in h.lower()]
+
+
 def _students_columns(ws):
-    """(heading row, Name column, Student ID column) of a Students sheet, as ttgen/reader.py _table finds them for this sheet (no fallback is
-    given for Students): the row of 1-8 whose first cell is "Student ID", else row 5; a header with a bracket, "Name (2027)", answers to "Name"
-    when no column is called that. No Name column on a sheet with rows under its heading: ValueError"""
+    """(heading row, the reader's Name column, Student ID column, every name column) of a Students sheet, as ttgen/reader.py _table finds them for this sheet (no
+    fallback is given for Students): the row of 1-8 whose first cell is "Student ID", else row 5; a header with a bracket, "Name (2027)", answers to "Name" when no
+    column is called that. Every name column is _name_columns. No such column on a sheet with rows under its heading: ValueError"""
     hr = next((r for r in range(1, 9) if str(ws.cell(r, 1).value or "").strip() == "Student ID"), None) or 5
     hdr = [str(ws.cell(hr, c).value or "").strip() for c in range(1, ws.max_column + 1)]
     def find(word): return next((i + 1 for i, h in enumerate(hdr) if h == word), None) or next((i + 1 for i, h in enumerate(hdr) if " (" in h and h.split(" (")[0] == word), None)
-    col = find("Name")
-    if col is None and any(c.value not in (None, "") for row in ws.iter_rows(min_row=hr + 1) for c in row):
+    cols = _name_columns(hdr)
+    if not cols and any(c.value not in (None, "") for row in ws.iter_rows(min_row=hr + 1) for c in row):
         raise ValueError("The Students sheet could not be read: its heading row is missing.")
-    return hr, col, find("Student ID")
+    return hr, find("Name"), find("Student ID"), cols
 
 
 def _is_timetable(wb):
@@ -95,7 +102,7 @@ def _is_timetable(wb):
 
 
 def _students_list(wb):
-    """the Students sheet that is a student list, else None: no such sheet, or a timetable workbook (a Lessons sheet) whose Students sheet is the grid of
+    """the Students sheet that is a student list, else None: no such sheet, or a timetable workbook (a Lessons sheet and no Settings sheet) whose Students sheet is the grid of
     student timetables, with no "Student ID" heading (the setup's own sheet is read as ttgen/reader.py reads it, so one that cannot be read still raises)"""
     if "Students" not in wb.sheetnames: return None
     ws = wb["Students"]
@@ -108,35 +115,38 @@ def workbook_students(path):
     wb = openpyxl.load_workbook(path, data_only=True)
     ws = _students_list(wb)
     if ws is None: return []
-    hr, col, idc = _students_columns(ws)
-    if col is None: return []
+    hr, col, idc, cols = _students_columns(ws)
+    if not cols: return []
     out = []
     for r in range(hr + 1, ws.max_row + 1):
         i, n = (str(ws.cell(r, c).value if c and ws.cell(r, c).value is not None else "").strip() for c in (idc, col))
         if i or n: out.append(dict(id=i, name=n))
+        for c in cols:   # another column of names (Student Name, Full name ...): each is a name to look for, though the reader never reads it
+            x = str(ws.cell(r, c).value if ws.cell(r, c).value is not None else "").strip()
+            if c != col and x: out.append(dict(id=i, name=x))
     return out
 
 
-def _clean_timetable(wb, pairs):
-    """a timetable workbook the exporter made (a Lessons sheet) without student names: the Students grid sheet (its titles are the names) is taken out with its
+def _clean_timetable(wb, pairs, keep_list=False):
+    """a timetable workbook the exporter made (a Lessons sheet, no Settings sheet) without student names: the Students grid sheet (its titles are the names) is taken out with its
     entries on Contents, and every "<id> <name>" in any other cell, sheet title, link, comment or defined name becomes "<id>". The site reads this workbook's
-    Lessons, Rule report, Read me, Recess and Choices used sheets only. How many things changed"""
+    Lessons, Rule report, Read me, Recess and Choices used sheets only. keep_list: its Students sheet is a list (not the grid), cleaned apart and kept. How many things changed"""
     n = 0
-    if "Students" in wb.sheetnames: del wb["Students"]; n += 1
+    if "Students" in wb.sheetnames and not keep_list: del wb["Students"]; n += 1
     for ws in wb.worksheets:
         if pairs and _scrub(ws.title, pairs) != ws.title: ws.title = _scrub(ws.title, pairs)[:31]; n += 1   # links to it are scrubbed the same way below
     for names in [wb.defined_names] + [ws.defined_names for ws in wb.worksheets]:
         for nm, d in list(names.items()):
             t = str(getattr(d, "attr_text", "") or "")
-            if "Students" in t: del names[nm]; n += 1
+            if "Students" in t and not keep_list: del names[nm]; n += 1
             elif pairs and _scrub(t, pairs) != t: d.attr_text = _scrub(t, pairs); n += 1
     for ws in wb.worksheets:
         for row in ws.iter_rows():
             for c in row:
                 link, v = c.hyperlink, c.value
-                if link is not None and "Students" in f"{link.location or ''}{link.target or ''}":
+                if link is not None and not keep_list and "Students" in f"{link.location or ''}{link.target or ''}":
                     c.value = None; c.hyperlink = None; n += 1; continue
-                if isinstance(v, str) and ws.title == "Contents" and re.fullmatch(r"\s*Students \(\d+\)\s*", v): c.value = None; n += 1; continue
+                if isinstance(v, str) and ws.title == "Contents" and not keep_list and re.fullmatch(r"\s*Students \(\d+\)\s*", v): c.value = None; n += 1; continue
                 if pairs:
                     if isinstance(v, str) and _scrub(v, pairs) != v: c.value = _scrub(v, pairs); n += 1
                     if link is not None:
@@ -148,20 +158,18 @@ def _clean_timetable(wb, pairs):
 
 
 def clean_workbook(path, pairs=None):
-    """take student names off a workbook and save in place; how many things changed (a workbook with none is not re-saved). A setup: every cell under the Name
-    header of its Students sheet is emptied. A timetable workbook the exporter made: _clean_timetable, with pairs ({id: name}, see _pairs)"""
+    """take student names off a workbook and save in place; how many things changed (a workbook with none is not re-saved). A setup, or a Students list sheet in any
+    workbook: every cell under a heading with "name" in it (_name_columns) is emptied. A timetable workbook the exporter made: also _clean_timetable, with pairs
+    ({id: name}, see _pairs)"""
     wb = openpyxl.load_workbook(path, data_only=False)
-    ws = _students_list(wb)
-    if ws is None:
-        n = _clean_timetable(wb, pairs or {}) if _is_timetable(wb) else 0
-        if n: wb.save(path)
-        return n
-    hr, col, _ = _students_columns(ws)
-    if col is None: return 0
-    n = 0
-    for r in range(hr + 1, ws.max_row + 1):
-        cell = ws.cell(r, col)
-        if cell.value not in (None, ""): cell.value = None; n += 1
+    ws = _students_list(wb); n = 0
+    if ws is not None:
+        hr, _, _, cols = _students_columns(ws)
+        for r in range(hr + 1, ws.max_row + 1):
+            for col in cols:
+                cell = ws.cell(r, col)
+                if cell.value not in (None, ""): cell.value = None; n += 1
+    if _is_timetable(wb): n += _clean_timetable(wb, pairs or {}, keep_list=ws is not None)
     if n: wb.save(path)
     return n
 
@@ -232,7 +240,7 @@ def clean_files(setup_path, timetable_path):
 
 def _check_kept(setup_path, timetable_path, pairs):
     """refuse (ValueError, no name in the sentence) only what cleaning is meant to have removed: an "<id> <name>" phrase of a known student anywhere in a kept file,
-    a name left in the setup's Students Name column, or a Students grid sheet left in a timetable workbook. A bare name elsewhere (a teacher's surname, a subject,
+    a name left under any "name" heading of a Students list sheet, or a Students grid sheet (no Student ID heading) left in a timetable workbook. A bare name elsewhere (a teacher's surname, a subject,
     a class code, template words) is not a student's name on disk and is never looked for"""
     left = ValueError("A student's name is still in an uploaded file after cleaning, so it was not kept. Take the names out of the file and upload it again.")
     words = Words([f"{i} {n}" for i, n in pairs.items()])
@@ -242,16 +250,14 @@ def _check_kept(setup_path, timetable_path, pairs):
         if is_db(p): continue
         wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
         try:
-            if _is_timetable(wb):
-                if "Students" in wb.sheetnames: raise left
-            elif "Students" in wb.sheetnames:
-                rows = list(wb["Students"].iter_rows(values_only=True))
-                hr = next((k for k, r in enumerate(rows[:8]) if str(r[0] or "").strip() == "Student ID"), 4)   # as _students_columns: the row of 1-8 headed Student ID, else row 5
-                if hr < len(rows):
-                    hdr = [str(v or "").strip() for v in rows[hr]]
-                    col = next((k for k, h in enumerate(hdr) if h == "Name"), None)
-                    if col is None: col = next((k for k, h in enumerate(hdr) if " (" in h and h.split(" (")[0] == "Name"), None)
-                    if col is not None and any(len(r) > col and str(r[col] if r[col] is not None else "").strip() for r in rows[hr + 1:]): raise left
+            if "Students" not in wb.sheetnames: continue
+            rows = list(wb["Students"].iter_rows(values_only=True))
+            listed = any(str(r[0] or "").strip() == "Student ID" for r in rows[:8] if r)   # a list has a Student ID heading in rows 1-8; the exporter's grid of timetables has none
+            if _is_timetable(wb) and not listed: raise left   # a Students grid is never kept
+            hr = next((k for k, r in enumerate(rows[:8]) if r and str(r[0] or "").strip() == "Student ID"), 4)   # as _students_columns: the row of 1-8 headed Student ID, else row 5
+            if hr < len(rows):
+                cols = [c - 1 for c in _name_columns([str(v or "").strip() for v in rows[hr]])]
+                if any(len(r) > c and str(r[c] if r[c] is not None else "").strip() for c in cols for r in rows[hr + 1:]): raise left
         finally: wb.close()
 
 
