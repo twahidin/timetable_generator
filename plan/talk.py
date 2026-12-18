@@ -92,6 +92,13 @@ def _stamp(pub) -> tuple:
     return _make.published_at(pub or {}), students.people_stamp(pub)
 
 
+def _need_names(pub):
+    """Refused(NO_NAMES) when the published timetable has students and their names are not read: a name typed here could
+    not be hidden from the AI. Checked at the start of a talk and on every message and paste after it"""
+    if ((pub or {}).get("model") or {}).get("students") and not student_names.ready():
+        raise Refused(NO_NAMES)
+
+
 def _exam_of(env, id):
     s = env.load(id) if isinstance(id, str) and id else None
     return s if isinstance(s, dict) and s.get("kind") in _schedules.KINDS else None
@@ -134,8 +141,7 @@ def open(owner, env, exam=None) -> Talk:
         if s is None:
             raise Refused(GONE)
     pub = env.pub()
-    if (((pub or {}).get("model") or {}).get("students")) and not student_names.ready():
-        raise Refused(NO_NAMES)                  # a name typed here could not be hidden from the AI
+    _need_names(pub)
     talk = Talk(owner, _names(env, pub), _stamp(pub))
     if s is not None:
         talk.exam, talk.last_rev = s["id"], _schedules.rev_of(s)
@@ -267,6 +273,7 @@ def say(talk, env, text, pick=None, call=None):
     if len(words) > LIMITS["typed"]:
         raise Refused(TOO_LONG)
     env.may()                                           # a right that ended is refused before anything is sent
+    _need_names(env.pub())                              # on every message, before the names list is rebuilt or anything is sent
     with talk.lock:
         if talk.closed:
             raise Refused(LOST)
@@ -508,6 +515,7 @@ def paste(talk, env, text=None, filename=None, data=None, call=None):
     """the agreed list of papers, pasted (text) or given as a file (filename, data): its job starts on its own thread and
     paste returns at once (plan/listjob.py). Refused with a sentence when it cannot start"""
     from plan import listjob
+    _need_names(env.pub())
     listjob.paste(talk, env, text=text, filename=filename, data=data, call=call)
 
 

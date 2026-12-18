@@ -3330,6 +3330,29 @@ def a_talk_does_not_start_while_the_student_names_are_not_read_but_does_with_no_
     finally: student_names.ready = ready
 
 @t
+def a_message_is_refused_when_the_timetable_now_has_students_and_the_names_are_not_read():
+    fresh()
+    ready = student_names.ready
+    bare = F.sample_pub(); bare["model"]["students"] = []
+    full = F.sample_pub(); assert full["model"]["students"]
+    name = full["model"]["students"][0]["name"]
+    calls = []
+    def model(*a, **k): calls.append(a); raise AssertionError("the model was called")
+    try:
+        student_names.ready = lambda: False
+        env = FakeEnv(pub=bare); talk = T.open("p3", env)             # no students: it starts
+        env._pub = full                                               # published again, now with students
+        raises(T.Refused, lambda: T.say(talk, env, f"Seat {name} at the front", call=model), T.NO_NAMES)
+        same((calls, talk.working, talk.lines, talk.messages), ([], False, [], []))
+        raises(T.Refused, lambda: T.paste(talk, env, text=f"{name}"), T.NO_NAMES)
+        student_names.ready = lambda: True                            # names read: the same talk goes on
+        env2 = FakeEnv(pub=full); talk2 = T.open("p4", env2)
+        student_names.ready = lambda: False                           # and then they are gone
+        raises(T.Refused, lambda: T.say(talk2, env2, f"Seat {name} at the front", call=model), T.NO_NAMES)
+        same((calls, talk2.working, talk2.messages), ([], False, []))
+    finally: student_names.ready = ready
+
+@t
 def the_start_lists_what_the_chat_may_change_for_whoever_may_change_exams():
     fresh(); no_schedules(); w_records()
     a = XS.save(XS.new("exam", "Prelims 2026", ["Sec 4"], "2026-10-05", "2026-10-06", UNA, pub=W_PUB), W_PUB, CAL, UNA)
