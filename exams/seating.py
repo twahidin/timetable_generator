@@ -204,7 +204,8 @@ def seat(sitting, students, rooms, sched, model, pins) -> dict:
 
     rule = seating.get("order", "class")
     if rule == "name":
-        key = lambda sid: (student_names.name(sid), sid)
+        names = student_names.get()    # with no names read this is the ID, so a remake of an exam seated by name still works
+        key = lambda sid: ((names.get(sid) or sid).casefold(), names.get(sid) or sid, sid)
     else:
         key = lambda sid: (students[sid]["cls"] or "", sid)
     result, unseated = {}, list(left)

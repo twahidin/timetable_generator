@@ -4,6 +4,7 @@ import datetime
 import io
 import re
 
+import student_names
 from exams import days as _days
 from exams import make as _make
 from exams import papers as _papers
@@ -27,7 +28,9 @@ def _made(sched):
 
 
 def _names(pub):
-    return {s["id"]: s for s in pub["model"].get("students") or []}
+    """{Student ID: the student} with the name read from the Google Sheet put on as the file is made (student_names.join; never kept). A student with no name
+    read has name "" here, so a printout shows the ID once and not twice"""
+    return {s["id"]: dict(s, name="" if s["name"] == s["id"] else s["name"]) for s in student_names.join(pub["model"])["students"]}
 
 
 def _seat_key(seat):
@@ -190,7 +193,7 @@ def _classes(d, pub, sched):
         d.title("Class " + str(cls))
         w = [150, 80, 90, 90, 70]
         for sid in sorted(i for i, s in names.items() if s.get("cls") == cls and i in mine):
-            d.line("%s  %s" % (sid, names[sid].get("name")), bold=True, size=9.5, gap=2)
+            d.line("%s  %s" % (sid, names[sid].get("name")) if names[sid].get("name") else sid, bold=True, size=9.5, gap=2)
             for p in mine[sid]:
                 room, seat = at.get((keys[p["id"]], sid), ("not seated", ""))
                 d.row([_papers.label(p), _day(p["date"]), _span(p), room, seat], w, size=8.5, gap=3)

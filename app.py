@@ -1956,7 +1956,8 @@ def codes_csv():
     pub = store.published()
     if not pub: abort(404)
     if not access.personal_codes_on(): return NO_PERSONAL, 409
-    return Response(store.codes_csv(pub["model"]), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="personal timetable codes.csv"'})
+    r = Response(store.codes_csv(student_names.join(pub["model"])), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="personal timetable codes.csv"'})   # names put on as it is made; never saved
+    return _no_store_if_named(r, (s["id"] for s in pub["model"]["students"]))
 
 @app.get("/api/code-slips.pdf")
 @need("committee")
@@ -1966,9 +1967,9 @@ def code_slips():
     if not pub: abort(404)
     if not access.personal_codes_on(): return NO_PERSONAL, 409
     buf = io.BytesIO()
-    code_slips_pdf(pub["model"], {s["id"]: access.personal_code(s["id"]) for s in pub["model"]["students"]}, request.host_url.rstrip("/") + "/student", buf)
+    code_slips_pdf(student_names.join(pub["model"]), {s["id"]: access.personal_code(s["id"]) for s in pub["model"]["students"]}, request.host_url.rstrip("/") + "/student", buf)   # names put on as it is made; never saved
     buf.seek(0)
-    return send_file(buf, as_attachment=True, download_name="timetable code slips.pdf", mimetype="application/pdf")
+    return _no_store_if_named(send_file(buf, as_attachment=True, download_name="timetable code slips.pdf", mimetype="application/pdf"), (s["id"] for s in pub["model"]["students"]))
 
 # ------------------------------------------------------------------------------------------------ staff: a student's forgotten code
 CODES_HINT = "Pick the class, then press Show code beside the student. Each look-up is recorded."
@@ -2200,6 +2201,15 @@ def _no_store(r):
     r.headers["Cache-Control"] = "private, no-store"
     return r
 
+def _no_store_if_named(r, ids):
+    """r as it is, or for the one who asked and no cache when it carries a name read from the sheet for any of these IDs"""
+    names = student_names.get()
+    return _no_store(r) if names and any(names.get(str(i)) for i in ids) else r
+
+def _no_store_if_read(r):
+    """r as it is, or for the one who asked and no cache when names are read from the sheet (a file that puts a name on every student it lists)"""
+    return _no_store(r) if student_names.get() else r
+
 def _with_names(text, ids):
     """a Response for a page that may carry names: names in it make it for the one who asked and no cache"""
     named = names_block(text, ids)
@@ -2273,9 +2283,10 @@ def me():
     if _laid_stamp(pub, shown) is not None: app_cfg["laid"] = _laid_stamp(pub, shown)   # as /timetable's
     return _with_names(_with_lines(render_html(shown["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, shown, on, base="/me", cls=next(x["cls"] for x in pub["model"]["students"] if x["id"] == sid))), [sid])   # this one student only
 
-def _pdf(m, v, name):
+def _pdf(m, v, name, named=()):
+    """a PDF as a download (named: the student IDs whose names it carries, which make it for the one who asked and no cache)"""
     from ttgen.export import pdf_bytes, safe_name
-    return send_file(io.BytesIO(pdf_bytes(m, v)), as_attachment=True, download_name=safe_name(name) + ".pdf", mimetype="application/pdf")
+    return _no_store_if_named(send_file(io.BytesIO(pdf_bytes(m, v)), as_attachment=True, download_name=safe_name(name) + ".pdf", mimetype="application/pdf"), named)
 
 @app.get("/pdf/me")
 @need("own")
@@ -2286,7 +2297,8 @@ def pdf_me():
     m = _shown(pub)[0]["model"]   # the timetable in use on ?on= (today when absent)
     s = next((x for x in m["students"] if x["id"] == sid), None)
     if not s: abort(404)
-    return _pdf(m, student_view(m, s), f"{s['name']} timetable")
+    s = dict(s, name=student_names.name(str(sid)))   # this student's own name only, put on as it is made
+    return _pdf(m, student_view(m, s), f"{s['name']} timetable", [sid])
 
 @app.get("/pdf/custom")
 @need("timetable")
@@ -2313,8 +2325,8 @@ def pdf_one(kind, key):
     if kind == "teachers" and key in m["teacher_ix"]: return _pdf(m, teacher_view(m, key), key)
     if kind == "rooms" and key in m["room_ix"]: return _pdf(m, room_view(m, key), f"Room {key}")
     if kind == "students":
-        s = next((x for x in m["students"] if x["id"] == key), None)
-        if s: return _pdf(m, student_view(m, s), student_label(s))
+        s = next((x for x in student_names.join(m)["students"] if x["id"] == key), None)   # names put on as it is made; never saved
+        if s: return _pdf(m, student_view(m, s), student_label(s), [key])
     abort(404)
 
 @app.get("/files/<what>")
@@ -3713,7 +3725,7 @@ def _relief_sync(pub, s=None):
 
 def _exam_view(pub, sched):
     model, cal = pub["model"], _exam_cal(pub)
-    by_id = {x["id"]: x for x in model.get("students") or []}
+    by_id = {x["id"]: x for x in student_names.join(model)["students"]}   # names put on as the answer is made; never saved
     papers = sched.get("papers") or []
     levels, classes = set(sched.get("levels") or []), set(sched.get("classes") or [])
     mine = {x["id"] for x in model.get("students") or [] if exams_papers._student_level(model, x) in levels or x.get("cls") in classes}
@@ -3722,7 +3734,8 @@ def _exam_view(pub, sched):
                 made=sched.get("made"), students={i: [by_id[i]["name"], by_id[i]["cls"]] for i in sids if i in by_id},
                 counts={p.get("id"): len(exams_papers.who_sits(p, model)) for p in papers}, periods=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(model)],
                 rooms=exams_settings.load(pub)["rooms"], students_missing=not model.get("students"), levels=list(model.get("levels") or []),
-                rooms_by_key=_exam_rooms_by_key(pub, cal, sched), stale=exams_make.stale(sched, exams_settings.load(pub), model))
+                rooms_by_key=_exam_rooms_by_key(pub, cal, sched), stale=exams_make.stale(sched, exams_settings.load(pub), model),
+                names_ready=student_names.ready())
 
 def _exam_rooms_by_key(pub, cal, sched):
     """for each sitting, every exam room with its seats and what keeps it busy then (empty text: free); a room another
@@ -3945,7 +3958,9 @@ def exams_papers_upload(id):
 
 def _exam_view_reply(pub, sched):
     """the view as JSON; a schedule the code cannot read answers 400 with a sentence, never 500"""
-    try: return jsonify(_exam_view(pub, sched))
+    try:
+        v = _exam_view(pub, sched)
+        return _no_store(jsonify(v)) if v["names_ready"] else jsonify(v)    # names in it make it for the one who asked and no cache
     except ValueError as e: return {"error": str(e)}, 400
     except BAD_INPUT + (IndexError,): return {"error": exams_schedules.WRONG}, 400
 
@@ -4059,9 +4074,9 @@ def exams_print(id, what):
     if exams_make.stale(s, exams_settings.load(pub), pub["model"]): return {"error": exams_make.STALE}, 409
     from ttgen.export import safe_name
     buf = io.BytesIO()
-    exams_printouts.pdf(what, pub, _exam_cal(pub), s, exams_settings.load(pub), buf)
+    exams_printouts.pdf(what, pub, _exam_cal(pub), s, exams_settings.load(pub), buf)   # names put on as it is made; never saved
     buf.seek(0)
-    return send_file(buf, as_attachment=False, download_name=safe_name(f"{s.get('name')} {exams_printouts.TITLES[what]}") + ".pdf", mimetype="application/pdf")
+    return _no_store_if_read(send_file(buf, as_attachment=False, download_name=safe_name(f"{s.get('name')} {exams_printouts.TITLES[what]}") + ".pdf", mimetype="application/pdf"))
 
 @app.get("/api/day")
 @need("timetable")
@@ -4115,9 +4130,9 @@ def exams_published_print(id, what):
     if site is None or site.get("kind") == "event": abort(404)
     from ttgen.export import safe_name
     buf = io.BytesIO()
-    exams_printouts.pdf(what, pub, _exam_cal(pub), site, exams_settings.load(pub), buf)
+    exams_printouts.pdf(what, pub, _exam_cal(pub), site, exams_settings.load(pub), buf)   # names put on as it is made; never saved
     buf.seek(0)
-    return send_file(buf, as_attachment=False, download_name=safe_name(f"{site.get('name')} {exams_printouts.TITLES[what]}") + ".pdf", mimetype="application/pdf")
+    return _no_store_if_read(send_file(buf, as_attachment=False, download_name=safe_name(f"{site.get('name')} {exams_printouts.TITLES[what]}") + ".pdf", mimetype="application/pdf"))
 
 @app.get("/api/exams/my-duties")
 @need("timetable")
@@ -4159,8 +4174,8 @@ def exams_download(id):
     if not s.get("made"): return {"error": "Press Make first."}, 409
     if exams_make.stale(s, exams_settings.load(pub), pub["model"]): return {"error": exams_make.STALE}, 409
     from ttgen.export import safe_name
-    return send_file(io.BytesIO(exams_printouts.xlsx(pub, _exam_cal(pub), s, exams_settings.load(pub))), as_attachment=True,
-                     download_name=safe_name(s.get("name")) + ".xlsx", mimetype=XLSX)
+    return _no_store_if_read(send_file(io.BytesIO(exams_printouts.xlsx(pub, _exam_cal(pub), s, exams_settings.load(pub))), as_attachment=True,
+                                       download_name=safe_name(s.get("name")) + ".xlsx", mimetype=XLSX))   # names put on as it is made; never saved
 
 def _exam_candidates(pub, s, key, room, approved=False):
     """(the duty, who may stand in for it) for the duty of one sitting room, read from the copy s; (None, None) if it is not there"""

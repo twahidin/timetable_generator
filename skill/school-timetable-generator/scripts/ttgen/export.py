@@ -1253,7 +1253,7 @@ def code_slips_pdf(m, codes, url, out):
                 c.setDash(3, 3); c.setStrokeColor(_hex("B8BEC6")); c.setLineWidth(0.6); c.rect(x + 4, y + 4, sw - 8, sh - 8); c.setDash()
                 c.setFillColor(_hex(MUTED)); c.setFont(R, 8.5); c.drawString(x + 16, y + sh - 24, f"{m['school']['name']} · your timetable code")
                 c.setFillColor(_hex(INK)); c.setFont(B, 13); c.drawString(x + 16, y + sh - 44, _fit(s["name"], B, 13, sw - 40)[0])
-                c.setFillColor(_hex(SUB)); c.setFont(R, 9.5); c.drawString(x + 16, y + sh - 59, f"Class {s['cls']} · {s['id']}")
+                c.setFillColor(_hex(SUB)); c.setFont(R, 9.5); c.drawString(x + 16, y + sh - 59, f"Class {s['cls']}" if str(s["name"]).strip() in ("", str(s["id"]).strip()) else f"Class {s['cls']} · {s['id']}")   # no name known: the big line is the ID, so not again here
                 c.setFillColor(_hex(INK)); c.setFont("Courier-Bold", 24); c.drawString(x + 16, y + sh - 98, codes.get(s["id"], "-"))
                 c.setFillColor(_hex(SUB)); t, ts = _fit(f"Go to {url}", B, 8.5, sw - 36, 6); c.setFont(B, ts); c.drawString(x + 16, y + 42, t)
                 c.setFont(R, 8.2); c.drawString(x + 16, y + 30, "and enter this code to see your own timetable.")

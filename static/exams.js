@@ -843,7 +843,7 @@
       }).join("");
       return `<div class="line"><b>${esc(label)}</b><span class="seg wrap" role="group" aria-label="${esc(label)}">${btns}</span></div>`;
     }).join("");
-    return `<div class="panel form"><h3 style="margin-top:0">How to seat</h3>${rows}${st.order === "name" ? `<p class="flag small" role="status">${esc(SEAT_NO_NAMES)}</p>` : ""}<p class="muted small" style="margin:0">A change is used when you press Make again.</p></div>`;
+    return `<div class="panel form"><h3 style="margin-top:0">How to seat</h3>${rows}${st.order === "name" && !(S.view && S.view.names_ready) ? `<p class="flag small" role="status">${esc(SEAT_NO_NAMES)}</p>` : ""}<p class="muted small" style="margin:0">A change is used when you press Make again.</p></div>`;
   }
 
   function curSit() {
@@ -856,7 +856,7 @@
     const cls = uniq(list.map(([sid]) => (stuOf(sid) || [])[1]));
     const cell = (sid, seat) => { const x = stuOf(sid) || [sid, "?"]; return `<span class="seat ${clsColour(cls, x[1])}" title="${esc(seat + ": " + x[1] + " " + (x[0] || sid))}">${esc(x[1])}<br>${esc(sid)}</span>`; };
     if (!rs.rows || !rs.cols) {
-      const rows = list.slice().sort((a, b) => Number(a[1]) - Number(b[1])).map(([sid, seat]) => `<tr><td>${esc(seat)}</td><td>${esc((stuOf(sid) || [])[1] || "")}</td><td>${esc(sid)}</td><td>${esc(nameOf(sid))}</td></tr>`).join("");
+      const rows = list.slice().sort((a, b) => Number(a[1]) - Number(b[1])).map(([sid, seat]) => `<tr><td>${esc(seat)}</td><td>${esc((stuOf(sid) || [])[1] || "")}</td><td>${esc(sid)}</td><td>${esc(nameOf(sid) === sid ? "" : nameOf(sid))}</td></tr>`   /* no name known: the ID is in its own column already */).join("");
       return `<p class="muted small">This room has no seat layout in Exam settings, so the seats are a numbered list.</p><div class="tablewrap"><table><thead><tr><th>Seat</th><th>Class</th><th>Student ID</th><th>Name</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
     const at2 = {}; list.forEach(([sid, seat]) => { at2[seat] = sid; });

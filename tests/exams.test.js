@@ -1061,4 +1061,14 @@ t("evDelete asks first, takes a 404 as gone, says so on the list, and shows a re
   r = await run(true, { ok: false, status: 409, j: { error: "On the main site." } });
   assert.strictEqual(r.S.listErr, "On the main site."); assert.strictEqual(r.log.drawn, 1); assert.strictEqual(r.log.started, 0);
 })().catch(e => { console.error("evDelete: " + e.message); process.exit(1); }); });
+t("the seat-by-name sentence shows only when the names are not read", () => {
+  const SEAT_NO_NAMES = "Seat by name needs the student names from the Google Sheet. Pick another order.";
+  const esc = x => String(x);
+  const SEAT_CHOICES = [["order", "In a room", [["class", "Class"], ["name", "Name"]]]];
+  const run = (order, view) => new Function("S", "esc", "SEAT_CHOICES", "SEAT_NO_NAMES", `${cut("seatChoices")}; return seatChoices();`)({ sched: { seating: { order } }, view }, esc, SEAT_CHOICES, SEAT_NO_NAMES);
+  assert(run("name", { names_ready: false }).includes(SEAT_NO_NAMES), "names not read: the sentence");
+  assert(run("name", null).includes(SEAT_NO_NAMES), "no view yet: the sentence");
+  assert(!run("name", { names_ready: true }).includes(SEAT_NO_NAMES), "names read: no sentence");
+  assert(!run("class", { names_ready: false }).includes(SEAT_NO_NAMES), "another order: no sentence");
+});
 console.log(`${n} exams page tests passed`);
