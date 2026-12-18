@@ -2,7 +2,7 @@
 No test talks to Google or uses a real key: fetch() is replaced, and where fetch's own mapping is tried the credentials
 and the HTTP session are fakes (and socket.socket is made to raise, so a stray connection would fail the test)."""
 import copy, json, os, secrets, socket, sys, tempfile, threading, time, warnings
-warnings.filterwarnings("ignore")
+warnings.filterwarnings("ignore", message=".*urllib3.*doesn't match a supported version.*")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), SECRET_KEY=secrets.token_hex(16))
 for v in ("STUDENT_NAMES_SHEET", "STUDENT_NAMES_TAB", "STUDENT_NAMES_KEY"): os.environ.pop(v, None)
@@ -149,27 +149,47 @@ try:
             def get(s, url, params=None, timeout=None):
                 seen.append((url, params, timeout))
                 if isinstance(result, BaseException): raise result
-                return result
+                return result(url) if callable(result) else result
         N._credentials = lambda info: ("creds", info); N._session = lambda creds: Sess()
         try: return REAL_FETCH(), None
         except N.Problem as p: return None, str(p)
         except Exception as e: return None, "RAW " + type(e).__name__
-    rows_ok, e = call(Resp(200, {"values": [["Student ID", "Name"], ["007", "Ada Test", 5]]}))
-    assert e is None and rows_ok == [["Student ID", "Name"], ["007", "Ada Test", "5"]]
-    url, params, to = seen[-1]
-    assert url == f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET}/values/A:ZZ" and params == {"valueRenderOption": "FORMATTED_VALUE"} and to
-    call(Resp(200, {"values": []}), STUDENT_NAMES_SHEET="https://docs.google.com/spreadsheets/d/AbC_123-x/edit#gid=0", STUDENT_NAMES_TAB="Class list's")
-    assert seen[-1][0] == "https://sheets.googleapis.com/v4/spreadsheets/AbC_123-x/values/%27Class%20list%27%27s%27", seen[-1][0]
-    assert call(Resp(200, {}))[0] == []
+    META = "https://sheets.googleapis.com/v4/spreadsheets/%s?fields=sheets.properties(title,hidden)"
+    def book(*props): return Resp(200, {"sheets": [{"properties": p} for p in props]})
+    def two(url, titles=(dict(title="Hidden One", hidden=True), dict(title="Class list/2027 it's"), dict(title="Other")), vals=None):
+        return book(*titles) if "fields=" in url else Resp(200, vals if vals is not None else {"values": [["Student ID", "Name"], ["007", "Ada Test", 5]]})
+    del seen[:]
+    rows_ok, e = call(two)
+    assert e is None and rows_ok == [["Student ID", "Name"], ["007", "Ada Test", "5"]], (e, rows_ok)
+    assert len(seen) == 2 and seen[0][0] == META % SHEET and seen[0][2], seen
+    assert seen[1][0] == f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET}/values/%27Class%20list%2F2027%20it%27%27s%27", seen[1][0]
+    assert seen[1][1] == {"valueRenderOption": "FORMATTED_VALUE"} and seen[1][2]
+    del seen[:]
+    call(two, STUDENT_NAMES_SHEET="https://docs.google.com/spreadsheets/d/AbC_123-x/edit#gid=0", STUDENT_NAMES_TAB="Class list's")
+    assert len(seen) == 1 and seen[0][0] == "https://sheets.googleapis.com/v4/spreadsheets/AbC_123-x/values/%27Class%20list%27%27s%27", seen
+    assert call(lambda u: book(dict(title="A", hidden=True)))[1] == "The sheet or its tab was not found."
+    assert call(lambda u: Resp(200, {}))[1] == "The sheet or its tab was not found."
+    for code, text in ((401, "Google refused the key."), (403, "The sheet is not shared with the robot account."), (404, "The sheet or its tab was not found."), (500, "Google could not be reached.")):
+        assert call(lambda u, c=code: Resp(c) if "fields=" in u else two(u)) == (None, text), ("meta", code)
+    assert call(lambda u: Resp(200, None) if "fields=" in u else two(u))[1] == "Google could not be reached."
+    assert call(two, STUDENT_NAMES_TAB="T")[0] is not None and call(lambda u: Resp(400), STUDENT_NAMES_TAB="T")[1] == "The sheet or its tab was not found."
+    assert call(lambda u: two(u, vals={"values": []}))[0] == []
+    N_API = "The Google Sheets API is not switched on for the robot account's project."
+    for body in ({"error": {"status": "PERMISSION_DENIED", "details": [{"reason": "SERVICE_DISABLED"}]}},
+                 {"error": {"errors": [{"reason": "accessNotConfigured", "message": "Ada Test " + KEY}]}}):
+        assert call(Resp(403, body), STUDENT_NAMES_TAB="T") == (None, N_API), body
+    for body in ({"error": {"status": "PERMISSION_DENIED", "details": [{"reason": "OTHER"}]}}, {"error": "x"}, [], None):
+        assert call(Resp(403, body), STUDENT_NAMES_TAB="T") == (None, "The sheet is not shared with the robot account."), body
     for code, text in ((401, "Google refused the key."), (403, "The sheet is not shared with the robot account."),
                        (404, "The sheet or its tab was not found."), (400, "The sheet or its tab was not found."),
                        (429, "Google could not be reached."), (500, "Google could not be reached.")):
-        assert call(Resp(code)) == (None, text), (code, call(Resp(code)))
-    assert call(Resp(200))[1] == "Google could not be reached."                       # an answer that is not JSON
-    assert call(gx.RefreshError("bad grant " + KEY))[1] == "Google refused the key."
-    assert call(gx.TransportError("down"))[1] == "Google could not be reached."
-    assert call(requests.exceptions.ConnectionError("down"))[1] == "Google could not be reached."
-    assert call(RuntimeError("anything"))[1] == "Google could not be reached."
+        assert call(Resp(code), STUDENT_NAMES_TAB="T") == (None, text), (code, call(Resp(code)))
+    assert call(Resp(200), STUDENT_NAMES_TAB="T")[1] == "Google could not be reached."                       # an answer that is not JSON
+    assert call(gx.RefreshError("bad grant " + KEY), STUDENT_NAMES_TAB="T")[1] == "Google refused the key."
+    assert call(gx.RefreshError("later", retryable=True), STUDENT_NAMES_TAB="T")[1] == "Google could not be reached."
+    assert call(gx.TransportError("down"), STUDENT_NAMES_TAB="T")[1] == "Google could not be reached."
+    assert call(requests.exceptions.ConnectionError("down"), STUDENT_NAMES_TAB="T")[1] == "Google could not be reached."
+    assert call(RuntimeError("anything"), STUDENT_NAMES_TAB="T")[1] == "Google could not be reached."
     # a key that is not a key: the real credentials builder, still no network
     N._credentials = REAL_CREDENTIALS
     for bad in ("not json", "[]", json.dumps({"type": "service_account"}), json.dumps({"made_up": 1})):
@@ -178,6 +198,38 @@ try:
         except N.Problem as p: assert str(p) == "Google refused the key.", (bad, str(p))
 finally:
     socket.socket = real_socket
+
+# ---- a read cannot be left stuck: a raising log line, a thread that will not start ----
+N._reset(); os.environ.update(STUDENT_NAMES_SHEET=SHEET, STUDENT_NAMES_KEY=KEY); N.TIMEOUT = 0.5
+orig_log = N._log_once
+def log_boom(what): raise OSError("stderr closed")
+N._log_once = log_boom; N.fetch = bad_fetch; boom.clear()
+with contextlib.redirect_stderr(io.StringIO()):
+    assert N.get() == {}
+    assert wait_for(lambda: N._run is None), "_run left set after the log line raised"
+N._log_once = orig_log
+N.fetch = fake_fetch; clock[0] += N.RETRY + 1
+assert N.get() == {"S001": "Ada Test", "S002": "Ben Test"}, "the next due read did not happen"
+N._reset(); real_start = threading.Thread.start; fails = [1]
+def start_once(self):
+    if fails and self.name == "student-names-read": fails.pop(); raise RuntimeError("can't start new thread")
+    return real_start(self)
+threading.Thread.start = start_once
+try:
+    try: N.get()
+    except RuntimeError: pass
+    assert N._run is None, "_run left set after Thread.start raised"
+    t0 = time.time(); assert N.get() == {"S001": "Ada Test", "S002": "Ben Test"} and time.time() - t0 < 6
+finally: threading.Thread.start = real_start
+N.TIMEOUT = 5
+
+# ---- the shared copy cannot be changed through get() ----
+N._reset(); N.fetch = fake_fetch
+g = N.get()
+try: g["S001"] = "x"; raise AssertionError("get() gave a changeable copy")
+except TypeError: pass
+d = N.as_dict(); assert d == dict(g) and isinstance(d, dict) and json.dumps(d)
+assert N.as_dict(["S001", "S777"]) == {"S001": "Ada Test"}
 
 # ---- nothing in the module writes a file ----
 src = open(os.path.join(ROOT, "student_names.py")).read()

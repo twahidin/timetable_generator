@@ -4,7 +4,7 @@ process's memory and put onto pages and files at the moment they are made. Nothi
 Settings (read from os.environ at call time): STUDENT_NAMES_SHEET (the sheet's ID or its full link), STUDENT_NAMES_TAB
 (optional, else the first tab), STUDENT_NAMES_KEY (the robot account's key, as JSON text). None of the three, nor a name,
 nor a row, is ever logged, printed or put into an error text."""
-import hashlib, json, os, re, sys, threading, time
+import hashlib, json, os, re, sys, threading, time, types
 from urllib.parse import quote
 
 REFRESH = 300      # seconds before a good copy is read again
@@ -62,33 +62,69 @@ def _session(creds):
     return AuthorizedSession(creds)
 
 
+NO_API = "The Google Sheets API is not switched on for the robot account's project."
+
+
+def _reasons(r):
+    """the reasons Google gave in an error body, read defensively (the body may not be JSON); never its text"""
+    try:
+        err = r.json().get("error")
+        out = [d.get("reason") for d in err.get("details") or [] if isinstance(d, dict)]
+        out += [d.get("reason") for d in err.get("errors") or [] if isinstance(d, dict)]
+        return {x for x in out if isinstance(x, str)}
+    except Exception:
+        return set()
+
+
+def _answer(session, url, params=None):
+    """one GET; the response when it is 200, else a Problem with a fixed sentence"""
+    from google.auth import exceptions as gx
+    try:
+        r = session.get(url, params=params, timeout=HTTP_TIMEOUT)
+    except gx.TransportError:
+        raise Problem(UNREACHABLE) from None
+    except gx.RefreshError as e:
+        raise Problem(UNREACHABLE if getattr(e, "retryable", False) else KEY_REFUSED) from None
+    except Exception:
+        raise Problem(UNREACHABLE) from None
+    code = getattr(r, "status_code", 0)
+    if code == 200: return r
+    if code == 403 and _reasons(r) & {"SERVICE_DISABLED", "accessNotConfigured"}: raise Problem(NO_API)
+    raise Problem({401: KEY_REFUSED, 403: NOT_SHARED, 404: NOT_FOUND, 400: NOT_FOUND}.get(code, UNREACHABLE))   # 400: Google's answer to a tab that is not there
+
+
+def _a1(title):
+    """a tab's title as the whole-sheet range, quoted as A1 notation asks, then URL-quoted"""
+    return quote("'" + title.replace("'", "''") + "'", safe="")
+
+
 def fetch() -> list:
     """the tab's rows as shown text (the only function that uses the network or the key). Raises Problem with one of
     the fixed sentences; any other exception means the same as UNREACHABLE and its text is not to be shown."""
-    from google.auth import exceptions as gx
     sheet, tab, key = _settings()
     try:
         creds = _credentials(json.loads(key))
     except Exception:       # not JSON, not a key, a field missing: all one thing
         raise Problem(KEY_REFUSED) from None
-    rng = quote("'" + tab.replace("'", "''") + "'", safe="") if tab else "A:ZZ"   # no tab named: the first tab
-    url = f"https://sheets.googleapis.com/v4/spreadsheets/{quote(sheet, safe='')}/values/{rng}"
+    base = f"https://sheets.googleapis.com/v4/spreadsheets/{quote(sheet, safe='')}"
     try:
-        r = _session(creds).get(url, params={"valueRenderOption": "FORMATTED_VALUE"}, timeout=HTTP_TIMEOUT)
-    except gx.TransportError:
-        raise Problem(UNREACHABLE) from None
-    except gx.RefreshError:
-        raise Problem(KEY_REFUSED) from None
+        session = _session(creds)
     except Exception:
         raise Problem(UNREACHABLE) from None
-    code = getattr(r, "status_code", 0)
-    if code == 200:
+    if not tab:             # no tab named: the first one that is not hidden
         try:
-            rows = r.json().get("values") or []
+            sheets = _answer(session, base + "?fields=sheets.properties(title,hidden)").json().get("sheets") or []
+            tab = next((s["properties"]["title"] for s in sheets if not s["properties"].get("hidden")), None)
+        except Problem: raise
         except Exception:
             raise Problem(UNREACHABLE) from None
-        return [[str(c) for c in row] for row in rows if isinstance(row, list)]
-    raise Problem({401: KEY_REFUSED, 403: NOT_SHARED, 404: NOT_FOUND, 400: NOT_FOUND}.get(code, UNREACHABLE))   # 400: Google's answer to a tab that is not there
+        if not tab: raise Problem(NOT_FOUND)
+    r = _answer(session, f"{base}/values/{_a1(tab)}", {"valueRenderOption": "FORMATTED_VALUE"})
+    try:
+        rows = r.json().get("values") or []
+    except Exception:
+        raise Problem(UNREACHABLE) from None
+    return [[str(c) for c in row] for row in rows if isinstance(row, list)]
 
 
 # ---- reading the rows ----
@@ -119,35 +155,40 @@ def parse(rows) -> tuple:
 # ---- the copy in memory ----
 
 def _read():
-    """the body of one read, run in its own thread: fetch, parse, then put the result in place under the lock"""
+    """the body of one read, run in its own thread: fetch, parse, then put the result in place under the lock. Whatever
+    happens, the read ends: the result (or the failure) is stored, _run is cleared and the waiters are let go"""
     global _copy, _counts, _read_at, _error, _next_at, _run, _streak_logged
-    names = counts = err = None
+    names = counts = None
+    err = UNREACHABLE
     try:
-        rows = fetch()
-    except Problem as p:
-        err = str(p)
-    except BaseException as e:
-        err = UNREACHABLE
-        _log_once(type(e).__name__)
-    else:
         try:
-            names, counts = parse(rows)
-        except ValueError as e:
-            err = str(e) if str(e) == NO_HEADER else UNREACHABLE
+            rows = fetch()
+        except Problem as p:
+            err = str(p)
         except BaseException as e:
-            err = UNREACHABLE
             _log_once(type(e).__name__)
-    with _lock:
-        if err is None:
-            _copy, _counts, _read_at, _error = names, counts, _wall(), None
-            _next_at = _now() + REFRESH
-            _streak_logged = False
         else:
-            _error = err
-            _next_at = _now() + RETRY
-            if _copy is None: _counts = dict(twice=0, no_id=0)
-        done, _run = _run, None
-    if done is not None: done.set()
+            try:
+                names, counts = parse(rows)
+                err = None
+            except ValueError as e:
+                if str(e) == NO_HEADER: err = NO_HEADER
+            except BaseException as e:
+                _log_once(type(e).__name__)
+    except BaseException:
+        pass            # a failure to log is not to leave the read stuck
+    finally:
+        with _lock:
+            if err is None:
+                _copy, _counts, _read_at, _error = types.MappingProxyType(names), counts, _wall(), None
+                _next_at = _now() + REFRESH
+                _streak_logged = False
+            else:
+                _error = err
+                _next_at = _now() + RETRY
+                if _copy is None: _counts = dict(twice=0, no_id=0)
+            done, _run = _run, None
+        if done is not None: done.set()
 
 
 def _log_once(what):
@@ -167,12 +208,18 @@ def _begin(force=False):
         if not force and _next_at is not None and _now() < _next_at: return None
         _run = threading.Event()
         ev = _run
-    threading.Thread(target=_read, name="student-names-read", daemon=True).start()
+    try:
+        threading.Thread(target=_read, name="student-names-read", daemon=True).start()
+    except BaseException:
+        with _lock:
+            if _run is ev: _run = None
+        ev.set()
+        return None
     return ev
 
 
-def get() -> dict:
-    """{Student ID: name} from memory. A copy older than REFRESH is read again by one background thread while the old
+def get():
+    """{Student ID: name} from memory, as a read-only mapping (as_dict() for a plain dict). A copy older than REFRESH is read again by one background thread while the old
     copy is served; with no copy yet, waits at most TIMEOUT for the first read and then returns {} while it goes on."""
     if not _set_up(): return {}
     ev = _begin()
@@ -182,6 +229,12 @@ def get() -> dict:
         ev.wait(TIMEOUT)
     with _lock:
         return _copy if _copy is not None else {}
+
+
+def as_dict(ids=None) -> dict:
+    """a plain dict of the names (those of `ids` only, when given), safe to change or serialise"""
+    names = get()
+    return {i: names[i] for i in ids if i in names} if ids is not None else dict(names)
 
 
 def name(sid: str) -> str:
