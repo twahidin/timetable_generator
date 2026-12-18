@@ -1,0 +1,121 @@
+"""Plain-assert tests for nonames, the strippers that take student names off setups, ops, workbooks and databases: .venv/bin/python tests/test_nonames.py"""
+import copy, io, json, os, sqlite3, sys, tempfile
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import openpyxl  # noqa: E402
+import nonames  # noqa: E402
+from ttgen import database  # noqa: E402
+from ttgen.export import model_from_files  # noqa: E402
+from ttgen.reader import read_template  # noqa: E402
+from ttgen.samples import primary  # noqa: E402
+from ttgen.template import write_template  # noqa: E402
+
+SENT = "Zyxwvqponm"
+
+def raises(exc, f, startswith=None):
+    try: f()
+    except exc as e:
+        if startswith is not None: assert str(e).startswith(startswith), str(e)
+        return
+    raise AssertionError("did not raise")
+
+def tmp(name, data=b""):
+    p = os.path.join(tempfile.mkdtemp(), name); open(p, "wb").write(data); return p
+
+def named_spec(blank_id=None):
+    sp = primary(); sp["students"] = sp["students"][:6]; assert len(sp["students"]) == 6
+    for i, s in enumerate(sp["students"]): s["name"] = f"{SENT} {i}"
+    if blank_id is not None: sp["students"][blank_id]["id"] = ""
+    return sp
+
+def setup_file(spec):
+    p = os.path.join(tempfile.mkdtemp(), "setup.xlsx"); write_template(spec, p); return p
+
+def lessons_xlsx(spec):
+    cls = spec["classes"][0]; lv = cls["level"]; day = list(spec["day_structure"][lv].keys())[0]
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Lessons"
+    ws.append(["Lesson ID", "Day", "Start period", "End period", "Periods", "Starts", "Ends", "Level", "Block", "Classes", "Subject", "Group", "Teachers", "Room", "After school", "Rain room"])
+    ws.append([1, day, 1, 1, 1, "", "", lv, "", cls["class"], spec["subjects"][0]["subject"], "Entire Class", "", "", "", ""])
+    buf = io.BytesIO(); wb.save(buf); return tmp("timetable.xlsx", buf.getvalue())
+
+def keep(students): return [(s["id"], s["class"], tuple(s["groups"])) for s in students]
+
+# strip_spec
+sp = named_spec(); tnames = [dict(t) for t in sp["teachers"]]
+assert nonames.strip_spec(sp) == 6
+assert SENT not in json.dumps(sp) and all("name" not in s for s in sp["students"])
+assert sp["teachers"] == tnames and nonames.strip_spec(sp) == 0
+two = {"students": [{"id": "A", "name": SENT}, {"id": "B"}], "teachers": [{"name": "T"}]}
+assert nonames.strip_spec(two) == 1 and two["teachers"] == [{"name": "T"}]
+assert nonames.strip_spec({}) == 0
+
+# strip_ops
+row = {"_id": 7, "id": "S1", "name": SENT, "class": "1A"}
+trow = {"name": "Mx Teacher"}
+set_name = ["set", "students", 7, "name", SENT]; merge_name = ["merge", "students", 7, "name", SENT, "x"]
+set_cls = ["set", "students", 7, "class", "1B"]; del_op = ["del", "students", 7]
+add_t = ["add", "teachers", trow]; set_tname = ["set", "teachers", 3, "name", "New"]
+ops = [["add", "students", row], set_name, set_cls, merge_name, del_op, add_t, set_tname]
+out = nonames.strip_ops(ops)
+assert out is not ops and len(out) == 5
+assert out[0][:2] == ["add", "students"] and "name" not in out[0][2] and out[0][2]["id"] == "S1" and out[0][2] is not row and row["name"] == SENT
+assert out[1] is set_cls and out[2] is del_op and out[3] is add_t and out[4] is set_tname
+assert SENT not in json.dumps(out)
+
+# no_id
+assert nonames.no_id({"students": [{"id": ""}, {"id": "  "}, {"name": "x"}, {"id": "S1"}, {"id": None}]}) == 4
+assert nonames.no_id({}) == 0
+assert nonames.NO_ID.format(n=3).startswith("3 students have no Student ID.") and nonames.no_id_text(1).startswith("1 student has no Student ID. Give every")
+assert nonames.no_id_text(2) == nonames.NO_ID.format(n=2) and nonames.NEED_ID.startswith("Give every student")
+
+# clean_workbook
+sp = named_spec(); p = setup_file(sp)
+before = read_template(p)["students"]
+assert len(before) == 6 and all(str(s["name"]).startswith(SENT) for s in before)
+assert nonames.clean_workbook(p) == 6
+after = read_template(p)["students"]
+assert len(after) == 6 and all(not s.get("name") for s in after)
+assert keep(after) == keep(before) and [s["level"] for s in after] == [s["level"] for s in before]
+import zipfile  # noqa: E402
+with zipfile.ZipFile(p) as zf: assert all(SENT.encode() not in zf.read(n) for n in zf.namelist())
+assert nonames.clean_workbook(p) == 0
+nosheet = tmp("x.xlsx"); wb = openpyxl.Workbook(); wb.active.title = "Other"; wb.active["A1"] = "Name"; wb.save(nosheet)
+b0 = open(nosheet, "rb").read(); assert nonames.clean_workbook(nosheet) == 0 and open(nosheet, "rb").read() == b0
+
+# clean_db
+sp = named_spec(); sf = setup_file(sp)
+m = model_from_files(sf, lessons_xlsx(sp)); assert len(m["students"]) == 6
+db = tmp("t.sqlite"); os.remove(db); database.write_db(m, db, spec=m["setup"])
+assert SENT.encode() in open(db, "rb").read()
+assert nonames.clean_db(db) == 6
+assert SENT.encode() not in open(db, "rb").read()
+rs = database.read_db(db)
+con = sqlite3.connect(db); ids = {r[0]: r[1] for r in con.execute("SELECT id, name FROM students")}; con.close()
+assert len(ids) == 6 and all(k == v for k, v in ids.items())
+assert rs[5] and all("name" not in s for s in rs[5]["students"]) and len(rs[5]["students"]) == 6
+notdb = tmp("n.sqlite", b"this is not a database at all"); raises(ValueError, lambda: nonames.clean_db(notdb))
+other = tmp("o.sqlite"); os.remove(other); c = sqlite3.connect(other); c.execute("CREATE TABLE a (x)"); c.commit(); c.close()
+raises(ValueError, lambda: nonames.clean_db(other))
+
+# clean_files
+sp = named_spec(blank_id=2); bad = setup_file(sp); b0 = open(bad, "rb").read()
+raises(ValueError, lambda: nonames.clean_files(bad, lessons_xlsx(sp)), "1 student has no Student ID")
+assert open(bad, "rb").read() == b0
+sp = named_spec(); sf = setup_file(sp); lx = lessons_xlsx(sp)
+nonames.clean_files(sf, lx)
+assert all(not s.get("name") for s in read_template(sf)["students"])
+m = model_from_files(setup_file(named_spec()), lessons_xlsx(sp)); db = tmp("u.sqlite"); os.remove(db); database.write_db(m, db, spec=m["setup"])
+nonames.clean_files(None, db); d1 = open(db, "rb").read(); assert SENT.encode() not in d1
+nonames.clean_files(None, db); assert open(db, "rb").read() == d1
+nonames.clean_files(sf, db); assert open(db, "rb").read() == d1
+db2 = tmp("v.sqlite"); os.remove(db2); sp2 = named_spec(blank_id=0); m2 = model_from_files(setup_file(named_spec()), lessons_xlsx(sp)); m2["setup"] = sp2
+database.write_db(m2, db2, spec=sp2); c2 = open(db2, "rb").read()
+raises(ValueError, lambda: nonames.clean_files(None, db2), "1 student has no Student ID"); assert open(db2, "rb").read() == c2
+
+# clean_model
+mm = {"students": [{"id": "S1", "name": SENT, "cls": "1A"}, {"id": "S2", "name": SENT + "2", "cls": "1A"}],
+      "setup": {"students": [{"id": "S1", "name": SENT}], "teachers": [{"name": "T"}]}, "checked_setup": {"students": [{"id": "S2", "name": SENT}]}}
+assert nonames.clean_model(mm) == 4
+assert SENT not in json.dumps(mm) and [s["name"] for s in mm["students"]] == ["S1", "S2"] and mm["setup"]["teachers"] == [{"name": "T"}]
+assert nonames.clean_model({"students": []}) == 0
+print("ok")
