@@ -14,7 +14,7 @@ from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
 import access, checks, compare, draft, history, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
-from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
+from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
 from relief import calendar as relief_calendar
@@ -40,8 +40,10 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 # ------------------------------------------------------------------------------------------------ access
 # Who is signed in. Session keys: a shared code `role` (committee, head, teacher, student); a student's personal code
-# `role` "personal" and `sid`; a person (staff, by name) `who`, `via` ("code" or "password"), `n` (the sign-in number on
-# their record: raising it ends every older session) and, signed in with a password, `exp` (14 days). Relief stage 1's
+# `role` "personal" and `sid`; a person (staff, by name) `who`, `via` ("code", "password" or "hub": signed in from the
+# school's hub, accounts/hub.py), `n` (the sign-in number on their record: raising it ends every older session) and, signed
+# in with a password or from the hub, `exp` (14 days; 12 hours from the hub). `hub_link` is not a sign-in: it is the hub
+# user who has just arrived with no link here, kept until they sign in with their password (which makes the link). Relief stage 1's
 # sessions (`role` "staff" and `who`) count as code sessions with `n` 0. Rights come from the records on each request,
 # never from the cookie.
 API = ("/api/", "/pdf/", "/files/")
@@ -70,19 +72,21 @@ def _check():
     name, r = session.get("who"), session.get("role")
     if name is not None:
         v = session.get("via", "code")
-        if not isinstance(name, str) or v not in ("code", "password") or r not in (None, "staff"): return _end()
+        if not isinstance(name, str) or v not in ("code", "password", "hub") or r not in (None, "staff"): return _end()
         exp = session.get("exp")
         if v == "code" and people.readable() and people.staff_codes_off(people.load()): return _end()   # staff codes turned off
-        if v == "password" and not (isinstance(exp, (int, float)) and time.time() < exp): return _end()
+        if v in ("password", "hub") and not (isinstance(exp, (int, float)) and time.time() < exp): return _end()
+        if v == "hub" and not hub_signin.on(): return _end()   # hub sign-in turned off (HUB_API_URL removed)
         if not people.readable(): return _end()    # the records cannot be read: no one is let in by name (shared codes still work)
         data, pub = people.load(), store.published()
         p = people.find(name, pub, data)
         if p is None:
-            if v == "password": return _end()       # a password session never depends on the published timetable
+            if v in ("password", "hub"): return _end()   # a password or hub session never depends on the published timetable
             if pub: return _end(gone=True)          # dropped or renamed on a later publish
             p = _stand_in(name, data)
         if p["off"] or p["n"] != session.get("n", 0): return _end()
         if v == "password" and not p.get("pw"): return _end()   # no password on the record (removed, or never set): no password session
+        if v == "hub" and not people.record(data, name)["hub"]: return _end()   # the link was taken away: no hub session
         p.pop("pw", None)
         return dict(person=p, via=v, shared=None)
     if r in people.SHARED:
@@ -235,7 +239,8 @@ PERSON_OFF = "Signing in as a person is off for now. Use the code the school gav
 ACCOUNTS_UNREADABLE = "The accounts file could not be read: signing in as a person is off until it is fixed."
 NO_PERSONAL_STAFF = "Personal codes are off until SECRET_KEY is set in Railway variables."
 _SIGNED_IN = {"code": "Signed in with their code", "password": "Signed in with their password", "shared": "Signed in with a shared code",
-              "personal": "Signed in with a personal code", "recovery": "Signed in with the recovery code and set a new password"}
+              "personal": "Signed in with a personal code", "recovery": "Signed in with the recovery code and set a new password",
+              "hub": "Signed in from the hub"}
 
 def accounts_on():
     """accounts (passwords) need SECRET_KEY: without it the sessions are signed with a key that changes at every restart"""
@@ -303,9 +308,10 @@ def _recover_page(msg=""):
 {_field("again", "New password again", auto="new-password")}<button type="submit">Set the password and sign in</button></form>"""
     return _form_page("Admin recovery", form, msg, "The recovery code works once. Remove ADMIN_RECOVERY_CODE from Railway variables once you are back in.")
 
-def _record_signin(ok, how, name=None, shared_=None, reason=None):
-    """one history entry for a sign-in or a refused try. Never what was typed: a name only when it is a person's"""
-    as_ = name or (SHARED_AS.get(shared_) if shared_ else None) or ("A student" if how == "personal" else "Unknown")
+def _record_signin(ok, how, name=None, shared_=None, reason=None, student=False):
+    """one history entry for a sign-in or a refused try. Never what was typed: a name only when it is a person's.
+    student: a student from the hub (how "hub"), who like a personal code's is "A student" and never named"""
+    as_ = name or (SHARED_AS.get(shared_) if shared_ else None) or ("A student" if how == "personal" or student else "Unknown")
     entry = {"kind": "signin", "where": "Sign-in", "ok": ok, "via": how, "shared": shared_, "who": name, "as": as_, "reason": reason,
              "addr": request.remote_addr or "?", "text": _SIGNED_IN.get(how, "Signed in") if ok else f"Sign-in refused: {reason}"}
     try: history.add(entry)
@@ -387,7 +393,7 @@ def _sign_in_with_code(page_fn):
 def login_password():
     if not accounts_on(): return _password_page(NO_ACCOUNTS), 403 if request.method == "POST" else 200
     if not people.readable(): return _password_page(PERSON_OFF), 403 if request.method == "POST" else 200
-    if request.method == "GET": return _password_page()
+    if request.method == "GET": return _password_page(_hub_waiting_line())
     addr, data = request.remote_addr or "?", people.load()
     username = str(request.form.get("username") or "").strip()[:200].strip()   # as by_username reads it
     name, _ = people.by_username(data, username)
@@ -404,8 +410,118 @@ def login_password():
     if rec["off"]:
         _record_signin(False, "password", name, reason="switched off"); return _password_page(SWITCHED_OFF), 403
     lockout.clear(key); _note_signin(name)
+    arrived = _hub_arrival()     # read before _start clears the session
     _start(who=name, via="password", n=rec["n"], exp=time.time() + FORTNIGHT); _record_signin(True, "password", name)
-    return redirect("/account/password" if rec["must_change"] else "/home")
+    if arrived: session["hub_link"] = arrived     # kept for the question on /login/hub/link: the password alone links nothing
+    return redirect("/account/password" if rec["must_change"] else "/login/hub/link" if arrived and hub_signin.on() else "/home")
+
+# ------------------------------------------------------------------------------------------------ signing in from the hub
+# accounts/hub.py says how it works. The hub opens /login/hub?token=...&next=/relief; the token is the hub's, made for this
+# app, and works once. A hub user with a link on a record is signed in as that person (`via` "hub", a strong session, 12
+# hours). One with no link yet is noted for the admin (/admin/hub) and sent to the password page; signed in there within 15
+# minutes, they are asked on /login/hub/link whether that hub account, shown by its name, is theirs, and only their Yes
+# makes the link. A student (the hub's role "student") is not linked at all: _hub_student. The question is the point: anyone can send a colleague a hub link of their own, and a password typed on
+# the page it opens must not hand the sender that colleague's record.
+HUB_REFUSED = "The hub's sign-in did not work. Go back to the hub and open the timetable again, or sign in here."
+HUB_NO_STUDENT = "Your timetable is not in the published timetable yet. Ask your form teacher."
+HUB_NO_PERSON = "Your name is not on this app's staff list any more. Ask the timetable committee."
+HUB_LINK_FIRST = "The hub account {} is not linked to this app yet. If it is yours, sign in once with your username and password here to link it, or ask an admin to link you."
+HUB_TAKEN = "That hub account is already linked to someone else, or this person to another hub account."
+
+def _hub_refused(msg, code, reason, name=None):
+    _record_signin(False, "hub", name, reason=reason)
+    return _form_page("Sign in from the hub", "", msg), code
+
+def _hub_arrival():
+    """the hub user who arrived with no link, while the 15 minutes last: dict(sub, name, next), or None"""
+    a = session.get("hub_link")
+    ok = isinstance(a, dict) and isinstance(a.get("sub"), str) and isinstance(a.get("until"), (int, float)) and time.time() < a["until"]
+    return a if ok else None
+
+def _hub_waiting_line():
+    a = _hub_arrival()
+    return HUB_LINK_FIRST.format(a.get("name") or "no name") if a else ""
+
+def _hub_asker():
+    """(the hub user waiting, the person signed in with their password) when the link question may be asked, else (None, None)"""
+    a, p = _hub_arrival(), who()
+    if not (a and p and via() == "password" and hub_signin.on() and people.readable()): return None, None
+    return a, p
+
+def _hub_link_page(a, p, msg=""):
+    both = f"hub account <b>{esc(a.get('name') or 'no name')}</b> (hub username {esc(a.get('username') or 'none')})"
+    form = f"""<p>You opened this app from the school's hub as the {both}.</p>
+<p>Is that hub account yours, <b>{esc(p["name"])}</b>? If you link it, opening this app from the hub with that account signs in as you, with
+everything your password opens. If the name is not yours, or someone sent you the link that brought you here, choose No.</p>
+<form method="post" action="/login/hub/link"><button type="submit" name="link" value="yes">Yes, link it to me</button>
+<button type="submit" name="link" value="no">No</button></form>"""
+    return _form_page("Link your hub account", form, msg, back=("/home", "Home"), tail="")
+
+@app.route("/login/hub/link", methods=["GET", "POST"])
+def login_hub_link():
+    a, p = _hub_asker()
+    if a is None:
+        session.pop("hub_link", None); return redirect("/home" if who() else "/login")
+    if request.method == "GET": return _hub_link_page(a, p)
+    session.pop("hub_link", None)
+    if request.form.get("link") != "yes": return redirect("/home")
+    try: made = people.update(lambda d: hub_signin.link(d, people.record, p["name"], a["sub"]))
+    except people.Unreadable: return _form_page("Link your hub account", "", people.UNREADABLE, back=("/home", "Home"), tail=""), 503
+    if not made: return _form_page("Link your hub account", "", HUB_TAKEN, back=("/home", "Home"), tail=""), 409
+    _record_account("hub-link", p["name"], "Linked their hub account")
+    return redirect(hub_signin.local_path(a.get("next")))
+
+def _hub_student(user):
+    """a student from the hub (the student app): their hub username is their Student ID on step 8 (letter case and
+    spaces aside), and they get what their personal code gives, their own timetable. Nothing links them: the school
+    puts the hub usernames in the Student ID column. A student never reaches the staff link below, whatever their name"""
+    pub = store.published()
+    want = "".join(user["username"].split()).upper()
+    sid = next((x["id"] for x in pub["model"]["students"] if want and "".join(str(x["id"]).split()).upper() == want), None) if pub else None
+    if sid is None:
+        _record_signin(False, "hub", reason="a student who is not in the published timetable", student=True)
+        return _form_page("Your timetable", "", HUB_NO_STUDENT, tail=""), 404
+    _start(role="personal", sid=sid); _record_signin(True, "hub", student=True)
+    return redirect("/me")
+
+@app.get("/login/hub")
+def login_hub():
+    if not (hub_signin.on() and accounts_on() and people.readable()): return redirect("/login")
+    if limiter.blocked(request.remote_addr or "?"): return _form_page("Sign in from the hub", "", TOO_MANY), 429
+    user, nxt = hub_signin.verify(request.args.get("token")), hub_signin.local_path(request.args.get("next"))
+    if user is None:
+        limiter.fail(request.remote_addr or "?")     # ten refused tokens from an address and it waits, as with wrong codes
+        return _hub_refused(HUB_REFUSED, 401, "the hub's token was refused")
+    if user["role"] == "student": return _hub_student(user)
+    data = people.load()
+    name = hub_signin.linked(data, user["sub"])
+    if name is None:
+        try: people.update(lambda d: hub_signin.wait(d, user))
+        except people.Unreadable: pass
+        _record_signin(False, "hub", reason="hub account not linked yet")
+        # the session they have stays (a link somebody sent must not sign them out); the hub user waits beside it
+        session["hub_link"] = dict(sub=user["sub"], name=user["name"], username=user["username"], next=nxt, until=time.time() + hub_signin.LINK_WINDOW)
+        return redirect("/login/hub/link" if who() and via() == "password" else "/login/password")
+    p = people.find(name, store.published(), data)
+    if p is None: return _hub_refused(HUB_NO_PERSON, 403, "not on the staff list", name)
+    if p["off"]: return _hub_refused(SWITCHED_OFF, 403, "switched off", name)
+    _hub_roles(name, user)
+    _note_signin(name)
+    _start(who=name, via="hub", n=p["n"], exp=time.time() + hub_signin.SESSION); _record_signin(True, "hub", name)
+    return redirect(nxt)
+
+def _hub_roles(name, user):
+    """HUB_ROLES=on: the person's group, departments and committee ticks become what the hub says (accounts/hub.py has
+    the table). Recorded in the History as the app's own change; a sign-in never fails for want of it"""
+    if not hub_signin.roles_on(): return
+    def change(d):
+        rec = people.record(d, name)
+        want = hub_signin.roles(user, rec, school_depts(), rights_table.school_today(), last_admin=people.admins(d) == [name])
+        return hub_signin.set_roles(d, people.record, name, want)
+    try: out = people.update(change)
+    except Exception as e:
+        print(f"WARNING: the hub's roles could not be set ({type(e).__name__})", file=sys.stderr, flush=True); return
+    if out: _account_entry("hub-roles", [name], out, f"{name}: roles set from the hub", by_=history.by_of(None, "app"))
 
 @app.route("/account/password", methods=["GET", "POST"])
 def account_password():
@@ -501,7 +617,7 @@ OWN_HISTORY = "Your own changes"
 GREYED = ("Committee page", "Admin", "Reset a password", "Timetable options")   # signed in with a code, these wait for the password
 DUTIES_TILE = ("My exam and event duties", "Your duties, your events and the lessons that don't happen")   # in place of Exam timetable for everyone else
 TO_PASSWORD = "Sign in with your password to open this."
-_HOW = {"code": "Signed in with your code", "password": "Signed in with your password"}
+_HOW = {"code": "Signed in with your code", "password": "Signed in with your password", "hub": "Signed in from the hub"}
 
 def _route_exists(path):
     return any(r.rule == path for r in app.url_map.iter_rules())
@@ -2805,7 +2921,7 @@ def _history_query(args):
 
 HISTORY_DOWNLOAD_MAX = 20000
 HISTORY_MORE = "There are more entries than one download holds: pick fewer days."
-_VIA = {"password": "password", "code": "code", "shared": "shared code", "personal": "personal code", "app": "by itself", "google": "Google", "telegram": "Telegram"}
+_VIA = {"password": "password", "code": "code", "shared": "shared code", "personal": "personal code", "app": "by itself", "google": "Google", "telegram": "Telegram", "hub": "the hub"}
 
 @app.get("/api/history/download")
 @need("history")
@@ -2981,6 +3097,60 @@ def admin_page():
         return page("Admin", f"<main class='login'><h1>Admin</h1><p class='muted'>{esc(ONLY_ADMIN)}</p><p><a href='/'>Back</a></p></main>"), 403
     if not accounts_on(): return page("Admin", f"<main class='login'><h1>Admin</h1><p class='muted'>{esc(NO_ACCOUNTS)}</p></main>"), 403
     return app.send_static_file("admin.html")
+
+def _hub_page(msg=""):
+    data, pub = people.load(), store.published()
+    staff = people.staff(pub, data)
+    free = [p["name"] for p in staff if not people.record(data, p["name"])["hub"]]
+    rows = []
+    for sub, w in sorted(data["hub_waiting"].items(), key=lambda kv: -kv[1].get("at", 0)):
+        opts = "".join(f'<option value="{esc(n)}"{" selected" if hub_signin.same_name(n, w.get("name")) else ""}>{esc(n)}</option>' for n in free)
+        rows.append(f"""<form method="post" action="/admin/hub" class="row"><input type="hidden" name="sub" value="{esc(sub)}">
+<p><b>{esc(w.get("name") or "")}</b> <span class="muted small">hub username {esc(w.get("username") or "none")}</span></p>
+<label>Is this person here <select name="name" required><option value="">Choose</option>{opts}</select></label>
+<button type="submit" name="do" value="link">Link</button> <button type="submit" name="do" value="forget" formnovalidate>Not ours</button></form>""")
+    linked = [p["name"] for p in staff if people.record(data, p["name"])["hub"]]
+    done = "".join(f"""<form method="post" action="/admin/hub" class="row"><input type="hidden" name="name" value="{esc(n)}">
+<p>{esc(n)} <button type="submit" name="do" value="unlink">Unlink</button></p></form>""" for n in linked)
+    off = "" if hub_signin.on() else "<p class='err'>Hub sign-in is off: set HUB_API_URL in Railway variables to the hub API's address.</p>"
+    body = f"""<main class="login"><p class="small"><a class="back" href="/admin">&larr; Admin</a></p><h1>Hub sign-in</h1>
+<p class="muted">Staff who open this app from the school's hub are signed in as the person their hub account is linked to. A link is made when
+they sign in here once with their password after coming from the hub, or by you below. Check the name before linking: a linked hub account
+opens everything that person's password opens.</p>{off}{f"<p class='err'>{esc(msg)}</p>" if msg else ""}
+<h2>Waiting to be linked</h2>{"".join(rows) or "<p class='muted'>Nobody is waiting. A person appears here after they open this app from the hub.</p>"}
+<h2>Linked</h2>{done or "<p class='muted'>Nobody is linked yet.</p>"}</main>"""
+    return page("Hub sign-in", body)
+
+@app.get("/admin/hub")
+@need("admin")
+def admin_hub():
+    return _hub_page()
+
+@app.post("/admin/hub")
+@need("admin")
+def admin_hub_change():
+    """link a waiting hub user to a person, forget one who is not the school's, or take a link away (which signs the person out)"""
+    do, sub, name = (str(request.form.get(k) or "") for k in ("do", "sub", "name"))
+    if do == "forget" and sub:
+        try: people.update(lambda d: d["hub_waiting"].pop(sub, None))
+        except people.Unreadable: return _hub_page(people.UNREADABLE), 503
+        return redirect("/admin/hub")
+    data = people.load()
+    if not any(p["name"] == name for p in people.staff(store.published(), data)): return _hub_page("Choose a person."), 400
+    if do == "link" and sub in data["hub_waiting"]:
+        try: made = people.update(lambda d: sub in d["hub_waiting"] and hub_signin.link(d, people.record, name, sub))
+        except people.Unreadable: return _hub_page(people.UNREADABLE), 503
+        if not made: return _hub_page(HUB_TAKEN), 409
+        _account_entry("hub-link", [name], [], f"{name}: linked to a hub account")
+        return redirect("/admin/hub")
+    if do == "unlink":
+        try: gone = people.update(lambda d: hub_signin.unlink(d, name))
+        except people.Unreadable: return _hub_page(people.UNREADABLE), 503
+        if gone:
+            if (who() or {}).get("name") == name: session["n"] = people.record(people.load(), name)["n"]   # the admin's own session stays
+            _account_entry("hub-link", [name], [], f"{name}: hub account unlinked")
+        return redirect("/admin/hub")
+    return _hub_page("That did not work. Try again."), 400
 
 @app.get("/api/admin/people")
 @need("admin")
@@ -3479,10 +3649,11 @@ class AppEnv:
         data, pub = people.load(), store.published()
         p = people.find(s["name"], pub, data)
         if p is None:
-            if s["via"] == "password" or pub: raise no
+            if s["via"] in ("password", "hub") or pub: raise no
             p = _stand_in(s["name"], data)
         if p["off"] or p["n"] != s["n"]: raise no
         if s["via"] == "password" and not (p.get("pw") and isinstance(s["exp"], (int, float)) and time.time() < s["exp"]): raise no
+        if s["via"] == "hub" and not (hub_signin.on() and people.record(data, s["name"])["hub"] and isinstance(s["exp"], (int, float)) and time.time() < s["exp"]): raise no
         if not rights_table.rights(p, s["via"], None) & {"exams", "committee"}: raise no
 
     def pub(self): return store.published()
