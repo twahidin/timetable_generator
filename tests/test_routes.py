@@ -269,6 +269,7 @@ GUARDS = {
     "exams_move": ('exams', 'committee'),
     "exams_my_duties": ('timetable',),
     "timetable_my_periods": ('timetable',),
+    "timetable_mine": ('timetable',),
     "exams_my_exams": ('own',),
     "exams_one_page": ('exams', 'committee'),
     "exams_papers_download": ('exams', 'committee'),
@@ -820,6 +821,31 @@ def the_plan_with_ai_tile_is_there_only_with_an_ai_and_the_exams_rights():
             assert PLAN_TILE not in shown and "Plan with AI" not in page and all(l != "/plan" for _, l in greyed), (keys, shown, greyed)
             assert ("My exam and event duties", "/exams") in shown, "their own duties tile stays as it was"
     finally: PAI.enabled = real
+
+@t
+def my_timetable_is_a_teacher_s_own_alone():
+    """/timetable/mine: the staff page with only My timetable, whoever asks; someone with no lessons is told so"""
+    from ttgen import export as E
+    pub = store.published(); ix, views = pub["model"]["teacher_ix"], pub["views"]
+    old_ix, old_views, real, seen = dict(ix), dict(views), E.render_html, []
+    ix[TINA] = 0                                                  # Tina teaches on the published timetable
+    def fake(m, view="full", student_id=None, app=None, title=None):
+        seen.append((view, dict(app))); return "page " + json.dumps(dict(me=app.get("me")))[1:-1].replace(": ", ":")
+    E.render_html = fake; views.clear()
+    try:
+        for keys in (person(TINA, "code"), person(TINA, "code")):
+            r = client(keys).get("/timetable/mine"); text = r.data.decode()
+            assert r.status_code == 200 and '"me":' + json.dumps(TINA) in text and "__the viewer" not in text, (keys, r.status_code, text[:200])
+        assert len(seen) == 1, "one page kept for every teacher: the name is put in as it is served"
+        view, a = seen[0]
+        assert view == "staff" and (a["mode"], a["tabs"], a["mine"], a["files"], a["placeholder"], a["home"]) == ("staff", ["teachers"], True, [], None, "/home"), a
+        client(person(TINA, "code")).get("/timetable")
+        assert "mine" not in seen[1][1], "the school's timetable is as it was"
+    finally: E.render_html = real; views.clear(); views.update(old_views); ix.clear(); ix.update(old_ix)
+    for keys in (person(EVE, "code"), KINDS["shared teacher"][0], dict(role="committee")):
+        r = client(keys).get("/timetable/mine")
+        assert r.status_code == 200 and A.NO_OWN in r.data.decode() and "href='/timetable'" in r.data.decode(), keys
+    assert by_guard(client(KINDS["personal student"][0]).get("/timetable/mine"))
 
 @t
 def a_teacher_gets_only_their_own_teacher_only_periods():

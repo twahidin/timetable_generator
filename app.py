@@ -2311,9 +2311,19 @@ def _me_text(me):
     return json.dumps(me, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "\\u003c!--")
 
 
+NO_OWN = "You have no lessons on the published timetable, so there is no timetable of your own to show."
+
+@app.get("/timetable/mine")
+@need("timetable")
+def timetable_mine():
+    """a teacher's own timetable and nothing else: no tabs, no search, no list (the hub's My Timetable opens here). The staff
+    page with only its My timetable, whatever else the person may see on /timetable. Anyone who is not a teacher on the
+    published timetable (an executive, a shared code) is told so, with the way to the school's timetable"""
+    return timetable(mine=True)
+
 @app.get("/timetable")
 @need("timetable")
-def timetable():
+def timetable(mine=False):
     from ttgen.export import render_html
     book = store.published()
     if not book:
@@ -2327,18 +2337,23 @@ def timetable():
     elif _relief_stage_1() and has("relief"): r, home, label = "teacher", "/relief", "Relief"
     else: r, home, label = "teacher", "/home", "Home"
     me, tabs = None, TABS[r]
-    if r == "teacher" and _narrow():   # staff codes off: a teacher's own timetable and the classes, the way back as a teacher's
+    if mine:
+        me = _my_teacher()
+        if me is None: return page("My timetable", f"<main class='login'><h1>My timetable</h1><p class='muted'>{NO_OWN}</p><p><a href='/timetable'>The school's timetable</a></p></main>")
+        r, tabs, home, label = "staff", ["teachers"], "/home", "Home"
+    elif r == "teacher" and _narrow():   # staff codes off: a teacher's own timetable and the classes, the way back as a teacher's
         r = "staff"; me = _my_teacher(); tabs = [x for x in TABS[r] if x != "teachers" or me]
     # one staff page for each way back and whether it has a My timetable; the viewer's name is put in as it is served. A page for
     # another week than today's carries its week (on): its PDFs, dates and own periods follow it, and it is kept apart by it
     own = _own_on(book, pub, on)
-    key = ("view", r, home, me is not None) if r == "staff" else ("view", r, home)
+    key = ("view", "mine") if mine else ("view", r, home, me is not None) if r == "staff" else ("view", r, home)
     if own: key += ("on", own)
     if key not in pub["views"]:
         view = {"student": "student", "staff": "staff"}.get(r, "full")
         app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=files_for(r), dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
                        placeholder="Search a class" if r in ("student", "staff") else None, home=home, homeLabel=label, topbar=dict(area="timetable", page=""))   # the shared top bar: drawn per person by /static/topbar.js, so the kept page stays one per kind of viewer
         if r == "staff": app_cfg["me"] = _ME if me is not None else None
+        if mine: app_cfg.update(mine=True, files=[], placeholder=None)
         if own: app_cfg["on"] = own
         if _laid_stamp(book, pub) is not None: app_cfg["laid"] = _laid_stamp(book, pub)   # only for a laid week: a page left open over the week's edge reloads
         text = render_html(pub["model"], view, app=app_cfg)
