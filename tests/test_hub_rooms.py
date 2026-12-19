@@ -279,6 +279,31 @@ def the_hub_reads_rooms_with_its_key_and_nobody_signed_in():
         A.limiter.fails.clear()
 
 @t
+def a_schedule_file_that_cannot_be_read_is_a_503_with_no_rows():
+    """an unreadable file could be an approved exam or event whose rooms would vanish from taken: the hub is told it could not
+    be checked (any answer but 200), never a short list"""
+    A.limiter.fails.clear()
+    os.environ["HUB_API_KEY"] = KEY
+    laid = store.Timetables(pub(lesson(0, "3-01")), cal=CAL)
+    exam()
+    os.makedirs(SC.DIR, exist_ok=True)
+    path = os.path.join(SC.DIR, "broken1.json")
+    with open(path, "w", encoding="utf-8") as f: f.write("{not json")
+    try:
+        r = hub(f"?start={ISO}&end={ISO}", published=laid)
+        got = r.get_json()
+        assert r.status_code == 503, r.status_code
+        assert not {"taken", "venues", "terms", "unsure", "stamp"} & set(got), got
+        assert "3-01" not in r.get_data(as_text=True) and "Hall" not in r.get_data(as_text=True)
+        os.remove(path)
+        r = hub(f"?start={ISO}&end={ISO}", published=laid)
+        assert r.status_code == 200 and row("Hall", "07:40", "09:10", "exam") in r.get_json()["taken"]
+    finally:
+        if os.path.exists(path): os.remove(path)
+        os.environ.pop("HUB_API_KEY", None)
+        A.limiter.fails.clear()
+
+@t
 def with_nothing_published_the_hub_still_reads_the_calendar_s_terms():
     os.environ["HUB_API_KEY"] = KEY
     os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)

@@ -565,6 +565,7 @@ def hub_rooms():
     """the hub's room booking reads which rooms the timetable holds on start..end (?start=&end=YYYY-MM-DD; today when left
     out; at most 62 days), which terms are open for booking and which dates it cannot vouch for: hubrooms.holds, with
     hubrooms.stamp. Rooms, dates and times only. With nothing published, the school calendar's terms and nothing taken.
+    A schedule file that cannot be read: 503 with no rows (the hub reads any answer but 200 as "could not check").
     The hub's key as for /api/hub/relief"""
     addr = request.remote_addr or "?"
     if limiter.blocked(addr): return {"error": TOO_MANY}, 429
@@ -577,7 +578,9 @@ def hub_rooms():
     except ValueError as e: return {"error": str(e)}, 400
     pub = store.published()
     cal = pub.cal if isinstance(pub, store.Timetables) else relief_settings.calendar(pub)   # the calendar the weeks are laid with
-    copies = exams_schedules.on_site()
+    copies, bad = exams_schedules.read_on_site()
+    if bad:     # an approved exam's or event's rooms could be missing: say it cannot be checked, never send a short list
+        return {"error": "An exam or event file could not be read, so the rooms cannot be vouched for."}, 503
     r = jsonify(start=start.isoformat(), end=end.isoformat(), stamp=hubrooms.stamp(pub, cal, copies), **hubrooms.holds(pub, cal, copies, start, end))
     r.headers["Cache-Control"] = "private, no-store"
     return r
