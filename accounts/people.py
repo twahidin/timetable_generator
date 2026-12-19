@@ -15,11 +15,11 @@ _lock = threading.RLock()
 
 def blank():
     return {"people": {}, "ways": {"off": {r: None for r in SHARED}, "recovery_used": [], "staff_off": None}, "moved": None, "migrated": False,
-            "migrated_exams": False, "removed": {}}
+            "migrated_exams": False, "removed": {}, "hub_waiting": {}}
 
 def _defaults():
     return {"group": None, "depts": [], "extras": {"timetable": False, "relief": False, "exams": None, "events": None, "admin": False, "options": False}, "username": None, "pw": None,
-            "must_change": False, "google": None, "code_n": 0, "n": 0, "off": False, "added": False, "note": "", "signins": []}
+            "must_change": False, "google": None, "hub": None, "code_n": 0, "n": 0, "off": False, "added": False, "note": "", "signins": []}
 
 class Unreadable(Exception):
     pass
@@ -56,7 +56,7 @@ def _clean(got):
     r["depts"] = [x.strip() for x in d if isinstance(x, str) and x.strip()] if isinstance(d, list) else []
     s = got.get("signins")
     r["signins"] = [x for x in s if isinstance(x, (int, float)) and not isinstance(x, bool)] if isinstance(s, list) else []
-    for k in ("username", "pw", "google"): r[k] = _str(got.get(k))
+    for k in ("username", "pw", "google", "hub"): r[k] = _str(got.get(k))
     for k in ("n", "code_n"): r[k] = _int(got.get(k))
     for k in ("off", "added", "must_change"): r[k] = got.get(k) is True
     r["note"] = got["note"] if isinstance(got.get("note"), str) else ""
@@ -97,6 +97,7 @@ def _fill(d):
     b["migrated"] = d.get("migrated") is True
     b["migrated_exams"] = d.get("migrated_exams") is True
     if isinstance(d.get("removed"), dict): b["removed"] = {k: v for k, v in d["removed"].items() if isinstance(k, str) and _int(v)}
+    if isinstance(d.get("hub_waiting"), dict): b["hub_waiting"] = {k: v for k, v in d["hub_waiting"].items() if isinstance(k, str) and isinstance(v, dict)}
     return b
 
 def update(fn):
@@ -283,9 +284,9 @@ def join(d, old, new):
     """inside an update: the same person renamed. new's record takes whatever old's has set (its sign-ins and `added` stay
     new's), n becomes one past the larger, and old's record goes with removed[old] = its n + 1, so no session made under the
     old name is accepted again. -> the changes for the History (a password as "set" or None, never its hash). ValueError
-    when new already has a username, a password or a Google sign-in: the caller must not ask"""
+    when new already has a username, a password, a Google sign-in or a hub link: the caller must not ask"""
     o, r = record(d, old), record(d, new)
-    if r["username"] or r["pw"] or r["google"]: raise ValueError(f"{new} has a sign-in of their own")
+    if r["username"] or r["pw"] or r["google"] or r["hub"]: raise ValueError(f"{new} has a sign-in of their own")
     out = []
     def put(field, now, shown=lambda v: v):
         if r[field] != now: out.append(dict(name=new, field=field, was=copy.deepcopy(shown(r[field])), now=copy.deepcopy(shown(now)))); r[field] = now
@@ -293,6 +294,7 @@ def join(d, old, new):
     if o["username"]: put("username", o["username"])
     if o["pw"]: put("pw", o["pw"], lambda v: "set" if v else None); put("must_change", o["must_change"])
     if o["google"]: put("google", o["google"], lambda v: "set" if v else None)
+    if o["hub"]: put("hub", o["hub"], lambda v: "set" if v else None)
     if o["note"].strip(): put("note", o["note"])
     if o["off"]: put("off", True)
     ex, oe = r["extras"], o["extras"]

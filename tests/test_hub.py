@@ -1,0 +1,205 @@
+"""Plain-assert tests for signing in from the school's hub (accounts/hub.py): .venv/bin/python tests/test_hub.py"""
+import os, pickle, secrets, sys, tempfile, time
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = tempfile.mkdtemp()
+CODES = {k: secrets.token_hex(8) for k in ("COMMITTEE_CODE", "TEACHER_CODE", "STUDENT_CODE")}
+os.environ.pop("ADMIN_RECOVERY_CODE", None)
+os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="", HUB_API_URL="https://hub.example/", **CODES)
+sys.path.insert(0, ROOT)
+import app as A, access, history as H, store  # noqa: E402
+from accounts import hub as HUB, passwords as PW, people as P, rights as R  # noqa: E402
+from relief import people as RP  # noqa: E402
+
+ALICE, BEN, CORA = "Ms Alice Tan", "Mr Ben Ong", "Ms Cora Lim"
+TEACHERS = [dict(name=ALICE, dept="Science"), dict(name=BEN, dept="Mathematics"), dict(name=CORA, dept="Mathematics")]
+REFUSED = "The hub's sign-in did not work."
+
+def publish():
+    pub = RP.fake_pub(TEACHERS)
+    pub["meta"].update(published_at="1 Nov 2026, 09:00", ok=True)
+    pub["model"]["students"] = [dict(id="S001", name="Sam Student", cls="1A")]
+    os.makedirs(store.PUB, exist_ok=True)
+    with open(os.path.join(store.PUB, "model.pkl"), "wb") as f: pickle.dump(pub["model"], f)
+    store.write_json(os.path.join(store.PUB, "meta.json"), pub["meta"])
+    store._cache.update(stamp=None, value=None)
+    views = store.published()["views"]
+    for key in (("view", "committee", "/"), ("view", "teacher", None), ("view", "teacher", "/home"), ("view", "teacher", "/relief"), ("view", "student", None)):
+        views[key] = "a page"
+
+def person(name, **fields):
+    def fn(d): d["people"].setdefault(name, {}).update(fields)
+    P.update(fn)
+
+def rec(name): return P.record(P.load(), name)
+
+TOKENS = {}   # what the stand-in hub says about each token; a token works once, as the hub's does
+def hub_says(url, body):
+    assert url == "https://hub.example/auth/verify", url
+    return TOKENS.pop(body["token"], None)
+HUB._post = hub_says
+
+def token(sub, name, role="teacher", target=HUB.TARGET, username="u"):
+    t = secrets.token_hex(8)
+    TOKENS[t] = dict(user_id=sub, name=name, username=username, role=role, target=target)
+    return t
+
+def come(sub, name, c=None, nxt="/relief", **more):
+    c = c or A.app.test_client()
+    return c, c.get("/login/hub", query_string=dict(token=token(sub, name, **more), next=nxt))
+
+def kept(c):
+    with c.session_transaction() as s: return dict(s)
+
+def went(r, where): return r.status_code == 302 and r.headers["Location"].endswith(where)
+def last(kind="signin"): return H.read(kinds=[kind], limit=1)[0]
+
+COUNT = 0
+def t(f):
+    global COUNT
+    A.limiter.fails.clear(); A.lockout.fails.clear(); TOKENS.clear(); publish()
+    if os.path.exists(P.PATH): os.remove(P.PATH)
+    os.environ["HUB_API_URL"] = "https://hub.example/"
+    f(); COUNT += 1
+    return f
+
+@t
+def a_linked_hub_user_is_signed_in_as_that_person_with_a_strong_session():
+    person(ALICE, hub="hub-1", extras=dict(timetable=True, admin=True))
+    c, r = come("hub-1", "ALICE TAN")
+    assert went(r, "/relief"), (r.status_code, r.headers.get("Location"))
+    s = kept(c)
+    assert s["who"] == ALICE and s["via"] == "hub" and 0 < s["exp"] - time.time() <= HUB.SESSION
+    assert "token" not in r.headers["Location"]
+    e = last()
+    assert e["ok"] and e["via"] == "hub" and e["who"] == ALICE
+    assert c.get("/admin/hub").status_code == 200          # the admin right is a strong session's: the hub gives it
+    assert {"committee", "admin"} <= R.rights(P.find(ALICE, store.published()), "hub")
+    assert c.get("/api/topbar").status_code == 200
+
+@t
+def the_name_the_hub_gives_never_decides_who():
+    person(ALICE, hub="hub-1")
+    c, r = come("hub-2", ALICE)                              # another hub user who has Alice's exact name
+    assert went(r, "/login/password") and "who" not in kept(c)
+    assert not last()["ok"]
+    assert P.load()["hub_waiting"]["hub-2"]["name"] == ALICE and rec(ALICE)["hub"] == "hub-1"
+
+@t
+def a_token_is_refused_when_the_hub_refuses_it_or_made_it_for_something_else():
+    person(ALICE, hub="hub-1")
+    c = A.app.test_client()
+    for q in (dict(token="made-up"), dict(), dict(token=token("hub-1", ALICE, target=None)), dict(token=token("hub-1", ALICE, target="tool:abc"))):
+        r = c.get("/login/hub", query_string=q)
+        assert r.status_code == 401 and REFUSED in r.get_data(as_text=True) and "who" not in kept(c), q
+    tk = token("hub-1", ALICE)
+    assert went(c.get("/login/hub", query_string=dict(token=tk)), "/home")
+    assert A.app.test_client().get("/login/hub", query_string=dict(token=tk)).status_code == 401      # spent
+    HUB._post = lambda url, body: (_ for _ in ()).throw(OSError("down"))
+    try: assert A.app.test_client().get("/login/hub", query_string=dict(token="x")).status_code == 401
+    finally: HUB._post = hub_says
+
+@t
+def a_student_s_hub_account_is_refused_even_when_linked():
+    person(ALICE, hub="hub-1")
+    c, r = come("hub-1", ALICE, role="student")
+    assert r.status_code == 403 and "who" not in kept(c)
+
+@t
+def next_is_a_path_on_this_site_only():
+    person(ALICE, hub="hub-1")
+    for nxt, where in (("https://evil.example/x", "/home"), ("//evil.example", "/home"), ("/\\evil", "/home"), ("/", "/home"), ("/login", "/home"),
+                       (None, "/home"), ("/exams", "/exams"), ("/timetable?x=1", "/timetable?x=1")):
+        c, r = come("hub-1", ALICE, nxt=nxt)
+        assert r.status_code == 302 and r.headers["Location"] == where, (nxt, r.headers.get("Location"))
+
+@t
+def a_password_sign_in_right_after_arriving_makes_the_link():
+    pw = secrets.token_hex(8)
+    person(BEN, username="ben", pw=PW.hash_pw(pw))
+    c, r = come("hub-9", "Ben Ong", nxt="/exams")
+    assert went(r, "/login/password")
+    assert "not linked to this app yet" in c.get("/login/password").get_data(as_text=True)
+    assert c.post("/login/password", data=dict(username="ben", password="wrong-" + pw)).status_code == 401 and rec(BEN)["hub"] is None
+    r = c.post("/login/password", data=dict(username="ben", password=pw))
+    assert went(r, "/exams") and rec(BEN)["hub"] == "hub-9" and "hub-9" not in P.load()["hub_waiting"]
+    assert kept(c)["via"] == "password" and "hub_link" not in kept(c)
+    assert last("account")["what"] == "hub-link"
+    c2, r = come("hub-9", "Ben Ong")
+    assert went(r, "/relief") and kept(c2)["who"] == BEN and kept(c2)["via"] == "hub"
+
+@t
+def a_personal_code_never_makes_the_link_and_the_wait_ends():
+    pw = secrets.token_hex(8)
+    person(BEN, username="ben", pw=PW.hash_pw(pw))
+    c, _ = come("hub-9", "Ben Ong")
+    assert went(c.post("/login", data=dict(code=access.staff_code(BEN))), "/home") and rec(BEN)["hub"] is None
+    c, _ = come("hub-9", "Ben Ong")
+    with c.session_transaction() as s: s["hub_link"] = dict(s["hub_link"], until=time.time() - 1)
+    assert went(c.post("/login/password", data=dict(username="ben", password=pw)), "/home") and rec(BEN)["hub"] is None
+
+@t
+def one_hub_user_one_person():
+    pw = secrets.token_hex(8)
+    person(ALICE, hub="hub-1")
+    person(BEN, username="ben", pw=PW.hash_pw(pw), hub="hub-2")
+    c = A.app.test_client()
+    with c.session_transaction() as s: s["hub_link"] = dict(sub="hub-1", name="x", next="/home", until=time.time() + 60)
+    assert went(c.post("/login/password", data=dict(username="ben", password=pw)), "/home")
+    assert rec(BEN)["hub"] == "hub-2" and rec(ALICE)["hub"] == "hub-1"
+
+@t
+def a_session_ends_with_the_link_the_switch_the_sign_out_number_and_the_clock():
+    for end in ("unlink", "off", "n", "exp", "env"):
+        person(ALICE, hub="hub-1", off=False)
+        c, r = come("hub-1", ALICE)
+        assert c.get("/home").status_code == 200, end
+        if end == "unlink": P.update(lambda d: HUB.unlink(d, ALICE))
+        if end == "off": person(ALICE, off=True)
+        if end == "n": person(ALICE, n=rec(ALICE)["n"] + 1)
+        if end == "exp":
+            with c.session_transaction() as s: s["exp"] = time.time() - 1
+        if end == "env": os.environ["HUB_API_URL"] = ""
+        assert went(c.get("/home"), "/login"), end
+        os.environ["HUB_API_URL"] = "https://hub.example/"
+    person(ALICE, off=True)
+    assert come("hub-1", ALICE)[1].status_code == 403
+
+@t
+def off_without_the_address():
+    person(ALICE, hub="hub-1")
+    os.environ["HUB_API_URL"] = ""
+    c, r = come("hub-1", ALICE)
+    assert went(r, "/login") and "who" not in kept(c)
+
+@t
+def the_admin_links_forgets_and_unlinks():
+    pw = secrets.token_hex(8)
+    person(CORA, username="cora", pw=PW.hash_pw(pw), extras=dict(timetable=True, admin=True))
+    come("hub-1", "ms alice  tan"); come("hub-7", "Somebody Else")
+    a = A.app.test_client()
+    assert went(a.post("/login/password", data=dict(username="cora", password=pw)), "/home")
+    html = a.get("/admin/hub").get_data(as_text=True)
+    assert f'<option value="{ALICE}" selected>' in html and "Somebody Else" in html      # the same name is offered, never linked by itself
+    assert rec(ALICE)["hub"] is None
+    assert a.post("/admin/hub", data=dict(do="link", sub="hub-1", name="Nobody")).status_code == 400
+    assert a.post("/admin/hub", data=dict(do="link", sub="not-waiting", name=ALICE)).status_code == 400
+    assert went(a.post("/admin/hub", data=dict(do="link", sub="hub-1", name=ALICE)), "/admin/hub") and rec(ALICE)["hub"] == "hub-1"
+    assert went(a.post("/admin/hub", data=dict(do="forget", sub="hub-7")), "/admin/hub") and P.load()["hub_waiting"] == {}
+    c, r = come("hub-1", "Alice")
+    assert went(r, "/relief")
+    assert went(a.post("/admin/hub", data=dict(do="unlink", name=ALICE)), "/admin/hub") and rec(ALICE)["hub"] is None
+    assert went(c.get("/home"), "/login")                    # unlinking signs the person out
+    t_ = A.app.test_client(); t_.post("/login", data=dict(code=access.staff_code(BEN)))
+    assert t_.get("/admin/hub").status_code in (302, 403) and t_.post("/admin/hub", data=dict(do="link", sub="x", name=BEN)).status_code in (302, 401, 403)
+
+@t
+def a_rename_carries_the_link_and_the_file_keeps_it():
+    person(ALICE, hub="hub-1")
+    P.update(lambda d: P.join(d, ALICE, "Mrs Alice Lee"))
+    assert rec("Mrs Alice Lee")["hub"] == "hub-1" and HUB.linked(P.load(), "hub-1") == "Mrs Alice Lee"
+    person(BEN, hub="hub-2")
+    try: P.update(lambda d: P.join(d, CORA, BEN))
+    except ValueError: pass
+    else: raise AssertionError("a record with a hub link was joined over")
+
+print(f"{COUNT} hub sign-in tests passed")
