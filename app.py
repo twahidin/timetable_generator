@@ -510,6 +510,27 @@ def login_hub():
     _start(who=name, via="hub", n=p["n"], exp=time.time() + hub_signin.SESSION); _record_signin(True, "hub", name)
     return redirect(nxt)
 
+HUB_RELIEF_DAYS = 31
+
+@app.get("/api/hub/relief")
+def hub_relief():
+    """the hub's assistant reads the planned relief of start..end (?start=&end=YYYY-MM-DD; today when left out; at most 31
+    days): what the planned relief download holds without its remarks and who set it, so never the reason. No person is
+    signed in: the hub sends HUB_API_KEY in X-Hub-Key (accounts/hub.py key_ok) and decides itself who may ask"""
+    addr = request.remote_addr or "?"
+    if limiter.blocked(addr): return {"error": TOO_MANY}, 429
+    if not hub_signin.key_ok(request.headers.get("X-Hub-Key")):
+        limiter.fail(addr); return {"error": "The hub's key is not right."}, 401
+    pub = store.published()
+    if not pub: return {"error": NO_RELIEF_PUB}, 409
+    try:
+        start = relief_web._day(request.args.get("start"), relief_lessons.today())
+        end = relief_web._day(request.args.get("end"), start)
+        if end < start or (end - start).days >= HUB_RELIEF_DAYS: raise ValueError(relief_web.DATES)
+    except ValueError as e: return {"error": str(e)}, 400
+    keep = ("date", "absent", "group", "periods", "time", "relief")
+    return jsonify(start=start.isoformat(), end=end.isoformat(), rows=[{k: v[k] for k in keep} for v in relief_web.planned_rows(pub, start, end)])
+
 def _hub_roles(name, user):
     """HUB_ROLES=on: the person's group, departments and committee ticks become what the hub says (accounts/hub.py has
     the table). Recorded in the History as the app's own change; a sign-in never fails for want of it"""
