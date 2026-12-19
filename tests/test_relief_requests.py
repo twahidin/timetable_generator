@@ -918,6 +918,18 @@ def planned_csv_has_no_reason_and_no_formulas():
             for bad in ("start=nope", "start=2026-10-27&end=2026-10-13", "start=2026-09-01&end=2026-11-02"):
                 assert hub.get("/api/hub/lessons?hub=hub-eve&" + bad, headers=key).status_code == 400, bad
             assert hub.get("/api/hub/lessons?hub=hub-eve&start=2026-10-17&end=2026-10-18", headers=key).get_json()["rows"] == [], "a weekend has none"
+            # a teacher-only period is on their calendar too, on its weekdays only, at its own times
+            setup = APUB["model"]["setup"]; was = (setup.get("school"), setup.get("staff_periods"))
+            setup["school"] = dict(start_time="08:00", period_minutes=30, periods_per_day=12)
+            setup["staff_periods"] = [dict(_id="s1", name="Duty room", all=False, depts=[], teachers=[SAM], week="Both", days=["Tue"], times=["15:00", "17:40"], place="Hall")]
+            try:
+                got = hub.get(les + "hub-sam", headers=key).get_json()["rows"]
+                assert [x for x in got if x.get("duty")] == [dict(date="2026-10-13", start="15:00", end="17:40", title="Duty room", room="Hall", duty=True)], got
+                assert not [x for x in hub.get(les + "hub-eve", headers=key).get_json()["rows"] if x.get("duty")], "not Eve's"
+            finally:
+                setup["school"], setup["staff_periods"] = was
+                if was[0] is None: del setup["school"]
+                if was[1] is None: del setup["staff_periods"]
         finally:
             os.environ.pop("HUB_API_KEY", None)
         cancel_all(grace, a); cancel_all(eve, b); cancel_all(team, c)

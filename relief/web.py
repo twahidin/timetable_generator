@@ -76,6 +76,7 @@ from relief import tg as _tg
 from relief import words as _words
 from relief.calendar import term_of, week_of
 from relief.codes import _cell
+from ttgen.spec import staff_day_indexes, staff_items
 
 bp = Blueprint("relief_web", __name__)
 NO_PUB = "Publish the timetable first: relief reads the teachers from it."
@@ -925,14 +926,15 @@ def planned_rows(pub, start, end):
 def person_lessons(pub, name, start, end):
     """what the hub's calendar shows of one teacher for start..end, in (date, start) order: their lessons on each school date
     (lessons.on_date, so a special timetable's week is laid on), and the lessons they relieve once that relief is sent out to
-    them. One dict a lesson: date, start, end (HH:MM), title (class_group), room, and where they apply special (True),
+    them, and their teacher-only periods (duty=True: a duty, a meeting, personal time, as on their timetable page). One dict
+    each: date, start, end (HH:MM), title (class_group), room, and where they apply special (True),
     relief_for (whom they relieve), away (True: in an absence of theirs not cancelled), relief (who covers it, once sent
     out) and off (why an approved exam or event stops it). Never a reason, a remark or a pick not yet sent out. Raises
     ValueError(NO_CALENDAR) with no terms set"""
     cal = _cal(pub)
     if not cal.get("terms"): raise ValueError(_lessons.NO_CALENDAR)
     links = _links_or_none(pub, cal)
-    away, out = {}, []
+    away, out, duties = {}, [], {}
     for r in _absences.all_records():
         if r.get("cancelled"): continue
         for x in r.get("lessons") or []:
@@ -961,6 +963,15 @@ def person_lessons(pub, name, start, end):
             why = _cover.stopped(links, x)
             if why: row["off"] = why
             out.append(row)
+        m = (store.at(pub, d) or {}).get("model") or {}
+        days = m.get("days") or []
+        day = _calendar.school_day(cal, days, d)
+        if day is None: continue
+        if id(m) not in duties: duties[id(m)] = [it for it in staff_items(m.get("setup") if isinstance(m.get("setup"), dict) else {}) if it["teacher"] == name]
+        for it in duties[id(m)]:                    # teacher-only periods (a duty, a meeting, personal time): not lessons, never relieved
+            if days.index(day) in staff_day_indexes(days, it):
+                a, b = it["minutes"]
+                out.append(dict(date=d.isoformat(), start=f"{a // 60:02d}:{a % 60:02d}", end=f"{b // 60:02d}:{b % 60:02d}", title=it["name"], room=it["place"], duty=True))
     out.sort(key=lambda v: (v["date"], v["start"], v["title"]))
     return out
 
