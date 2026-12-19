@@ -30,7 +30,7 @@ header.top{display:flex;align-items:center;gap:16px;padding:12px 20px;background
 nav.tabs{display:flex;gap:4px;padding:8px 20px 0;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto}
 nav.tabs button{border:0;background:none;padding:9px 12px 10px;border-bottom:2px solid transparent;color:var(--sub);cursor:pointer;white-space:nowrap;font-weight:500}
 nav.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}nav.tabs button .n{color:var(--muted);font-size:12px;margin-left:4px}
-main{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;padding:16px 20px 40px}main.wide{grid-template-columns:minmax(0,1fr)}main.wide .browse{display:none}
+main{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;padding:16px 20px 40px}main.wide{grid-template-columns:minmax(0,1fr)}main.wide .browse{display:none}body.mine .search,body.mine #tabs,body.mine .browse{display:none}body.mine main{grid-template-columns:minmax(0,1fr)}
 .browse{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;align-self:start;position:sticky;top:122px;max-height:calc(100vh - 140px);display:flex;flex-direction:column}
 .browse input{width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);margin-bottom:8px}
 .chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}.chip{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:3px 9px;font-size:12px;cursor:pointer;color:var(--sub)}
@@ -862,6 +862,7 @@ if (APP) {
   const box = document.createElement("div"); box.className = "applinks";
   box.innerHTML = (APP.files || []).map(([t, h]) => `<a class="btn" href="${esc(h)}">${esc(t)}</a>`).join("") + (APP.home && !APP.topbar ? `<a class="btn" href="${esc(APP.home)}">${esc(APP.homeLabel || "Back")}</a>` : "") + (APP.logout && !APP.topbar ? `<a class="btn" href="${esc(APP.logout)}">Sign out</a>` : "");   /* with the shared top bar the way back and Sign out are in the bar */
   $("#theme").before(box);
+  if (APP.mine) document.body.classList.add("mine");   /* /timetable/mine: a teacher's own timetable alone, with no tabs, search or list */
   if (APP.placeholder) $("#q").placeholder = APP.placeholder;
   if (APP.banner) { const b = document.createElement("div"); b.className = "banner" + (APP.bannerKind === "option" ? " option" : ""); b.textContent = APP.banner; document.querySelector("header.top").after(b); }   /* a preview says so, above everything */
   if (DATES) {

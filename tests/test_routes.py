@@ -101,13 +101,14 @@ def by_guard(r):
     """the guard's refusal: 401 or 403 with its one sentence on the API, or a redirect to the sign-in page"""
     return (r.status_code in (401, 403) and r.get_json(silent=True) == AGAIN) or to_login(r)
 
+HUB_READ = "/api/hub/relief"   # the hub reads here without a session: its own key header lets it in (the_hub_s_read_refuses_every_kind_without_the_key)
 HOOK = "/telegram/hook"   # Telegram posts here without a session: its own secret header lets it in (the_hook_refuses_every_kind_without_the_header)
 
 def walked():
     """every rule of the app the walk covers: all but the static files, the sign-in pages and Telegram's hook, which have no guard"""
     for rule in A.app.url_map.iter_rules():
         if rule.endpoint == "static" or rule.rule.startswith("/login") or rule.rule in ("/student", "/logout", "/healthz", "/account/password"): continue
-        if rule.rule == HOOK: continue
+        if rule.rule in (HOOK, HUB_READ, "/api/hub/lessons"): continue
         yield rule
 
 def walk(rules):
@@ -161,6 +162,8 @@ def every_route_has_a_guard_and_the_guard_decides():
 GUARDS = {
     "admin_bulk": ('admin',),
     "admin_first": ('committee',),
+    "admin_hub": ('admin',),
+    "admin_hub_change": ('admin',),
     "admin_page": ('admin', 'committee'),
     "admin_people": ('admin',),
     "admin_person": ('admin',),
@@ -269,6 +272,7 @@ GUARDS = {
     "exams_move": ('exams', 'committee'),
     "exams_my_duties": ('timetable',),
     "timetable_my_periods": ('timetable',),
+    "timetable_mine": ('timetable',),
     "exams_my_exams": ('own',),
     "exams_one_page": ('exams', 'committee'),
     "exams_papers_download": ('exams', 'committee'),
@@ -418,6 +422,27 @@ def the_whole_endpoint_map_is_pinned():
     assert got == GUARDS, ({k: (got.get(k), GUARDS.get(k)) for k in set(got) | set(GUARDS) if got.get(k) != GUARDS.get(k)})
 
 @t
+def the_hub_s_read_refuses_every_kind_without_the_key():
+    old = os.environ.pop("HUB_API_KEY", None)
+    try:
+        fresh = lambda: setattr(A, "limiter", type(A.limiter)())     # ten wrong keys from one address and it is 429 for ten minutes
+        for kind, (keys, _) in KINDS.items(): fresh(); assert client(keys).get(HUB_READ).status_code == 401, kind          # no key set: nobody
+        os.environ["HUB_API_KEY"] = "h" * 40
+        for kind, (keys, _) in KINDS.items():
+            c = client(keys); fresh()
+            assert c.get(HUB_READ).status_code == 401 and c.get(HUB_READ + "?key=" + "h" * 40).status_code == 401, kind
+        fresh()
+        for _ in range(10): assert client({}).get(HUB_READ).status_code == 401
+        assert client({}).get(HUB_READ, headers={"X-Hub-Key": "h" * 40}).status_code == 429, "locked after ten wrong keys"
+        fresh()
+        assert client({}).get(HUB_READ, headers={"X-Hub-Key": "h" * 40}).status_code in (200, 409)
+        assert client({}).post(HUB_READ, headers={"X-Hub-Key": "h" * 40}).status_code == 405
+    finally:
+        os.environ.pop("HUB_API_KEY", None)
+        if old is not None: os.environ["HUB_API_KEY"] = old
+        A.limiter = type(A.limiter)()             # the wrong tries above are not the next test's
+
+@t
 def the_hook_refuses_every_kind_without_the_header():
     rules = [r for r in A.app.url_map.iter_rules() if r.endpoint.startswith("relief_tg.") and not getattr(A.app.view_functions[r.endpoint], "_need", None)]
     assert [(r.rule, r.methods - {"OPTIONS"}) for r in rules] == [(HOOK, {"POST"})], rules     # the only one of Telegram's routes without a guard
@@ -489,7 +514,7 @@ PLAN_ENDPOINTS = ("plan_web.page", "plan_web.start", "plan_web.talks", "plan_web
 
 # every admin API route: the Admin extra (a committee member signed in with their password); the first admin: the committee; the
 # admin page: an admin, or the committee (sent to the first admin while there is none, else told it is an admin's)
-ADMIN_ENDPOINTS = ("admin_people", "admin_person", "admin_bulk", "admin_reset", "admin_remove", "admin_ways", "admin_shared_off", "admin_students", "admin_staff_codes", "admin_staff_slips", "admin_student_names", "admin_student_names_read")
+ADMIN_ENDPOINTS = ("admin_people", "admin_person", "admin_bulk", "admin_reset", "admin_remove", "admin_ways", "admin_shared_off", "admin_students", "admin_staff_codes", "admin_staff_slips", "admin_student_names", "admin_student_names_read", "admin_hub", "admin_hub_change")
 
 @t
 def the_guards_are_the_brief_s_table():
@@ -799,6 +824,31 @@ def the_plan_with_ai_tile_is_there_only_with_an_ai_and_the_exams_rights():
             assert PLAN_TILE not in shown and "Plan with AI" not in page and all(l != "/plan" for _, l in greyed), (keys, shown, greyed)
             assert ("My exam and event duties", "/exams") in shown, "their own duties tile stays as it was"
     finally: PAI.enabled = real
+
+@t
+def my_timetable_is_a_teacher_s_own_alone():
+    """/timetable/mine: the staff page with only My timetable, whoever asks; someone with no lessons is told so"""
+    from ttgen import export as E
+    pub = store.published(); ix, views = pub["model"]["teacher_ix"], pub["views"]
+    old_ix, old_views, real, seen = dict(ix), dict(views), E.render_html, []
+    ix[TINA] = 0                                                  # Tina teaches on the published timetable
+    def fake(m, view="full", student_id=None, app=None, title=None):
+        seen.append((view, dict(app))); return "page " + json.dumps(dict(me=app.get("me")))[1:-1].replace(": ", ":")
+    E.render_html = fake; views.clear()
+    try:
+        for keys in (person(TINA, "code"), person(TINA, "code")):
+            r = client(keys).get("/timetable/mine"); text = r.data.decode()
+            assert r.status_code == 200 and '"me":' + json.dumps(TINA) in text and "__the viewer" not in text, (keys, r.status_code, text[:200])
+        assert len(seen) == 1, "one page kept for every teacher: the name is put in as it is served"
+        view, a = seen[0]
+        assert view == "staff" and (a["mode"], a["tabs"], a["mine"], a["files"], a["placeholder"], a["home"]) == ("staff", ["teachers"], True, [], None, "/home"), a
+        client(person(TINA, "code")).get("/timetable")
+        assert "mine" not in seen[1][1], "the school's timetable is as it was"
+    finally: E.render_html = real; views.clear(); views.update(old_views); ix.clear(); ix.update(old_ix)
+    for keys in (person(EVE, "code"), KINDS["shared teacher"][0], dict(role="committee")):
+        r = client(keys).get("/timetable/mine")
+        assert r.status_code == 200 and A.NO_OWN in r.data.decode() and "href='/timetable'" in r.data.decode(), keys
+    assert by_guard(client(KINDS["personal student"][0]).get("/timetable/mine"))
 
 @t
 def a_teacher_gets_only_their_own_teacher_only_periods():

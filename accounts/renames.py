@@ -23,6 +23,7 @@ def kept(rec, linked):
     if rec["username"]: out.append("username")
     if rec["pw"]: out.append("password")
     if rec["google"]: out.append("Google sign-in")
+    if rec["hub"]: out.append("hub sign-in")
     if rec["note"].strip(): out.append("a note")
     if rec["off"]: out.append("switched off")
     if rec["added"]: out.append("added by name")
@@ -65,7 +66,7 @@ def pairs(old_names, spec, data, linked, me=None):
             seen.add(old)
             r = people.record(data, new)
             no_remove = OWN if old == me else LAST_ADMIN.format(old) if admins == [old] else None
-            account, joins = any(w != "Telegram" for w in has), not (r["username"] or r["pw"] or r["google"])
+            account, joins = any(w != "Telegram" for w in has), not (r["username"] or r["pw"] or r["google"] or r["hub"])
             out.append(dict(old=old, new=new, has=has, account=account, telegram=old in linked, joins=joins, no_remove=no_remove,
                             no_join=_no_join(data, old, new, admins) if account and joins else None))
     return out

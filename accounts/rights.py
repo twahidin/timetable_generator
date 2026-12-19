@@ -3,7 +3,7 @@ import datetime
 import os
 from zoneinfo import ZoneInfo
 
-STRONG = {"password", "google"}
+STRONG = {"password", "google", "hub"}   # hub: signed in from the school's hub, by a link on the record (accounts/hub.py)
 _SHARED = {
     "committee": {"committee", "setup", "timetable", "files", "history", "codes", "relief.settings", "relief.save", "options", "options.manage"},
     "head": {"setup", "timetable", "files"},

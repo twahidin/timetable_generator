@@ -76,6 +76,7 @@ from relief import tg as _tg
 from relief import words as _words
 from relief.calendar import term_of, week_of
 from relief.codes import _cell
+from ttgen.spec import staff_day_indexes, staff_items
 
 bp = Blueprint("relief_web", __name__)
 NO_PUB = "Publish the timetable first: relief reads the teachers from it."
@@ -900,6 +901,81 @@ def _relief_cell(r, x, c, links=None):
     return WAITING_TEAM if s == "waiting" else NOT_CHOSEN
 
 
+def planned_rows(pub, start, end):
+    """the lessons needing relief in every absence not cancelled, planned or asked, dated start..end, one dict a cover (each
+    part of a split lesson its own), in (date, period, absent) order: date, absent, group, periods, time, relief (the name
+    only once the relief team has approved it, _relief_cell), remarks, by. Never the reason. The planned relief download
+    and the hub's read (app.hub_relief) are both this"""
+    rows = []
+    for r in _absences.all_records():
+        if r.get("cancelled"): continue
+        for x in r.get("lessons") or []:
+            if not x.get("needed"): continue
+            d = datetime.date.fromisoformat(x["date"])
+            if start <= d <= end: rows += [(d, int(c["p"]), r["teacher"], x, c, r) for c in _cover.covers(x)]
+    rows.sort(key=lambda t: t[:3])
+    links = _links_or_none(pub, _cal(pub)) if rows else None
+    out = []
+    for d, p, teacher, x, c, r in rows:
+        a, b = _times(pub, x, c)
+        out.append(dict(date=d.isoformat(), absent=teacher, group=_class_group(x), periods=_periods_text(c), time=f"{a}–{b}" if a and b else "",
+                        relief=_relief_cell(r, x, c, links), remarks=r.get("remarks") or "", by=r.get("by") or ""))
+    return out
+
+
+def person_lessons(pub, name, start, end):
+    """what the hub's calendar shows of one teacher for start..end, in (date, start) order: their lessons on each school date
+    (lessons.on_date, so a special timetable's week is laid on), and the lessons they relieve once that relief is sent out to
+    them, and their teacher-only periods (duty=True: a duty, a meeting, personal time, as on their timetable page). One dict
+    each: date, start, end (HH:MM), title (class_group), room, and where they apply special (True),
+    relief_for (whom they relieve), away (True: in an absence of theirs not cancelled), relief (who covers it, once sent
+    out) and off (why an approved exam or event stops it). Never a reason, a remark or a pick not yet sent out. Raises
+    ValueError(NO_CALENDAR) with no terms set"""
+    cal = _cal(pub)
+    if not cal.get("terms"): raise ValueError(_lessons.NO_CALENDAR)
+    links = _links_or_none(pub, cal)
+    away, out, duties = {}, [], {}
+    for r in _absences.all_records():
+        if r.get("cancelled"): continue
+        for x in r.get("lessons") or []:
+            try: d = datetime.date.fromisoformat(str(x["date"]))
+            except (KeyError, ValueError): continue
+            if not start <= d <= end: continue
+            sent = [c for c in _cover.covers(x) if x.get("needed") and c.get("relief") and _cover.state(r, x, c) in APPROVED and _cover.sent_out(c)]
+            if r.get("teacher") == name:
+                away[x.get("key")] = sorted({c["relief"] for c in sent})
+            if _cover.stopped(links, x): continue
+            for c in sent:
+                if c["relief"] != name: continue
+                a, b = _times(pub, x, c)
+                if a and b: out.append(dict(date=d.isoformat(), start=a, end=b, title=_class_group(x), room=x.get("room") or "", relief_for=r.get("teacher") or ""))
+    for i in range((end - start).days + 1):
+        d = start + datetime.timedelta(days=i)
+        try: mine = _lessons.on_date(pub, cal, name, d)
+        except ValueError: continue                 # not a school day
+        for x in mine:
+            if not (x["start"] and x["end"]): continue
+            row = dict(date=d.isoformat(), start=x["start"], end=x["end"], title=_class_group(x), room=x["room"])
+            if x.get("special"): row["special"] = True
+            if x["key"] in away:
+                row["away"] = True
+                if away[x["key"]]: row["relief"] = ", ".join(away[x["key"]])
+            why = _cover.stopped(links, x)
+            if why: row["off"] = why
+            out.append(row)
+        m = (store.at(pub, d) or {}).get("model") or {}
+        days = m.get("days") or []
+        day = _calendar.school_day(cal, days, d)
+        if day is None: continue
+        if id(m) not in duties: duties[id(m)] = [it for it in staff_items(m.get("setup") if isinstance(m.get("setup"), dict) else {}) if it["teacher"] == name]
+        for it in duties[id(m)]:                    # teacher-only periods (a duty, a meeting, personal time): not lessons, never relieved
+            if days.index(day) in staff_day_indexes(days, it):
+                a, b = it["minutes"]
+                out.append(dict(date=d.isoformat(), start=f"{a // 60:02d}:{a % 60:02d}", end=f"{b // 60:02d}:{b % 60:02d}", title=it["name"], room=it["place"], duty=True))
+    out.sort(key=lambda v: (v["date"], v["start"], v["title"]))
+    return out
+
+
 @bp.get("/api/relief/planned.csv")
 @need("relief")
 def planned_csv():
@@ -914,23 +990,10 @@ def planned_csv():
         end = _day(request.args.get("end"), start)
         if end < start: raise ValueError(DATES)
     except ValueError as e: return _refusal(e)
-    rows = []
-    for r in _absences.all_records():
-        if r.get("cancelled"): continue
-        for x in r.get("lessons") or []:
-            if not x.get("needed"): continue
-            d = datetime.date.fromisoformat(x["date"])
-            if start <= d <= end: rows += [(d, int(c["p"]), r["teacher"], x, c, r) for c in _cover.covers(x)]
-    rows.sort(key=lambda t: t[:3])
-    links = _links_or_none(pub, _cal(pub)) if rows else None
     buf = io.StringIO(); w = csv.writer(buf)
     w.writerow(COLUMNS)
-    for d, p, teacher, x, c, r in rows:
-        group = _class_group(x)
-        a, b = _times(pub, x, c)
-        time = f"{a}–{b}" if a and b else ""
-        w.writerow([_cell(v) for v in (d.isoformat(), teacher, group, _periods_text(c), time, _relief_cell(r, x, c, links),
-                                       r.get("remarks") or "", r.get("by") or "")])
+    for v in planned_rows(pub, start, end):
+        w.writerow([_cell(x) for x in (v["date"], v["absent"], v["group"], v["periods"], v["time"], v["relief"], v["remarks"], v["by"])])
     name = f"planned relief {start.isoformat()}" + (f" to {end.isoformat()}" if end != start else "") + ".csv"
     return Response("﻿" + buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 

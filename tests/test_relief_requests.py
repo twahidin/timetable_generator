@@ -882,6 +882,56 @@ def planned_csv_has_no_reason_and_no_formulas():
         assert len(list(csv.reader(io.StringIO(grace.get("/api/relief/planned.csv").data.decode("utf-8"))))) == 1, "today (12 Oct) has none"
         for bad in ("start=nope", "start=2026-10-27&end=2026-10-13", "end=13/10/2026"):
             no(grace.get("/api/relief/planned.csv?" + bad), 400, "Choose the dates again.")
+        # the hub's assistant reads the same rows with its key, and nobody signed in: no remarks, no reason, nobody's name who set it
+        hub, url = A.app.test_client(), "/api/hub/relief?start=2026-10-13&end=2026-10-27"
+        os.environ.pop("HUB_API_KEY", None)
+        assert hub.get(url, headers={"X-Hub-Key": ""}).status_code == 401 and hub.get(url).status_code == 401, "no key set: refused"
+        os.environ["HUB_API_KEY"] = "k" * 32
+        try:
+            assert hub.get(url).status_code == 401 and hub.get(url, headers={"X-Hub-Key": "k" * 31}).status_code == 401
+            assert grace.get(url).status_code == 401, "a signed-in person is not the hub"
+            got = hub.get(url, headers={"X-Hub-Key": "k" * 32})
+            assert got.status_code == 200 and got.get_json() == dict(start="2026-10-13", end="2026-10-27", rows=[
+                dict(date="2026-10-13", absent=EVE, group="1A Science", periods="P6–P7", time="10:30–11:30", relief=SAM),
+                dict(date="2026-10-13", absent=EVE, group="5A Art", periods="P9", time="12:00–12:30", relief="Not chosen yet"),
+                dict(date="2026-10-27", absent=EVE, group="1A Science", periods="P6–P7", time="10:30–11:30", relief="Not chosen yet")]), got.get_json()
+            for secret in ("Secret clinic visit", "Child sick", "HYPERLINK", GRACE): assert secret not in got.get_data(as_text=True), secret
+            for bad in ("start=nope", "start=2026-10-27&end=2026-10-13", "start=2026-10-01&end=2026-11-01"):
+                assert hub.get("/api/hub/relief?" + bad, headers={"X-Hub-Key": "k" * 32}).status_code == 400, bad
+            assert hub.get("/api/hub/relief?start=2026-10-01&end=2026-10-31", headers={"X-Hub-Key": "k" * 32}).status_code == 200
+            # the hub's calendar reads one person's lessons the same way, by the hub user linked to their record
+            def link(d): d["people"].setdefault(EVE, {})["hub"] = "hub-eve"; d["people"].setdefault(SAM, {})["hub"] = "hub-sam"
+            A.people.update(link)
+            key, les = {"X-Hub-Key": "k" * 32}, "/api/hub/lessons?start=2026-10-12&end=2026-10-14&hub="
+            assert hub.get(les + "hub-eve").status_code == 401 and grace.get(les + "hub-eve").status_code == 401, "the key, not a session"
+            got = hub.get(les + "hub-eve", headers=key).get_json()
+            assert got["linked"] is True and {x["date"] for x in got["rows"]} == {"2026-10-13"}, got
+            sci = [x for x in got["rows"] if x["title"] == "1A Science"]
+            assert sci == [dict(date="2026-10-13", start="10:30", end="11:30", title="1A Science", room=sci[0]["room"], away=True, relief=SAM)], sci
+            art = [x for x in got["rows"] if x["title"] == "5A Art"]
+            assert art and art[0]["away"] is True and "relief" not in art[0], art     # nobody chosen: away, and no name
+            sam = hub.get(les + "hub-sam", headers=key).get_json()
+            assert [x for x in sam["rows"] if x.get("relief_for")] == [dict(date="2026-10-13", start="10:30", end="11:30", title="1A Science", room=sci[0]["room"], relief_for=EVE)], sam
+            assert hub.get(les + "nobody", headers=key).get_json() == dict(start="2026-10-12", end="2026-10-14", linked=False, rows=[])
+            text = hub.get(les + "hub-eve", headers=key).get_data(as_text=True) + hub.get(les + "hub-sam", headers=key).get_data(as_text=True)
+            for secret in ("Secret clinic visit", "Child sick", "HYPERLINK", "Other"): assert secret not in text, secret
+            for bad in ("start=nope", "start=2026-10-27&end=2026-10-13", "start=2026-09-01&end=2026-11-02"):
+                assert hub.get("/api/hub/lessons?hub=hub-eve&" + bad, headers=key).status_code == 400, bad
+            assert hub.get("/api/hub/lessons?hub=hub-eve&start=2026-10-17&end=2026-10-18", headers=key).get_json()["rows"] == [], "a weekend has none"
+            # a teacher-only period is on their calendar too, on its weekdays only, at its own times
+            setup = APUB["model"]["setup"]; was = (setup.get("school"), setup.get("staff_periods"))
+            setup["school"] = dict(start_time="08:00", period_minutes=30, periods_per_day=12)
+            setup["staff_periods"] = [dict(_id="s1", name="Duty room", all=False, depts=[], teachers=[SAM], week="Both", days=["Tue"], times=["15:00", "17:40"], place="Hall")]
+            try:
+                got = hub.get(les + "hub-sam", headers=key).get_json()["rows"]
+                assert [x for x in got if x.get("duty")] == [dict(date="2026-10-13", start="15:00", end="17:40", title="Duty room", room="Hall", duty=True)], got
+                assert not [x for x in hub.get(les + "hub-eve", headers=key).get_json()["rows"] if x.get("duty")], "not Eve's"
+            finally:
+                setup["school"], setup["staff_periods"] = was
+                if was[0] is None: del setup["school"]
+                if was[1] is None: del setup["staff_periods"]
+        finally:
+            os.environ.pop("HUB_API_KEY", None)
         cancel_all(grace, a); cancel_all(eve, b); cancel_all(team, c)
 
 @t
