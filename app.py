@@ -531,6 +531,33 @@ def hub_relief():
     keep = ("date", "absent", "group", "periods", "time", "relief")
     return jsonify(start=start.isoformat(), end=end.isoformat(), rows=[{k: v[k] for k in keep} for v in relief_web.planned_rows(pub, start, end)])
 
+HUB_LESSON_DAYS = 62
+
+@app.get("/api/hub/lessons")
+def hub_lessons():
+    """the hub's calendar reads one person's lessons of start..end (?hub= the hub user's id, as linked on the Hub sign-in
+    page; ?start=&end=YYYY-MM-DD, at most 62 days): relief_web.person_lessons. linked=False with no rows for a hub user with
+    no record here, or one who teaches nothing on the published timetable. The hub's key as for /api/hub/relief"""
+    addr = request.remote_addr or "?"
+    if limiter.blocked(addr): return {"error": TOO_MANY}, 429
+    if not hub_signin.key_ok(request.headers.get("X-Hub-Key")):
+        limiter.fail(addr); return {"error": "The hub's key is not right."}, 401
+    pub = store.published()
+    if not pub: return {"error": NO_RELIEF_PUB}, 409
+    try:
+        start = relief_web._day(request.args.get("start"), relief_lessons.today())
+        end = relief_web._day(request.args.get("end"), start)
+        if end < start or (end - start).days >= HUB_LESSON_DAYS: raise ValueError(relief_web.DATES)
+    except ValueError as e: return {"error": str(e)}, 400
+    try: name = hub_signin.linked(people.load(), str(request.args.get("hub") or ""))
+    except people.Unreadable: return {"error": people.UNREADABLE}, 503
+    m = pub["model"]
+    if name is None or name not in (m.get("teacher_ix") or {t["name"] for t in m.get("teachers") or []}):
+        return jsonify(start=start.isoformat(), end=end.isoformat(), linked=False, rows=[])
+    try: rows = relief_web.person_lessons(pub, name, start, end)
+    except ValueError as e: return {"error": str(e)}, 409
+    return jsonify(start=start.isoformat(), end=end.isoformat(), linked=True, rows=rows)
+
 def _hub_roles(name, user):
     """HUB_ROLES=on: the person's group, departments and committee ticks become what the hub says (accounts/hub.py has
     the table). Recorded in the History as the app's own change; a sign-in never fails for want of it"""

@@ -922,6 +922,49 @@ def planned_rows(pub, start, end):
     return out
 
 
+def person_lessons(pub, name, start, end):
+    """what the hub's calendar shows of one teacher for start..end, in (date, start) order: their lessons on each school date
+    (lessons.on_date, so a special timetable's week is laid on), and the lessons they relieve once that relief is sent out to
+    them. One dict a lesson: date, start, end (HH:MM), title (class_group), room, and where they apply special (True),
+    relief_for (whom they relieve), away (True: in an absence of theirs not cancelled), relief (who covers it, once sent
+    out) and off (why an approved exam or event stops it). Never a reason, a remark or a pick not yet sent out. Raises
+    ValueError(NO_CALENDAR) with no terms set"""
+    cal = _cal(pub)
+    if not cal.get("terms"): raise ValueError(_lessons.NO_CALENDAR)
+    links = _links_or_none(pub, cal)
+    away, out = {}, []
+    for r in _absences.all_records():
+        if r.get("cancelled"): continue
+        for x in r.get("lessons") or []:
+            try: d = datetime.date.fromisoformat(str(x["date"]))
+            except (KeyError, ValueError): continue
+            if not start <= d <= end: continue
+            sent = [c for c in _cover.covers(x) if x.get("needed") and c.get("relief") and _cover.state(r, x, c) in APPROVED and _cover.sent_out(c)]
+            if r.get("teacher") == name:
+                away[x.get("key")] = sorted({c["relief"] for c in sent})
+            if _cover.stopped(links, x): continue
+            for c in sent:
+                if c["relief"] != name: continue
+                a, b = _times(pub, x, c)
+                if a and b: out.append(dict(date=d.isoformat(), start=a, end=b, title=_class_group(x), room=x.get("room") or "", relief_for=r.get("teacher") or ""))
+    for i in range((end - start).days + 1):
+        d = start + datetime.timedelta(days=i)
+        try: mine = _lessons.on_date(pub, cal, name, d)
+        except ValueError: continue                 # not a school day
+        for x in mine:
+            if not (x["start"] and x["end"]): continue
+            row = dict(date=d.isoformat(), start=x["start"], end=x["end"], title=_class_group(x), room=x["room"])
+            if x.get("special"): row["special"] = True
+            if x["key"] in away:
+                row["away"] = True
+                if away[x["key"]]: row["relief"] = ", ".join(away[x["key"]])
+            why = _cover.stopped(links, x)
+            if why: row["off"] = why
+            out.append(row)
+    out.sort(key=lambda v: (v["date"], v["start"], v["title"]))
+    return out
+
+
 @bp.get("/api/relief/planned.csv")
 @need("relief")
 def planned_csv():
