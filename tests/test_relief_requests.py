@@ -882,6 +882,25 @@ def planned_csv_has_no_reason_and_no_formulas():
         assert len(list(csv.reader(io.StringIO(grace.get("/api/relief/planned.csv").data.decode("utf-8"))))) == 1, "today (12 Oct) has none"
         for bad in ("start=nope", "start=2026-10-27&end=2026-10-13", "end=13/10/2026"):
             no(grace.get("/api/relief/planned.csv?" + bad), 400, "Choose the dates again.")
+        # the hub's assistant reads the same rows with its key, and nobody signed in: no remarks, no reason, nobody's name who set it
+        hub, url = A.app.test_client(), "/api/hub/relief?start=2026-10-13&end=2026-10-27"
+        os.environ.pop("HUB_API_KEY", None)
+        assert hub.get(url, headers={"X-Hub-Key": ""}).status_code == 401 and hub.get(url).status_code == 401, "no key set: refused"
+        os.environ["HUB_API_KEY"] = "k" * 32
+        try:
+            assert hub.get(url).status_code == 401 and hub.get(url, headers={"X-Hub-Key": "k" * 31}).status_code == 401
+            assert grace.get(url).status_code == 401, "a signed-in person is not the hub"
+            got = hub.get(url, headers={"X-Hub-Key": "k" * 32})
+            assert got.status_code == 200 and got.get_json() == dict(start="2026-10-13", end="2026-10-27", rows=[
+                dict(date="2026-10-13", absent=EVE, group="1A Science", periods="P6–P7", time="10:30–11:30", relief=SAM),
+                dict(date="2026-10-13", absent=EVE, group="5A Art", periods="P9", time="12:00–12:30", relief="Not chosen yet"),
+                dict(date="2026-10-27", absent=EVE, group="1A Science", periods="P6–P7", time="10:30–11:30", relief="Not chosen yet")]), got.get_json()
+            for secret in ("Secret clinic visit", "Child sick", "HYPERLINK", GRACE): assert secret not in got.get_data(as_text=True), secret
+            for bad in ("start=nope", "start=2026-10-27&end=2026-10-13", "start=2026-10-01&end=2026-11-01"):
+                assert hub.get("/api/hub/relief?" + bad, headers={"X-Hub-Key": "k" * 32}).status_code == 400, bad
+            assert hub.get("/api/hub/relief?start=2026-10-01&end=2026-10-31", headers={"X-Hub-Key": "k" * 32}).status_code == 200
+        finally:
+            os.environ.pop("HUB_API_KEY", None)
         cancel_all(grace, a); cancel_all(eve, b); cancel_all(team, c)
 
 @t

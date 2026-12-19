@@ -15,6 +15,7 @@ A student comes the same way from the student app and needs no link: the hub use
 (the school puts it there), and the session is a personal code's, their own timetable and nothing else.
 """
 import datetime
+import hmac
 import json
 import os
 import time
@@ -57,6 +58,13 @@ def _post(url, body):
     try:
         with urllib.request.urlopen(req, timeout=8) as r: return json.loads(r.read(200_000).decode())
     except (urllib.error.URLError, ValueError, OSError): return None
+
+
+def key_ok(sent):
+    """the hub's own calls (not a person's): the header it sends is HUB_API_KEY, 24 characters or more. With no key set
+    every call is refused"""
+    key = (os.environ.get("HUB_API_KEY") or "").strip()
+    return len(key) >= 24 and isinstance(sent, str) and hmac.compare_digest(key.encode(), sent.strip().encode())
 
 
 def local_path(nxt):

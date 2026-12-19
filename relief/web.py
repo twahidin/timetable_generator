@@ -900,6 +900,28 @@ def _relief_cell(r, x, c, links=None):
     return WAITING_TEAM if s == "waiting" else NOT_CHOSEN
 
 
+def planned_rows(pub, start, end):
+    """the lessons needing relief in every absence not cancelled, planned or asked, dated start..end, one dict a cover (each
+    part of a split lesson its own), in (date, period, absent) order: date, absent, group, periods, time, relief (the name
+    only once the relief team has approved it, _relief_cell), remarks, by. Never the reason. The planned relief download
+    and the hub's read (app.hub_relief) are both this"""
+    rows = []
+    for r in _absences.all_records():
+        if r.get("cancelled"): continue
+        for x in r.get("lessons") or []:
+            if not x.get("needed"): continue
+            d = datetime.date.fromisoformat(x["date"])
+            if start <= d <= end: rows += [(d, int(c["p"]), r["teacher"], x, c, r) for c in _cover.covers(x)]
+    rows.sort(key=lambda t: t[:3])
+    links = _links_or_none(pub, _cal(pub)) if rows else None
+    out = []
+    for d, p, teacher, x, c, r in rows:
+        a, b = _times(pub, x, c)
+        out.append(dict(date=d.isoformat(), absent=teacher, group=_class_group(x), periods=_periods_text(c), time=f"{a}–{b}" if a and b else "",
+                        relief=_relief_cell(r, x, c, links), remarks=r.get("remarks") or "", by=r.get("by") or ""))
+    return out
+
+
 @bp.get("/api/relief/planned.csv")
 @need("relief")
 def planned_csv():
@@ -914,23 +936,10 @@ def planned_csv():
         end = _day(request.args.get("end"), start)
         if end < start: raise ValueError(DATES)
     except ValueError as e: return _refusal(e)
-    rows = []
-    for r in _absences.all_records():
-        if r.get("cancelled"): continue
-        for x in r.get("lessons") or []:
-            if not x.get("needed"): continue
-            d = datetime.date.fromisoformat(x["date"])
-            if start <= d <= end: rows += [(d, int(c["p"]), r["teacher"], x, c, r) for c in _cover.covers(x)]
-    rows.sort(key=lambda t: t[:3])
-    links = _links_or_none(pub, _cal(pub)) if rows else None
     buf = io.StringIO(); w = csv.writer(buf)
     w.writerow(COLUMNS)
-    for d, p, teacher, x, c, r in rows:
-        group = _class_group(x)
-        a, b = _times(pub, x, c)
-        time = f"{a}–{b}" if a and b else ""
-        w.writerow([_cell(v) for v in (d.isoformat(), teacher, group, _periods_text(c), time, _relief_cell(r, x, c, links),
-                                       r.get("remarks") or "", r.get("by") or "")])
+    for v in planned_rows(pub, start, end):
+        w.writerow([_cell(x) for x in (v["date"], v["absent"], v["group"], v["periods"], v["time"], v["relief"], v["remarks"], v["by"])])
     name = f"planned relief {start.isoformat()}" + (f" to {end.isoformat()}" if end != start else "") + ".csv"
     return Response("﻿" + buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 

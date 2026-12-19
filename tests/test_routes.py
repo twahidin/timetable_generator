@@ -101,13 +101,14 @@ def by_guard(r):
     """the guard's refusal: 401 or 403 with its one sentence on the API, or a redirect to the sign-in page"""
     return (r.status_code in (401, 403) and r.get_json(silent=True) == AGAIN) or to_login(r)
 
+HUB_READ = "/api/hub/relief"   # the hub reads here without a session: its own key header lets it in (the_hub_s_read_refuses_every_kind_without_the_key)
 HOOK = "/telegram/hook"   # Telegram posts here without a session: its own secret header lets it in (the_hook_refuses_every_kind_without_the_header)
 
 def walked():
     """every rule of the app the walk covers: all but the static files, the sign-in pages and Telegram's hook, which have no guard"""
     for rule in A.app.url_map.iter_rules():
         if rule.endpoint == "static" or rule.rule.startswith("/login") or rule.rule in ("/student", "/logout", "/healthz", "/account/password"): continue
-        if rule.rule == HOOK: continue
+        if rule.rule in (HOOK, HUB_READ): continue
         yield rule
 
 def walk(rules):
@@ -415,6 +416,27 @@ def the_whole_endpoint_map_is_pinned():
     got = {r.endpoint: tuple(A.app.view_functions[r.endpoint]._need) for r in A.app.url_map.iter_rules()
            if getattr(A.app.view_functions[r.endpoint], "_need", None)}
     assert got == GUARDS, ({k: (got.get(k), GUARDS.get(k)) for k in set(got) | set(GUARDS) if got.get(k) != GUARDS.get(k)})
+
+@t
+def the_hub_s_read_refuses_every_kind_without_the_key():
+    old = os.environ.pop("HUB_API_KEY", None)
+    try:
+        fresh = lambda: setattr(A, "limiter", type(A.limiter)())     # ten wrong keys from one address and it is 429 for ten minutes
+        for kind, (keys, _) in KINDS.items(): fresh(); assert client(keys).get(HUB_READ).status_code == 401, kind          # no key set: nobody
+        os.environ["HUB_API_KEY"] = "h" * 40
+        for kind, (keys, _) in KINDS.items():
+            c = client(keys); fresh()
+            assert c.get(HUB_READ).status_code == 401 and c.get(HUB_READ + "?key=" + "h" * 40).status_code == 401, kind
+        fresh()
+        for _ in range(10): assert client({}).get(HUB_READ).status_code == 401
+        assert client({}).get(HUB_READ, headers={"X-Hub-Key": "h" * 40}).status_code == 429, "locked after ten wrong keys"
+        fresh()
+        assert client({}).get(HUB_READ, headers={"X-Hub-Key": "h" * 40}).status_code in (200, 409)
+        assert client({}).post(HUB_READ, headers={"X-Hub-Key": "h" * 40}).status_code == 405
+    finally:
+        os.environ.pop("HUB_API_KEY", None)
+        if old is not None: os.environ["HUB_API_KEY"] = old
+        A.limiter = type(A.limiter)()             # the wrong tries above are not the next test's
 
 @t
 def the_hook_refuses_every_kind_without_the_header():
