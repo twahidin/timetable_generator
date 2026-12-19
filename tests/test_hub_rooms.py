@@ -169,6 +169,22 @@ def the_answer_names_rooms_and_never_a_class_subject_teacher_or_student():
         assert name not in text, name
 
 @t
+def venues_are_the_rooms_the_room_parts_and_the_teacher_only_places_once_each():
+    duty = dict(_id="d1", name=DUTY, all=False, depts=[], teachers=[AISHA], week="Both", days=["Mon"], times=["07:00", "07:30"], place="Staff Lounge")
+    again = dict(duty, _id="d2", place=" staff  lounge ")                 # the same place, written otherwise
+    tbc = dict(duty, _id="d3", place="TBC")
+    nowhere = dict(duty, _id="d4", place="")
+    p = pub(parts={"Hall": ["Hall A", "Hall B"], "Studio": ["mr1"]}, periods=[duty, again, tbc, nowhere])
+    got = HR.holds(p, CAL, [], MON, MON)["venues"]
+    rooms = [r["name"] for r in p["model"]["rooms"]]
+    assert got[:len(rooms)] == rooms, "the timetable's own rooms first, in their order"
+    assert got[len(rooms):] == ["Hall A", "Hall B", "Studio", "Staff Lounge"], got[len(rooms):]   # MR1 and Hall are rooms already
+    assert len({HR.key(v) for v in got}) == len(got), "no name twice, case and white space aside"
+    assert HR.holds(p, CAL, [], MON, MON)["venues"] == got, "the same order every time"
+    named = {HR.key(r["room"]) for r in taken(p)}
+    assert named <= {HR.key(v) for v in got}, "every room a hold names is a venue"
+
+@t
 def the_stamp_changes_whenever_the_answer_could():
     p = pub(lesson(0, "3-01"))
     cal = json.loads(json.dumps(CAL))

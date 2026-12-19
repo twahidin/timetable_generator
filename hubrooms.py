@@ -49,8 +49,26 @@ def _merged(rows):
     return sorted(out, key=lambda r: (r[0], r[1], r[2], r[3], r[4]))
 
 
+def _venues(main) -> list:
+    """every place the main timetable can hold, once each (compared through key), in a stable order: its rooms, then the names
+    in its room_parts (each whole, then its parts), then the places of its teacher-only periods. A hold can name a place that
+    is not one of the rooms (a duty's place, a rain room, a part of a combined venue), and the hub lists these to match rooms"""
+    setup = main.get("setup") if isinstance(main.get("setup"), dict) else {}
+    names = [r.get("name") for r in main.get("rooms") or []]
+    for whole, parts in (main.get("room_parts") or {}).items():
+        names += [whole] + list(parts or [])
+    names += [it["place"] for it in staff_items(setup)]
+    out, seen = [], set()
+    for n in names:
+        n = str(n or "").strip()
+        if n and n != "TBC" and key(n) not in seen:
+            seen.add(key(n))
+            out.append(n)
+    return out
+
+
 def holds(pub, cal, copies, start: datetime.date, end: datetime.date) -> dict:
-    """for start..end: venues (the main timetable's), terms (name, start, end, open), taken (one dict a held span: date, room,
+    """for start..end: venues (every place the main timetable can hold: _venues), terms (name, start, end, open), taken (one dict a held span: date, room,
     start and end "HH:MM", what: lesson, duty, exam or event) and unsure (the ISO school dates whose special timetable could not
     be laid, so nothing is said of them). copies: the approved copies of the exams and events (schedules.on_site()); pub None:
     nothing published, so the terms alone"""
@@ -58,7 +76,7 @@ def holds(pub, cal, copies, start: datetime.date, end: datetime.date) -> dict:
     if pub is None:
         return out
     main = pub["model"]
-    out["venues"] = [r["name"] for r in main.get("rooms") or []]
+    out["venues"] = _venues(main)
     rows, staff, busy = [], {}, {}
     for i in range((end - start).days + 1):
         d = start + datetime.timedelta(days=i)
