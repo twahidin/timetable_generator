@@ -59,11 +59,7 @@ def holds(pub, cal, copies, start: datetime.date, end: datetime.date) -> dict:
         return out
     main = pub["model"]
     out["venues"] = [r["name"] for r in main.get("rooms") or []]
-    busy = {}
-    for b in _schedules.busies(copies, main):
-        if b.get("room"):
-            busy.setdefault(b["date"], []).append((b["room"], b["start"], b["end"], "event" if b.get("kind") == _schedules.EVENT else "exam"))
-    rows, staff = [], {}
+    rows, staff, busy = [], {}, {}
     for i in range((end - start).days + 1):
         d = start + datetime.timedelta(days=i)
         iso = d.isoformat()
@@ -84,8 +80,11 @@ def holds(pub, cal, copies, start: datetime.date, end: datetime.date) -> dict:
         for it in staff[id(m)]:
             if m["days"].index(day) in staff_day_indexes(m["days"], it):
                 rows += [(iso, n, it["minutes"][0], it["minutes"][1], "duty") for n in _rooms([it["place"]], parts)]
-        for room, a, b, what in busy.get(iso, ()):
-            rows += [(iso, n, a, b, what) for n in _rooms([room], parts)]
+        if id(m) not in busy:     # read against this date's own timetable: a whole day ends where its day ends
+            busy[id(m)] = _schedules.busies(copies, m)
+        for b in busy[id(m)]:
+            if b["date"] == iso and b.get("room"):
+                rows += [(iso, n, b["start"], b["end"], "event" if b.get("kind") == _schedules.EVENT else "exam") for n in _rooms([b["room"]], parts)]
     out["taken"] = [dict(date=dt, room=n, start=_days.hhmm(a), end=_days.hhmm(b), what=w) for dt, n, a, b, w in _merged(rows)]
     return out
 

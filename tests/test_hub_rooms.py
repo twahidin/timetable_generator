@@ -2,11 +2,14 @@
 import contextlib, io, json, os, secrets, shutil, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
-os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="")
+CODES = {k: secrets.token_hex(8) for k in ("COMMITTEE_CODE", "TEACHER_CODE", "STUDENT_CODE")}
+os.environ.pop("HUB_API_KEY", None)
+os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="", **CODES)
 sys.path.insert(0, ROOT)
-import hubrooms as HR, store  # noqa: E402
-from datetime import date  # noqa: E402
+import app as A, fixes, hubrooms as HR, store  # noqa: E402
+from datetime import date, timedelta  # noqa: E402
 from exams import fake as F, schedules as SC, approval as AP  # noqa: E402
+from relief import lessons as RL, settings as RS  # noqa: E402
 
 COUNT = 0
 def t(f):
@@ -182,5 +185,96 @@ def the_stamp_changes_whenever_the_answer_could():
     assert HR.stamp(p, cal, SC.on_site()) == first, "only waiting: nothing on the site changes"
     save(e)
     assert HR.stamp(p, cal, SC.on_site()) != first
+
+@t
+def a_whole_day_venue_is_held_to_the_end_of_that_date_s_own_day():
+    from specials import overlay
+    p = pub()
+    event(venues=("Field",))
+    e = SC.on_site()[0]
+    e["days"] = {ISO: dict(levels=["Sec 4"], whole=True)}
+    long = dict(p, model=dict(p["model"], NP=30))      # that date's timetable runs four periods longer than the main one
+    laid = store.Timetables(p, copies=[dict(id="x")], cal=CAL)
+    real = overlay.lay_on
+    overlay.lay_on = lambda *a, **k: long
+    try: got = HR.holds(laid, CAL, [e], MON, MON)["taken"]
+    finally: overlay.lay_on = real
+    assert got == [row("Field", "07:40", "17:40", "event")], got
+
+@t
+def a_lesson_an_exam_stops_for_its_first_period_holds_only_its_second():
+    p = pub(lesson(0, "3-01", p=0, n=2))
+    e = SC.new("exam", EXAM, ["Sec 3"], ISO, ISO, "Ms Grace Yeo", pub=F.sample_pub())
+    e["days"] = {ISO: dict(levels=["Sec 3"], whole=False, **{"from": "07:40", "to": "08:00"})}
+    e["made"] = dict(seats=[], unseated=[], published_at=None, duties=[])
+    save(e)
+    assert taken(p, SC.on_site()) == [row("3-01", "08:00", "08:20")]
+
+@t
+def a_room_change_or_a_swap_published_shows_the_new_room_not_the_old():
+    """a room change and a swap are draft fixes (fixes.apply_one): a publish writes the lessons they made into the model, which
+    store.at gives for every date, so holds reads them as the published page and the hub's lessons do. No dated swap sits apart"""
+    p = pub(lesson(0, "3-01", p=0, n=2), lesson(1, "3-02", p=6, n=2, classes=["3B"]))
+    spec = dict(p["model"]["setup"], venues=[dict(room="LT1")])
+    made = fixes.apply(p["model"]["lessons"], [dict(kind="room", id=0, group="Entire Class", room="LT1"), dict(kind="swap", a=0, b=1)], spec, p["model"]["days"])
+    assert made["problems"] == [], made["problems"]
+    p["model"]["lessons"] = made["lessons"]
+    got = taken(store.Timetables(p, cal=CAL))
+    assert got == [row("3-02", "07:40", "08:20"), row("LT1", "09:40", "10:20")], got
+    assert not [r for r in got if r["room"] == "3-01"]
+
+KEY = "k" * 32
+def hub(q="", key=KEY, published=None):
+    old = store.published
+    store.published = lambda: published
+    try: return A.app.test_client().get("/api/hub/rooms" + q, headers={"X-Hub-Key": key} if key is not None else {})
+    finally: store.published = old
+
+def strikes(): return len(A.limiter.fails.get("127.0.0.1") or [])
+
+@t
+def the_hub_reads_rooms_with_its_key_and_nobody_signed_in():
+    A.limiter.fails.clear()
+    os.environ["HUB_API_KEY"] = KEY
+    laid = store.Timetables(pub(lesson(0, "3-01")), cal=CAL)
+    try:
+        for key in (None, "x" * 32, "k" * 31):
+            before = strikes()
+            r = hub("?start=" + ISO, key=key, published=laid)
+            assert r.status_code == 401 and "3-01" not in r.get_data(as_text=True) and "taken" not in r.get_json(), key
+            assert strikes() == before + 1, "a wrong key counts toward the lock, as for the other hub reads"
+        A.limiter.fails.clear()
+        r = hub(f"?start={ISO}&end={ISO}", published=laid)
+        got = r.get_json()
+        assert r.status_code == 200 and strikes() == 0 and r.headers["Cache-Control"] == "private, no-store"
+        assert set(got) == {"start", "end", "stamp", "venues", "terms", "taken", "unsure"}, got
+        assert got["start"] == got["end"] == ISO and got["taken"] == [row("3-01", "07:40", "08:20")], got
+        assert got["stamp"] == HR.stamp(laid, CAL, SC.on_site()) and got["terms"] == HR.holds(None, CAL, [], MON, MON)["terms"]
+        assert hub(f"?start={ISO}&end={(MON + timedelta(days=61)).isoformat()}", published=laid).status_code == 200
+        for bad in (f"start={ISO}&end=2027-01-03", f"start={ISO}&end={(MON + timedelta(days=62)).isoformat()}", "start=nope", "start=04/01/2027", "end=13/10/2026"):
+            r = hub("?" + bad, published=laid)
+            assert r.status_code == 400 and "taken" not in r.get_json(), bad
+        real = RL.today
+        RL.today = lambda: MON
+        try: assert hub(published=laid).get_json()["start"] == ISO, "start left out: today"
+        finally: RL.today = real
+    finally:
+        os.environ.pop("HUB_API_KEY", None)
+        A.limiter.fails.clear()
+
+@t
+def with_nothing_published_the_hub_still_reads_the_calendar_s_terms():
+    os.environ["HUB_API_KEY"] = KEY
+    os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
+    store.write_json(RS.PATH, dict(calendar=CAL))
+    try:
+        r = hub(f"?start={ISO}&end={ISO}")
+        got = r.get_json()
+        assert r.status_code == 200 and got["taken"] == [] and got["venues"] == [] and got["unsure"] == [], got
+        assert [x["name"] for x in got["terms"]] == ["Term 1", "Term 2"] and got["terms"][0]["open"] is True, got["terms"]
+        assert hub("?start=nope").status_code == 400, "dates are read before the timetable"
+    finally:
+        os.environ.pop("HUB_API_KEY", None)
+        os.remove(RS.PATH)
 
 print(f"{COUNT} hub rooms tests passed")

@@ -108,7 +108,7 @@ def walked():
     """every rule of the app the walk covers: all but the static files, the sign-in pages and Telegram's hook, which have no guard"""
     for rule in A.app.url_map.iter_rules():
         if rule.endpoint == "static" or rule.rule.startswith("/login") or rule.rule in ("/student", "/logout", "/healthz", "/account/password"): continue
-        if rule.rule in (HOOK, HUB_READ, "/api/hub/lessons"): continue
+        if rule.rule in (HOOK, HUB_READ, "/api/hub/lessons", "/api/hub/rooms"): continue
         yield rule
 
 def walk(rules):
