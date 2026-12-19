@@ -2,9 +2,10 @@
 for booking, and which dates it cannot vouch for. Pure: writes no file and logs nothing.
 
 A room is held by a lesson that runs (its room and its wet-weather rooms; one an approved exam or event stops runs for none
-of its periods there), a teacher-only period with a place, an approved exam's duty rooms and an approved event's venues.
-A room of a combined venue and the venue hold each other. The answer names rooms, dates and times only: never a class,
-subject, teacher, student, exam or event.
+of its periods there), a teacher-only period whose place is one of the timetable's rooms, an approved exam's duty rooms and
+an approved event's venues. A room of a combined venue and the venue hold each other. The answer names rooms, dates and times
+only: never a class, subject, teacher, student, exam or event. A teacher-only period's place is typed freely and can name a
+person ("Mr Tan's office"), so one that is not a room of the timetable is never sent, and holds nothing.
 """
 import datetime
 import hashlib
@@ -49,22 +50,24 @@ def _merged(rows):
     return sorted(out, key=lambda r: (r[0], r[1], r[2], r[3], r[4]))
 
 
-def _venues(main) -> list:
-    """every place the main timetable can hold, once each (compared through key), in a stable order: its rooms, then the names
-    in its room_parts (each whole, then its parts), then the places of its teacher-only periods. A hold can name a place that
-    is not one of the rooms (a duty's place, a rain room, a part of a combined venue), and the hub lists these to match rooms"""
-    setup = main.get("setup") if isinstance(main.get("setup"), dict) else {}
-    names = [r.get("name") for r in main.get("rooms") or []]
-    for whole, parts in (main.get("room_parts") or {}).items():
+def _known(m) -> dict:
+    """the timetable's own rooms by key: its rooms, then the names in its room_parts (each whole, then its parts), once each
+    (compared through key), in a stable order. No room and TBC are none of them"""
+    names = [r.get("name") for r in m.get("rooms") or []]
+    for whole, parts in (m.get("room_parts") or {}).items():
         names += [whole] + list(parts or [])
-    names += [it["place"] for it in staff_items(setup)]
-    out, seen = [], set()
+    out = {}
     for n in names:
         n = str(n or "").strip()
-        if n and n != "TBC" and key(n) not in seen:
-            seen.add(key(n))
-            out.append(n)
+        if n and n != "TBC":
+            out.setdefault(key(n), n)
     return out
+
+
+def _venues(main) -> list:
+    """every place the main timetable can hold: its own rooms (_known). A teacher-only period's place is not one unless it is
+    one of these: it is typed freely and is never sent as it was typed"""
+    return list(_known(main).values())
 
 
 def holds(pub, cal, copies, start: datetime.date, end: datetime.date) -> dict:
@@ -94,10 +97,11 @@ def holds(pub, cal, copies, start: datetime.date, end: datetime.date) -> dict:
             rows += [(iso, n, a, b, "lesson") for a, b in r["running"] for n in names]
         if id(m) not in staff:
             setup = m.get("setup") if isinstance(m.get("setup"), dict) else {}
-            staff[id(m)] = [it for it in staff_items(setup) if it["place"]]
-        for it in staff[id(m)]:
+            known = _known(m)      # a place that is one of the rooms, under the room's own name; any other place is left out
+            staff[id(m)] = [(it, known[key(it["place"])]) for it in staff_items(setup) if key(it["place"]) in known]
+        for it, room in staff[id(m)]:
             if m["days"].index(day) in staff_day_indexes(m["days"], it):
-                rows += [(iso, n, it["minutes"][0], it["minutes"][1], "duty") for n in _rooms([it["place"]], parts)]
+                rows += [(iso, n, it["minutes"][0], it["minutes"][1], "duty") for n in _rooms([room], parts)]
         if id(m) not in busy:     # read against this date's own timetable: a whole day ends where its day ends
             busy[id(m)] = _schedules.busies(copies, m)
         for b in busy[id(m)]:
