@@ -243,6 +243,27 @@ def the_admin_links_forgets_and_unlinks():
     assert t_.get("/admin/hub").status_code in (302, 403) and t_.post("/admin/hub", data=dict(do="link", sub="x", name=BEN)).status_code in (302, 401, 403)
 
 @t
+def the_admin_links_many_at_once():
+    pw = secrets.token_hex(8)
+    person(CORA, username="cora", pw=PW.hash_pw(pw), extras=dict(timetable=True, admin=True))
+    person(BEN, hub="hub-ben")
+    come("hub-a", "Somebody waiting")
+    a = A.app.test_client()
+    assert went(a.post("/login/password", data=dict(username="cora", password=pw)), "/home")
+    assert HUB.pairs("hub-a, Ms  Alice Tan\n\nhub-b\tBen\nno comma here\n,x\nbad id, y") == ([("hub-a", "Ms Alice Tan"), ("hub-b", "Ben")], ["no comma here", ",x", "bad id, y"])
+    assert a.post("/admin/hub", data=dict(do="many", pairs="nothing to read")).status_code == 400
+    lines = f"hub-a,{ALICE}\nhub-ben,{BEN}\nhub-x,Nobody Here\nhub-ben,{CORA}\nhub-z\t{BEN}\njunk"
+    r = a.post("/admin/hub", data=dict(do="many", pairs=lines)); html = r.get_data(as_text=True)
+    assert r.status_code == 200 and "Linked 1." in html and "Already linked: 1." in html, html[-900:]
+    assert "Left out: Nobody Here (not on the staff list)" in html and f"Left out: {CORA} (" in html and f"Left out: {BEN} (" in html and "Not read: junk" in html
+    assert rec(ALICE)["hub"] == "hub-a" and rec(BEN)["hub"] == "hub-ben" and rec(CORA)["hub"] is None
+    assert "hub-a" not in P.load()["hub_waiting"], "a waiting hub user that is linked stops waiting"
+    c, r = come("hub-a", "anything")
+    assert went(r, "/home") or r.status_code == 302 and "/login" not in r.headers["Location"]
+    t_ = A.app.test_client(); t_.post("/login", data=dict(code=access.staff_code(BEN)))
+    assert t_.post("/admin/hub", data=dict(do="many", pairs=f"hub-q,{CORA}")).status_code in (302, 401, 403) and rec(CORA)["hub"] is None
+
+@t
 def a_rename_carries_the_link_and_the_file_keeps_it():
     person(ALICE, hub="hub-1")
     P.update(lambda d: P.join(d, ALICE, "Mrs Alice Lee"))

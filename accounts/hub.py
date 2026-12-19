@@ -104,6 +104,34 @@ def link(d, record, name, sub):
     return True
 
 
+MANY_MAX = 400                # lines one paste may hold
+
+
+def pairs(text):
+    """the Hub sign-in page's paste, one link a line: the hub's user id, then a tab or a comma, then the person's name here.
+    -> ([(sub, name)], [the lines that are not that]). Empty lines are left out"""
+    got, bad = [], []
+    for line in str(text or "").splitlines()[:MANY_MAX]:
+        if not line.strip(): continue
+        sub, sep, name = line.partition("\t") if "\t" in line else line.partition(",")
+        sub, name = sub.strip(), " ".join(name.split())
+        if sep and sub and name and len(sub) <= 100 and " " not in sub: got.append((sub, name))
+        else: bad.append(line.strip()[:120])
+    return got, bad
+
+
+def link_many(d, record, staff, wanted):
+    """inside an update: each (hub user, name) linked as link does, for names on the staff list only.
+    -> (the names linked now, the names that already held that hub user, [(name, why not)])"""
+    made, same, no = [], [], []
+    for sub, name in wanted:
+        if name not in staff: no.append((name, "not on the staff list")); continue
+        if isinstance(d["people"].get(name), dict) and d["people"][name].get("hub") == sub: same.append(name); continue
+        if link(d, record, name, sub): made.append(name)
+        else: no.append((name, "that hub account or this person is already linked to another"))
+    return made, same, no
+
+
 def unlink(d, name):
     """inside an update: the link goes and the person's sessions end (n is raised). -> True when there was one"""
     r = d["people"].get(name)
