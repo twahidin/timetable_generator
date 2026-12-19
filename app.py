@@ -3154,7 +3154,11 @@ def _hub_page(msg=""):
 they sign in here once with their password after coming from the hub, or by you below. Check the name before linking: a linked hub account
 opens everything that person's password opens.</p>{off}{f"<p class='err'>{esc(msg)}</p>" if msg else ""}
 <h2>Waiting to be linked</h2>{"".join(rows) or "<p class='muted'>Nobody is waiting. A person appears here after they open this app from the hub.</p>"}
-<h2>Linked</h2>{done or "<p class='muted'>Nobody is linked yet.</p>"}</main>"""
+<h2>Linked</h2>{done or "<p class='muted'>Nobody is linked yet.</p>"}
+<h2>Link many at once</h2><p class="muted">One person a line: the hub's user id, a tab or a comma, then the person's name as it is here.
+A line whose name is not on the staff list, or whose hub account or person is already linked to another, is left out and listed.</p>
+<form method="post" action="/admin/hub"><textarea name="pairs" rows="6" style="width:100%" spellcheck="false" required></textarea>
+<p><button type="submit" name="do" value="many">Link these</button></p></form></main>"""
     return page("Hub sign-in", body)
 
 @app.get("/admin/hub")
@@ -3172,6 +3176,15 @@ def admin_hub_change():
         except people.Unreadable: return _hub_page(people.UNREADABLE), 503
         return redirect("/admin/hub")
     data = people.load()
+    if do == "many":
+        wanted, bad = hub_signin.pairs(request.form.get("pairs"))
+        if not wanted: return _hub_page("No line could be read. Each line is the hub's user id, a comma, then the name."), 400
+        staff = {p["name"] for p in people.staff(store.published(), data)}
+        try: made, same, no = people.update(lambda d: hub_signin.link_many(d, people.record, staff, wanted))
+        except people.Unreadable: return _hub_page(people.UNREADABLE), 503
+        for n in made: _account_entry("hub-link", [n], [], f"{n}: linked to a hub account")
+        said = [f"Linked {len(made)}."] + ([f"Already linked: {len(same)}."] if same else []) + [f"Left out: {n} ({why})." for n, why in no] + [f"Not read: {x}." for x in bad]
+        return _hub_page(" ".join(said))
     if not any(p["name"] == name for p in people.staff(store.published(), data)): return _hub_page("Choose a person."), 400
     if do == "link" and sub in data["hub_waiting"]:
         try: made = people.update(lambda d: sub in d["hub_waiting"] and hub_signin.link(d, people.record, name, sub))
