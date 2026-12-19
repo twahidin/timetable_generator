@@ -505,9 +505,23 @@ def login_hub():
     p = people.find(name, store.published(), data)
     if p is None: return _hub_refused(HUB_NO_PERSON, 403, "not on the staff list", name)
     if p["off"]: return _hub_refused(SWITCHED_OFF, 403, "switched off", name)
+    _hub_roles(name, user)
     _note_signin(name)
     _start(who=name, via="hub", n=p["n"], exp=time.time() + hub_signin.SESSION); _record_signin(True, "hub", name)
     return redirect(nxt)
+
+def _hub_roles(name, user):
+    """HUB_ROLES=on: the person's group, departments and committee ticks become what the hub says (accounts/hub.py has
+    the table). Recorded in the History as the app's own change; a sign-in never fails for want of it"""
+    if not hub_signin.roles_on(): return
+    def change(d):
+        rec = people.record(d, name)
+        want = hub_signin.roles(user, rec, school_depts(), rights_table.school_today(), last_admin=people.admins(d) == [name])
+        return hub_signin.set_roles(d, people.record, name, want)
+    try: out = people.update(change)
+    except Exception as e:
+        print(f"WARNING: the hub's roles could not be set ({type(e).__name__})", file=sys.stderr, flush=True); return
+    if out: _account_entry("hub-roles", [name], out, f"{name}: roles set from the hub", by_=history.by_of(None, "app"))
 
 @app.route("/account/password", methods=["GET", "POST"])
 def account_password():

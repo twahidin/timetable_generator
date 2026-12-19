@@ -38,9 +38,9 @@ def hub_says(url, body):
     return TOKENS.pop(body["token"], None)
 HUB._post = hub_says
 
-def token(sub, name, role="teacher", target=HUB.TARGET, username="u"):
+def token(sub, name, role="teacher", target=HUB.TARGET, username="u", groups_=(), leads=()):
     t = secrets.token_hex(8)
-    TOKENS[t] = dict(user_id=sub, name=name, username=username, role=role, target=target)
+    TOKENS[t] = dict(user_id=sub, name=name, username=username, role=role, target=target, groups=list(groups_), lead_depts=list(leads))
     return t
 
 def come(sub, name, c=None, nxt="/relief", **more):
@@ -251,5 +251,57 @@ def a_rename_carries_the_link_and_the_file_keeps_it():
     try: P.update(lambda d: P.join(d, CORA, BEN))
     except ValueError: pass
     else: raise AssertionError("a record with a hub link was joined over")
+
+
+import datetime  # noqa: E402
+TODAY = datetime.date(2026, 12, 19)
+def hub_user(role="teacher", groups=(), leads=()):
+    return dict(sub="h", name="n", username="u", role=role, groups=list(groups), lead_depts=list(leads))
+def made(user, last_admin=False, **fields):
+    person(ALICE, **fields)
+    return HUB.roles(user, rec(ALICE), ["Science", "Mathematics", "English Language"], TODAY, last_admin)
+
+@t
+def the_hub_s_role_and_groups_make_the_record():
+    w = made(hub_user("school_leader"))
+    assert w["group"] == "leader" and w["extras"] == dict(timetable=False, admin=False, relief=False, exams=None, events=None)
+    w = made(hub_user("teacher", leads=["  science ", "Aesthetics"]))          # a hub department step 4 does not have is left out
+    assert w["group"] == "hod" and w["depts"] == ["Science"]
+    w = made(hub_user("smc"), group="sh", depts=["Mathematics"])                # an SH stays an SH; with no hub department theirs stay
+    assert w["group"] == "sh" and w["depts"] == ["Mathematics"]
+    assert made(hub_user("executive"), group="hod")["group"] == "executive"
+    w = made(hub_user("teacher", groups=["timetable-team", "relief", "exam-committee", "dept-science"]), group="leader")
+    assert w["group"] == "teacher" and w["extras"] == dict(timetable=True, admin=False, relief=True, exams="2027-01-18", events=None)
+    w = made(hub_user("admin"), group="teacher")                                 # a hub administrator: the committee and Admin, the group as it was
+    assert w["group"] == "teacher" and w["extras"]["timetable"] and w["extras"]["admin"]
+    w = made(hub_user("teacher"), group="teacher", extras=dict(timetable=True, admin=True, relief=True, exams="2027-06-01", events="2027-06-01"))
+    assert w["extras"] == dict(timetable=False, admin=False, relief=False, exams=None, events=None)      # the hub takes away what it does not give
+    w = made(hub_user("teacher"), last_admin=True, extras=dict(timetable=True, admin=True))
+    assert w["extras"]["admin"] and w["extras"]["timetable"]                     # the only admin here stays one
+    assert made(hub_user("teacher", groups=["events-committee"]), extras=dict(events="2027-01-10"))["extras"]["events"] == "2027-01-10"   # 14 days or more left: not rewritten
+    assert made(hub_user("teacher", groups=["events-committee"]), extras=dict(events="2026-12-25"))["extras"]["events"] == "2027-01-18"
+
+@t
+def roles_are_set_at_a_hub_sign_in_only_when_switched_on():
+    person(ALICE, hub="hub-1", group="teacher", extras=dict(options=True))
+    person(BEN, username="ben", pw=PW.hash_pw("x" * 12), extras=dict(timetable=True, admin=True))      # another admin, so Alice is not the last
+    come("hub-1", ALICE, groups_=["timetable-team"])
+    assert rec(ALICE)["extras"]["timetable"] is False                            # HUB_ROLES is not on: the hub says who, not what
+    os.environ["HUB_ROLES"] = "on"
+    try:
+        c, r = come("hub-1", ALICE, groups_=["timetable-team", "relief"], role="school_leader")
+        assert went(r, "/relief")
+        a = rec(ALICE)
+        assert a["group"] == "leader" and a["extras"]["timetable"] and a["extras"]["relief"] and a["extras"]["options"] is True
+        e = last("account")
+        assert e["what"] == "hub-roles" and e["via"] == "app" and {x["field"] for x in e["changes"]} == {"group", "timetable", "relief"}
+        assert "committee" in R.rights(P.find(ALICE, store.published()), "hub")
+        n = len(H.read(kinds=["account"], limit=50))
+        come("hub-1", ALICE, groups_=["timetable-team", "relief"], role="school_leader")
+        assert len(H.read(kinds=["account"], limit=50)) == n                     # nothing changed: nothing recorded
+        come("hub-1", ALICE, role="teacher")
+        a = rec(ALICE)
+        assert a["group"] == "teacher" and not a["extras"]["timetable"] and not a["extras"]["relief"] and a["hub"] == "hub-1"
+    finally: os.environ.pop("HUB_ROLES", None)
 
 print(f"{COUNT} hub sign-in tests passed")

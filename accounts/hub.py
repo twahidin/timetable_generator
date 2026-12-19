@@ -14,6 +14,7 @@ sent to someone else, so the page asks, by the hub account's name, before linkin
 A student comes the same way from the student app and needs no link: the hub username is the Student ID on step 8
 (the school puts it there), and the session is a personal code's, their own timetable and nothing else.
 """
+import datetime
 import json
 import os
 import time
@@ -46,7 +47,9 @@ def verify(token, post=None):
     if not isinstance(got, dict) or got.get("target") != TARGET: return None
     sub, name = got.get("user_id"), got.get("name")
     if not (isinstance(sub, str) and sub and len(sub) <= 100 and isinstance(name, str) and name.strip()): return None
-    return dict(sub=sub, name=name.strip()[:200], username=str(got.get("username") or "")[:200], role=str(got.get("role") or ""))
+    words = lambda v: [x.strip()[:200] for x in v if isinstance(x, str) and x.strip()][:200] if isinstance(v, list) else []
+    return dict(sub=sub, name=name.strip()[:200], username=str(got.get("username") or "")[:200], role=str(got.get("role") or ""),
+                groups=words(got.get("groups")), lead_depts=words(got.get("lead_depts")))
 
 
 def _post(url, body):
@@ -105,3 +108,65 @@ def same_name(a, b):
     """the admin page's suggestion only (never a link by itself): the two names read the same, case and spacing aside"""
     f = lambda s: " ".join(str(s or "").lower().split())
     return bool(f(a)) and f(a) == f(b)
+
+
+# ------------------------------------------------------------------------------------------------ the hub decides the roles
+# With HUB_ROLES=on, each sign-in from the hub sets the person's record from what the hub says about them, so the school
+# keeps its staff roles in one place (the hub's User Management) and the admin page here shows the result. What the hub
+# says nothing about stays as it is: the Timetable options tick, the note, "switched off", the username and password.
+# It is off unless HUB_ROLES says on, because the first sign-in takes away every committee tick the hub does not know
+# about: fill the hub's groups first.
+#
+#   the hub                                        here
+#   role school_leader                             group School leader
+#   role smc, or leads a department group          group HOD (SH stays SH), departments = the hub's that step 4 also has
+#   role teacher / executive                       group Teacher / Executive
+#   role admin                                     Timetable committee and Admin; the group stays
+#   group timetable-team                           Timetable committee
+#   group relief                                   Relief team
+#   group exam-committee / events-committee        Exam committee / Events committee, until 30 days from now, renewed
+#                                                  at each sign-in from the hub (so it ends by itself once they leave)
+TIMETABLE_GROUP, RELIEF_GROUP, EXAMS_GROUP, EVENTS_GROUP = "timetable-team", "relief", "exam-committee", "events-committee"
+DATED_DAYS, DATED_RENEW = 30, 14
+
+
+def roles_on():
+    return on() and (os.environ.get("HUB_ROLES") or "").strip().lower() in ("on", "1", "yes", "true")
+
+
+def roles(user, rec, school_depts, today, last_admin=False):
+    """what the hub's user makes of a record: dict(group, depts, extras) with only the fields the hub decides (extras:
+    timetable, admin, relief, exams, events). last_admin: they are the only admin here, and stay one whatever the hub
+    says, so the admin page is never left with nobody"""
+    role, groups, leads = user["role"], set(user["groups"]), user["lead_depts"]
+    group, depts = rec["group"], list(rec["depts"])
+    if role == "school_leader": group = "leader"
+    elif leads or role == "smc": group = group if group in ("hod", "sh") else "hod"
+    elif role in ("teacher", "executive"): group = role
+    if group in ("hod", "sh"):
+        mine = [d for d in school_depts if any(same_name(d, x) for x in leads)]
+        if mine: depts = mine          # a hub department step 4 does not have is not a department here: theirs stay
+    admin = role == "admin" or (last_admin and bool(rec["extras"].get("admin")))
+    def until(slug, now):
+        if slug not in groups: return None
+        keep = (today + datetime.timedelta(days=DATED_RENEW)).isoformat()
+        return now if isinstance(now, str) and now >= keep else (today + datetime.timedelta(days=DATED_DAYS)).isoformat()
+    return dict(group=group, depts=depts, extras=dict(
+        timetable=TIMETABLE_GROUP in groups or admin, admin=admin, relief=RELIEF_GROUP in groups,
+        exams=until(EXAMS_GROUP, rec["extras"].get("exams")), events=until(EVENTS_GROUP, rec["extras"].get("events"))))
+
+
+def set_roles(d, record, name, want):
+    """inside an update: the record takes `want` (from roles()). -> the changes, for the History"""
+    r = d["people"].get(name)
+    if not isinstance(r, dict): r = d["people"][name] = record(d, name)
+    was, out = record(d, name), []
+    def put(field, old, new):
+        if old != new: out.append(dict(name=name, field=field, was=old, now=new))
+    put("group", was["group"], want["group"]); r["group"] = want["group"]
+    put("depts", list(was["depts"]), list(want["depts"])); r["depts"] = list(want["depts"])
+    ex = r["extras"] if isinstance(r.get("extras"), dict) else {}
+    for k, v in want["extras"].items():
+        put(k, was["extras"].get(k), v); ex[k] = v
+    r["extras"] = ex
+    return out
