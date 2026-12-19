@@ -68,10 +68,11 @@ def key_ok(sent):
 
 
 def local_path(nxt):
-    """where to go after signing in: a path on this site only (never another site's address), else the home page"""
+    """where to go after signing in: a path on this site only (never another site's address), else the home page. "/" is
+    the committee page (the hub's Timetable Builder link): whoever may not see the setup is sent on to their own page by it"""
     n = nxt if isinstance(nxt, str) else ""
     if not n.startswith("/") or n.startswith("//") or "\\" in n or any(ord(c) < 32 for c in n) or len(n) > 300: return "/home"
-    return "/home" if n == "/" or n.startswith("/login") else n
+    return "/home" if n.startswith("/login") else n
 
 
 def linked(data, sub):
