@@ -101,14 +101,16 @@
       <td><input type="date" data-term="start" data-i="${i}" value="${esc(tm.start)}" aria-label="First day"></td>
       <td><input type="date" data-term="end" data-i="${i}" value="${esc(tm.end)}" aria-label="Last day"></td>
       ${two ? `<td><select data-term="starts_as" data-i="${i}" aria-label="Starts as">${opt("", tm.starts_as || "", "Choose")}${opt("Odd", tm.starts_as || "", "Odd")}${opt("Even", tm.starts_as || "", "Even")}</select></td>` : ""}
+      <td><input type="checkbox" data-term="open" data-i="${i}"${tm.open === true ? " checked" : ""} aria-label="Open for room booking"></td>
       <td class="x"><button type="button" class="small danger" data-unterm="${i}" title="Take this term off" aria-label="Take this term off">✕</button></td></tr>`).join("");
     const hols = C.holidays.map((h, i) => `<tr><td><input data-hol="name" data-i="${i}" value="${esc(h.name)}" placeholder="e.g. Deepavali" aria-label="Holiday name"></td>
       <td><input type="date" data-hol="start" data-i="${i}" value="${esc(h.start)}" aria-label="First day"></td>
       <td><input type="date" data-hol="end" data-i="${i}" value="${esc(h.end)}" aria-label="Last day"></td>
       <td class="x"><button type="button" class="small danger" data-unhol="${i}" title="Take this holiday off" aria-label="Take this holiday off">✕</button></td></tr>`).join("");
-    const cols = two ? 5 : 4;
-    return `<h3>Terms</h3><div class="tablewrap cal"><table><thead><tr><th>Name</th><th>First day</th><th>Last day</th>${two ? `<th title="The week of the term's first day">Starts as</th>` : ""}<th></th></tr></thead>
+    const cols = two ? 6 : 5;
+    return `<h3>Terms</h3><div class="tablewrap cal"><table><thead><tr><th>Name</th><th>First day</th><th>Last day</th>${two ? `<th title="The week of the term's first day">Starts as</th>` : ""}<th>Open for room booking</th><th></th></tr></thead>
       <tbody>${terms || `<tr><td class="empty" colspan="${cols}">No terms yet.</td></tr>`}</tbody></table></div>
+      <div class="muted small">Teachers can book rooms on the hub only in a term that is ticked. Tick a term once its timetable is published.</div>
       <button type="button" class="small add" data-act="addTerm">+ Add a term</button>
       <h3 class="next">Holidays and no-school days</h3><div class="tablewrap cal"><table><thead><tr><th>Name</th><th>First day</th><th>Last day</th><th></th></tr></thead>
       <tbody>${hols || `<tr><td class="empty" colspan="4">No holidays yet.</td></tr>`}</tbody></table></div>
@@ -199,7 +201,7 @@
     if (ds.up !== undefined) { move(f.rules, Number(ds.up), -1); redraw(`[data-up="${Number(ds.up) - 1}"]`); return; }
     if (ds.down !== undefined) { move(f.rules, Number(ds.down), 1); redraw(`[data-down="${Number(ds.down) + 1}"]`); return; }
     if (ds.unrule !== undefined) { f.rules.splice(Number(ds.unrule), 1); redraw(); return; }
-    if (ds.act === "addTerm") { f.calendar.terms.push({ name: "", start: "", end: "", starts_as: null }); redraw(`[data-term="name"][data-i="${f.calendar.terms.length - 1}"]`); return; }
+    if (ds.act === "addTerm") { f.calendar.terms.push({ name: "", start: "", end: "", starts_as: null, open: false }); redraw(`[data-term="name"][data-i="${f.calendar.terms.length - 1}"]`); return; }
     if (ds.unterm !== undefined) { f.calendar.terms.splice(Number(ds.unterm), 1); redraw(); return; }
     if (ds.act === "addHoliday") { f.calendar.holidays.push({ name: "", start: "", end: "" }); redraw(`[data-hol="name"][data-i="${f.calendar.holidays.length - 1}"]`); return; }
     if (ds.unhol !== undefined) { f.calendar.holidays.splice(Number(ds.unhol), 1); redraw(); return; }
@@ -214,7 +216,7 @@
     if (ds.rule !== undefined) { f.rules[Number(ds.rule)] = v; fit(el); changed(); return; }
     if (ds.lim) { f.limits[ds.lim] = num(v); changed(); return; }
     if (ds.t) { f.times[ds.t] = ds.t === "report_every" ? num(v) : v; changed(); return; }
-    if (ds.term) { f.calendar.terms[i][ds.term] = ds.term === "starts_as" ? (v || null) : v; changed(); return; }
+    if (ds.term) { f.calendar.terms[i][ds.term] = ds.term === "open" ? el.checked : ds.term === "starts_as" ? (v || null) : v; changed(); return; }
     if (ds.hol) { f.calendar.holidays[i][ds.hol] = v; changed(); return; }
   }
 
