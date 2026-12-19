@@ -308,9 +308,10 @@ def _recover_page(msg=""):
 {_field("again", "New password again", auto="new-password")}<button type="submit">Set the password and sign in</button></form>"""
     return _form_page("Admin recovery", form, msg, "The recovery code works once. Remove ADMIN_RECOVERY_CODE from Railway variables once you are back in.")
 
-def _record_signin(ok, how, name=None, shared_=None, reason=None):
-    """one history entry for a sign-in or a refused try. Never what was typed: a name only when it is a person's"""
-    as_ = name or (SHARED_AS.get(shared_) if shared_ else None) or ("A student" if how == "personal" else "Unknown")
+def _record_signin(ok, how, name=None, shared_=None, reason=None, student=False):
+    """one history entry for a sign-in or a refused try. Never what was typed: a name only when it is a person's.
+    student: a student from the hub (how "hub"), who like a personal code's is "A student" and never named"""
+    as_ = name or (SHARED_AS.get(shared_) if shared_ else None) or ("A student" if how == "personal" or student else "Unknown")
     entry = {"kind": "signin", "where": "Sign-in", "ok": ok, "via": how, "shared": shared_, "who": name, "as": as_, "reason": reason,
              "addr": request.remote_addr or "?", "text": _SIGNED_IN.get(how, "Signed in") if ok else f"Sign-in refused: {reason}"}
     try: history.add(entry)
@@ -419,10 +420,10 @@ def login_password():
 # app, and works once. A hub user with a link on a record is signed in as that person (`via` "hub", a strong session, 12
 # hours). One with no link yet is noted for the admin (/admin/hub) and sent to the password page; signed in there within 15
 # minutes, they are asked on /login/hub/link whether that hub account, shown by its name, is theirs, and only their Yes
-# makes the link. The question is the point: anyone can send a colleague a hub link of their own, and a password typed on
+# makes the link. A student (the hub's role "student") is not linked at all: _hub_student. The question is the point: anyone can send a colleague a hub link of their own, and a password typed on
 # the page it opens must not hand the sender that colleague's record.
 HUB_REFUSED = "The hub's sign-in did not work. Go back to the hub and open the timetable again, or sign in here."
-HUB_STAFF_ONLY = "Signing in from the hub is for staff. Students use their code."
+HUB_NO_STUDENT = "Your timetable is not in the published timetable yet. Ask your form teacher."
 HUB_NO_PERSON = "Your name is not on this app's staff list any more. Ask the timetable committee."
 HUB_LINK_FIRST = "The hub account {} is not linked to this app yet. If it is yours, sign in once with your username and password here to link it, or ask an admin to link you."
 HUB_TAKEN = "That hub account is already linked to someone else, or this person to another hub account."
@@ -470,6 +471,19 @@ def login_hub_link():
     _record_account("hub-link", p["name"], "Linked their hub account")
     return redirect(hub_signin.local_path(a.get("next")))
 
+def _hub_student(user):
+    """a student from the hub (the student app): their hub username is their Student ID on step 8 (letter case and
+    spaces aside), and they get what their personal code gives, their own timetable. Nothing links them: the school
+    puts the hub usernames in the Student ID column. A student never reaches the staff link below, whatever their name"""
+    pub = store.published()
+    want = "".join(user["username"].split()).upper()
+    sid = next((x["id"] for x in pub["model"]["students"] if want and "".join(str(x["id"]).split()).upper() == want), None) if pub else None
+    if sid is None:
+        _record_signin(False, "hub", reason="a student who is not in the published timetable", student=True)
+        return _form_page("Your timetable", "", HUB_NO_STUDENT, tail=""), 404
+    _start(role="personal", sid=sid); _record_signin(True, "hub", student=True)
+    return redirect("/me")
+
 @app.get("/login/hub")
 def login_hub():
     if not (hub_signin.on() and accounts_on() and people.readable()): return redirect("/login")
@@ -478,7 +492,7 @@ def login_hub():
     if user is None:
         limiter.fail(request.remote_addr or "?")     # ten refused tokens from an address and it waits, as with wrong codes
         return _hub_refused(HUB_REFUSED, 401, "the hub's token was refused")
-    if user["role"] == "student": return _hub_refused(HUB_STAFF_ONLY, 403, "a student's hub account")
+    if user["role"] == "student": return _hub_student(user)
     data = people.load()
     name = hub_signin.linked(data, user["sub"])
     if name is None:

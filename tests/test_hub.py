@@ -99,10 +99,26 @@ def a_token_is_refused_when_the_hub_refuses_it_or_made_it_for_something_else():
     finally: HUB._post = hub_says
 
 @t
-def a_student_s_hub_account_is_refused_even_when_linked():
-    person(ALICE, hub="hub-1")
-    c, r = come("hub-1", ALICE, role="student")
-    assert r.status_code == 403 and "who" not in kept(c)
+def a_student_from_the_hub_sees_their_own_timetable_by_username():
+    c, r = come("hub-s", "Sam Student", role="student", username=" s001 ", nxt="/admin")
+    assert went(r, "/me") and kept(c) == dict(role="personal", sid="S001", _permanent=True), kept(c)
+    e = last()
+    assert e["ok"] and e["via"] == "hub" and e["as"] == "A student" and e["who"] is None
+    assert went(c.get("/home"), "/login") and c.get("/api/topbar").status_code == 200       # their own timetable and nothing else
+    for user in ("S999", "", "S001x"):
+        c, r = come("hub-s", "Sam Student", role="student", username=user)
+        assert r.status_code == 404 and kept(c) == {}, user
+    assert not last()["ok"] and last()["as"] == "A student"
+
+@t
+def a_student_never_takes_a_staff_link_whatever_their_name_or_id():
+    person(ALICE, hub="hub-1", extras=dict(timetable=True, admin=True))
+    c, r = come("hub-1", ALICE, role="student", username="S001")      # the staff link's own hub id, as a student
+    assert went(r, "/me") and "who" not in kept(c) and kept(c)["role"] == "personal"
+    c, r = come("hub-1", ALICE, role="student", username=ALICE)
+    assert r.status_code == 404 and kept(c) == {}
+    c, r = come("hub-x", "Sam Student", role="teacher", username="S001")   # a member of staff whose username is a Student ID gets no student's page
+    assert went(r, "/login/password") and "sid" not in kept(c)
 
 @t
 def next_is_a_path_on_this_site_only():

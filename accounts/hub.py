@@ -10,6 +10,9 @@ password right after arriving from the hub and then says Yes when asked whether 
 an admin on /admin/hub from the list of hub users waiting. A personal code never makes one: the hub session becomes a
 strong one (accounts/rights.py), and a code slip must not. A password alone never makes one either: a hub link can be
 sent to someone else, so the page asks, by the hub account's name, before linking.
+
+A student comes the same way from the student app and needs no link: the hub username is the Student ID on step 8
+(the school puts it there), and the session is a personal code's, their own timetable and nothing else.
 """
 import json
 import os
