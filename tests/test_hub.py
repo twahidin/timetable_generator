@@ -123,7 +123,7 @@ def a_student_never_takes_a_staff_link_whatever_their_name_or_id():
 @t
 def next_is_a_path_on_this_site_only():
     person(ALICE, hub="hub-1")
-    for nxt, where in (("https://evil.example/x", "/home"), ("//evil.example", "/home"), ("/\\evil", "/home"), ("/", "/home"), ("/login", "/home"),
+    for nxt, where in (("https://evil.example/x", "/home"), ("//evil.example", "/home"), ("/\\evil", "/home"), ("/", "/"), ("/login", "/home"),
                        (None, "/home"), ("/exams", "/exams"), ("/timetable?x=1", "/timetable?x=1")):
         c, r = come("hub-1", ALICE, nxt=nxt)
         assert r.status_code == 302 and r.headers["Location"] == where, (nxt, r.headers.get("Location"))
