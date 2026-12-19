@@ -815,15 +815,15 @@ const isCrit = (C, k, i, m) => C.has(`${k}|${i}|${m}`);
 /* a row's colour in the step tables: red when one of its problems is critical, amber when it has only warnings */
 const rowCls = (out, crit, k, i) => !out[k][i] ? "" : out[k][i].some(m => isCrit(crit, k, i, m)) ? "bad" : "caution";
 const stuKey = s => String(s.id || "").trim();   /* the Student ID alone is a student's key */
-/* The Students step's Name column: names are read from the Google Sheet, held in stuNames (memory only: never in the setup, a save, or any storage) and shown, read-only,
-   when the sheet has been read. Not read (no sheet set up, Google down): no column and no line, the step is as it was with IDs only. */
+/* The Students step's Name column: names are read from the hub, held in stuNames (memory only: never in the setup, a save, or any storage) and shown, read-only,
+   when the hub has been read. Not read (the hub not set up, or down): no column and no line, the step is as it was with IDs only. */
 const stuNames = { names: {}, ready: false, asked: false };
-const NO_NAME_MARK = "no name in the sheet";
+const NO_NAME_MARK = "no name in the hub";
 const stuNameOf = s => { const k = stuKey(s); return k && Object.prototype.hasOwnProperty.call(stuNames.names, k) ? String(stuNames.names[k]) : ""; };
 const stuNameTh = () => stuNames.ready ? "<th>Name</th>" : "";
 const stuNameTd = s => stuNames.ready ? `<td class="calc">${stuNameOf(s) ? esc(stuNameOf(s)) : `<span class="muted">${NO_NAME_MARK}</span>`}</td>` : "";
 const stuHit = (s, q) => `${s.id || ""} ${stuNames.ready ? stuNameOf(s) : ""} ${s.class || ""}`.toLowerCase().includes(q);   /* q: trimmed, lower case */
-const stuNameNote = () => stuNames.ready ? `<p class="muted small" id="stuNamesNote">Names are kept in the Google Sheet and cannot be changed here.</p>` : "";
+const stuNameNote = () => stuNames.ready ? `<p class="muted small" id="stuNamesNote">Names are kept in the hub and cannot be changed here.</p>` : "";
 async function stuNamesLoad() {   /* once for the page's life: not per row, not per keystroke; the search filters what is in memory */
   if (stuNames.asked || S.practice) return;
   stuNames.asked = true;
@@ -3346,7 +3346,7 @@ function stuApply(mode) {
     for (const s of r.students) { const k = stuKey(s); if (k && at.has(k)) { L[at.get(k)] = s; updated++; } else L.push(s); }
   }
   S.stu = { cls: "", q: "" }; unpick(); save(); render();
-  if (r.left_out_names) { const m = $("#stuMsg"); if (m) m.textContent = "Names were left out: the site reads them from the Google Sheet."; }
+  if (r.left_out_names) { const m = $("#stuMsg"); if (m) m.textContent = "Names were left out: the site reads them from the hub."; }
   const nc = new Set(r.students.map(s => s.class)).size;
   toast(`Read ${r.students.length} students in ${nc} class${nc === 1 ? "" : "es"}${updated ? ` (${updated} already on the list were updated)` : ""}.`);
 }

@@ -82,14 +82,16 @@ def _hidden_line(n) -> str:
 
 
 def _names(env, pub) -> Names:
-    return Names(pub, env.people(), ((pub or {}).get("model") or {}).get("students"))
+    model = (pub or {}).get("model") or {}              # the published students hold IDs only: the names to hide are read from the hub as the list is made, never kept
+    read = student_names.get()
+    return Names(pub, env.people(), [dict(s, name=read.get(s.get("id")) or s.get("name") or s.get("id")) for s in model.get("students") or []] if model.get("students") else model.get("students"))
 
 
 def _stamp(pub) -> tuple:
     """what a talk's names and checks were made from: (the published time, a hash of the published students); a student
-    saved on the Students step moves the second and not the first"""
+    saved on the Students step moves the second and not the first, and so does a change of the names read from the hub"""
     import students                                     # here: it reads the store, which plan does not need otherwise
-    return _make.published_at(pub or {}), students.people_stamp(pub)
+    return _make.published_at(pub or {}), students.people_stamp(pub) + ":" + student_names.stamp()   # the names read from the hub count too: a new name is a new list to hide
 
 
 def _need_names(pub):

@@ -385,7 +385,13 @@ if the agent should not see the student list at all.
 
 Students are known by **Student ID** only, and the ID is required (a row with no ID is refused). The site saves no student's name: a Name column in a
 pasted or uploaded list, a setup workbook, a timetable workbook or a database is emptied before the file is kept (so is any column headed with "name",
-such as "Student Name"). Stage 2 will read names from a Google Sheet; until then the timetables show IDs.
+such as "Student Name"). Names are read from the school's hub at the moment a page or file is made, and kept in memory only.
+
+**Where names come from.** The hub holds every student's account, and a student's hub username is their Student ID on the Students step (letter case
+and spaces aside). This site asks the hub for the names with the key the two already share: `HUB_API_URL` (the hub API's address) and `HUB_API_KEY`
+here, the same key as `TIMETABLE_APP_KEY` on the hub. No Google Sheet and no Google key are needed. With either variable missing, or the hub not
+answering, everything works and shows the Student ID in the name's place; the Admin page's **Student names** card says how many names were read and,
+when a read fails, why.
 
 **The first start with this version runs a one-off clean before the site answers.** It rewrites the files already on the volume (the setup, restore
 points, history, drafts, saved versions, options, the published timetable and its files, exam schedules) without student names, and removes any student

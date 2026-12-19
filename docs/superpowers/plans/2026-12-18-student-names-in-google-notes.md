@@ -238,3 +238,25 @@ A skill version change goes with it: the skill's version moves from `2026-11.13`
 - **Task 13:** the talk's step can set order "name" without a warning (Task 5 minor).
 - **Task 14:** extend the sentinel test with names read. Run the browser check again, including the pieces not tried here (the two refusal sentences, upload on the Students step, downloads, print, phone width). Counts on the real setup again.
 - The deferred and parked minors above, if the lead wants them.
+
+## 2026-12-19: the names source is the hub, not a Google Sheet
+
+The lead's decision once students could sign in from the hub: the hub already holds each student's name against the same
+ID, so a sheet would be a third list to keep. Changed, not committed:
+
+- `student_names.py`: `_settings`, `_set_up` and `fetch()` only. `fetch()` asks the hub (`HUB_API_URL` +
+  `/timetable-app/student-names`, header `X-Hub-Key: HUB_API_KEY`) and still gives rows under a heading row, so `parse`,
+  the copy in memory and every test's fake `fetch` are as they were. The copy is a `Names` mapping that finds an ID
+  whatever its letter case and spaces (`key`), because hub usernames are in small letters. No redirect is followed.
+- The hub (repo CTSS portal, `ctss-hub-api`): `GET /timetable-app/student-names`, answered only to `TIMETABLE_APP_KEY`.
+- Words on the Students step, the Admin list, the Admin card and the exam seat order say "the hub". The card's steps are
+  the two Railway variables. `google-auth` is out of `requirements.txt`.
+- New: `tests/test_names_hub.py`.
+
+- Plan with AI (`plan/talk.py`): the list of names it hides is made from the names read from the hub (the published
+  student holds the ID only), and its stamp counts them. With the hub's two variables already set, names are readable as
+  soon as this is deployed, so this could not wait.
+
+Still to do: the plan's Task 14 walk (every "on the way out" row, then the no-names scan). This branch is from main 097e89e, before hub sign-in (`accounts/hub.py`). Main must be merged in and every
+suite run again, the no-names sentinel included, before a pull request. `tests/adminview.test.js` has one failing case
+from the unfinished Admin card (it counts four `loadNames(` in `static/admin.js`; there are three).

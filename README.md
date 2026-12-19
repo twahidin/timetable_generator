@@ -177,7 +177,7 @@ committee changes any of this.
 The student list goes in on the **Students** step, after the timetable is made (it is not needed to make one): paste it from Excel or a CSV, or upload an .xlsx or
 .csv, with each student's ID, class and group codes; the committee can then edit each student's groups there. A student is known by their
 **Student ID** only and the ID is required: a row with no ID is refused. A Name column in what you paste or upload is left out, and names are
-not saved on the site (a later stage reads them from a Google Sheet). See "Student names" in docs/DEPLOY.md for what a deploy does about names already saved.
+not saved on the site (it reads them from the school's hub as a page is made). See "Student names" in docs/DEPLOY.md for what a deploy does about names already saved.
 To fill groups in the app, tick students (shift-click for a run, or the top box for everyone shown) and **Add to group**,
 **Remove from group** or **Move to class** for all of them at once; a group in a band replaces the student's other group
 in that band.

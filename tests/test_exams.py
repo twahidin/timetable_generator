@@ -1000,10 +1000,10 @@ def _exam(c):
 
 @contextlib.contextmanager
 def _names_read(given):
-    """the Google Sheet read for the block: {Student ID: name}; None: set up but the sheet cannot be read; nothing is fetched from Google"""
+    """the hub's names read for the block: {Student ID: name}; None: set up but the hub cannot be read; nothing is fetched from the hub"""
     import student_names as N
-    old = (N.fetch, {k: os.environ.get(k) for k in ("STUDENT_NAMES_SHEET", "STUDENT_NAMES_KEY")})
-    os.environ.update(STUDENT_NAMES_SHEET="Sheet-Id-Test1", STUDENT_NAMES_KEY=json.dumps({"made_up": "k"}))
+    old = (N.fetch, {k: os.environ.get(k) for k in ("HUB_API_URL", "HUB_API_KEY")})
+    os.environ.update(HUB_API_URL="https://hub.invalid", HUB_API_KEY="k" * 32)
     def down(): raise RuntimeError("down")
     N.fetch = (lambda: [["Student ID", "Name"]] + [[k, v] for k, v in given.items()]) if given is not None else down
     N._reset()
@@ -1030,7 +1030,7 @@ def seat_by_name_needs_the_names_and_other_orders_work():
         assert c.put("/api/exams/" + s["id"], json=s).status_code == 200
         assert not A.student_names.ready()
         r = c.post(f"/api/exams/{s['id']}/make", json={})
-        assert r.status_code == 400 and r.get_json() == {"error": "Seat by name needs the student names from the Google Sheet. Pick another order."}, r.data
+        assert r.status_code == 400 and r.get_json() == {"error": "Seat by name needs the student names from the hub. Pick another order."}, r.data
         s["seating"]["order"] = "class"
         assert c.put("/api/exams/" + s["id"], json=s).status_code == 200
         assert c.post(f"/api/exams/{s['id']}/make", json={}).status_code == 200
@@ -1215,7 +1215,7 @@ def exam_pages_and_files_carry_names_as_made_and_the_saved_ones_do_not():
                 assert SENT + " Ada" in [x.value for row in wb["Seats"].iter_rows() for x in row] and r.headers["Cache-Control"] == "private, no-store"
                 assert scan(DATA) == [], scan(DATA)    # the schedule, its seats, the history: IDs only
                 site = c.get(url).get_json(); assert SENT not in json.dumps(site)
-            with _names_read(None):    # set up, the sheet cannot be read: IDs, every route 200
+            with _names_read(None):    # set up, the hub cannot be read: IDs, every route 200
                 r = c.get(url + "/view"); v = r.get_json(); assert r.status_code == 200 and v["names_ready"] is False and v["students"]["3A-01"] == ["3A-01", "3A"]
                 for what in ("seating", "attendance", "classes", "doors"):
                     with _drawn() as seen: r = c.get(f"{url}/print/{what}.pdf")

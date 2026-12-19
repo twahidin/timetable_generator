@@ -1062,7 +1062,7 @@ t("evDelete asks first, takes a 404 as gone, says so on the list, and shows a re
   assert.strictEqual(r.S.listErr, "On the main site."); assert.strictEqual(r.log.drawn, 1); assert.strictEqual(r.log.started, 0);
 })().catch(e => { console.error("evDelete: " + e.message); process.exit(1); }); });
 t("the seat-by-name sentence shows only when the names are not read", () => {
-  const SEAT_NO_NAMES = "Seat by name needs the student names from the Google Sheet. Pick another order.";
+  const SEAT_NO_NAMES = "Seat by name needs the student names from the hub. Pick another order.";
   const esc = x => String(x);
   const SEAT_CHOICES = [["order", "In a room", [["class", "Class"], ["name", "Name"]]]];
   const run = (order, view) => new Function("S", "esc", "SEAT_CHOICES", "SEAT_NO_NAMES", `${cut("seatChoices")}; return seatChoices();`)({ sched: { seating: { order } }, view }, esc, SEAT_CHOICES, SEAT_NO_NAMES);

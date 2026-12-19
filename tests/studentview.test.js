@@ -384,16 +384,16 @@ t("names_not_read: no Name column, no note, search by ID and class only", () => 
   assert.strictEqual(api.stuNameTh(), ""); assert.strictEqual(api.stuNameTd(stuA), ""); assert.strictEqual(api.stuNameNote(), "");
   assert.ok(api.stuHit(stuA, "3b") && !api.stuHit(stuA, "nobody"));
 });
-ta("names_read: a Name cell, the muted mark for an ID the sheet lacks, the note, a search that matches a name", async () => {
+ta("names_read: a Name cell, the muted mark for an ID the hub lacks, the note, a search that matches a name", async () => {
   const { api, calls, renders } = names(ok({ names: { S1: "Ana <b>" + SENTW }, ready: true }));
   await api.stuNamesLoad();
   assert.deepStrictEqual(calls, ["/api/student-names?for=setup"]); assert.strictEqual(renders.length, 1);
   assert.strictEqual(api.stuNameTh(), "<th>Name</th>");
   assert.strictEqual(api.stuNameTd(stuA), `<td class="calc">Ana &lt;b&gt;${SENTW}</td>`);
-  assert.strictEqual(api.stuNameTd(stuB), '<td class="calc"><span class="muted">no name in the sheet</span></td>');
-  assert.ok(api.stuNameNote().includes("Names are kept in the Google Sheet and cannot be changed here."));
+  assert.strictEqual(api.stuNameTd(stuB), '<td class="calc"><span class="muted">no name in the hub</span></td>');
+  assert.ok(api.stuNameNote().includes("Names are kept in the hub and cannot be changed here."));
   assert.ok(api.stuHit(stuA, "ana") && !api.stuHit(stuB, "ana") && api.stuHit(stuB, "s2"));
-  assert.ok(api.stuNameTd({ id: "constructor", class: "x" }).includes("no name in the sheet"), "an inherited key is not a name");
+  assert.ok(api.stuNameTd({ id: "constructor", class: "x" }).includes("no name in the hub"), "an inherited key is not a name");
 });
 ta("names_asked_once_and_never_for_practice_or_after_a_refusal", async () => {
   const a = names(ok({ names: { S1: "Ana" }, ready: true })); await a.api.stuNamesLoad(); await a.api.stuNamesLoad(); assert.strictEqual(a.calls.length, 1);

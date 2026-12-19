@@ -28,7 +28,7 @@ def _made(sched):
 
 
 def _names(pub):
-    """{Student ID: the student} with the name read from the Google Sheet put on as the file is made (student_names.join; never kept). A student with no name
+    """{Student ID: the student} with the name read from the hub put on as the file is made (student_names.join; never kept). A student with no name
     read has name "" here, so a printout shows the ID once and not twice"""
     return {s["id"]: dict(s, name="" if s["name"] == s["id"] else s["name"]) for s in student_names.join(pub["model"])["students"]}
 

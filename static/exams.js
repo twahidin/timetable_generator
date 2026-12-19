@@ -740,7 +740,7 @@
   const seatsOf = key => ((madeOf() || {}).seats || {})[key] || {};
   const stuOf = sid => ((S.view && S.view.students) || {})[sid] || null;
   const nameOf = sid => { const x = stuOf(sid); return (x && x[0]) || sid; };   /* no name known: the ID */
-  const SEAT_NO_NAMES = "Seat by name needs the student names from the Google Sheet. Pick another order.";
+  const SEAT_NO_NAMES = "Seat by name needs the student names from the hub. Pick another order.";
   const sittingKeys = () => Object.keys((S.view && S.view.rooms_by_key) || {});
   const printLink = (what, label) => (S.view && S.view.stale) ? `<button type="button" class="small" disabled title="Press Make again first">${esc(label)}</button>`
     : `<a class="ghost filebtn small" href="/api/exams/${esc(S.id)}/print/${what}.pdf" target="_blank" rel="noopener">${esc(label)}</a>`;

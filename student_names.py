@@ -1,29 +1,38 @@
-"""Where a student's name comes from. The site keeps Student IDs only; the names are read from a Google Sheet into this
-process's memory and put onto pages and files at the moment they are made. Nothing here writes a file.
+"""Where a student's name comes from. The site keeps Student IDs only; the names are read from the school's hub (CTSS
+Hub, which holds every student's account) into this process's memory and put onto pages and files at the moment they are
+made. Nothing here writes a file.
 
-Settings (read from os.environ at call time): STUDENT_NAMES_SHEET (the sheet's ID or its full link), STUDENT_NAMES_TAB
-(optional, else the first tab), STUDENT_NAMES_KEY (the robot account's key, as JSON text). None of the three, nor a name,
-nor a row, is ever logged, printed or put into an error text."""
-import hashlib, json, os, re, sys, threading, time, types
-from urllib.parse import quote
+A student's hub username is their Student ID on the Students step (the school puts it there; accounts/hub.py signs a
+student in by the same match), so the hub's answer is {username: name}. The two are compared as `key` makes them: letter
+case and spaces aside.
+
+Settings (read from os.environ at call time): HUB_API_URL (the hub API's address) and HUB_API_KEY (the key the two share:
+the hub sends it on its own calls here, and this site sends it to read the names). Neither, nor a name, nor a row, is ever
+logged, printed or put into an error text."""
+import hashlib, json, os, re, sys, threading, time
+import urllib.error, urllib.request
+from collections.abc import Mapping
 
 REFRESH = 300      # seconds before a good copy is read again
 RETRY = 60         # seconds before a failed read is tried again
 TIMEOUT = 5        # the longest get() waits for the first read
-HTTP_TIMEOUT = 15  # the longest one request to Google may take (in the background; get() never waits for it)
-SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly"
+HTTP_TIMEOUT = 15  # the longest one request to the hub may take (in the background; get() never waits for it)
+PATH = "/timetable-app/student-names"
+MOST = 4_000_000   # bytes of answer read: a school's names are a few hundred thousand; more than this is not the hub's answer
+KEY_LEAST = 24     # as accounts/hub.py asks of the same key
 
-NOT_SHARED = "The sheet is not shared with the robot account."
-NOT_FOUND = "The sheet or its tab was not found."
-KEY_REFUSED = "Google refused the key."
-UNREACHABLE = "Google could not be reached."
-NO_HEADER = "The sheet needs a column headed Student ID and one headed Name."
+UNREACHABLE = "The hub could not be reached."
+KEY_REFUSED = "The hub refused this site's key."
+NOT_CONNECTED = "The hub has no key for this site yet."
+NOT_FOUND = "The hub does not give student names yet."
+BAD_ANSWER = "The hub's answer could not be read."
+NO_HEADER = BAD_ANSWER    # parse() met rows with no heading: fetch() always sends one, so this is an answer that could not be read
 
 _now = time.monotonic     # tests replace these two clocks
 _wall = time.time
 
 _lock = threading.Lock()  # guards everything below; never held while fetch() runs
-_copy = None              # {Student ID: name} of the last good read; None until one has been read
+_copy = None              # the Names of the last good read; None until one has been read
 _counts = dict(twice=0, no_id=0)
 _read_at = None           # wall time of the last good read
 _error = None
@@ -36,95 +45,77 @@ class Problem(Exception):
     """a failure whose text is one of the fixed sentences above (so it is safe to show)"""
 
 
+def key(sid) -> str:
+    """a Student ID as it is compared: no spaces, capitals (as a student from the hub is found, app._hub_student)"""
+    return "".join(str(sid).split()).upper()
+
+
+class Names(Mapping):
+    """{Student ID: name}, read-only, that finds an ID whatever its letter case and spaces: names["s001"] is names["S001"].
+    Walking it gives the IDs as the hub wrote them"""
+    __slots__ = ("_by", "_ids")
+
+    def __init__(self, names):
+        self._by, self._ids = {}, []
+        for sid, nm in names.items():
+            k = key(sid)
+            if k and k not in self._by: self._by[k] = nm; self._ids.append(sid)
+
+    def __getitem__(self, sid):
+        if not isinstance(sid, (str, int)): raise KeyError(sid)
+        return self._by[key(sid)]
+    def __iter__(self): return iter(self._ids)
+    def __len__(self): return len(self._ids)
+    def __contains__(self, sid): return isinstance(sid, (str, int)) and key(sid) in self._by
+
+
 # ---- settings ----
 
 def _settings():
-    sheet = (os.environ.get("STUDENT_NAMES_SHEET") or "").strip()
-    m = re.search(r"/spreadsheets/d/([A-Za-z0-9_-]+)", sheet)
-    if m: sheet = m.group(1)
-    return sheet, (os.environ.get("STUDENT_NAMES_TAB") or "").strip(), (os.environ.get("STUDENT_NAMES_KEY") or "").strip()
+    url = (os.environ.get("HUB_API_URL") or "").strip().rstrip("/")
+    return (url if url.startswith(("https://", "http://")) else ""), (os.environ.get("HUB_API_KEY") or "").strip()
 
 
 def _set_up() -> bool:
-    sheet, _tab, key = _settings()
-    return bool(sheet and key)
+    url, k = _settings()
+    return bool(url) and len(k) >= KEY_LEAST
 
 
-# ---- the one place that talks to Google ----
+# ---- the one place that talks to the hub ----
 
-def _credentials(info):
-    from google.oauth2 import service_account
-    return service_account.Credentials.from_service_account_info(info, scopes=[SCOPE])   # built in memory, no file
-
-
-def _session(creds):
-    from google.auth.transport.requests import AuthorizedSession
-    return AuthorizedSession(creds)
+class _Stay(urllib.request.HTTPRedirectHandler):
+    """no redirect is followed: the key goes to the address set and nowhere else"""
+    def redirect_request(self, *a, **k): return None
 
 
-NO_API = "The Google Sheets API is not switched on for the robot account's project."
-
-
-def _reasons(r):
-    """the reasons Google gave in an error body, read defensively (the body may not be JSON); never its text"""
+def _ask(url, k):
+    """(status, body bytes) of one GET with the key; raises OSError when the hub cannot be reached"""
+    req = urllib.request.Request(url, headers={"X-Hub-Key": k, "Accept": "application/json"})
     try:
-        err = r.json().get("error")
-        out = [d.get("reason") for d in err.get("details") or [] if isinstance(d, dict)]
-        out += [d.get("reason") for d in err.get("errors") or [] if isinstance(d, dict)]
-        return {x for x in out if isinstance(x, str)}
-    except Exception:
-        return set()
-
-
-def _answer(session, url, params=None):
-    """one GET; the response when it is 200, else a Problem with a fixed sentence"""
-    from google.auth import exceptions as gx
-    try:
-        r = session.get(url, params=params, timeout=HTTP_TIMEOUT)
-    except gx.TransportError:
-        raise Problem(UNREACHABLE) from None
-    except gx.RefreshError as e:
-        raise Problem(UNREACHABLE if getattr(e, "retryable", False) else KEY_REFUSED) from None
-    except Exception:
-        raise Problem(UNREACHABLE) from None
-    code = getattr(r, "status_code", 0)
-    if code == 200: return r
-    if code == 403 and _reasons(r) & {"SERVICE_DISABLED", "accessNotConfigured"}: raise Problem(NO_API)
-    raise Problem({401: KEY_REFUSED, 403: NOT_SHARED, 404: NOT_FOUND, 400: NOT_FOUND}.get(code, UNREACHABLE))   # 400: Google's answer to a tab that is not there
-
-
-def _a1(title):
-    """a tab's title as the whole-sheet range, quoted as A1 notation asks, then URL-quoted"""
-    return quote("'" + title.replace("'", "''") + "'", safe="")
+        with urllib.request.build_opener(_Stay).open(req, timeout=HTTP_TIMEOUT) as r:
+            return r.status, r.read(MOST + 1)
+    except urllib.error.HTTPError as e:
+        return e.code, b""
 
 
 def fetch() -> list:
-    """the tab's rows as shown text (the only function that uses the network or the key). Raises Problem with one of
-    the fixed sentences; any other exception means the same as UNREACHABLE and its text is not to be shown."""
-    sheet, tab, key = _settings()
+    """the hub's students as rows under a heading row, [["Student ID", "Name"], [id, name], ...] (the only function that
+    uses the network or the key). Raises Problem with one of the fixed sentences; any other exception means the same as
+    UNREACHABLE and its text is not to be shown."""
+    url, k = _settings()
     try:
-        creds = _credentials(json.loads(key))
-    except Exception:       # not JSON, not a key, a field missing: all one thing
-        raise Problem(KEY_REFUSED) from None
-    base = f"https://sheets.googleapis.com/v4/spreadsheets/{quote(sheet, safe='')}"
-    try:
-        session = _session(creds)
+        code, body = _ask(url + PATH, k)
     except Exception:
         raise Problem(UNREACHABLE) from None
-    if not tab:             # no tab named: the first one that is not hidden
-        try:
-            sheets = _answer(session, base + "?fields=sheets.properties(title,hidden)").json().get("sheets") or []
-            tab = next((s["properties"]["title"] for s in sheets if not s["properties"].get("hidden")), None)
-        except Problem: raise
-        except Exception:
-            raise Problem(UNREACHABLE) from None
-        if not tab: raise Problem(NOT_FOUND)
-    r = _answer(session, f"{base}/values/{_a1(tab)}", {"valueRenderOption": "FORMATTED_VALUE"})
+    if code != 200:
+        raise Problem({401: KEY_REFUSED, 403: KEY_REFUSED, 503: NOT_CONNECTED, 404: NOT_FOUND}.get(code, UNREACHABLE))
+    if len(body) > MOST: raise Problem(BAD_ANSWER)
     try:
-        rows = r.json().get("values") or []
+        got = json.loads(body.decode("utf-8"))["students"]
+        assert isinstance(got, list)
+        return [["Student ID", "Name"]] + [[str(x.get("id") or ""), str(x.get("name") or "")] for x in got if isinstance(x, dict)]
     except Exception:
-        raise Problem(UNREACHABLE) from None
-    return [[str(c) for c in row] for row in rows if isinstance(row, list)]
+        raise Problem(BAD_ANSWER) from None
 
 
 # ---- reading the rows ----
@@ -136,7 +127,8 @@ def _one_line(x) -> str:
 
 def parse(rows) -> tuple:
     """({Student ID: name}, dict(twice=n, no_id=n)). The header row is the first with a cell headed Student ID (or ID)
-    and one headed Name (any case); IDs are trimmed text; the first row wins for an ID met twice."""
+    and one headed Name (any case); IDs are trimmed text; the first row wins for an ID met twice (two IDs that differ
+    only in letter case or spaces are one ID: `key`)."""
     idc = namec = hdr = None
     for i, row in enumerate(rows):
         cells = [str(c).strip().casefold() for c in row]
@@ -146,14 +138,14 @@ def parse(rows) -> tuple:
             idc, namec, hdr = ic, nc, i
             break
     if hdr is None: raise ValueError(NO_HEADER)
-    names, twice, no_id = {}, 0, 0
+    names, seen, twice, no_id = {}, set(), 0, 0
     for row in rows[hdr + 1:]:
         sid = _one_line(row[idc]) if idc < len(row) else ""
         nm = _one_line(row[namec]) if namec < len(row) else ""
         if not nm: continue                  # nothing to show for this row
         if not sid: no_id += 1; continue
-        if sid in names: twice += 1; continue
-        names[sid] = nm
+        if key(sid) in seen: twice += 1; continue
+        seen.add(key(sid)); names[sid] = nm
     return names, dict(twice=twice, no_id=no_id)
 
 
@@ -185,7 +177,7 @@ def _read():
     finally:
         with _lock:
             if err is None:
-                _copy, _counts, _read_at, _error = types.MappingProxyType(names), counts, _wall(), None
+                _copy, _counts, _read_at, _error = Names(names), counts, _wall(), None
                 _next_at = _now() + REFRESH
                 _streak_logged = False
             else:
@@ -224,7 +216,7 @@ def _begin(force=False):
 
 
 def get():
-    """{Student ID: name} from memory, as a read-only mapping (as_dict() for a plain dict). A copy older than REFRESH is read again by one background thread while the old
+    """{Student ID: name} from memory, as a read-only mapping that finds an ID whatever its letter case (Names; as_dict() for a plain dict). A copy older than REFRESH is read again by one background thread while the old
     copy is served; with no copy yet, waits at most TIMEOUT for the first read and then returns {} while it goes on."""
     if not _set_up(): return {}
     ev = _begin()
@@ -264,14 +256,15 @@ def refresh() -> dict:
 
 
 def status(site_ids=()) -> dict:
-    """what the Admin page shows. `error` is a fixed sentence, never the key, the sheet ID or a name"""
+    """what the Admin page shows. `error` is a fixed sentence, never the key, the hub's address or a name"""
     set_up = _set_up()
     with _lock:
         cp, counts, at, err = _copy, dict(_counts), _read_at, _error
     if not set_up:
         return dict(set_up=False, read_at=None, names=0, missing=0, twice=0, no_id=0, error=None)
     have = cp or {}
-    missing = len({str(s).strip() for s in site_ids} - set(have)) if cp is not None else len({str(s).strip() for s in site_ids})
+    site = {key(s) for s in site_ids} - {""}
+    missing = len(site - {key(i) for i in have})
     return dict(set_up=True, read_at=time.strftime("%Y-%m-%d %H:%M", time.localtime(at)) if at else None,
                 names=len(have), missing=missing, twice=counts["twice"], no_id=counts["no_id"], error=err)
 

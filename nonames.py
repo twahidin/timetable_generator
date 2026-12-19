@@ -1,5 +1,5 @@
 """Take student names off setups, change ops, workbooks and databases, so no student's name is saved on the site.
-A student is found by their school-made Student ID; the name stays in the school's own Google Sheet."""
+A student is found by their school-made Student ID; the name stays in the school's hub."""
 import io
 import json
 import os

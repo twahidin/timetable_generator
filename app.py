@@ -14,6 +14,7 @@ from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
 import access, checks, compare, draft, history, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
+import names_clean   # report() only: the clean itself is started at the bottom of this file
 from accounts import passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -2204,12 +2205,12 @@ def _no_store(r):
     return r
 
 def _no_store_if_named(r, ids):
-    """r as it is, or for the one who asked and no cache when it carries a name read from the sheet for any of these IDs"""
+    """r as it is, or for the one who asked and no cache when it carries a name read from the hub for any of these IDs"""
     names = student_names.get()
     return _no_store(r) if names and any(names.get(str(i)) for i in ids) else r
 
 def _no_store_if_read(r):
-    """r as it is, or for the one who asked and no cache when names are read from the sheet (a file that puts a name on every student it lists)"""
+    """r as it is, or for the one who asked and no cache when names are read from the hub (a file that puts a name on every student it lists)"""
     return _no_store(r) if student_names.get() else r
 
 def _with_names(text, ids):
@@ -3449,13 +3450,48 @@ def admin_students():
     pub = store.published()
     return jsonify([{"id": s.get("id"), "class": s.get("cls")} for s in ((pub or {}).get("model") or {}).get("students") or []])   # IDs only: the page asks /api/student-names for names, once
 
+def _names_card(status):
+    """the Admin card's answer: the counts and the fixed error sentence of student_names.status(), when the last read was (also as seconds, for the browser's own
+    clock) and what the one-off clean did (relative paths only). Never the hub's address, the key or a name"""
+    try: ts = time.mktime(time.strptime(status["read_at"], "%Y-%m-%d %H:%M")) if status.get("read_at") else None
+    except (TypeError, ValueError, OverflowError): ts = None
+    m = names_clean.report()
+    clean = None
+    if isinstance(m, dict) and m.get("state") in ("running", "listing", "done"):
+        n = m.get("changed")
+        clean = dict(state=m["state"], at=str(m.get("at") or ""), changed=n if isinstance(n, int) and not isinstance(n, bool) else 0,
+                     left=[x for x in m.get("left") or [] if isinstance(x, str)] if isinstance(m.get("left"), list) else [], listed=m.get("listed") is not False)
+    return _no_store(jsonify(dict(status, read_at_ts=ts, clean=clean)))
+
+def _published_student_ids():
+    pub = store.published()
+    return {str(s.get("id") or "").strip() for s in ((pub or {}).get("model") or {}).get("students") or []} - {""}
+
+@app.get("/api/admin/student-names")
+@need("admin")
+def admin_student_names():
+    """the Admin page's Student names card: whether names are being read, what is wrong when not, and what the one-off clean did. Looking starts a first read"""
+    stop = _admin_off()
+    if stop: return stop
+    student_names.get()   # status() only reads what is there: a first visit starts the read (and waits for it, at most a few seconds)
+    return _names_card(student_names.status(_published_student_ids()))
+
+@app.post("/api/admin/student-names/read")
+@need("admin")
+def admin_student_names_read():
+    """the button Read again now: read from the hub now (bounded) -> the same answer"""
+    stop = _admin_off()
+    if stop: return stop
+    student_names.refresh()
+    return _names_card(student_names.status(_published_student_ids()))
+
 ONLY_NAMES = "Only the timetable committee, a head or an admin can see student names here."
 NAMES_FOR = ("setup", "admin")
 
 @app.get("/api/student-names")
 @need("setup", "admin")
 def api_student_names():
-    """{names: {Student ID: name}, ready}: the names of the students the caller could already see listed on a page, read from the sheet as it is asked and
+    """{names: {Student ID: name}, ready}: the names of the students the caller could already see listed on a page, read from the hub as it is asked and
     never kept. ?for=setup: the saved setup's students (the setup right); ?for=admin: the published students (the admin right); neither: the lists of
     every right the caller holds. Never the whole sheet: it may hold people who are not on the site. The guard turns away anyone with neither right (signed out,
     a teacher, a student) as it does on every route: 401 "Please sign in again."; a ?for= the caller lacks the right for is 403"""

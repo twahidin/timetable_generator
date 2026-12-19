@@ -1,11 +1,11 @@
 """Plain-assert tests that the published pages put student names on as they are asked for and never keep them: .venv/bin/python tests/test_names_pages.py
-No test talks to Google: student_names.fetch is replaced. Made-up names only."""
+No test talks to the hub: student_names.fetch is replaced. Made-up names only."""
 import contextlib, io, json, os, pickle, re, secrets, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tests"))
 DATA = tempfile.mkdtemp(); tempfile.tempdir = tempfile.mkdtemp()
 CODES = {k: secrets.token_hex(4) for k in ("COMMITTEE_CODE", "TEACHER_CODE", "STUDENT_CODE")}
-for k in ("HEADS_CODE", "ADMIN_RECOVERY_CODE", "STUDENT_NAMES_SHEET", "STUDENT_NAMES_TAB", "STUDENT_NAMES_KEY"): os.environ.pop(k, None)
+for k in ("HEADS_CODE", "ADMIN_RECOVERY_CODE", "HUB_API_URL", "HUB_API_KEY"): os.environ.pop(k, None)
 os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="", **CODES)
 import openpyxl  # noqa: E402
 import access, app as A, draft, store, student_names as N  # noqa: E402
@@ -28,9 +28,9 @@ N._reset()
 def fake_fetch(): return [list(r) for r in rows]
 N.fetch = fake_fetch
 def on():
-    os.environ.update(STUDENT_NAMES_SHEET="Sheet-Id-Test1", STUDENT_NAMES_KEY=json.dumps({"made_up": "k"})); N._reset(); N.refresh()
+    os.environ.update(HUB_API_URL="https://hub.invalid", HUB_API_KEY="k" * 32); N._reset(); N.refresh()
 def off():
-    os.environ.pop("STUDENT_NAMES_SHEET", None); os.environ.pop("STUDENT_NAMES_KEY", None); N._reset()
+    os.environ.pop("HUB_API_URL", None); os.environ.pop("HUB_API_KEY", None); N._reset()
 
 def signed(code, role):
     c = A.app.test_client(); assert c.post("/login", data={"as": role, "code": code}).status_code == 302; return c
@@ -111,7 +111,7 @@ def a_name_follows_the_sheet_and_a_failing_read_gives_ids():
     on(); rows[1][1] = SENT + "Changed"; N.refresh()
     assert block(page(C).get_data(as_text=True))["S001"] == SENT + "Changed"
     rows[1][1] = RAW
-    N.fetch = lambda: (_ for _ in ()).throw(RuntimeError("down")); off(); os.environ.update(STUDENT_NAMES_SHEET="Sheet-Id-Test1", STUDENT_NAMES_KEY=json.dumps({"made_up": "k"}))
+    N.fetch = lambda: (_ for _ in ()).throw(RuntimeError("down")); off(); os.environ.update(HUB_API_URL="https://hub.invalid", HUB_API_KEY="k" * 32)
     with contextlib.redirect_stderr(io.StringIO()):
         N._reset(); tx = page(C).get_data(as_text=True)
     assert block(tx) is None and '"S001"' in tx and "undefined" not in tx.split("</script>")[0]

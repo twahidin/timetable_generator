@@ -4729,6 +4729,24 @@ def a_student_change_gives_an_open_talk_fresh_names_without_a_published_again_li
     assert not any("codes of people start again" in u for u in user_texts(call.sent[0])), user_texts(call.sent[0])
 
 @t
+def a_name_read_from_the_hub_is_hidden_though_the_published_student_holds_the_id_only():
+    fresh(); no_schedules()
+    env, talk = a_talk()
+    sid = "CT269901"
+    pub = dict(env._pub); pub["model"] = dict(pub["model"], students=pub["model"]["students"] + [dict(id=sid, name=sid, cls="3A", level="Sec 3", groups=[])])
+    env._pub = pub                                                      # as the site keeps a student: the ID in the name's place
+    get = student_names.get
+    student_names.get = lambda: student_names.Names({sid.lower(): "Qadira Zulqarnain"})   # the hub's username is in small letters
+    try:
+        call = answer(talk, env, "Is Qadira Zulqarnain sitting it?", reply(say("ok")))
+        sent = user_texts(call.sent[0])[-1]
+        assert "Qadira" not in sent and "Zulqarnain" not in sent, sent
+        before = T._stamp(pub)
+        student_names.get = lambda: student_names.Names({sid.lower(): "Qadira Binte Zulqarnain"})
+        assert T._stamp(pub) != before                                  # a name changed in the hub is a new list to hide
+    finally: student_names.get = get
+
+@t
 def a_new_student_whose_id_moves_a_code_is_told_to_the_ai():
     fresh(); no_schedules()
     env, talk = a_talk(staff=STAFF)

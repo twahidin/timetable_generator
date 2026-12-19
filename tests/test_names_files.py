@@ -1,12 +1,12 @@
 """Plain-assert tests that files made on demand (a student's PDF, the code slips, the codes file) carry names as they are made and the saved downloads
 never do: .venv/bin/python tests/test_names_files.py
-No test talks to Google: student_names.fetch is replaced. Made-up names only. The text of a PDF is a font subset, so the strings the PDF code draws are recorded."""
+No test talks to the hub: student_names.fetch is replaced. Made-up names only. The text of a PDF is a font subset, so the strings the PDF code draws are recorded."""
 import contextlib, csv, glob, io, json, os, pickle, secrets, sys, tempfile, zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tests"))
 DATA = tempfile.mkdtemp(); TMP = tempfile.mkdtemp(); tempfile.tempdir = TMP
 CODES = {k: secrets.token_hex(4) for k in ("COMMITTEE_CODE", "TEACHER_CODE", "STUDENT_CODE")}
-for k in ("HEADS_CODE", "ADMIN_RECOVERY_CODE", "STUDENT_NAMES_SHEET", "STUDENT_NAMES_TAB", "STUDENT_NAMES_KEY"): os.environ.pop(k, None)
+for k in ("HEADS_CODE", "ADMIN_RECOVERY_CODE", "HUB_API_URL", "HUB_API_KEY"): os.environ.pop(k, None)
 os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="", **CODES)
 import openpyxl  # noqa: E402
 import access, app as A, store, student_names as N  # noqa: E402
@@ -28,12 +28,12 @@ N._reset()
 def fake_fetch(): return [list(r) for r in rows]
 N.fetch = fake_fetch
 def on():
-    os.environ.update(STUDENT_NAMES_SHEET="Sheet-Id-Test1", STUDENT_NAMES_KEY=json.dumps({"made_up": "k"})); N._reset(); N.refresh()
+    os.environ.update(HUB_API_URL="https://hub.invalid", HUB_API_KEY="k" * 32); N._reset(); N.refresh()
 def off():
-    os.environ.pop("STUDENT_NAMES_SHEET", None); os.environ.pop("STUDENT_NAMES_KEY", None); N._reset()
+    os.environ.pop("HUB_API_URL", None); os.environ.pop("HUB_API_KEY", None); N._reset()
 def down():
-    """names are set up but the sheet cannot be read"""
-    os.environ.update(STUDENT_NAMES_SHEET="Sheet-Id-Test1", STUDENT_NAMES_KEY=json.dumps({"made_up": "k"})); N._reset()
+    """names are set up but the hub cannot be read"""
+    os.environ.update(HUB_API_URL="https://hub.invalid", HUB_API_KEY="k" * 32); N._reset()
 
 @contextlib.contextmanager
 def drawn():
@@ -116,7 +116,7 @@ def code_slips_and_the_codes_file_carry_names_when_made():
         rows[3][1] = lead + SENT; N.refresh()
         assert csv_rows(ok(C, "/api/codes.csv"))[3][2] == "'" + lead.strip() + SENT, lead
     rows[3][1] = FORMULA; N.refresh()
-    m2 = N.join(model); m2["students"][0]["name"] = "\t=Tabbed"    # the sheet's own reading trims a tab; the file looks at the trimmed value it writes
+    m2 = N.join(model); m2["students"][0]["name"] = "\t=Tabbed"    # the names source's own reading trims a tab; the file looks at the trimmed value it writes
     assert ",'=Tabbed," in store.codes_csv(m2) and "\t" not in store.codes_csv(m2)
 
 @t
@@ -134,7 +134,7 @@ def with_no_names_the_id_is_shown_once_and_nothing_looks_broken():
     with drawn() as seen:
         r = ok(C, "/pdf/students/S001")
     assert "filename=S001.pdf" in r.headers["Content-Disposition"], r.headers["Content-Disposition"]
-    # names set up but the sheet cannot be read: the same
+    # names set up but the hub cannot be read: the same
     N.fetch = lambda: (_ for _ in ()).throw(RuntimeError("down"))
     try:
         down()

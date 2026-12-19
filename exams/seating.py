@@ -5,7 +5,7 @@ from exams import days as _days
 from exams import papers as _papers
 import student_names
 
-NO_NAMES = "Seat by name needs the student names from the Google Sheet. Pick another order."
+NO_NAMES = "Seat by name needs the student names from the hub. Pick another order."
 
 
 def sittings(sched) -> list:

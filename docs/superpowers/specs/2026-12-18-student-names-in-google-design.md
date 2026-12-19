@@ -1,5 +1,12 @@
 # Student names kept in a Google Sheet, never saved on the site
 
+> **Superseded in part, 2026-12-19.** The names are read from the school's hub, not from a Google Sheet: the hub already
+> holds every student's name against the same ID (a student's hub username is their Student ID), and this site already
+> shares a key with it. `student_names.py` asks `HUB_API_URL` + `/timetable-app/student-names` with `HUB_API_KEY`; there is
+> no service account, no `STUDENT_NAMES_*` variable and no `google-auth`. IDs are matched letter case and spaces aside, as
+> a student from the hub is signed in. Everything below about what is saved, the way in, the way out, the one-off clean
+> and the checks still holds; read "the sheet" as "the hub". Where this document and the code disagree, the code wins.
+
 Draft for the lead's approval, 2026-12-18. Base: main 097e89e. Worktree `tt-names-in-google`, branch `names-in-google`.
 
 ## Why

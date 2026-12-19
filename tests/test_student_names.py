@@ -1,12 +1,12 @@
 """Plain-assert tests of GET /api/student-names and of the pages that show names on the setup's Students step, the
 staff look-up page and the Admin list: .venv/bin/python tests/test_student_names.py
-No test talks to Google: student_names.fetch is replaced. Made-up names only."""
+No test talks to the hub: student_names.fetch is replaced. Made-up names only."""
 import json, os, pickle, secrets, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tests"))
 DATA = tempfile.mkdtemp(); tempfile.tempdir = tempfile.mkdtemp()
 CODES = {k: secrets.token_hex(8) for k in ("COMMITTEE_CODE", "TEACHER_CODE", "STUDENT_CODE", "HEADS_CODE")}
-for k in ("ADMIN_RECOVERY_CODE", "STUDENT_NAMES_SHEET", "STUDENT_NAMES_TAB", "STUDENT_NAMES_KEY"): os.environ.pop(k, None)
+for k in ("ADMIN_RECOVERY_CODE", "HUB_API_URL", "HUB_API_KEY"): os.environ.pop(k, None)
 os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="", **CODES)
 import access, app as A, history as H, store, student_names as N  # noqa: E402
 from accounts import passwords as PW, people as P  # noqa: E402
@@ -42,9 +42,9 @@ rows = [["Student ID", "Name"], ["S001", "Kim " + SENT], ["S002", "Ann Bee"], ["
 N._reset()
 N.fetch = lambda: [list(r) for r in rows]
 def on():
-    os.environ.update(STUDENT_NAMES_SHEET="Sheet-Id-Test1", STUDENT_NAMES_KEY=json.dumps({"made_up": "k"})); N._reset(); N.refresh()
+    os.environ.update(HUB_API_URL="https://hub.invalid", HUB_API_KEY="k" * 32); N._reset(); N.refresh()
 def off():
-    os.environ.pop("STUDENT_NAMES_SHEET", None); os.environ.pop("STUDENT_NAMES_KEY", None); N._reset()
+    os.environ.pop("HUB_API_URL", None); os.environ.pop("HUB_API_KEY", None); N._reset()
 
 def by_password(name):
     c = A.app.test_client(); r = c.post("/login/password", data=dict(username=USERS[name], password=PWS[name])); assert r.status_code == 302, r.status_code; return c

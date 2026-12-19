@@ -4,10 +4,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
 KEY = secrets.token_hex(16)
 CODES = {k: secrets.token_hex(8) for k in ("COMMITTEE_CODE", "TEACHER_CODE", "STUDENT_CODE", "HEADS_CODE")}
-for k in ("ADMIN_RECOVERY_CODE", "ANTHROPIC_API_KEY", "TYPED_REQUEST_MODEL", "AI_MODEL"): os.environ.pop(k, None)
+for k in ("ADMIN_RECOVERY_CODE", "ANTHROPIC_API_KEY", "TYPED_REQUEST_MODEL", "AI_MODEL", "HUB_API_URL", "HUB_API_KEY"): os.environ.pop(k, None)
 os.environ.update(DATA_DIR=DATA, SECRET_KEY=KEY, AI_PROVIDER="anthropic", AI_API_KEY="", **CODES)
 sys.path.insert(0, ROOT)
-import app as A, history as H, store  # noqa: E402
+import app as A, history as H, names_clean, store, student_names as N  # noqa: E402
 from accounts import passwords as PW, people as P  # noqa: E402
 from relief import people as RP, settings as RS  # noqa: E402
 from ttgen.samples import secondary  # noqa: E402
@@ -133,7 +133,8 @@ def t(f):
     return f
 
 ROUTES = (("GET", "/api/admin/people"), ("POST", "/api/admin/person"), ("POST", "/api/admin/bulk"), ("POST", "/api/admin/reset"),
-          ("GET", "/api/admin/ways"), ("POST", "/api/admin/shared-off"), ("GET", "/api/admin/students"), ("POST", "/api/admin/remove"))
+          ("GET", "/api/admin/ways"), ("POST", "/api/admin/shared-off"), ("GET", "/api/admin/students"), ("POST", "/api/admin/remove"),
+          ("GET", "/api/admin/student-names"), ("POST", "/api/admin/student-names/read"))
 
 @t
 def the_people_list():
@@ -1257,6 +1258,81 @@ def a_password_change_for_someone_just_removed_writes_nothing():
     assert "before" in seen and went(r, "/login"), r.status_code
     assert PIA not in P.load()["people"] and raw() == seen["before"]                             # no record comes back
     assert pp.get("/api/day").status_code == 401
+
+# ---- the Admin page's "Student names" card: GET /api/admin/student-names, POST /api/admin/student-names/read ----
+ZY = "Zyxwvqponm"
+NHUB, NKEY, NNAME = "https://hub-" + ZY.lower() + ".invalid", "Key" + ZY * 3, "Kim " + ZY
+NROWS = [["Student ID", "Name"], ["S001", NNAME], ["S001", "Dup Row"], ["", "No Id"], ["S777", "Not On Site"]]
+CARD_KEYS = {"set_up", "read_at", "read_at_ts", "names", "missing", "twice", "no_id", "error", "clean"}
+def names_on():
+    os.environ.update(HUB_API_URL=NHUB, HUB_API_KEY=NKEY); N._reset()
+def names_off():
+    for k in ("HUB_API_URL", "HUB_API_KEY"): os.environ.pop(k, None)
+    N._reset()
+def no_secret(*rs):
+    for r in rs:
+        body = r.get_data(as_text=True)
+        for x in (NHUB, NKEY, NNAME, "Dup Row", "Not On Site", ZY, ZY.lower()): assert x not in body, (r.request.path, x)
+        assert r.headers["Cache-Control"] == "private, no-store", r.headers.get("Cache-Control")
+
+@t
+def the_student_names_card_not_set_up():
+    names_off(); N.fetch = lambda: (_ for _ in ()).throw(AssertionError("no read when not set up"))
+    c = admin(); r = c.get("/api/admin/student-names"); j = r.get_json()
+    assert r.status_code == 200 and set(j) == CARD_KEYS, j
+    assert j["set_up"] is False and j["names"] == 0 and j["error"] is None and j["read_at"] is None and j["read_at_ts"] is None, j
+    r2 = c.post("/api/admin/student-names/read", json={}); assert r2.status_code == 200 and r2.get_json()["set_up"] is False
+    no_secret(r, r2)
+
+@t
+def the_student_names_card_reads_on_the_first_visit_and_again_on_the_button():
+    names_on(); calls = []
+    def fetch(): calls.append(1); return [list(x) for x in NROWS]
+    N.fetch = fetch; c = admin()
+    r = c.get("/api/admin/student-names"); j = r.get_json()      # the first visit starts the read (and waits for it, at most a few seconds)
+    assert j["set_up"] and j["names"] == 2 and j["missing"] == 0 and j["twice"] == 1 and j["no_id"] == 1 and j["error"] is None, j   # S001 and S777 are in the hub; the site has S001
+    assert isinstance(j["read_at"], str) and abs(j["read_at_ts"] - time.time()) < 120, j
+    r1 = c.get("/api/admin/student-names"); assert len(calls) == 1, "a second look is no new read"
+    rows2 = [["Student ID", "Name"], ["S001", NNAME], ["S002", "Ann Bee"]]
+    N.fetch = lambda: (calls.append(1), [list(x) for x in rows2])[1]
+    r2 = c.post("/api/admin/student-names/read", json={}); j2 = r2.get_json()
+    assert len(calls) == 2 and j2["names"] == 2 and j2["twice"] == 0 and j2["no_id"] == 0 and j2["error"] is None, (calls, j2)
+    N.fetch = lambda: (_ for _ in ()).throw(N.Problem(N.KEY_REFUSED))     # a failed read: the sentence, the last good count stays
+    r3 = c.post("/api/admin/student-names/read", json={}); j3 = r3.get_json()
+    assert j3["error"] == N.KEY_REFUSED and j3["names"] == 2 and j3["read_at"] == j2["read_at"], j3
+    N.fetch = lambda: (_ for _ in ()).throw(OSError(NKEY))              # any other failure: the fixed sentence, never its text
+    with contextlib.redirect_stderr(io.StringIO()): r4 = c.post("/api/admin/student-names/read", json={})
+    assert r4.get_json()["error"] == N.UNREACHABLE
+    no_secret(r, r1, r2, r3, r4)
+    names_off()
+
+@t
+def the_student_names_card_says_when_a_read_found_no_names_or_cannot_be_started():
+    names_on(); N.fetch = lambda: [["Student ID", "Name"]]
+    j = admin().get("/api/admin/student-names").get_json()
+    assert j["set_up"] and j["names"] == 0 and j["error"] is None and j["read_at"], j       # the page warns: no names were read
+    N.fetch = lambda: [["Nothing", "Here"]]; N._reset()
+    j = admin().post("/api/admin/student-names/read", json={}).get_json()
+    assert j["error"] == N.NO_HEADER and j["names"] == 0 and j["read_at"] is None, j
+    names_off()
+
+@t
+def the_student_names_card_reports_the_clean():
+    names_off(); had = store.read_json(names_clean.MARK, None); c = admin()
+    try:
+        if os.path.exists(names_clean.MARK): os.remove(names_clean.MARK)
+        assert c.get("/api/admin/student-names").get_json()["clean"] is None
+        for state in ("running", "listing"):
+            store.write_json(names_clean.MARK, dict(state=state, at="1 Dec 2026, 09:00", changed=3, removed_students=1, left=[]))
+            assert c.get("/api/admin/student-names").get_json()["clean"] == dict(state=state, at="1 Dec 2026, 09:00", changed=3, left=[], listed=True)
+        store.write_json(names_clean.MARK, dict(state="done", at="1 Dec 2026, 09:05", changed=7, removed_students=2, left=["setup_history/a.json", 5, "x/"], listed=False))
+        r = c.get("/api/admin/student-names")
+        assert r.get_json()["clean"] == dict(state="done", at="1 Dec 2026, 09:05", changed=7, left=["setup_history/a.json", "x/"], listed=False), r.get_json()
+        no_secret(r)
+    finally:
+        if had is None:
+            if os.path.exists(names_clean.MARK): os.remove(names_clean.MARK)
+        else: store.write_json(names_clean.MARK, had)
 
 
 print(f"{COUNT} admin tests passed")

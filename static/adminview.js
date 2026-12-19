@@ -115,12 +115,12 @@ var AdminView = (function () {
     return "Sign-in slips for " + count(n) + " staff are saved: sign-in slips.pdf to print, and sign-in slips.csv for a mail merge.";
   }
 
-  /* ---- the Students tab: the list (IDs and classes) with the names read from the sheet, in memory only */
-  var NO_NAME = "no name in the sheet";
+  /* ---- the Students tab: the list (IDs and classes) with the names read from the hub, in memory only */
+  var NO_NAME = "no name in the hub";
   var collator = typeof Intl !== "undefined" ? new Intl.Collator(undefined, { sensitivity: "accent", numeric: true }) : null;
   function compare(a, b) { return collator ? collator.compare(a, b) : a < b ? -1 : a > b ? 1 : 0; }
 
-  /* {named, rows: [{id, name, class}]}. named: the Name column is shown (the sheet has been read); name is "" for an ID the sheet lacks.
+  /* {named, rows: [{id, name, class}]}. named: the Name column is shown (the hub has been read); name is "" for an ID the hub lacks.
      Sorted by name (ties by ID, students without a name after them, by ID); by ID when no names are read. q filters on ID, name and class */
   function studentRows(list, names, ready, q) {
     var named = !!ready, want = String(q || "").trim().toLowerCase(), has = Object.prototype.hasOwnProperty;
@@ -135,7 +135,40 @@ var AdminView = (function () {
     return { named: named, rows: rows };
   }
 
-  return { studentRows: studentRows, NO_NAME: NO_NAME, day: day, wholeDay: wholeDay, committees: committees, shown: shown, canRemove: canRemove, noPassword: noPassword,
+  /* ---- the Settings tab's "Student names" card: what GET /api/admin/student-names says, in words. Nothing here ever holds the hub's address, the key or a name */
+  var NAMES_OFF = "Student names are not set up. The site shows Student IDs until this is done.";
+  var NAMES_STEPS = [
+    "Names come from the school's hub, where every student has an account. A student's hub username must be their Student ID on the Students step.",
+    "In the hub's Railway service, set TIMETABLE_APP_KEY to a long made-up key (24 characters or more), then press Deploy.",
+    "In this site's Railway service, add the variables HUB_API_URL (the hub API's address) and HUB_API_KEY (the same key), then press Deploy.",
+    "Come back to this page: this card says how many names were read."
+  ];
+  var NAMES_CLEANING = "Old saved copies are being cleaned of names.";
+  var NAMES_NOT_LISTED = "The final check for left-over names could not be run.";
+  function num(n) { return typeof n === "number" && isFinite(n) ? n : 0; }
+  /* d: the server's answer (null: not read yet); when: the read time as the page writes it. -> {off, steps, lines: [{text, bad}], clean: {lines: [text], left: [path]} | null} */
+  function namesCard(d, when) {
+    var out = { off: null, steps: null, lines: [], clean: null };
+    if (!d) return out;
+    var c = d.clean;
+    if (c && typeof c === "object") {
+      if (c.state === "running" || c.state === "listing") out.clean = { lines: [NAMES_CLEANING], left: [] };
+      else if (c.state === "done") out.clean = { lines: ["Old saved copies were cleaned of names on " + c.at + ": " + num(c.changed) + " files changed."].concat(c.listed === false ? [NAMES_NOT_LISTED] : []),
+                                                 left: Array.isArray(c.left) ? c.left.filter(function (x) { return typeof x === "string"; }) : [] };
+    }
+    if (!d.set_up) { out.off = NAMES_OFF; out.steps = NAMES_STEPS; return out; }
+    var names = num(d.names);
+    if (d.read_at_ts || d.read_at) out.lines.push({ text: names.toLocaleString("en-US") + " names read from the hub at " + when + "." });
+    else if (!d.error) out.lines.push({ text: "No names have been read yet. Press Read again now." });
+    if (d.read_at && names === 0 && !d.error) out.lines.push({ text: "No names were read. Check that the hub has active students.", bad: true });
+    if (num(d.missing)) out.lines.push({ text: num(d.missing) + " students on the site have no name in the hub." });
+    if (num(d.twice)) out.lines.push({ text: num(d.twice) + " Student IDs are in the hub twice; the first is used." });
+    if (num(d.no_id)) out.lines.push({ text: num(d.no_id) + " students in the hub have no Student ID." });
+    if (d.error) out.lines.push({ text: String(d.error), bad: true });
+    return out;
+  }
+
+  return { namesCard: namesCard, NAMES_OFF: NAMES_OFF, NAMES_STEPS: NAMES_STEPS, studentRows: studentRows, NO_NAME: NO_NAME, day: day, wholeDay: wholeDay, committees: committees, shown: shown, canRemove: canRemove, noPassword: noPassword,
            SHARED_NAMES: SHARED_NAMES, offSince: offSince, staffOffAsk: staffOffAsk, waysRows: waysRows, barSlips: barSlips, slipsSaved: slipsSaved };
 })();
 if (typeof module !== "undefined") module.exports = AdminView;

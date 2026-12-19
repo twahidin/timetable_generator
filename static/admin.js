@@ -530,7 +530,7 @@
     $("#sn").textContent = `${v.rows.length} of ${total}`;
     const shownRows = v.rows.slice(0, 500);
     $("#stbl").innerHTML = `<table><thead><tr><th>ID</th>${named ? "<th>Name</th>" : ""}<th>Class</th></tr></thead><tbody>${shownRows.map(s => `<tr><td>${esc(s.id)}</td>${named ? `<td>${s.name ? esc(s.name) : `<span class="w">${esc(AdminView.NO_NAME)}</span>`}</td>` : ""}<td>${esc(s.class)}</td></tr>`).join("")
-      || `<tr><td colspan="${named ? 3 : 2}" class="w" style="padding:14px">${total ? "No one matches." : "No students list is published yet."}</td></tr>`}</tbody></table>${v.rows.length > shownRows.length ? `<div class="w" style="padding:8px">Showing the first 500. Search to narrow it.</div>` : ""}${named ? `<div class="w" style="padding:8px">Names are kept in the Google Sheet and cannot be changed here.</div>` : ""}`;
+      || `<tr><td colspan="${named ? 3 : 2}" class="w" style="padding:14px">${total ? "No one matches." : "No students list is published yet."}</td></tr>`}</tbody></table>${v.rows.length > shownRows.length ? `<div class="w" style="padding:8px">Showing the first 500. Search to narrow it.</div>` : ""}${named ? `<div class="w" style="padding:8px">Names are kept in the hub and cannot be changed here.</div>` : ""}`;
   }
 
   const SHARED_NAMES = AdminView.SHARED_NAMES;
@@ -552,6 +552,38 @@
       <div class="go"><button type="button" class="primary" data-act="wslipgo" ${m.lines && m.count && !m.busy ? "" : "disabled"}>Print</button><button type="button" data-act="wslipno"${m.busy ? " disabled" : ""}>Cancel</button></div></div>`;
   }
 
+  /* ---------------------------------------------------------------- the Student names card (Settings tab): one look when the tab opens, one read per press, never a poll */
+  function fmtReadAt(ts) {   /* the time of the last read in this browser's clock: "10:42 am", with the day when it was not today */
+    if (!ts) return "";
+    const d = new Date(ts * 1000), tm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return dayStart(d).getTime() === dayStart(new Date()).getTime() ? tm : `${d.getDate()} ${MONTHS[d.getMonth()]}, ${tm}`;
+  }
+  function namesCardHtml() {
+    const nc = S.nc || {}, v = AdminView.namesCard(nc.d, nc.d ? fmtReadAt(nc.d.read_at_ts) : "");
+    const line = l => `<p class="${l.bad ? "bad" : ""}">${esc(l.text)}</p>`;
+    let h = `<h2>Student names</h2>`;
+    if (!nc.d) h += `<p class="w">${nc.fail ? "" : "Looking…"}</p>`;
+    if (v.off) h += `<p>${esc(v.off)}</p><ol>${v.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol>`;
+    h += v.lines.map(line).join("");
+    if (nc.fail) h += `<p class="bad">${esc(nc.fail)}</p>`;
+    if (nc.d && nc.d.set_up) h += `<div class="go"><button type="button" data-act="namesread"${nc.busy ? " disabled" : ""}>Read again now</button>${nc.busy ? ` <span class="w" role="status">Reading from the hub…</span>` : ""}</div>`;
+    if (v.clean) h += `<div class="sum">${v.clean.lines.map(x => `<p>${esc(x)}</p>`).join("")}${v.clean.left.length ? `<p>These files may still hold a name:</p><ul>${v.clean.left.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
+    return h;
+  }
+  function drawNamesCard() {
+    const el = $("#namescard"); if (!el) return;
+    const had = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.act === "namesread";
+    el.innerHTML = namesCardHtml();
+    if (had) { const b = $('[data-act="namesread"]', el); if (b) b.focus(); }
+  }
+  async function loadNames(post) {
+    S.nc = S.nc || {}; S.nc.fail = null; S.nc.busy = !!post; drawNamesCard();
+    try { S.nc.d = await api(post ? "/api/admin/student-names/read" : "/api/admin/student-names", post ? {} : undefined); }
+    catch (e) { S.nc.fail = S.out ? null : e.message; }   /* the last good answer stays on the card */
+    S.nc.busy = false;
+    drawNamesCard();
+  }
+
   function drawWays() {
     const w = S.ways;
     if (!w) { $("#view").innerHTML = `<p class="muted">Loading…</p>`; return; }
@@ -562,7 +594,9 @@
       <div class="tw ways"><table><thead><tr><th style="width:34%">Way to sign in</th><th>State</th><th></th></tr></thead><tbody>
       ${rows}</tbody></table></div>
       <div id="wbox" style="margin-top:10px">${waysBox()}</div>
-      <div class="w" style="margin-top:8px">"Used … times" counts sign-ins with the shared code in the last week, so you can see when it is safe to turn off.</div>`;
+      <div class="w" style="margin-top:8px">"Used … times" counts sign-ins with the shared code in the last week, so you can see when it is safe to turn off.</div>
+      <div class="side" id="namescard" style="margin-top:14px"></div>`;
+    drawNamesCard();
   }
   const onWays = () => S.tab === "ways";
   function drawWaysFocus(sel) {   /* redraw, and put focus on sel when the pressed button has gone */
@@ -626,8 +660,9 @@
     if (tab === S.tab) return;
     S.tab = tab; S.menu = null; S.once = null; S.confirmReset = null; S.rename = null; S.staffAsk = false; S.wslip = null; note(null);
     if (tab === "staff") skeleton();
-    if (tab === "ways") { S.ways = null; }
+    if (tab === "ways") { S.ways = null; S.nc = null; }
     drawAll();
+    if (tab === "ways") { loadNames(false); }
     if (tab === "ways") { try { await loadWays(); } catch (e) { if (!S.out) note(e.message, true); } if (onWays()) drawWays(); }
   }
 
@@ -663,6 +698,7 @@
     else if (a === "apply") applyMenu();
     else if (a === "slips") printSlips(slipsUrl(ticks()), ticks().length);
     else if (a === "slipsall") printSlips(slipsUrl(null), 0);
+    else if (a === "namesread") { if (!(S.nc && S.nc.busy)) loadNames(true); }
     else if (a === "slipsstu") printSlips("/api/code-slips.pdf", 0);
     else if (a === "addopen") drawAdd(true);
     else if (a === "addno") drawAdd(false);
