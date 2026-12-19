@@ -411,18 +411,20 @@ def login_password():
     lockout.clear(key); _note_signin(name)
     arrived = _hub_arrival()     # read before _start clears the session
     _start(who=name, via="password", n=rec["n"], exp=time.time() + FORTNIGHT); _record_signin(True, "password", name)
-    nxt = _hub_link_made(arrived, name)
-    return redirect("/account/password" if rec["must_change"] else nxt or "/home")
+    if arrived: session["hub_link"] = arrived     # kept for the question on /login/hub/link: the password alone links nothing
+    return redirect("/account/password" if rec["must_change"] else "/login/hub/link" if arrived and hub_signin.on() else "/home")
 
 # ------------------------------------------------------------------------------------------------ signing in from the hub
 # accounts/hub.py says how it works. The hub opens /login/hub?token=...&next=/relief; the token is the hub's, made for this
 # app, and works once. A hub user with a link on a record is signed in as that person (`via` "hub", a strong session, 12
-# hours). One with no link yet is noted for the admin (/admin/hub) and sent to the password page: signing in there within 15
-# minutes makes the link, so the next arrival from the hub needs no password.
+# hours). One with no link yet is noted for the admin (/admin/hub) and sent to the password page; signed in there within 15
+# minutes, they are asked on /login/hub/link whether that hub account, shown by its name, is theirs, and only their Yes
+# makes the link. The question is the point: anyone can send a colleague a hub link of their own, and a password typed on
+# the page it opens must not hand the sender that colleague's record.
 HUB_REFUSED = "The hub's sign-in did not work. Go back to the hub and open the timetable again, or sign in here."
 HUB_STAFF_ONLY = "Signing in from the hub is for staff. Students use their code."
 HUB_NO_PERSON = "Your name is not on this app's staff list any more. Ask the timetable committee."
-HUB_LINK_FIRST = "Your hub account ({}) is not linked to this app yet. Sign in once with your username and password here to link it, or ask an admin to link you."
+HUB_LINK_FIRST = "The hub account {} is not linked to this app yet. If it is yours, sign in once with your username and password here to link it, or ask an admin to link you."
 HUB_TAKEN = "That hub account is already linked to someone else, or this person to another hub account."
 
 def _hub_refused(msg, code, reason, name=None):
@@ -439,21 +441,43 @@ def _hub_waiting_line():
     a = _hub_arrival()
     return HUB_LINK_FIRST.format(a.get("name") or "no name") if a else ""
 
-def _hub_link_made(arrived, name):
-    """after a password sign-in as name: the hub user who had just arrived is linked to them. -> where they were going, or None"""
-    if not arrived or not hub_signin.on(): return None
-    try: made = people.update(lambda d: hub_signin.link(d, people.record, name, arrived["sub"]))
-    except people.Unreadable: return None
-    if not made: return None
-    _record_account("hub-link", name, "Linked their hub account by signing in with their password")
-    return hub_signin.local_path(arrived.get("next"))
+def _hub_asker():
+    """(the hub user waiting, the person signed in with their password) when the link question may be asked, else (None, None)"""
+    a, p = _hub_arrival(), who()
+    if not (a and p and via() == "password" and hub_signin.on() and people.readable()): return None, None
+    return a, p
+
+def _hub_link_page(a, p, msg=""):
+    both = f"hub account <b>{esc(a.get('name') or 'no name')}</b> (hub username {esc(a.get('username') or 'none')})"
+    form = f"""<p>You opened this app from the school's hub as the {both}.</p>
+<p>Is that hub account yours, <b>{esc(p["name"])}</b>? If you link it, opening this app from the hub with that account signs in as you, with
+everything your password opens. If the name is not yours, or someone sent you the link that brought you here, choose No.</p>
+<form method="post" action="/login/hub/link"><button type="submit" name="link" value="yes">Yes, link it to me</button>
+<button type="submit" name="link" value="no">No</button></form>"""
+    return _form_page("Link your hub account", form, msg, back=("/home", "Home"), tail="")
+
+@app.route("/login/hub/link", methods=["GET", "POST"])
+def login_hub_link():
+    a, p = _hub_asker()
+    if a is None:
+        session.pop("hub_link", None); return redirect("/home" if who() else "/login")
+    if request.method == "GET": return _hub_link_page(a, p)
+    session.pop("hub_link", None)
+    if request.form.get("link") != "yes": return redirect("/home")
+    try: made = people.update(lambda d: hub_signin.link(d, people.record, p["name"], a["sub"]))
+    except people.Unreadable: return _form_page("Link your hub account", "", people.UNREADABLE, back=("/home", "Home"), tail=""), 503
+    if not made: return _form_page("Link your hub account", "", HUB_TAKEN, back=("/home", "Home"), tail=""), 409
+    _record_account("hub-link", p["name"], "Linked their hub account")
+    return redirect(hub_signin.local_path(a.get("next")))
 
 @app.get("/login/hub")
 def login_hub():
     if not (hub_signin.on() and accounts_on() and people.readable()): return redirect("/login")
     if limiter.blocked(request.remote_addr or "?"): return _form_page("Sign in from the hub", "", TOO_MANY), 429
     user, nxt = hub_signin.verify(request.args.get("token")), hub_signin.local_path(request.args.get("next"))
-    if user is None: return _hub_refused(HUB_REFUSED, 401, "the hub's token was refused")
+    if user is None:
+        limiter.fail(request.remote_addr or "?")     # ten refused tokens from an address and it waits, as with wrong codes
+        return _hub_refused(HUB_REFUSED, 401, "the hub's token was refused")
     if user["role"] == "student": return _hub_refused(HUB_STAFF_ONLY, 403, "a student's hub account")
     data = people.load()
     name = hub_signin.linked(data, user["sub"])
@@ -461,9 +485,9 @@ def login_hub():
         try: people.update(lambda d: hub_signin.wait(d, user))
         except people.Unreadable: pass
         _record_signin(False, "hub", reason="hub account not linked yet")
-        session.clear()
-        session["hub_link"] = dict(sub=user["sub"], name=user["name"], next=nxt, until=time.time() + hub_signin.LINK_WINDOW)
-        return redirect("/login/password")
+        # the session they have stays (a link somebody sent must not sign them out); the hub user waits beside it
+        session["hub_link"] = dict(sub=user["sub"], name=user["name"], username=user["username"], next=nxt, until=time.time() + hub_signin.LINK_WINDOW)
+        return redirect("/login/hub/link" if who() and via() == "password" else "/login/password")
     p = people.find(name, store.published(), data)
     if p is None: return _hub_refused(HUB_NO_PERSON, 403, "not on the staff list", name)
     if p["off"]: return _hub_refused(SWITCHED_OFF, 403, "switched off", name)
@@ -3053,13 +3077,13 @@ def _hub_page(msg=""):
     rows = []
     for sub, w in sorted(data["hub_waiting"].items(), key=lambda kv: -kv[1].get("at", 0)):
         opts = "".join(f'<option value="{esc(n)}"{" selected" if hub_signin.same_name(n, w.get("name")) else ""}>{esc(n)}</option>' for n in free)
-        rows.append(f"""<form method="post" action="/admin/hub" class="row"><input type="hidden" name="do" value="link"><input type="hidden" name="sub" value="{esc(sub)}">
+        rows.append(f"""<form method="post" action="/admin/hub" class="row"><input type="hidden" name="sub" value="{esc(sub)}">
 <p><b>{esc(w.get("name") or "")}</b> <span class="muted small">hub username {esc(w.get("username") or "none")}</span></p>
 <label>Is this person here <select name="name" required><option value="">Choose</option>{opts}</select></label>
-<button type="submit">Link</button> <button type="submit" name="do" value="forget" formnovalidate>Not ours</button></form>""")
+<button type="submit" name="do" value="link">Link</button> <button type="submit" name="do" value="forget" formnovalidate>Not ours</button></form>""")
     linked = [p["name"] for p in staff if people.record(data, p["name"])["hub"]]
-    done = "".join(f"""<form method="post" action="/admin/hub" class="row"><input type="hidden" name="do" value="unlink"><input type="hidden" name="name" value="{esc(n)}">
-<p>{esc(n)} <button type="submit">Unlink</button></p></form>""" for n in linked)
+    done = "".join(f"""<form method="post" action="/admin/hub" class="row"><input type="hidden" name="name" value="{esc(n)}">
+<p>{esc(n)} <button type="submit" name="do" value="unlink">Unlink</button></p></form>""" for n in linked)
     off = "" if hub_signin.on() else "<p class='err'>Hub sign-in is off: set HUB_API_URL in Railway variables to the hub API's address.</p>"
     body = f"""<main class="login"><p class="small"><a class="back" href="/admin">&larr; Admin</a></p><h1>Hub sign-in</h1>
 <p class="muted">Staff who open this app from the school's hub are signed in as the person their hub account is linked to. A link is made when

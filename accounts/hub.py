@@ -5,9 +5,11 @@ The hub gives its signed-in user a token that works once and for five minutes, m
 nothing here holds the hub's key. HUB_API_URL (the hub API's address) turns it on; without it the route is off.
 
 Who the hub's user is here is a link on their record (`hub`: the hub's own id for the user, never a name or a
-username, which each system sets by itself). A link is made once, by the person signing in here with their password
-right after arriving from the hub, or by an admin on /admin/hub from the list of hub users waiting. A personal code
-never makes one: the hub session becomes a strong one (accounts/rights.py), and a code slip must not.
+username, which each system sets by itself). A link is made once: by the person, who signs in here with their
+password right after arriving from the hub and then says Yes when asked whether the hub account named is theirs, or by
+an admin on /admin/hub from the list of hub users waiting. A personal code never makes one: the hub session becomes a
+strong one (accounts/rights.py), and a code slip must not. A password alone never makes one either: a hub link can be
+sent to someone else, so the page asks, by the hub account's name, before linking.
 """
 import json
 import os
@@ -17,7 +19,7 @@ import urllib.request
 
 TARGET = "timetable-app"      # the token's `target`: the hub makes it for this app only (a token for another tool is refused)
 SESSION = 12 * 3600           # a hub session's length: coming in again is one click on the hub
-LINK_WINDOW = 15 * 60         # how long after arriving a password sign-in still makes the link
+LINK_WINDOW = 15 * 60         # how long after arriving the person may still be asked to link
 WAITING_KEPT = 300            # hub users waiting for an admin: the newest are kept
 WAITING_DAYS = 60
 

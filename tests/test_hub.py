@@ -121,6 +121,10 @@ def a_password_sign_in_right_after_arriving_makes_the_link():
     assert "not linked to this app yet" in c.get("/login/password").get_data(as_text=True)
     assert c.post("/login/password", data=dict(username="ben", password="wrong-" + pw)).status_code == 401 and rec(BEN)["hub"] is None
     r = c.post("/login/password", data=dict(username="ben", password=pw))
+    assert went(r, "/login/hub/link") and rec(BEN)["hub"] is None          # the password alone links nothing
+    html = c.get("/login/hub/link").get_data(as_text=True)
+    assert "<b>Ben Ong</b>" in html and f"<b>{BEN}</b>" in html and "hub username u" in html      # the question names both
+    r = c.post("/login/hub/link", data=dict(link="yes"))
     assert went(r, "/exams") and rec(BEN)["hub"] == "hub-9" and "hub-9" not in P.load()["hub_waiting"]
     assert kept(c)["via"] == "password" and "hub_link" not in kept(c)
     assert last("account")["what"] == "hub-link"
@@ -136,6 +140,34 @@ def a_personal_code_never_makes_the_link_and_the_wait_ends():
     c, _ = come("hub-9", "Ben Ong")
     with c.session_transaction() as s: s["hub_link"] = dict(s["hub_link"], until=time.time() - 1)
     assert went(c.post("/login/password", data=dict(username="ben", password=pw)), "/home") and rec(BEN)["hub"] is None
+    assert went(c.get("/login/hub/link"), "/home") and went(c.post("/login/hub/link", data=dict(link="yes")), "/home") and rec(BEN)["hub"] is None
+
+@t
+def a_hub_link_someone_sent_never_links_by_the_password_alone():
+    """Ben sends Cora, an admin, a hub link of his own. Whatever Cora types, her record is hers until she says Yes to Ben's name"""
+    pw = secrets.token_hex(8)
+    person(CORA, username="cora", pw=PW.hash_pw(pw), extras=dict(timetable=True, admin=True))
+    c = A.app.test_client()
+    assert went(c.post("/login/password", data=dict(username="cora", password=pw)), "/home")
+    _, r = come("hub-ben", "Mr Ben Ong", c=c)
+    assert went(r, "/login/hub/link") and kept(c)["who"] == CORA           # she is not signed out by the link
+    assert "<b>Mr Ben Ong</b>" in c.get("/login/hub/link").get_data(as_text=True)
+    assert went(c.post("/login/hub/link", data=dict(link="no")), "/home") and rec(CORA)["hub"] is None and "hub_link" not in kept(c)
+    assert went(c.post("/login/hub/link", data=dict(link="yes")), "/home") and rec(CORA)["hub"] is None      # the question is gone with the No
+    c = A.app.test_client()                                                 # signed out when the link arrives: the password page, then the question
+    come("hub-ben", "Mr Ben Ong", c=c)
+    assert went(c.post("/login/password", data=dict(username="cora", password=pw)), "/login/hub/link") and rec(CORA)["hub"] is None
+    assert c.get("/home").status_code == 200 and rec(CORA)["hub"] is None
+    code = A.app.test_client(); code.post("/login", data=dict(code=access.staff_code(BEN)))
+    come("hub-ben", "Mr Ben Ong", c=code)
+    assert went(code.post("/login/hub/link", data=dict(link="yes")), "/home") and rec(BEN)["hub"] is None    # a code session is never asked
+
+@t
+def ten_refused_tokens_from_an_address_wait():
+    c = A.app.test_client()
+    for _ in range(10): assert c.get("/login/hub", query_string=dict(token="made-up")).status_code == 401
+    person(ALICE, hub="hub-1")
+    assert come("hub-1", ALICE, c=c)[1].status_code == 429 and "who" not in kept(c)
 
 @t
 def one_hub_user_one_person():
@@ -144,7 +176,8 @@ def one_hub_user_one_person():
     person(BEN, username="ben", pw=PW.hash_pw(pw), hub="hub-2")
     c = A.app.test_client()
     with c.session_transaction() as s: s["hub_link"] = dict(sub="hub-1", name="x", next="/home", until=time.time() + 60)
-    assert went(c.post("/login/password", data=dict(username="ben", password=pw)), "/home")
+    assert went(c.post("/login/password", data=dict(username="ben", password=pw)), "/login/hub/link")
+    assert c.post("/login/hub/link", data=dict(link="yes")).status_code == 409
     assert rec(BEN)["hub"] == "hub-2" and rec(ALICE)["hub"] == "hub-1"
 
 @t
@@ -184,7 +217,8 @@ def the_admin_links_forgets_and_unlinks():
     assert a.post("/admin/hub", data=dict(do="link", sub="hub-1", name="Nobody")).status_code == 400
     assert a.post("/admin/hub", data=dict(do="link", sub="not-waiting", name=ALICE)).status_code == 400
     assert went(a.post("/admin/hub", data=dict(do="link", sub="hub-1", name=ALICE)), "/admin/hub") and rec(ALICE)["hub"] == "hub-1"
-    assert went(a.post("/admin/hub", data=dict(do="forget", sub="hub-7")), "/admin/hub") and P.load()["hub_waiting"] == {}
+    assert '<input type="hidden" name="do"' not in html                    # the button pressed says what to do: nothing hidden says it first
+    assert went(a.post("/admin/hub", data=dict(sub="hub-7", name="", do="forget")), "/admin/hub") and P.load()["hub_waiting"] == {}
     c, r = come("hub-1", "Alice")
     assert went(r, "/relief")
     assert went(a.post("/admin/hub", data=dict(do="unlink", name=ALICE)), "/admin/hub") and rec(ALICE)["hub"] is None
