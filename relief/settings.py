@@ -150,7 +150,7 @@ def _check(new, pub):
     clean_terms = []
     for a, b, name, tm in terms:
         if two and tm.get("starts_as") not in ("Odd", "Even"): raise ValueError(f"Say whether {name} starts in an Odd or an Even week.")
-        clean_terms.append(dict(name=name, start=a.isoformat(), end=b.isoformat(), starts_as=tm.get("starts_as") if tm.get("starts_as") in ("Odd", "Even") else None))
+        clean_terms.append(dict(name=name, start=a.isoformat(), end=b.isoformat(), starts_as=tm.get("starts_as") if tm.get("starts_as") in ("Odd", "Even") else None, open=tm.get("open") is True))
     holidays = []
     for h in _of(cal, "holidays", list, []):
         if not isinstance(h, dict): raise ValueError(UNREAD)

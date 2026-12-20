@@ -13,7 +13,7 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
-import access, checks, compare, draft, history, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
+import access, checks, compare, draft, history, hubrooms, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
 from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -557,6 +557,33 @@ def hub_lessons():
     try: rows = relief_web.person_lessons(pub, name, start, end)
     except ValueError as e: return {"error": str(e)}, 409
     return jsonify(start=start.isoformat(), end=end.isoformat(), linked=True, rows=rows)
+
+HUB_ROOM_DAYS = 62
+
+@app.get("/api/hub/rooms")
+def hub_rooms():
+    """the hub's room booking reads which rooms the timetable holds on start..end (?start=&end=YYYY-MM-DD; today when left
+    out; at most 62 days), which terms are open for booking and which dates it cannot vouch for: hubrooms.holds, with
+    hubrooms.stamp. Rooms, dates and times only. With nothing published, the school calendar's terms and nothing taken.
+    A schedule file that cannot be read: 503 with no rows (the hub reads any answer but 200 as "could not check").
+    The hub's key as for /api/hub/relief"""
+    addr = request.remote_addr or "?"
+    if limiter.blocked(addr): return {"error": TOO_MANY}, 429
+    if not hub_signin.key_ok(request.headers.get("X-Hub-Key")):
+        limiter.fail(addr); return {"error": "The hub's key is not right."}, 401
+    try:
+        start = relief_web._day(request.args.get("start"), relief_lessons.today())
+        end = relief_web._day(request.args.get("end"), start)
+        if end < start or (end - start).days >= HUB_ROOM_DAYS: raise ValueError(relief_web.DATES)
+    except ValueError as e: return {"error": str(e)}, 400
+    pub = store.published()
+    cal = pub.cal if isinstance(pub, store.Timetables) else relief_settings.calendar(pub)   # the calendar the weeks are laid with
+    copies, bad = exams_schedules.read_on_site()
+    if bad:     # an approved exam's or event's rooms could be missing: say it cannot be checked, never send a short list
+        return {"error": "An exam or event file could not be read, so the rooms cannot be vouched for."}, 503
+    r = jsonify(start=start.isoformat(), end=end.isoformat(), stamp=hubrooms.stamp(pub, cal, copies), **hubrooms.holds(pub, cal, copies, start, end))
+    r.headers["Cache-Control"] = "private, no-store"
+    return r
 
 def _hub_roles(name, user):
     """HUB_ROLES=on: the person's group, departments and committee ticks become what the hub says (accounts/hub.py has

@@ -133,7 +133,7 @@ def last_day_of_term_and_a_sunday_start():
 # ---- settings
 PUB = P.fake_pub([dict(name="Ms Evelyn Koh", dept="Science"), dict(name="Mr Darren Lim", dept="Science"), dict(name="Ms Grace Wong", dept="Mathematics")],
                  roles=[dict(role="FAJT", what="Flexible Adjunct Teacher (part-time)")])
-TERM4 = dict(terms=[dict(name="Term 4", start="2026-09-07", end="2026-11-20", starts_as="Odd")], holidays=[dict(start="2026-10-23", end="2026-10-23", name="Deepavali")])
+TERM4 = dict(terms=[dict(name="Term 4", start="2026-09-07", end="2026-11-20", starts_as="Odd", open=False)], holidays=[dict(start="2026-10-23", end="2026-10-23", name="Deepavali")])
 
 def fresh():
     if os.path.exists(S.PATH): os.remove(S.PATH)
@@ -190,6 +190,22 @@ def save_refuses_with_one_plain_sentence():
     S.save(base(limits=dict(fat_per_day=None, other_per_day=5), fat_role="", bogus=1), PUB, "x")
     got = S.load(PUB)
     assert got["limits"]["fat_per_day"] is None and got["limits"]["other_per_day"] == 5 and "bogus" not in got
+
+def term4(**kw): return dict(terms=[dict(TERM4["terms"][0], **kw)], holidays=[])
+
+@t
+def a_term_is_open_for_room_booking_only_when_ticked_true():
+    fresh()
+    S.save(base(calendar=term4(open=True)), PUB, "x")
+    assert S.load(PUB)["calendar"]["terms"][0]["open"] is True
+    S.save(base(calendar=S.load(PUB)["calendar"]), PUB, "x")   # saved again without touching the tick
+    assert S.load(PUB)["calendar"]["terms"][0]["open"] is True
+    for v in ("yes", 1, None, "true"):
+        S.save(base(calendar=term4(open=v)), PUB, "x")
+        assert S.load(PUB)["calendar"]["terms"][0]["open"] is False, v
+    tm = dict(name="Term 4", start="2026-09-07", end="2026-11-20", starts_as="Odd")   # saved before the tick existed
+    S.save(base(calendar=dict(terms=[tm], holidays=[])), PUB, "x")
+    assert S.load(PUB)["calendar"]["terms"][0]["open"] is False
 
 @t
 def a_name_gone_from_the_timetable_is_missing_not_fatal():
