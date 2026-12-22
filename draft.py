@@ -401,7 +401,7 @@ def preview_page():
 # ------------------------------------------------------------------------------------------------ the grid and the fixes
 
 NOT_FOUND = "There is no class or teacher of that name on the timetable."
-FIELDS = dict(move=("id", "d", "p"), swap=("a", "b"), teacher=("key", "teachers"), trade=("a", "b", "x", "y"), room=("id", "group", "room"), rain=("id", "group", "rain"), add=("key", "d", "p", "n"), delete=("id",), lift=("id",), place=("id", "d", "p"))
+FIELDS = dict(move=("id", "d", "p"), swap=("a", "b"), teacher=("key", "teachers"), trade=("a", "b", "x", "y"), room=("id", "group", "room"), rain=("id", "group", "rain"), add=("key", "d", "p", "n"), delete=("id",), lift=("id",), place=("id", "d", "p"), note=("id", "note"))
 FORCED = ("move", "place", "add", "delete", "teacher", "room", "rain")   # the kinds a request from the board may force
 PUSHED = ("move", "place", "add")             # the kinds a request from the board may push other lessons out for
 
@@ -423,7 +423,7 @@ def _payload(m, view, name, short=True, pool=()):
     keep = lambda e: name in e["classes"]
     return dict(view=view, name=name, days=list(m["days"]), NP=m["NP"], times=m["times"], codes=list(codes),
                 lessons=[dict(id=x["id"], group=x["group"], subject=x["subject"], classes=list(x["classes"]), teachers=list(x["teachers"]), room=x["room"], d=x["d"], p=x["p"], n=x["n"],
-                              block=x["block"], what=fixes.what(x),
+                              block=x["block"], what=fixes.what(x), **({"note": x["note"]} if x.get("note") else {}),
                               short=(m["subjects"].get(x["subject"]) or {}).get("short") or x["subject"], tshorts=[(m["teacher_ix"].get(t) or {}).get("short") or t for t in x["teachers"]]) for x in rows],
                 classes=[c["name"] for c in m["classes"]], teachers=[t["name"] for t in m["teachers"]],
                 short=[s for s in fixes.short(m, m["checked_setup"], pool) if cls and keep(_planned(m["checked_setup"], s["key"]))] if short else [])
@@ -513,7 +513,7 @@ def board():
 
     def card(i, rows):
         a = rows[0]; band = fixes.band(rows, short)
-        return dict(id=i, d=a["d"], p=a["p"], n=a["n"], classes=list(dict.fromkeys(c for x in rows for c in x["classes"])), band=band, what=fixes.what(a),
+        return dict(id=i, d=a["d"], p=a["p"], n=a["n"], classes=list(dict.fromkeys(c for x in rows for c in x["classes"])), band=band, what=fixes.what(a), **({"note": a["note"]} if a.get("note") else {}),
                     rows=[dict(group=x["group"], subject=x["subject"], teachers=list(x["teachers"]), tshorts=[tshort[t] for t in x["teachers"]], room=x["room"], key=verify._kstr(fixes._row_key(x)),
                                rain=_split_list(x.get("rain")), rainable=fixes.rainable(x, had)) for x in rows])   # rain: the row's wet-weather rooms, in class order (TBC, none kept for that class, kept); rainable: it has some, or had in the uploaded timetable (fixes.rainable)
     cards = []
@@ -551,6 +551,13 @@ def _length(n, m):
     if not (isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= m["NP"]): raise ValueError("Say how many periods the lesson is.")
     return n
 
+NOTE_MAX = 40
+def _note(v):
+    """a lesson's note as it is kept: runs of spaces made one, ends trimmed; ValueError when it is longer than NOTE_MAX"""
+    v = " ".join(str(v or "").split())
+    if len(v) > NOTE_MAX: raise ValueError(f"A note has at most {NOTE_MAX} characters.")
+    return v
+
 def _whole(f, forcing=False):
     """a fix as the page posted it, cut to its kind's fields (the server adds at and text), or ValueError(sentence). forcing (the board's
     request only): force (only when exactly True) is kept on a move, place, add, delete, teacher, room and rain with why (the sentence the page showed for
@@ -564,6 +571,9 @@ def _whole(f, forcing=False):
     if k == "teacher" and not (isinstance(out["teachers"], list) and all(isinstance(t, str) for t in out["teachers"])): raise ValueError("The fix is not complete.")
     if k == "trade" and not all(isinstance(out[v], str) for v in FIELDS[k]): raise ValueError("The fix is not complete.")
     if k == "rain" and not (isinstance(out["rain"], list) and all(isinstance(h, str) and h.strip() for h in out["rain"])): raise ValueError("The fix is not complete.")
+    if k == "note":
+        if not isinstance(out["note"], str): raise ValueError("The fix is not complete.")
+        out["note"] = _note(out["note"])
     if forcing:
         if k in FORCED and f.get("force") is True:
             out["force"] = True
@@ -596,6 +606,10 @@ def fix(move, stamp=None):
     f = _whole(move, forcing=True); force, push, why, all_ = f.pop("force", False), f.pop("push", False), f.pop("why", None), f.pop("all", False)
     with _lock:   # from the judgement to the write: two clicks cannot both pass the judgement on the same state
         m, rec, fx = _now(); _moved(stamp, rec); spec, days, pool = m["checked_setup"], m["days"], fx["pool"]   # one setup record for the check and the judging
+        if f["kind"] == "note":   # nothing to judge: a note moves nobody
+            rows = [y for y in m["lessons"] + pool if y["id"] == f["id"]]
+            if not rows: raise ValueError(NOT_FOUND_LESSON)
+            if all((y.get("note") or "") == f["note"] for y in rows): raise ValueError(NOTHING)
         if f["kind"] == "add":
             _length(f["n"], m)
             if not f["room"]: f["room"] = fixes.add_room(m, spec, f["key"], f["d"], f["p"], f["n"]) if isinstance(f["d"], int) and isinstance(f["p"], int) else ""
@@ -605,7 +619,7 @@ def fix(move, stamp=None):
         if f["kind"] == "room" and all_:
             return _room_all(m, spec, days, pool, f)   # never forced: force and why are not passed on
         if f["kind"] in ("room", "rain") and _has(next((y for y in m["lessons"] + pool if y["id"] == f["id"] and y["group"] == f["group"]), None), f): raise ValueError(NOTHING)
-        j = fixes.judge(m, spec, days, f, pool=pool)
+        j = dict(state="ok", why="") if f["kind"] == "note" else fixes.judge(m, spec, days, f, pool=pool)
         if j["state"] == "na" or (j["state"] == "no" and not (force and why == j["why"])): raise ValueError(j["why"])
         text = fixes.apply_one(copy.deepcopy(m["lessons"]), f, spec, days, pool=copy.deepcopy(pool))   # the sentence of the fix as it is made
         meta = store.read_json(_p("meta.json"), {})
@@ -812,7 +826,7 @@ def _fixes_of(moves, m, spec, days):
     if not isinstance(moves, list) or not 1 <= len(moves) <= 2: raise ValueError("Send one or two fixes.")
     out = []
     for f in map(_whole, moves):   # never forcing, and never a lesson that is not placed: a batch makes only clean changes
-        if f["kind"] in ("lift", "place"): raise ValueError("This kind of fix is not known.")
+        if f["kind"] in ("lift", "place", "note"): raise ValueError("This kind of fix is not known.")
         if f["kind"] == "add":
             _length(f["n"], m)
             if not f["room"]: f["room"] = fixes.add_room(dict(m, lessons=helper.chain(m, spec, days, out)["lessons"]), spec, f["key"], f["d"], f["p"], f["n"]) if isinstance(f["d"], int) and isinstance(f["p"], int) else ""
@@ -829,6 +843,92 @@ def fix_many(moves, stamp=None):
         batch, at = secrets.token_hex(4), store.now(); meta = store.read_json(_p("meta.json"), {})
         store.write_json(_p("meta.json"), dict(meta, fixes=(meta.get("fixes") or []) + [dict(f, at=at, text=t, batch=batch) for f, t in zip(fl, c["texts"])]))
         return info()
+
+def _day_lunch(m, c, d):
+    """(first period, how many) of the lunch in class c's level's day d, or None when that day has none"""
+    row = (m["grid"].get(m["class_ix"][c]["level"]) or [])
+    g = re.search("U+", row[d]) if d < len(row) else None
+    return (g.start(), len(g.group())) if g else None
+
+def _days_fixes(m, body):
+    """the fixes of one "Change some days" request on the draft as it is -> (fixes, left: the lessons left where they are, each a sentence saying why).
+    body: classes, days (day indexes), lunch ("" leave it, "off" none on those days, "on" back), shift ("" none, "lunch" the lessons after lunch
+    move up into its place, "from" the lessons starting at period p or later move by n periods, earlier when n is below 0), note (put on each
+    class's first lesson of what moved, or from the lunch on when nothing moves). A lesson shared with a class not chosen is left as it is"""
+    if not isinstance(body, dict): raise ValueError("The change is not complete.")
+    whole = lambda v: isinstance(v, int) and not isinstance(v, bool)
+    cs, dd = body.get("classes"), body.get("days"); lunch, shift, note = body.get("lunch") or "", body.get("shift") or "", _note(body.get("note"))
+    if not isinstance(cs, list) or not cs or not all(isinstance(c, str) and c in m["class_ix"] for c in cs): raise ValueError("Choose the classes.")
+    if not isinstance(dd, list) or not dd or not all(whole(d) and 0 <= d < len(m["days"]) for d in dd): raise ValueError("Choose the days.")
+    if lunch not in ("", "off", "on") or shift not in ("", "lunch", "from"): raise ValueError("The change is not complete.")
+    if lunch == "on" and shift == "lunch": raise ValueError("Lessons cannot move into a lunch that is put back.")
+    cs = [c for c in m["class_ix"] if c in cs]; dd = sorted(set(dd)); days = m["days"]; off = m.get("no_lunch") or {}; out, left = [], []
+    at = {(c, d): _day_lunch(m, c, d) for c in cs for d in dd}
+    if (lunch or shift == "lunch") and not any(at.values()): raise ValueError("Those classes have no lunch on those days.")
+    if lunch:
+        todo = {(c, d) for (c, d), v in at.items() if v and (d in off.get(c, ())) == (lunch == "on")}
+        by = {}
+        for c in cs: by.setdefault(tuple(d for d in dd if (c, d) in todo), []).append(c)   # classes with the same days: one change
+        out += [dict(kind="lunch", classes=v, days=list(k), on=lunch == "on") for k, v in by.items() if k]
+    if shift == "from":
+        p, n = body.get("p"), body.get("n")
+        if not whole(p) or not 0 <= p < m["NP"] or not whole(n) or not n or abs(n) >= m["NP"]: raise ValueError("Say from which period, and by how many periods.")
+    rows, by_day = {}, {}
+    for x in m["lessons"]: rows.setdefault(x["id"], []).append(x)
+    span = {i: (r[0]["d"], r[0]["p"], r[0]["n"], set(c for x in r for c in x["classes"])) for i, r in rows.items()}
+    for i, (d, p0, n0, cl) in span.items():
+        for c in cl: by_day.setdefault((c, d), []).append(i)
+    delta, start = {}, {}   # (class, day) -> how far its lessons move, and the first period that moves
+    for (c, d), v in at.items():
+        if shift == "from": start[c, d], delta[c, d] = body["p"], body["n"]
+        elif shift == "lunch" and v:
+            hit = [i for i in by_day.get((c, d), []) if span[i][1] < v[0] + v[1] and v[0] < span[i][1] + span[i][2]]
+            if hit: left.append(f"{c} on {days[d]}: {fixes.named(rows[hit[0]])} is already in the lunch time, so its lessons stay where they are."); continue
+            start[c, d], delta[c, d] = v[0] + v[1], -v[1]
+    now, moved, chosen = {}, set(), set(cs)   # now: a lesson -> its period after the shift
+    others = lambda cl: ", ".join(sorted(cl - chosen))
+    for i in sorted(rows, key=lambda i: span[i][:2] + (i,)):
+        d, p0, n0, cl = span[i]; now[i] = p0; mine = [c for c in cl & chosen if (c, d) in delta]
+        ways = {delta[c, d] if p0 >= start[c, d] else 0 for c in mine} | ({0} if len(mine) < len(cl & chosen) and mine else set())
+        if not ways or ways == {0}: continue
+        name = f"{fixes.named(rows[i])} on {days[d]} period {p0}"
+        if cl - chosen: left.append(f"{name} stays: it is shared with {others(cl)}. Choose {others(cl)} too to move it."); continue
+        if len(ways) > 1: left.append(f"{name} stays: its classes would move it to different times."); continue
+        q = p0 + ways.pop()
+        if q < 0 or q + n0 > m["NP"]: left.append(f"{name} stays: it would be outside the day."); continue
+        now[i] = q; moved.add(i); out.append(dict(kind="move", id=i, d=d, p=q))
+    if note:
+        ids = set()
+        for (c, d), v in at.items():
+            s = start[c, d] + delta[c, d] if (c, d) in delta else v[0] if v and not shift else None
+            got = [i for i in by_day.get((c, d), []) if s is not None and now[i] + span[i][2] > s and (not shift or i in moved)]
+            first = min((now[i] for i in got), default=None)
+            for i in got:
+                if now[i] != first: continue
+                cl = span[i][3]
+                if cl - chosen: left.append(f"{fixes.named(rows[i])} on {days[d]} has no note: it is shared with {others(cl)}.")
+                elif any((x.get("note") or "") != note for x in rows[i]): ids.add(i)
+        out += [dict(kind="note", id=i, note=note) for i in sorted(ids)]
+    return out, list(dict.fromkeys(left))
+
+def change_days(body, stamp=None, save=False, anyway=False):
+    """one "Change some days" request (see _days_fixes), judged as a whole: the draft is worked out with it and its critical mistakes are set beside those
+    of the draft now -> dict(texts, left, clashes: the new mistakes, state). save: made as one batch (one undo takes all of it back), refused with
+    ValueError when it brings mistakes and anyway is not True; info() is added. Without save nothing is written"""
+    with _lock:
+        m, rec, fx = _now(); _moved(stamp, rec); fl, left = _days_fixes(m, body)
+        if not fl: raise ValueError(" ".join([NOTHING] + left))
+        meta = store.read_json(_p("meta.json"), {}); old = meta.get("fixes") or []
+        m2, _, fx2 = _model_of(paths(), dict(meta, fixes=old + fl), rec); texts = fx2["texts"][len(fx["texts"]):]
+        if len(texts) != len(fl): raise ValueError("That change could not be made. Check the list again.")
+        crit = lambda model, f: [w["text"] for w in listed(model, f)["warnings"] if w.get("crit")]
+        had = collections.Counter(crit(m, fx)); clashes = list(dict.fromkeys((collections.Counter(crit(m2, fx2)) - had).elements()))
+        out = dict(texts=texts, left=left, clashes=clashes)
+        if not save: return out
+        if clashes and anyway is not True: raise ValueError(f"It brings {'a mistake' if len(clashes) == 1 else f'{len(clashes)} mistakes'} to settle. Look at the list again.")
+        batch, at = secrets.token_hex(4), store.now()
+        store.write_json(_p("meta.json"), dict(meta, fixes=old + [dict(f, at=at, text=t, batch=batch) for f, t in zip(fl, texts)]))
+        return dict(out, **info())
 
 def decisions_now():
     """the draft's answers (decisions.json) as they are on disk, {} when there is no draft; reads only"""
