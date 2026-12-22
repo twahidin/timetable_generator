@@ -320,6 +320,13 @@ is not on step 3, and a named subject the class has only in groups.
    Teachers or Rooms."). The green **How to change the timetable** box starts folded; **Show** opens it, and this browser remembers
    the choice.
 
+   **Change some days.** The button beside the timetable's title changes the day of some classes on some days: take their lunch
+   away (or put it back), move the lessons after lunch up into its place or shift the lessons from a period on earlier or later,
+   and put a note such as "Snack Break" on the lesson. **See what changes** lists every change, the lessons left where they are
+   (one shared with a class not chosen) and any new mistake; **Save** makes it all as one change, so one Undo takes it back. The
+   note is part of the lesson: it moves with it, and shows on the published timetable, the PDFs and the Excel file. A lesson's
+   page on the board has **Note on this lesson** for any other lesson.
+
    **Rooms list.** The switch **Board | Rooms list** beside the timetable's title puts a list of teaching groups in the board's
    place (the counters and the side panel stay; full screen works in both). **Department** (the first one to start with, **All
    departments**, or **No department**), **Teacher**, **Level**, **Class**, **Venue**, **Day**, **List by** (**TG**, or **Class**:
@@ -695,6 +702,8 @@ python app.py            # http://localhost:8000  (or: gunicorn app:app --worker
 .venv/bin/python tests/smoke.py          # server checks; add --full for the slow publish check (SMOKE_NO_HEADS=1: without a heads' code)
 .venv/bin/python tests/test_sync.py      # the setup changes, in Python
 node tests/sync.test.js                  # the same changes, in the browser's JavaScript
+.venv/bin/python tests/test_day_changes.py   # step 8's Change some days and a lesson's note
+node tests/daychange.test.js            # the same, in the browser's JavaScript
 node tests/people.test.js                # reading a teacher list and the avatars
 node tests/split.test.js                 # periods cut into lessons, as ttgen cuts them
 node tests/classview.test.js            # step 2's cards and band picture

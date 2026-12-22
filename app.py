@@ -1504,6 +1504,17 @@ def draft_rooms():
         fl = draft.last_batch(); _draft_entry("fix", f"{draft.rooms_said([f.get('kind') for f in fl])}: " + "; ".join(f.get("text") or "" for f in fl))   # the two kinds counted apart
     return r
 
+@app.post("/api/draft/days")
+@need("committee")
+def draft_days():
+    """Change some days: lunch taken away (or put back), lessons shifted and a note, for some classes on some days, as one batch when save is true (see draft.change_days)"""
+    body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
+    save = body.get("save") is True
+    r = _checked(lambda: draft.change_days(body, stamp=_stamp_of(body), save=save, anyway=body.get("anyway")), sentences=True)
+    if save and _worked(r):
+        ts = draft.last_batch_texts(); _draft_entry("fix", f"Changed some days ({len(ts)} change{'' if len(ts) == 1 else 's'}): " + "; ".join(t or "" for t in ts))
+    return r
+
 @app.post("/api/draft/preview")
 @need("committee")
 def draft_preview():

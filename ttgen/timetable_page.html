@@ -148,6 +148,7 @@ html:has(#topbar){scroll-padding-top:var(--tb-h,52px)}   /* a box brought into v
 @media print{@page{size:A4 landscape;margin:9mm}.tt .dl,.tt .wk{position:static}.tt .track{height:calc(var(--h) * 56 / 62)}.tt .row{break-inside:avoid}.tt .ruler{break-after:avoid}html,body{background:#fff}#topbar,header.top,nav.tabs,.browse,.tools,.note.screen{display:none!important}main{display:block;padding:0}
   .card{border:0;box-shadow:none;padding:0}.gridwrap{overflow:visible}.tt{min-width:0}.cell,.bk,.vl,.sw,.kicker,.mrow,.mrow i,.mcard{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filters,.lsw,.banner,.onmsg{display:none!important}.dwrap{display:none!important}.gridwrap{display:block!important}.tablebox{max-height:none;overflow:visible}.lcls{content-visibility:visible}
   .legend{grid-template-columns:repeat(3,1fr);font-size:10px}.vhead h1{font-size:20px}}
+.nt{font-weight:700;color:inherit}.cell .nt{font-size:.95em;letter-spacing:-.01em}   /* a short box keeps the lesson's note whole; the rest is in its title and pop-up */
 </style>
 </head>
 <body>
@@ -175,7 +176,7 @@ const NP = D.NP, DAYS = D.days, ND = DAYS.length, WEEKS = D.school.weeks || 1, P
 const ENTIRE = "Entire Class", BREAK = { F: "Assembly", R: "Recess", U: "Lunch" };
 const SPECIAL = new Set(D.special || []), LEFT = D.left || {}, TOUCHED = D.touched || {};   /* a special timetable's lessons, the classes that left a main lesson (lesson id -> classes), and per date each special timetable laid on it and whom it touches (W2): top-level, absent on a page with none */
 const forStudent = (x, cls) => !(LEFT[x.id] || []).includes(cls) && (!SPECIAL.has(x.id) || x.classes.includes(cls));   /* as ttgen/export.py _for_student: a lesson is not for a student whose class left it, nor a special lesson of other classes */
-const L = D.lessons.map((r, i) => ({ id: r[0], d: r[1], p: r[2], n: r[3], level: r[4], block: r[5], classes: r[6], subject: r[7], group: r[8], teachers: r[9], room: r[10], ext: !!r[11], rain: r[12] || "", i }));   /* i: the row in D.lessons, the published model's row, as the exams answers name it */
+const L = D.lessons.map((r, i) => ({ id: r[0], d: r[1], p: r[2], n: r[3], level: r[4], block: r[5], classes: r[6], subject: r[7], group: r[8], teachers: r[9], room: r[10], ext: !!r[11], rain: r[12] || "", note: r[13] || "", i }));   /* i: the row in D.lessons, the published model's row, as the exams answers name it */
 const roomLine = x => x.rain ? `${x.room} (rain ${x.rain})` : x.room;   // a PE lesson's rain room: its class's home room, kept free
 const CLS = D.classes.map(r => ({ name: r[0], level: r[1], size: r[2], home: r[3], parents: r[4] || [] }));   // an older page's data has no fifth element
 const PNAME = D.parents_name || "Form teachers";
@@ -257,7 +258,7 @@ function codesFor(levels) {
 }
 
 // ------------------------------------------------------------------ views
-function cellOf(xs, title, lines) { const x0 = xs[0], [a, b] = edge(x0.p, x0.n); return { d: x0.d, p: x0.p, n: x0.n, a, b, title, lines: lines.filter(Boolean), color: colorOf(x0.subject), ext: xs.some(x => x.ext), sp: xs.some(x => SPECIAL.has(x.id)), id: x0.id, ix: xs.map(x => x.i) }; }
+function cellOf(xs, title, lines) { const x0 = xs[0], [a, b] = edge(x0.p, x0.n); return { d: x0.d, p: x0.p, n: x0.n, a, b, title, note: uniq(xs.map(x => x.note).filter(Boolean)).join(", "), lines: lines.filter(Boolean), color: colorOf(x0.subject), ext: xs.some(x => x.ext), sp: xs.some(x => SPECIAL.has(x.id)), id: x0.id, ix: xs.map(x => x.i) }; }
 function classView(c) {
   const info = cIx.get(c), rows = L.filter(x => x.classes.includes(c)), bg = {};
   rows.forEach(x => { if (x.block) (bg[x.block] = bg[x.block] || new Set()).add(x.group); });
@@ -390,7 +391,7 @@ function gridHTML(v) {
     for (const x of bandsOf(v, d)) if (x.b > a0 && x.a < b1) inner += `<div class="bk${x.b - x.a < 40 ? " v" : ""}" style="left:${pc(x.a)};width:${wd(x.a, x.b)}"><span>${esc(x.name)}</span></div>`;
     for (const c of v.cells.filter(c => c.d === d)) {
       const [i, n] = ln.get(c) || [0, 1], [t, a] = c.exam || c.sp ? [] : pal(c.color);   /* an exam takes its colours from .cell.exam, a special lesson from .cell.sp */
-      inner += `<div class="cell${c.dim ? " dim" : ""}${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.sp ? " sp" : ""}${c.b - c.a < 40 ? " s" : ""}"${c.exam || c.staff ? "" : ` data-id="${c.id}"`} tabindex="0" style="left:${pc(c.a)};width:calc(${wd(c.a, c.b)} - 2px);top:calc(${+(i / n * 100).toFixed(3)}% + 2px);height:calc(${+(100 / n).toFixed(3)}% - 4px)${c.exam || c.staff || c.sp ? "" : `;--t:#${t};--a:#${a}`}" title="${esc((c.staff ? [c.title, c.time, ...c.lines] : [c.title, ...c.lines, c.when || when(c)]).join("\n"))}"><span class="t"><span class="tf">${esc(cellTime(c))}</span><span class="ts">${esc(cellStart(c))}</span></span><b>${esc(c.title)}</b>${c.lines.length ? `<span class="m">${esc(c.lines.join(" · "))}</span>` : ""}</div>`;
+      inner += `<div class="cell${c.dim ? " dim" : ""}${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.sp ? " sp" : ""}${c.b - c.a < 40 ? " s" : ""}"${c.exam || c.staff ? "" : ` data-id="${c.id}"`} tabindex="0" style="left:${pc(c.a)};width:calc(${wd(c.a, c.b)} - 2px);top:calc(${+(i / n * 100).toFixed(3)}% + 2px);height:calc(${+(100 / n).toFixed(3)}% - 4px)${c.exam || c.staff || c.sp ? "" : `;--t:#${t};--a:#${a}`}" title="${esc((c.staff ? [c.title, c.time, ...c.lines] : [c.title, c.note, ...c.lines, c.when || when(c)].filter(Boolean)).join("\n"))}"><span class="t"><span class="tf">${esc(cellTime(c))}</span><span class="ts">${esc(cellStart(c))}</span></span><b>${esc(c.title)}</b>${c.note || c.lines.length ? `<span class="m">${c.note ? `<span class="nt">${esc(c.note)}</span>${c.lines.length && c.b - c.a >= 60 ? " · " : ""}` : ""}${c.note && c.b - c.a < 60 ? "" : esc(c.lines.join(" · "))}</span>` : ""}</div>`;
     }
     h += `<div class="row"><div class="dl">${wk ? `<small>${esc(wk)}</small>` : ""}${esc(dn)}</div><div class="track" style="--h:${most[d] > 1 ? 48 * most[d] : 62}px">${inner}</div></div>`;
   }
@@ -409,7 +410,7 @@ function dayListHTML(v) {
   const items = dayItems(v, d).map(x => { const c = x.c;
     if (!c) return `<div class="tm q">${esc(cellTime(x))}</div><div class="bkr">${esc(x.name)}</div>`;
     const [t, a] = c.exam || c.staff || c.sp ? [] : pal(c.color);   /* a special lesson takes its colours from .it.sp; an exam or event takes its colours from .it.exam, a teacher-only period from .it.staff (no lesson id: a tap opens nothing) */
-    return `<div class="tm">${esc(cellTime(c))}</div><div class="it${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.sp ? " sp" : ""}"${c.exam || c.staff ? "" : ` data-id="${esc(c.id)}" tabindex="0"${c.sp ? "" : ` style="--t:#${esc(t)};--a:#${esc(a)}"`}`}><b>${esc(c.title)}</b>${c.lines.map(l => `<span>${esc(l).replace(/ · /g, "\u00a0· ")}</span>`).join("")}</div>`; }).join("");
+    return `<div class="tm">${esc(cellTime(c))}</div><div class="it${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.sp ? " sp" : ""}"${c.exam || c.staff ? "" : ` data-id="${esc(c.id)}" tabindex="0"${c.sp ? "" : ` style="--t:#${esc(t)};--a:#${esc(a)}"`}`}><b>${esc(c.title)}</b>${c.note ? `<span class="nt">${esc(c.note)}</span>` : ""}${c.lines.map(l => `<span>${esc(l).replace(/ · /g, "\u00a0· ")}</span>`).join("")}</div>`; }).join("");
   return h + `<div class="dlist">${items || `<div class="empty">No lessons this day.</div>`}</div></div>`;
 }
 /* the list's buttons: set the day, the week (the same weekday) or Whole week, then draw the view again as it is now */
@@ -658,7 +659,7 @@ function renderFree() {
   Object.entries(ex.classes || {}).forEach(([c, its]) => { if (its.some(hit)) cb.add(c); });
   const freeT = TCH.filter(t => busyTeachers.has(t.name) && !tb.has(t.name)), freeR = ROOMS.filter(r => !rb.has(r.name) && !r.parts.some(q => rb.has(q)) && r.name !== "TBC");
   const grp = (arr, g) => { const m = new Map(); arr.forEach(x => { const k = g(x) || "Other"; if (!m.has(k)) m.set(k, []); m.get(k).push(x); }); return [...m].sort((a, b) => a[0].localeCompare(b[0])); };
-  const inSchool = CLS.filter(c => busyClasses.has(c.name)).filter(c => { const g = D.grid[c.level]; if (!g || !g[day]) return false; for (let p = +f.from; p <= +f.to; p++) if (g[day][p] === "L") return true; return false; });
+  const inSchool = CLS.filter(c => busyClasses.has(c.name)).filter(c => { const g = D.grid[c.level]; if (!g || !g[day]) return false; for (let p = +f.from; p <= +f.to; p++) if (g[day][p] === "L" || (g[day][p] === "U" && ((D.cgrid || {})[c.name] || [])[day] && D.cgrid[c.name][day][p] === "L")) return true; return false; });
   const dayPick = on ? `<label>Date<b class="count" style="margin:0;padding:6px 0">${esc(niceDate(on.date))} (${esc(on.day)})</b></label>` : `<label>Day<select data-ff="d">${DAYS.map((d, i) => `<option value="${i}" ${+f.d === i ? "selected" : ""}>${esc(d)}</option>`).join("")}</select></label>`;
   const dayName = on ? `${niceDate(on.date)} (${on.day})` : DAYS[f.d];
   $("#view").innerHTML = `<div class="card"><h1 style="margin:0 0 10px;font-size:20px">Who's free</h1>${on ? `<p class="onday">On ${esc(niceDate(on.date))} (${esc(on.day)}): ${esc(ex.banner || "no exams, tests or events")}.</p>` : ""}<div class="filters">
@@ -769,7 +770,7 @@ function myExams() {
 function lessonDialog(id) {
   const xs = lessonRows.get(id); if (!xs) return; const x0 = xs[0];
   const has = k => TABS.some(t => t[0] === k), go = (tab, k, ok = true) => ok && has(tab) ? `<a data-go="${tab}" data-key="${esc(k)}">${esc(k)}</a>` : esc(k);   /* a name is a link only to a tab this page has; staff mode links only the viewer's own name */
-  $("#dlgT").innerHTML = `<b style="font-size:16px">${esc(x0.block || short(x0.subject))}</b><div style="color:var(--sub);font-size:13px">${esc(when(x0))}${COMMITTEE ? ` · ${x0.n} periods` : ""}</div>`;
+  $("#dlgT").innerHTML = `<b style="font-size:16px">${esc(x0.block || short(x0.subject))}</b><div style="color:var(--sub);font-size:13px">${esc(when(x0))}${COMMITTEE ? ` · ${x0.n} periods` : ""}</div>${xs.some(x => x.note) ? `<div class="nt">${esc(uniq(xs.map(x => x.note).filter(Boolean)).join(", "))}</div>` : ""}`;
   $("#dlgB").innerHTML = `<table>${xs.map(x => `<tr><td><b>${esc(x.subject)}</b><br><small style="color:var(--muted)">${esc(x.group)}</small></td><td>${x.classes.map(c => go("classes", c)).join(", ")}</td>
     <td>${x.teachers.map(t => go("teachers", t, MODE !== "staff" || t === APP.me)).join("<br>")}</td><td>${x.room ? go("rooms", x.room) : "-"}${x.rain ? `<br><small>rain: ${esc(x.rain)}</small>` : ""}</td>
     <td>${x.group !== ENTIRE && has("lessons") ? `<a data-go="lessons" data-group="${esc(x.group)}">all lessons</a>` : ""}</td></tr>`).join("")}</table>`;
@@ -795,9 +796,10 @@ function search(q) {
 }
 function pick(e) { $("#results").classList.remove("on"); $("#q").value = ""; if (e.f) show("lessons", null, { filters: e.f }); else show(e.t, e.k); }
 function csvDownload(rows, name) {
-  const head = ["Day", "Start", "End", ...(COMMITTEE ? ["Periods"] : []), "Level", "Band", "Classes", "Subject", "Group", "Teachers", "Room", ...(COMMITTEE ? ["After school"] : []), "Rain room"];
+  const noted = rows.some(x => x.note);
+  const head = ["Day", "Start", "End", ...(COMMITTEE ? ["Periods"] : []), "Level", "Band", "Classes", "Subject", "Group", "Teachers", "Room", ...(COMMITTEE ? ["After school"] : []), "Rain room", ...(noted ? ["Note"] : [])];
   const q = v => /[",\n]/.test(v = String(v ?? "")) ? `"${v.replace(/"/g, '""')}"` : v;
-  const body = rows.map(x => [DAYS[x.d], time(x.p)[0], time(x.p + x.n - 1)[1], ...(COMMITTEE ? [x.n] : []), x.level, x.block, x.classes.join(", "), x.subject, x.group, x.teachers.join(", "), x.room, ...(COMMITTEE ? [x.ext ? "yes" : ""] : []), x.rain].map(q).join(","));
+  const body = rows.map(x => [DAYS[x.d], time(x.p)[0], time(x.p + x.n - 1)[1], ...(COMMITTEE ? [x.n] : []), x.level, x.block, x.classes.join(", "), x.subject, x.group, x.teachers.join(", "), x.room, ...(COMMITTEE ? [x.ext ? "yes" : ""] : []), x.rain, ...(noted ? [x.note] : [])].map(q).join(","));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + [head.join(","), ...body].join("\r\n")], { type: "text/csv" })); a.download = name.replace(/[\\/:*?"<>|]+/g, "-") + ".csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 document.addEventListener("click", e => {

@@ -4603,7 +4603,7 @@ function bdRowHTML(row, b, cycle, hit, warned, fixed) {   // a class's row, or a
 const bdHitSet = b => b.step && b.data ? new Set(Board.hits(b.data, b.step).map(c => c.id)) : null;   // the ids the counter being stepped through counts
 const bdWarned = () => Board.warned((S.draft && S.draft.warnings) || []);
 const bdParts = () => S.draft ? draftHTML(S.draft) : { head: "", warns: "", changes: "", foot: "" };
-const bdTitleHTML = (b, mid) => `<div class="bdtitle"><h2>The timetable</h2>${bdSwitchHTML(b)}${mid || ""}<button data-bdfull="1" class="bdfullb" aria-pressed="${!!b.full}">${b.full ? "Exit full screen" : "Full screen"}</button></div>`;   // the title line: Board or Rooms list beside the title, the Full screen button at the right; mid: what sits between (in full screen with the four panels: All classes and the Find list)
+const bdTitleHTML = (b, mid) => `<div class="bdtitle"><h2>The timetable</h2>${bdSwitchHTML(b)}<button data-dcopen="1" title="Remove lunch, shift lessons or add a note, for some classes on some days">Change some days</button>${mid || ""}<button data-bdfull="1" class="bdfullb" aria-pressed="${!!b.full}">${b.full ? "Exit full screen" : "Full screen"}</button></div>`;   // the title line: Board or Rooms list beside the title, the Full screen button at the right; mid: what sits between (in full screen with the four panels: All classes and the Find list)
 /* the board's control line: Viewing mode [Single|Four panels]  Show [Classes|Teachers|Rooms|Teaching groups]  [All …|one]  Day [‹] [day] [›];
    the second list's value is "" for "All …" (the day view) and "=" and the name for one (its whole cycle: a class's cls, a teacher's or
    room's name, "" for No teacher / No room, a TG's key) */
@@ -5740,6 +5740,11 @@ function bdClick(b) {   // true when the click was the board's
     const h = $("#bdHow"); if (h) { h.classList.toggle("shut", shut); b.textContent = shut ? "Show" : "Hide"; } bdPopDraw(); return true;
   }
   if (akClick(b)) return true;
+  if (d.dcopen !== undefined) { DayChange.open(); return true; }
+  if (d.bdnotego !== undefined) {   // the Lesson page's note: kept on the lesson, wherever it goes
+    const A = bd.about, c = A && A.card !== null ? bdCard(A.card) : null, el = $("#bdNote"); if (!c || c.entry || !el) return true;
+    bdSend("/api/draft/fix", { kind: "note", id: c.id, note: d.bdnotego === "off" ? "" : el.value.trim() }, c, false, { stay: true }); return true;
+  }
   if (d.bdundo !== undefined) { bdUndo(); return true; }
   if (d.bdcancel !== undefined) { const a = bd.ask, x = bd.del; bd.ask = null; bd.del = null; bdLineDraw(); if ((a && a.lesson) || x) bdSideDraw(); return true; }   // a question about a list's choice: the list goes back to what the lesson has; the delete question: the page's two buttons again
   if (d.bddel !== undefined) {   // the page's "Delete this lesson": the question, from the delete's judgement that comes with the lesson's slots (fetched once when it is not here yet)
@@ -6202,6 +6207,7 @@ function akHTML(b) {   // the page: what it is about, Lift out and Delete this l
   const L = A.les, r = pt.lists && L && L.id === c.id ? (c.rows || []).find(x => String(x.group) === String(L.group)) : null;
   if (r) lists = `<div class="aklists">${L.got === "fail" ? `<p class="bdwhy">${esc(BDWHY.lessonFailed)}</p>` : L.got && typeof L.got === "object" && Array.isArray(L.got.teachers) ? bdLessonLists(L, r, L.got) : `<p class="muted">Loading…</p>`}</div>`;
   const log = A.log.map((e, i) => akEntryHTML(e, i, sub)).join("");
+  if (c && !gone && !c.entry) lists += `<div class="aknote"><label class="bdlh" for="bdNote">Note on this lesson</label><div class="row"><input type="text" id="bdNote" maxlength="40" value="${esc(c.note || "")}" placeholder="e.g. Snack Break"><button data-bdnotego="1"${dis}>Save note</button>${c.note ? `<button data-bdnotego="off"${dis}>Remove</button>` : ""}</div></div>`;
   return `<div class="akabout">${head}${acts}${ws ? `<div class="bdlws">${ws}</div>` : ""}${tie}${chips}${starts}${lists}${log}${A.log.length ? `<div class="row"><button data-akclear="1">Clear</button></div>` : ""}</div>`;
 }
 function akWhereLines(c) {   /* the lines under "Where it can go": none before the lesson's places have arrived */

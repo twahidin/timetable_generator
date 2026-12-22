@@ -91,7 +91,8 @@ def lesson_slots(model, cls, d) -> set:
     NP = model["NP"]
     row = (model.get("grid") or {}).get(_level(model, cls))
     own = (model.get("cgrid") or {}).get(cls)
-    return {q for q in range(NP) if (row is None or row[d][q] in "LA") and not (own is not None and own[d][q] == "R")}
+    lunch = lambda q: row[d][q] == "U" and own is not None and own[d][q] == "L"   # a day this class has no lunch
+    return {q for q in range(NP) if (row is None or row[d][q] in "LA" or lunch(q)) and not (own is not None and own[d][q] == "R")}
 
 
 def _school_dates(model, cal, first, last) -> list:
