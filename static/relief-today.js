@@ -269,7 +269,7 @@
     const a = document.activeElement, k = a && a !== document.body && T.pane.contains(a) ? keyOf(a) : null;
     if (!k || !a.dataset) return null;
     const sel = a.dataset.td ? `[data-td="${a.dataset.td}"]` : a.dataset.pl ? `[data-pl="${a.dataset.pl}"]` : "";
-    return sel ? { k, sel, extra: a.dataset.name || a.dataset.at || "" } : null;
+    return sel ? { k, sel: a.closest(".day-full") ? `.day-full ${sel}` : sel, extra: a.dataset.name || a.dataset.at || "" } : null;
   }
 
   function refocus(f, any) {   /* the same button of the same row again; any: else the row's first button */

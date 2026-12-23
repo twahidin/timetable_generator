@@ -69,7 +69,7 @@ def days(pub, settings, records, names, date, skip=None, links=None):
         if not rule_on_day(day, r): continue
         a, b = (int(v) if v not in (None, "") else other for v, other in ((r.get("from"), 0), (r.get("to"), end - 1)))
         if r.get("staff"): put(name, "staff", a, b - a + 1, title=r["staff"], room=r.get("place") or "")
-        else: put(name, "off", a, min(b, end - 1) - a + 1)
+        elif a <= min(b, end - 1): put(name, "off", a, min(b, end - 1) - a + 1)      # one wholly after the school day is not drawn: the day would look longer
 
     for name in names if links is not None else ():
         for x in links.duties(name, date):

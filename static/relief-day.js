@@ -60,7 +60,7 @@
     const line = b => `<li class="k-${b.kind}"><span class="day-t">${esc(RF.time(b))}</span><span class="day-p">${b.n ? esc(RF.periods(b)) : ""}</span><span class="day-w">${b.kind === "free" ? "free" : esc(text(b))}${b.room ? ` <span class="muted">· ${esc(b.room)}</span>` : ""}${b.kind === "now" ? ` <b class="day-now">This relief</b>` : ""}</span></li>`;
     return `<div class="day-full" role="group" aria-label="${esc(`${name}'s day`)}"><div><b>${esc(name)} on ${esc(RF.day(x.date))}</b> <span class="small muted">${esc(facts.join(" · "))}</span></div>
       <ul>${all.map(line).join("")}</ul>
-      <div class="bar">${foot || ""}<a class="ghost filebtn small" href="/timetable#teachers/${encodeURIComponent(name)}" target="_blank" rel="noopener">Their timetable ↗</a></div></div>`;
+      <div class="bar">${foot || ""}<a class="ghost filebtn small" data-pl="timetable" href="/timetable#teachers/${encodeURIComponent(name)}" target="_blank" rel="noopener">Their timetable ↗</a></div></div>`;
   }
 
   /* what the colours are: only the kinds on this list */

@@ -1455,6 +1455,9 @@ def their_day_stops_where_the_school_day_does():
     assert len(DY.days(pub, settings(), [], [SAM], D13)["periods"]) == 10, "a lesson at period 10 is still shown"
     m["lessons"] = [x for x in m["lessons"] if x["p"] != 9]
     assert len(DY.days(pub, settings(), [], [SAM], D13)["periods"]) == 8
+    m["setup"]["rules"] = [dict(rule="Not available", scope="Teacher", target=SAM, strength="Must", week="Both", day="Tue", **{"from": 9, "to": to}) for to in (11, None)]
+    late = DY.days(pub, settings(), [], [SAM], D13)
+    assert len(late["periods"]) == 8 and not [b for b in late["people"][SAM] if b["kind"] == "off"], "a block-out after the day's end"
     assert DY.days(pub, settings(), [], [SAM], D(2026, 10, 23)) == dict(periods=[], people={SAM: []}), "a holiday"
 
 @t
