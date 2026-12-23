@@ -216,4 +216,17 @@ t("the sentence that is always true names Send out and a head's own choice", asy
   assert.ok(!text.includes("approves before anything is sent"));
 });
 
+/* ---- Scheduled hours, Task 1 ---- */
+t("saving sends each term's mark back; a term added on the page has none", async () => {
+  const term = (id, name, start, end) => ({ id, name, start, end, starts_as: "Odd", open: false });
+  const terms = [term("aaaa1111", "Term 1", "2027-01-04", "2027-03-12"), term("bbbb2222", "Term 2", "2027-03-22", "2027-05-28"), term("cccc3333", "Term 3", "2027-06-28", "2027-09-03")];
+  const reply = ok(Object.assign({}, SETTINGS, { settings: Object.assign({}, SETTINGS.settings, { calendar: { terms, holidays: [] } }) }));
+  const p = await opened({ "GET admin": ok(TOKEN) }, reply);
+  await p.type('input[data-term="name"][data-i="0"]', "Semester 1");
+  await p.click('button[data-unterm="1"]'); await p.click('button[data-act="addTerm"]'); await p.click(p.all('button[data-act="save"]')[0]);
+  const sent = JSON.parse(JSON.stringify(p.calls.find(c => c.method === "PUT").body));   /* out of the page's own realm */
+  assert.deepStrictEqual(sent.calendar.terms.map(x => [x.name, x.id]), [["Semester 1", "aaaa1111"], ["Term 3", "cccc3333"], ["", undefined]]);
+  assert.ok(!("id" in sent.calendar.terms[2]));
+});
+
 run(all);

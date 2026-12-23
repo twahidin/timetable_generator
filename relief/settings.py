@@ -1,8 +1,9 @@
 """Relief settings: the rules, the limits, the times, the school calendar. One JSON file under DATA/relief. The lists of who is
 on management, on the relief team and on the extra staff moved into the accounts: what the file still holds of them is kept
 as it was, for the record, and never read; so is the old fill time (times.fill_at). What the times mean for school hours is
-relief/hours.py's."""
-import datetime, os, re, threading
+relief/hours.py's. Each term carries a lasting mark, "id" (8 hex characters), for what is filed under a term: it stays
+through a rename and new dates."""
+import datetime, os, re, secrets, threading
 
 import store
 from relief import people as _people
@@ -151,6 +152,7 @@ def _check(new, pub):
     for a, b, name, tm in terms:
         if two and tm.get("starts_as") not in ("Odd", "Even"): raise ValueError(f"Say whether {name} starts in an Odd or an Even week.")
         clean_terms.append(dict(name=name, start=a.isoformat(), end=b.isoformat(), starts_as=tm.get("starts_as") if tm.get("starts_as") in ("Odd", "Even") else None, open=tm.get("open") is True))
+        if _marked(tm): clean_terms[-1]["id"] = tm["id"]     # as sent: save says whether it is taken
     holidays = []
     for h in _of(cal, "holidays", list, []):
         if not isinstance(h, dict): raise ValueError(UNREAD)
@@ -165,11 +167,71 @@ def _check(new, pub):
                 calendar=dict(terms=clean_terms, holidays=holidays))
 
 
+def _marked(tm) -> bool: return isinstance(tm.get("id"), str) and tm["id"] != ""
+
+
+def _saved_terms(saved) -> list:
+    """the terms of a settings file as read; [] for a file of any other shape"""
+    cal = saved.get("calendar") if isinstance(saved, dict) else None
+    terms = cal.get("terms") if isinstance(cal, dict) else None
+    return [tm for tm in terms if isinstance(tm, dict)] if isinstance(terms, list) else []
+
+
+def _new_mark(taken) -> str:
+    """a mark that is not in taken, and is added to it"""
+    while True:
+        mark = secrets.token_hex(4)
+        if mark not in taken:
+            taken.add(mark); return mark
+
+
+def _same_start(tm, old) -> bool: return _date(old.get("start")) == _date(tm["start"])
+
+
+def _same_name(tm, old) -> bool:
+    """the same name, and dates that overlap"""
+    a, b = _date(old.get("start")), _date(old.get("end"))
+    return old.get("name") == tm["name"] and bool(a and b) and a <= _date(tm["end"]) and _date(tm["start"]) <= b
+
+
+def _mark(terms, saved):
+    """settles the mark of each of terms (clean, about to be saved) against the saved file's terms. A sent mark that is saved is
+    kept. A term sent with none (a page open since before there were marks) takes the mark of a saved term with the same start,
+    else the same name and overlapping dates. Each saved mark is used once; every other term is given a new one"""
+    free = {old["id"]: old for old in saved if _marked(old)}
+    taken = set(free)
+    sent = [tm.pop("id", None) for tm in terms]
+    for tm, mark in zip(terms, sent):
+        if mark in free:
+            tm["id"] = mark; del free[mark]
+    for tm, mark in zip(terms, sent):
+        if mark: continue     # a sent mark that is not taken here is not saved, or is used already
+        found = next((m for same in (_same_start, _same_name) for m, old in free.items() if same(tm, old)), None)
+        if found:
+            tm["id"] = found; del free[found]
+    for tm in terms:
+        if "id" not in tm: tm["id"] = _new_mark(taken)
+
+
+def ensure_term_ids(pub) -> None:
+    """gives a mark to each saved term that has none, changing nothing else. Nothing is written when no saved term lacks one, and
+    so never over a missing file, one that cannot be read, or one of another shape"""
+    with _LOCK:
+        saved = store.read_json(PATH, None)
+        terms = _saved_terms(saved)
+        bare = [tm for tm in terms if not _marked(tm)]
+        if not bare: return
+        taken = {tm["id"] for tm in terms if _marked(tm)}
+        for tm in bare: tm["id"] = _new_mark(taken)
+        store.write_json(PATH, saved)
+
+
 def save(new, pub, by):
     clean = _check(new, pub)
     clean.update(saved_at=store.now(), saved_by=by)
     with _LOCK:
         old = store.read_json(PATH, {})
+        _mark(clean["calendar"]["terms"], _saved_terms(old))
         if isinstance(old, dict):
             for k in KEPT:
                 if k in old: clean[k] = old[k]
