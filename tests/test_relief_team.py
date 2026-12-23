@@ -1804,7 +1804,8 @@ def the_team_approves_changes_splits_and_keeps_through_the_api():
     assert (st(j, KR6), st(i, K2)) == ("approved", "waiting")
     # Change: the free-then list for the cover, then chosen and approved in one
     free = ok(team.get(cover_url(i, K2, "free")))
-    assert BUSY not in names(free) and MAYA in names(free) and set(free) == {"groups", "teaching", "busy"}, free
+    assert BUSY not in names(free) and MAYA in names(free) and set(free) == {"groups", "teaching", "busy", "day"}, free
+    assert set(free["day"]["people"]) == set(names(free)), free["day"]
     no(team.get(cover_url(i, "nokey", "free")), 400, AB.CHANGED)
     no(team.get(cover_url(i, K8, "free")), 400, AB.NO_NEED)
     no(team.put(cover_url(i, K2, "relief"), json=dict(relief=BUSY)), 400, nf(BUSY))

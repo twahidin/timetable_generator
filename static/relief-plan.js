@@ -79,6 +79,15 @@
     return m;
   }
 
+  function mineThen(x) {   /* in the form: who is chosen for other lessons that day -> those lessons, for their day's strip (nothing is saved yet) */
+    const list = listEl(), m = new Map();
+    for (const o of P.lessons) {
+      const name = o.key !== x.key && o.date === x.date && RF.needed(list, o.key) ? P.chosen.get(chosenKey(o.key)) : "";
+      if (name) m.set(name, (m.get(name) || []).concat([o]));
+    }
+    return m;
+  }
+
   function freeArea(ctx) {
     const m = F.msg.get(ctx);
     return (m ? `<p class="pl-msg">${say(m)}</p>` : "") + freeHTML(ctx);
@@ -90,17 +99,19 @@
     const s = F.st.get(ctx) || {}, x = inf.x, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
     if (s.loading) return `<div class="pl-list"><p class="small muted">Finding who is free…</p></div>`;
     if (s.err) return `<div class="pl-list"><p>${say(s.err)}</p><div class="bar"><button type="button" class="small" data-pl="free">Try again</button>${close}</div></div>`;
-    return freeList({ data: s.data, x, chosen: inf.chosen, also: inf.r ? new Map() : alsoChosen(x), busy: s.busy, teaching: s.teaching, duty: s.duty });
+    return freeList({ data: s.data, x, chosen: inf.chosen, also: inf.r ? new Map() : alsoChosen(x), mine: inf.r ? null : mineThen(x), their: s.their, busy: s.busy, teaching: s.teaching, duty: s.duty });
   }
 
   /* the "free then" list as HTML, from a free route's answer; Today's Relief Assignments' Change (relief-today.js) draws the same list through
      Relief.freeList. o: data ({groups, teaching}), x (the lesson, or a cover with its date: classes, subject, group, p, n,
      date), chosen (the name chosen now, or ""), also (Map: name -> the lesson they are chosen for here), busy (Choose
-     disabled), teaching (the names teaching then shown), mark (the chosen person's chip, "Chosen" when left out). Its
-     buttons carry data-pl: "choose" with data-name, "teaching" and "close". */
+     disabled), teaching (the names teaching then shown), mark (the chosen person's chip, "Chosen" when left out),
+     their (whose day is open), mine (Map: name -> lessons they are chosen for here, for the strip). data.day draws each
+     person's day (relief-day.js); without it the list is as it was. Its buttons carry data-pl: "choose" and "their-day"
+     with data-name, "teaching", "duty" and "close". */
   function freeList(o) {
     const d = o.data || {}, x = o.x, groups = Array.isArray(d.groups) ? d.groups : [], teaching = Array.isArray(d.teaching) ? d.teaching : [], onDuty = Array.isArray(d.busy) ? d.busy : [];
-    const n = groups.reduce((a, g) => a + (g.people || []).length, 0), also = o.also || new Map(), close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
+    const n = groups.reduce((a, g) => a + (g.people || []).length, 0), also = o.also || new Map(), D = R.day && d.day && n ? R.day : null, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
     const lead = groups.length && (groups[0].people || []).length && !groups[0].people[0].over ? groups[0].people[0].name : "";
     const person = p => {
       const what = [(p.depts || []).join(", "), (p.subjects || []).join(", ")].filter(Boolean).join(": ");
@@ -108,8 +119,9 @@
       const on = !!o.chosen && p.name === o.chosen;
       const pick = on ? `<span class="chip st-ok">${esc(o.mark || "Chosen")}</span>`
         : `<button type="button" class="small${p.name === lead ? " primary" : ""}" data-pl="choose" data-name="${esc(p.name)}" ${o.busy ? "disabled" : ""}>Choose</button>`;
-      return `<div class="cand${p.over ? " dim" : ""}${on ? " on" : ""}"><div class="cand-who"><b>${esc(p.name)}</b>${p.fat ? ` <span class="fat">Flexi Adjunct</span>` : ""}${what ? ` <span class="why">${esc(what)}</span>` : ""}${marks.map(t => ` <span class="mark">${esc(t)}</span>`).join("")}</div>
-        <span class="small cand-n">week ${esc(p.week)}</span><span class="small muted cand-n">${esc(p.today)} relief today</span>${pick}</div>`;
+      const extra = o.mine && o.mine.get(p.name), open = !!D && o.their === p.name && D.has(d.day, p.name);
+      return `<div class="cand${D ? " has-day" : ""}${p.over ? " dim" : ""}${on ? " on" : ""}"><div class="cand-who"><b>${esc(p.name)}</b>${p.fat ? ` <span class="fat">Flexi Adjunct</span>` : ""}${what ? ` <span class="why">${esc(what)}</span>` : ""}${marks.map(t => ` <span class="mark">${esc(t)}</span>`).join("")}</div>${D ? D.strip(d.day, p.name, x, extra, open) || "<span></span>" : ""}
+        <span class="small cand-n">week ${esc(p.week)}</span><span class="small muted cand-n">${esc(p.today)} relief today</span>${pick}${open ? D.full(d.day, p.name, x, extra, on ? "" : pick) : ""}</div>`;
     };
     const fold = teaching.length ? ` · <button type="button" class="linkish" data-pl="teaching" aria-expanded="${o.teaching ? "true" : "false"}">${o.teaching ? "Hide" : "Show"} the ${teaching.length} teaching then</button>` : "";
     const dutyFold = onDuty.length ? ` · <button type="button" class="linkish" data-pl="duty" aria-expanded="${o.duty ? "true" : "false"}">${o.duty ? "Hide" : "Show"} the ${onDuty.length} busy then (an exam duty, an event or a teacher-only period)</button>` : "";
@@ -117,6 +129,7 @@
       <div class="small muted">Free at ${esc(RF.periods(x))} on ${esc(day(x.date))}: ${esc(R.plural(n, "teacher"))}${fold}${dutyFold}</div>
       ${o.teaching && teaching.length ? `<div class="small pl-teaching">${esc(teaching.join(", "))}</div>` : ""}
       ${o.duty && onDuty.length ? `<div class="small pl-teaching">${esc(onDuty.map(b => `${b.name} (${b.why})`).join(", "))}</div>` : ""}
+      ${D ? D.key(d.day, x, o.mine) + D.scale(d.day, x) : ""}
       ${n ? groups.map(g => `<div class="tier">${esc(g.title)}</div>${(g.people || []).map(person).join("")}`).join("") : `<p class="small muted">No one is free then.</p>`}
       <div class="small muted pl-foot">"week" = teaching periods plus relief periods so far this week, lightest first in each group. A dimmed teacher is over a limit and can still be chosen.</div>
       <div class="bar">${close}</div></div>`;
@@ -456,6 +469,11 @@
       case "duty": {
         const c = ctxOf(b), s = c && F.st.get(c);
         if (s) { s.duty = !s.duty; repaint(c, false); focusIn(c, '[data-pl="duty"]'); }
+        return;
+      }
+      case "their-day": {
+        const c = ctxOf(b), s = c && F.st.get(c), name = b.dataset.name || "";
+        if (s) { s.their = s.their === name ? "" : name; repaint(c, false); focusIn(c, R.day.sel(name)); }
         return;
       }
       case "choose": { const c = ctxOf(b); if (c) choose(c, b.dataset.name || ""); return; }
