@@ -11,8 +11,9 @@ send_due sends what is due, oldest first, one run at a time in this copy of the 
 in one statement, so two copies never send the same one either. Nothing goes, and nothing is changed, while the bot is not
 connected (links.connected: no token, or another bot's) or the accounts cannot be read (nobody could be found then). Each item:
 VALID(item) False drops it (tell.still_true); the chat is links.chat_of(name) at that moment, never the one it was queued with;
-when either raises, it waits for its next try (WAITS, below). An item that cannot be made into a message or marked sending is failed at
-once, and the rest go on; only the store failing (sqlite3.OperationalError: locked, the disk) ends the run. Then what tg.call
+when either raises, it waits for its next try (WAITS, below), but when VALID raises Later it is held: asked again LATER seconds on, no
+try counted, however long it takes (scheduled hours, while their record cannot be read). An item that cannot be made into a message
+or marked sending is failed at once, and the rest go on; only the store failing (sqlite3.OperationalError: locked, the disk) ends the run. Then what tg.call
 answers: "network" (nothing went out) begins a doubt (below) and ends the run; its try is counted, and it waits WAITS[tries], all
 five of them, so that it is failed at the sixth, only while it is the message itself (Telegram answers getMe at once);
 "slow" puts it back until the pause ends, no try counted; "blocked" unlinks the person, only while that chat is still theirs (and says so on their card: links.note_blocked;
@@ -56,6 +57,7 @@ from relief import links, tg, tgdb
 EVERY = 5                                       # seconds between the sender's runs
 WAITS = (5, 30, 120, 600, 1800)                 # seconds before the next try, by how many have failed
 HOLD_MOST, STUCK = 3600, 120
+LATER = 60                                      # seconds before VALID is asked again of an item it held (Later)
 SPACING = 0.05                                  # seconds at least between two calls (tests: 0)
 LIMIT, MORE = 4000, "…and more in the app."
 BUTTON_DAYS, KEEP_DAYS = 30, 400
@@ -75,6 +77,10 @@ _last = [0.0]                                   # when the last call ended (time
 _wake, _stop = threading.Event(), threading.Event()
 _sender = None
 _log = logging.getLogger("relief.telegram")
+
+
+class Later(Exception):
+    """raised by VALID: whether the message is still true cannot be known for now, so it is kept as it is and asked about again"""
 
 
 def _clock(): return time.time()
@@ -174,8 +180,9 @@ def _call(clock, method, params=None, **more):
 
 
 def _valid(item):
-    """whether the message is still true; None when VALID raised"""
+    """whether the message is still true; None when VALID raised (Later goes on up)"""
     try: return VALID(item) is not False
+    except Later: raise
     except Exception as e:
         _log.warning("a message could not be checked (%s)", type(e).__name__)
         return None
@@ -332,7 +339,10 @@ def _one(key, clock, again=False):
     try: item = dict(r, buttons=json.loads(r["buttons"]), files=json.loads(r["files"]), ref=json.loads(r["ref"]))
     except Exception as e: return _bad(key, e)
     _pace()                                                          # before the checks, so they are as late as can be
-    true, chat = _valid(item), None
+    try: true, chat = _valid(item), None
+    except Later:
+        with tgdb.db() as c: c.execute("UPDATE outbox SET next_at=? WHERE key=? AND state='queued'", (clock() + LATER, key))
+        return "queued"
     try: chat = links.chat_of(item["name"]) if true else None
     except sqlite3.OperationalError: raise
     except Exception as e:                                           # the app's records (the timetable being published), not the item

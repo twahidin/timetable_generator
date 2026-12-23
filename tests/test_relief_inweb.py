@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import access, app as A, history as H, store  # noqa: E402
 from reportlab.pdfgen import canvas  # noqa: E402
 from accounts import people as AP  # noqa: E402
-from relief import absences as AB, cover as CV, inpdf as PDF, inschool as S, lessons as LS, people as P, settings as RS  # noqa: E402
+from relief import absences as AB, cover as CV, incsv as IC, inpdf as PDF, inschool as S, lessons as LS, people as P, settings as RS, tell  # noqa: E402
 from ttgen.spec import day_names  # noqa: E402
 
 D = datetime.date
@@ -769,5 +769,35 @@ def the_school_s_name_is_the_app_s():
         made(post(team, "report.pdf", names=[FLEX]))
     finally: PDF.report = real; del os.environ["SCHOOL_NAME"]
     assert seen == ["Fallback School", "Sample School"], seen
+
+@t
+def every_change_asks_what_there_is_to_tell_and_nothing_else_does():
+    seen, real = [], tell.soon
+    def soon():
+        assert not S._LOCK.locked()                              # a sweep that runs at once reads the record
+        seen.append(len(history()))
+        if boom: raise RuntimeError(f"{FLEX} made up")
+    def told(r):
+        """whether the call, which was answered, asked once, after its History line"""
+        ok(r); got, seen[:] = seen[:], []
+        assert got in ([], [len(history())]), got
+        return bool(got)
+    stamp, boom = (lambda: entry()["sent"]["at"]), False
+    tell.soon = soon
+    try:
+        assert told(post(team, "ask", names=[FLEX])) and not told(post(team, "ask", names=[FLEX])), "asked already: nothing was saved"
+        assert told(post(flex, "send", hours=EARLY))
+        assert not told(flex.get(BASE)) and not told(post(team, "look", name=FLEX))
+        assert flex.post(f"{BASE}/form.csv", json=dict(term=T4["id"], hours=EARLY)).status_code == 200 and seen == []
+        assert not told(upload(flex, IC.form(EARLY).encode("utf-8")))
+        assert post(team, "report.pdf", names=[FLEX]).status_code == 200 and seen == []
+        no(post(team, "confirm", name=FLEX, sent_at="x"), 400); assert seen == [], "refused"
+        assert told(post(team, "send-back", name=FLEX, sent_at=stamp(), note="Check Tuesday"))
+        assert told(post(team, "send", name=FLEX, hours=EARLY)) and told(post(team, "confirm", name=FLEX, sent_at=stamp()))
+        assert told(post(flex, "ask-change", note="Fridays off")) and told(post(team, "keep", name=FLEX)) and told(post(team, "open", name=FLEX))
+        boom = True
+        with logged() as lines: assert told(post(team, "remove", name=FLEX)) and entry() is None, "asking never fails the save"
+        assert len(lines) == 1 and "RuntimeError" in lines[0] and FLEX not in lines[0], lines
+    finally: tell.soon = real
 
 print(f"{COUNT} scheduled hours route tests passed")

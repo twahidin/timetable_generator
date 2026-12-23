@@ -2230,7 +2230,7 @@ def the_module_stands_alone():
     assert p.stdout.strip() == "[] True False", (p.stdout, p.stderr[-400:])
     assert not hasattr(TE, "links") and TE._links is links, "due has a parameter of that name: the module goes by another"
     assert OB.VALID is TE.still_true and TE.still_true(dict(key="any")) is True and TE.still_true(dict(key="x", kind="exam-duty", ref=None)) is True
-    assert {"relief", "repeat", "gone", "moved", "stopped", "again", "kept", "planned", "remind", "officer", "cancelled", "ask", "askpick", "new", "late", "morning", "report", "clear", "weekly", "needed", "covered", "unlinked", "work", "changed", "notneeded", "edited"} == set(TE.CHECKS)
+    assert {"relief", "repeat", "gone", "moved", "stopped", "again", "kept", "planned", "remind", "officer", "cancelled", "ask", "askpick", "new", "late", "morning", "report", "clear", "weekly", "needed", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept"} == set(TE.CHECKS)
 
 # ---- the hooks: fill.AFTER, tell.soon, and who asks for a sweep
 @t
@@ -7822,7 +7822,7 @@ def the_settings_say_what_could_not_be_sent_since_monday():
         assert u == dict(failed=3, unsure=1, since="2026-10-12", more=0, items=[
             dict(what="Relief planned", name=EVE, at="2026-10-13T07:10:00+08:00", state="failed"), dict(what="To the reporting officer", name=ROSA, at="2026-10-12T15:00:00+08:00", state="unsure"),
             dict(what="Weekly summary", name=TEAM, at="2026-10-12T15:00:00+08:00", state="failed"), dict(what="Message", name=ROSA, at="2026-10-12T09:00:00+08:00", state="failed")]), u
-        assert set(tgweb.UNSENT) == {"planned", "remind", "officer", "ask", "askpick", "kept", "cancelled", "gone", "moved", "stopped", "again", "weekly", "late", "morning", "repeat", "needed", "covered", "unlinked", "work", "changed", "notneeded", "edited"} and tgweb.UNSENT["covered"] == "Who covers you" and tgweb.UNSENT["needed"] == "Relief needed again" and tgweb.UNSENT["late"] == "Late request for today" and tgweb.UNSENT["morning"] == "Morning message"
+        assert set(tgweb.UNSENT) == {"planned", "remind", "officer", "ask", "askpick", "kept", "cancelled", "gone", "moved", "stopped", "again", "weekly", "late", "morning", "repeat", "needed", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept"} and tgweb.UNSENT["covered"] == "Who covers you" and tgweb.UNSENT["needed"] == "Relief needed again" and tgweb.UNSENT["late"] == "Late request for today" and tgweb.UNSENT["morning"] == "Morning message"
         call(EVE, "get", ADMIN, code=401)                                                  # need("relief.save"): as before
 
 @t
@@ -9721,6 +9721,191 @@ def what_was_sent_out_late_stopped_or_cannot_be_known_is_not_listed_as_never_sen
         i = one_approved_never_sent_out(); ticked("08:45")
         with unreadable(): assert ticked("09:00") == [] and tgdb.get_state(f"started:{relief_key_of(i, K2)}") is None
         assert ticked("09:15") == keyed("0915") and texts_to()[-1] == head("09:15", 0) + NEVER_HEAD + MAYA_1C
+
+# ---- Scheduled hours, Task 7: a teacher hears about their scheduled hours ----
+from relief import inschool as IS  # noqa: E402
+T4, T1 = "dddd4444", "aaaa1111"
+HCAL = dict(terms=[dict(TERM["terms"][0], id=T4), dict(name="Term 1", start="2027-01-04", end="2027-03-12", starts_as="Odd", id=T1),
+                   dict(name="Term 3", start="2026-06-29", end="2026-09-04", starts_as="Odd", id="cccc3333")], holidays=[dict(start="2026-10-14", end="2026-10-14", name="A holiday")])
+HOURS = dict(two=False, week={d: dict(kind="school", start="", end="") for d in ("Mon", "Tue", "Wed", "Thu", "Fri")}, dates={})
+HOURS_KINDS = ("hoursask", "hoursok", "hoursback", "hoursopen", "hourskept")
+ASKED_T4 = "The relief team asks for your scheduled hours for Term 4. Until you send them and they are confirmed, school hours apply."
+OK_T4 = "Your scheduled hours for Term 4 are confirmed."
+BACK_T4 = "The relief team sent your scheduled hours for Term 4 back: "
+OPEN_T4 = "You can change your scheduled hours for Term 4 now. Send them when you are done."
+KEPT_T4 = "Your scheduled hours for Term 4 stay as they are. Speak to the relief team if you still need a change."
+
+@contextlib.contextmanager
+def hours_school(*linked, **kw):
+    """school() with marked terms (Wed 14 Oct a holiday) and nobody asked for hours yet"""
+    def none():
+        if os.path.exists(IS.PATH): os.remove(IS.PATH)
+    none()
+    try:
+        with school(*linked, **dict(dict(calendar=HCAL), **kw)): yield
+    finally: none()
+
+def h_ask(name=SAM, term=T4): IS.ask([name], term, TEAM, clock.now)
+def h_send(name=SAM, by=None, term=T4): (IS.fill_in if by else IS.send)(name, term, HOURS, by or name, clock.now)
+def h_of(name=SAM, term=T4): return IS.read()[0][name][term]
+def h_confirm(name=SAM, term=T4, by=TEAM): IS.confirm(name, term, h_of(name, term)["sent"]["at"], by, clock.now)
+def h_back(note="Check Tuesday.", name=SAM): IS.send_back(name, T4, h_of(name)["sent"]["at"], note, TEAM, clock.now)
+def h_open(name=SAM): IS.open_up(name, T4, TEAM, clock.now)
+def h_keep(name=SAM): IS.ask_change(name, T4, "Fridays off.", name, clock.now); IS.keep(name, T4, TEAM, clock.now)
+def hours_rows(name=None): return [(r["kind"], r["name"], r["state"]) for r in rows("outbox") if r["key"].startswith("hours:") and name in (None, r["name"])]
+def hours_due(**kw): return [(x["kind"], x["name"]) for x in dues(school_hours=dict(people=IS.read()[0], terms={T4: "Term 4", T1: "Term 1"}), **kw)]
+
+# what brings each kind about, for Sam, from being asked (told already): (the kind, its text, what is done)
+HOURS_STEPS = (("hoursok", OK_T4, lambda: (h_send(), h_confirm())), ("hoursback", BACK_T4 + "Check Tuesday.", lambda: (h_send(), h_back())),
+               ("hoursopen", OPEN_T4, lambda: (h_send(), h_open())), ("hourskept", KEPT_T4, lambda: (h_send(), h_keep())))
+
+@contextlib.contextmanager
+def damaged_hours():
+    good = open(IS.PATH, "rb").read(); open(IS.PATH, "wb").write(b'{"people": {')
+    try: yield
+    finally: open(IS.PATH, "wb").write(good)
+
+@t
+def the_scheduled_hours_messages_are_the_plan_s():
+    plan = open(os.path.join(ROOT, "docs", "superpowers", "plans", "2026-12-23-scheduled-hours.md"), encoding="utf-8").read()
+    for kind, want in zip(HOURS_KINDS, (ASKED_T4, OK_T4, BACK_T4 + "x", OPEN_T4, KEPT_T4)):
+        assert TE.hours_text(kind, "Term 4", "x") == want and TE.hours_text(kind, "{term}", "{note}") in plan, kind
+        assert kind in TE.CHECKS and TE.GATES[kind] is TE._covered_may and kind not in TE.ANY_HOUR and WO.KINDS[kind], kind
+    assert "hours:" in TE.TOLD
+    assert TE.hours_text("hoursback", "Term {1}", "Not {here} & <b>there</b>") == "The relief team sent your scheduled hours for Term {1} back: Not {here} & <b>there</b>", "typed text as it is: messages are plain"
+
+@t
+def each_step_of_the_hours_is_told_once_to_the_linked_teacher_alone():
+    for kind, text, do in HOURS_STEPS:
+        with hours_school(SAM, TEAM, LEE, HUGO):
+            h_ask(); h_ask(EVE); swept(); asked_at = clock.now; r, = outs("hoursask")
+            assert (r["key"], r["name"], r["state"], r["text"]) == (f"hours:{SAM}:{T4}:hoursask:{asked_at}", SAM, "sent", ASKED_T4), "Eve has no Telegram: nothing for her"
+            assert buttons_of(r) == [[dict(text="Open in the app", url=BASE + "/relief#hours")]] and json.loads(r["ref"]) == dict(term=T4, at=asked_at)
+            at("09:10"); do(); swept(); at("09:20"); swept(); swept(); r, = outs(kind)
+            assert (r["key"], r["name"], r["state"], r["text"]) == (f"hours:{SAM}:{T4}:{kind}:2026-10-12T09:10:00+08:00", SAM, "sent", text) and buttons_of(r) == [[dict(text="Open in the app", url=BASE + "/relief#hours")]], r
+            assert "note" not in r["ref"], "the note is in the text alone"
+            assert said(SAM) == [ASKED_T4, text] and said(TEAM) == said(LEE) == said(HUGO) == [], "once each, and the team gets nothing"
+            links.link(EVE, CHATS[EVE], None); swept(); assert said(EVE) == [ASKED_T4], "linked since: told what still stands"
+
+@t
+def each_term_and_each_time_has_its_own_hours_message():
+    with hours_school(SAM):
+        h_ask(); h_ask(term=T1); swept(); assert sorted(said(SAM)) == sorted([ASKED_T4, ASKED_T4.replace("Term 4", "Term 1")])
+        for hm, note in (("09:10", "Check Tuesday."), ("09:20", "Check Friday.\nAnd Monday.")): at(hm); h_send(); h_back(note); swept()
+        assert said(SAM)[2:] == [BACK_T4 + "Check Tuesday.", BACK_T4 + "Check Friday.\nAnd Monday."]
+
+@t
+def hours_from_before_the_bot_was_connected_or_of_a_term_that_is_over_are_not_told():
+    for kind, text, do in HOURS_STEPS:
+        with hours_school(SAM, since="2026-10-12T09:30:00+08:00"):
+            h_ask(); at("09:29:59"); do(); at("10:00"); swept(); assert hours_rows() == [], kind
+    with hours_school(SAM, since="2026-10-12T09:30:00+08:00"): at("09:30"); h_ask(); swept(); assert said(SAM) == [ASKED_T4], "at that very moment: since"
+    with hours_school(SAM): h_ask(term="cccc3333"); h_ask(term="gone1234"); swept(); assert hours_rows() == [], "Term 3 is over, and the other is in the settings no more"
+    with hours_school(SAM):                                                                # Term 4 ends on 20 Nov: told on its last day, not after it
+        h_ask(); clock.now = "2026-11-21T09:00:00+08:00"; swept(); assert hours_rows() == []
+        clock.now = "2026-11-20T09:00:00+08:00"; swept(); assert said(SAM) == [ASKED_T4]
+
+@t
+def hours_messages_keep_the_send_out_time_to_the_evening_on_any_day():
+    for day in (13, 14, 17):                                                               # a school day, a holiday, a Saturday
+        for hm, goes in (("06:44", False), ("06:45", True), ("17:59", True), ("18:00", False), ("23:00", False)):
+            with hours_school(SAM):
+                at(hm, day); h_ask(); swept(); assert said(SAM) == ([ASKED_T4] if goes else []) and len(hours_rows()) == goes, (day, hm)
+                at("06:45", day + 1); swept(); assert said(SAM) == [ASKED_T4], "held till then, and once"
+    for kind, text, do in HOURS_STEPS:
+        with hours_school(SAM):
+            h_ask(); swept(); at("21:00"); do(); swept(); assert outs(kind) == [], kind
+            at("06:45", 13); swept(); assert said(SAM) == [ASKED_T4, text], kind
+    with hours_school(SAM):                                                                # queued before the evening and held up: dropped, and made again
+        at("17:59"); h_ask(); TE.sweep(); at("18:00"); send(); assert hours_rows() == [("hoursask", SAM, "dropped")]
+        at("06:45", 13); swept(); assert hours_rows() == [("hoursask", SAM, "sent")] and said(SAM) == [ASKED_T4]
+
+@t
+def a_queued_hours_message_that_is_not_so_any_more_is_dropped():
+    def held(do, then, kind):
+        """kind queued by do, then what happens before it goes -> its state after"""
+        with hours_school(SAM):
+            h_ask()
+            if do: swept(); at("09:10"); do()
+            TE.sweep(); assert [r["state"] for r in outs(kind)] == ["queued"], kind
+            at("09:20"); then(); send(); return outs(kind)[0]["state"]
+    gone, by_kind = lambda: IS.remove(SAM, T4), dict((k, do) for k, _, do in HOURS_STEPS)
+    for kind in HOURS_KINDS:
+        assert held(by_kind.get(kind), gone, kind) == "dropped", kind
+        assert held(by_kind.get(kind), lambda: None, kind) == "sent", kind
+        assert held(by_kind.get(kind), lambda: (gone(), h_ask(), (by_kind.get(kind) or (lambda: None))()), kind) == "dropped", f"{kind}: another at"
+        assert held(by_kind.get(kind), lambda: store.write_json(RS.PATH, dict(calendar=dict(HCAL, terms=HCAL["terms"][1:]))), kind) == "dropped", f"{kind}: the term is gone"
+    for what, do, then, kind, want in (("sent since", None, h_send, "hoursask", "dropped"), ("filled in by the team since", None, lambda: h_send(by=TEAM), "hoursask", "dropped"),
+                                       ("opened, nothing sent", None, h_open, "hoursask", "sent"), ("sent again", by_kind["hoursback"], h_send, "hoursback", "dropped"),
+                                       ("sent since it was opened", by_kind["hoursopen"], h_send, "hoursopen", "dropped"), ("opened after all", by_kind["hourskept"], h_open, "hourskept", "dropped"),
+                                       ("sent back after all", by_kind["hourskept"], h_back, "hourskept", "dropped"), ("asked again", by_kind["hourskept"], lambda: IS.ask_change(SAM, T4, "Please.", SAM, clock.now), "hourskept", "dropped"),
+                                       ("a change asked for", by_kind["hoursok"], lambda: IS.ask_change(SAM, T4, "Please.", SAM, clock.now), "hoursok", "sent"),
+                                       ("new hours wait since", by_kind["hoursok"], lambda: h_send(by=TEAM), "hoursok", "dropped")):
+        assert held(do, then, kind) == want, (kind, what)
+        with hours_school(SAM):                                                            # and it is not made at all when that came before the sweep
+            h_ask()
+            if do: do()
+            then(); assert ((kind, SAM) in hours_due()) == (want == "sent"), (kind, what)
+
+@t
+def the_team_s_own_hours_and_what_it_fills_in():
+    with hours_school(SAM, TEAM, LEE):
+        h_ask(); swept(); at("09:10"); h_send(by=TEAM); swept(); assert said(SAM) == [ASKED_T4], "filled in for them: no message"
+        h_confirm(); swept(); assert said(SAM) == [ASKED_T4, OK_T4] and said(TEAM) == []
+        h_ask(TEAM); h_send(TEAM); swept(); assert said(TEAM) == [], "asked and sent at once: nothing left to ask"
+        h_confirm(TEAM, by=TEAM); swept(); assert said(TEAM) == [OK_T4] and said(LEE) == [], "their own, confirmed by themselves"
+
+@t
+def while_the_hours_cannot_be_read_none_goes_and_the_rest_do():
+    with hours_school(EVE, SAM):
+        h_ask(); TE.sweep(); h_ask(EVE); absent(by=HUGO)
+        h = Grab(); KINDS.addHandler(h)
+        try:
+            with damaged_hours():
+                TE.sweep(); send(); assert hours_rows() == [("hoursask", SAM, "queued")] and said(EVE) == [PLANNED_EVE], "every other message goes on"
+                lines = [r.getMessage() for r in h.records]; assert len(lines) == 1 and "scheduled hours could not be read" in lines[0] and SAM not in lines[0], lines
+                now = OB._clock()
+                for n in range(1, 40): OB.send_due(now=now + n * 1000)                     # hours of it: no try is counted, so it is never given up
+                r, = outs("hoursask"); assert (r["state"], r["tries"]) == ("queued", 0) and said(SAM) == [], r
+                assert len(h.records) == 1, "the sweep says it, not each try"
+        finally: KINDS.removeHandler(h)
+        OB.send_due(now=now + 50_000); TE.sweep(); send(); assert said(SAM) == [ASKED_T4] and said(EVE) == [PLANNED_EVE, ASKED_T4], "mended: once each"
+    with hours_school(EVE, SAM):                                                           # whatever fails in the hours (a calendar of an odd shape)
+        def boom(*a): raise RuntimeError(f"{SAM} made up")
+        h_ask(); absent(by=HUGO)
+        with stand_in(TE, "_open_terms", boom): swept()
+        assert said(EVE) == [PLANNED_EVE] and hours_rows() == []
+
+@t
+def a_message_held_for_later_holds_up_no_other():
+    with made_up():
+        links.link(TIA, 501, None); q("held"); q("other")
+        def check(it):
+            if it["key"] == "held": raise OB.Later()
+            return True
+        f, seen = tele(OK_, OK_)
+        with valid(check): assert with_send(f, lambda: OB.send_due(now=1000)) == dict(sent=1, waiting=1)
+        r = next(r for r in rows("outbox") if r["key"] == "held"); assert (r["state"], r["tries"], r["next_at"]) == ("queued", 0, 1000 + OB.LATER)
+        with valid(lambda it: True): assert with_send(f, lambda: OB.send_due(now=1000 + OB.LATER))["sent"] == 1
+
+@t
+def due_is_told_of_the_hours_and_says_nothing_of_them_without():
+    with hours_school(EVE, SAM):
+        h_ask(); absent(by=HUGO); assert [x["kind"] for x in dues()] == ["planned"], "None: nothing is worked out"
+        assert hours_due() == [("planned", EVE), ("hoursask", SAM)], "after every other message"
+        people = dict({EVE: {T4: "not an entry"}}, **IS.read()[0])
+        assert [x["kind"] for x in dues(school_hours=dict(people=people, terms={T4: "Term 4"}))] == ["planned", "hoursask"], "one that is odd is passed over"
+
+@t
+def the_hours_page_asks_for_a_sweep_and_a_blocked_one_is_named():
+    def hours(by, what, **body): return call(by, "post", f"/api/relief/school-hours/{what}", dict(body, term=T4))
+    with hours_school(SAM, TEAM), stand_in(TE, "SYNC", True):
+        hours(TEAM, "ask", names=[SAM]); assert hours_rows() == [("hoursask", SAM, "queued")], "at once, on the save"
+        hours(SAM, "send", hours=HOURS); send(); assert hours_rows() == [("hoursask", SAM, "dropped")] and said(SAM) == []
+        hours(TEAM, "send-back", name=SAM, sent_at=h_of()["sent"]["at"], note="Check Tuesday."); send(); assert said(SAM) == [BACK_T4 + "Check Tuesday."]
+    with hours_school(SAM, TEAM):
+        h_ask(); TE.sweep(); blocked_send(BLOCKED); swept()
+        assert links.chat_of(SAM) is None and "They did not get: Scheduled hours asked for." in said(TEAM)[-1], said(TEAM)
 
 assert REAL == [], "a test reached the network"
 print(f"{COUNT} relief telegram tests passed")

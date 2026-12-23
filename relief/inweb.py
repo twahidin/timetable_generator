@@ -7,8 +7,8 @@ Everything but the GET is the relief team's (relief.team), and for one's own hou
 form.csv and read-csv. A teacher, and management who only plan relief, reach nobody else's: another's name is a 403, and no answer
 of theirs holds the list, the reliefs, the shared lessons or a count. Names travel in the body, never the address. The term is one
 of the school calendar's, by its mark, not over. Every change answers with what the GET answers for its term, and writes one
-History line: who, for whom and which term, never the hours or a note. look, form.csv, read-csv and report.pdf save nothing; the
-report (the team's) has its History line all the same."""
+History line: who, for whom and which term, never the hours or a note; then relief.tell is asked what the teacher has to hear. look,
+form.csv, read-csv and report.pdf save nothing; the report (the team's) has its History line all the same."""
 import datetime, io, re
 from functools import wraps
 from types import SimpleNamespace
@@ -279,8 +279,9 @@ def _line(term, what, who, words):
 
 
 def _saved(c, term, what, who, words):
-    """after a save: its History line, then the GET answer"""
+    """after a save: its History line, then what there is to say on Telegram (relief/tell.py), then the GET answer"""
     _line(term, what, who, words)
+    _web._tell_soon()
     return _view(c, term)
 
 
