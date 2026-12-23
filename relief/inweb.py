@@ -7,7 +7,8 @@ Everything but the GET is the relief team's (relief.team), and for one's own hou
 form.csv and read-csv. A teacher, and management who only plan relief, reach nobody else's: another's name is a 403, and no answer
 of theirs holds the list, the reliefs, the shared lessons or a count. Names travel in the body, never the address. The term is one
 of the school calendar's, by its mark, not over. Every change answers with what the GET answers for its term, and writes one
-History line: who, for whom and which term, never the hours or a note. look, form.csv and read-csv save nothing."""
+History line: who, for whom and which term, never the hours or a note. look, form.csv, read-csv and report.pdf save nothing; the
+report (the team's) has its History line all the same."""
 import datetime, io, re
 from functools import wraps
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ from relief import absences as _absences
 from relief import cover as _cover
 from relief import free as _free
 from relief import incsv as _incsv
+from relief import inpdf as _inpdf
 from relief import inschool as _inschool
 from relief import lessons as _lessons
 from relief import settings as _settings
@@ -34,6 +36,7 @@ NO_TERM = "Add the term in Relief settings first."
 CHOOSE = "Choose a teacher and a term."
 OWN_ONLY = "You can only ask to change your own hours."
 NOT_SENT = "No hours have been sent yet."
+NO_SUCH_DEPT = "None of those teachers is in that department."
 NO_FILE = "Choose a file."
 TOO_BIG = "This file is too large. The form is a small file."
 BAD_FILE = "The file could not be read, so nothing was filled in."
@@ -126,6 +129,18 @@ def _kept(entry):
     return {iso for k in ("sent", "confirmed") if entry[k] for iso in entry[k]["hours"]["dates"]}
 
 
+def _names(b):
+    """the body's names, each once, in its order"""
+    names = b.get("names")
+    if not (isinstance(names, list) and names and all(isinstance(n, str) and n for n in names)): raise ValueError(CHOOSE)
+    return list(dict.fromkeys(names))
+
+
+def _file(text, ext) -> str:
+    """text as a download's file name"""
+    return " ".join(re.sub(r"[^\w .-]", " ", text).split()) + f".{ext}"
+
+
 def _clean(c, hours, term, entry):
     return _inschool.clean(hours, term, c.settings["calendar"], _days(c.pub), _two(c.pub), keep=_kept(entry))
 
@@ -155,13 +170,6 @@ def lessons_out(pub, hours, name, you=False):
     return out
 
 
-def _slot_words(slot):
-    slot = _inschool._sound(slot)
-    if slot["kind"] != "in": return "Not in" if slot["kind"] == "out" else "School hours"
-    a, b = slot["start"], slot["end"]
-    return f"In {a} to {b}" if a and b else f"In from {a}" if a else f"In until {b}"
-
-
 def changes(settings, pub, term, entry, hours):
     """what hours change from those in force (school hours while none are confirmed): [{day, was, now}], the weekdays ("Odd Wed"
     when the weeks differ), then the different dates of either ("Tue 16 Feb") but those that do nothing now"""
@@ -171,14 +179,20 @@ def changes(settings, pub, term, entry, hours):
     def add(day, a, b):
         if a != b: out.append(dict(day=day, was=a, now=b))
     for day in _inschool.WEEKDAYS:
-        odd, even = ([_slot_words(h["week"].get(f"{w} {day}" if h["two"] else day, _inschool._slot())) for h in (was, now)] for w in ("Odd", "Even"))
+        odd, even = ([_inschool.slot_words(h["week"].get(f"{w} {day}" if h["two"] else day, _inschool._slot())) for h in (was, now)] for w in ("Odd", "Even"))
         if odd == even: add(day, *odd)
         else: add(f"Odd {day}", *odd); add(f"Even {day}", *even)
     for iso in sorted({*was["dates"], *now["dates"]}):
         if _inschool.date_why(iso, term, cal, _days(pub)): continue
         date = datetime.date.fromisoformat(iso)
-        add(_inschool._nice(date), *(_slot_words(_inschool.slot_on(h, cal, date)) for h in (was, now)))
+        add(_inschool._nice(date), *(_inschool.slot_words(_inschool.slot_on(h, cal, date)) for h in (was, now)))
     return out
+
+
+def _idle(c, term, hours) -> dict:
+    """{date: why} for the different dates of hours that do nothing now, in order"""
+    said = ((iso, _inschool.date_why(iso, term, c.settings["calendar"], _days(c.pub))) for iso in sorted(hours["dates"]))
+    return {iso: why for iso, why in said if why}
 
 
 def _mine(c, entry, term):
@@ -186,8 +200,7 @@ def _mine(c, entry, term):
     (the different dates of those hours that do nothing now: outside the term, or not a school day)"""
     held = entry["sent"] or entry["confirmed"]
     hours = held["hours"] if held else None
-    idle = [iso for iso in sorted(hours["dates"]) if _inschool.date_why(iso, term, c.settings["calendar"], _days(c.pub))] if hours else []
-    return dict(entry, lessons=lessons_out(c.pub, hours, c.me, you=True) if hours else [], idle=idle)
+    return dict(entry, lessons=lessons_out(c.pub, hours, c.me, you=True) if hours else [], idle=list(_idle(c, term, hours)) if hours else [])
 
 
 def _ruled_out(c, name, term, hours):
@@ -257,12 +270,16 @@ def counts(name, team, pub) -> dict:
     return dict(hours_asked=asked, **(dict(hours_waiting=waits) if team else {}))
 
 
-def _saved(c, term, what, who, words):
-    """after a save: its History line, "Scheduled hours for Term 1, <who>: <words>" (one that cannot be made never fails the
-    save), then the GET answer"""
+def _line(term, what, who, words):
+    """the History line "Scheduled hours for Term 1, <who>: <words>"; one that cannot be made never fails what was done"""
     if _note is not None:
         try: _note(what, f"Scheduled hours for {term['name']}, {who}: {words}")
         except Exception as e: current_app.logger.error("relief: the history entry for %s could not be made (%s)", what, type(e).__name__)
+
+
+def _saved(c, term, what, who, words):
+    """after a save: its History line, then the GET answer"""
+    _line(term, what, who, words)
     return _view(c, term)
 
 
@@ -283,8 +300,7 @@ def ask():
     """asks the published teachers named for the term's hours; someone asked already keeps their record"""
     def do(c):
         b = _web._body()
-        term, names = _term(c, b.get("term")), b.get("names")
-        if not (isinstance(names, list) and names and all(isinstance(n, str) and n for n in names)): raise ValueError(CHOOSE)
+        term, names = _term(c, b.get("term")), _names(b)
         known = {p["name"] for p in _people(c.pub, [])}
         for n in names:
             if n not in known: raise ValueError(f"{n} is not on the published timetable.")
@@ -333,6 +349,45 @@ def send_back():
 @need("relief")
 def remove():
     return _team("hours removed", "taken off the list", lambda name, id, b, me, at: _inschool.remove(name, id))
+
+
+def _report_row(c, term, name, entry, staff) -> dict:
+    """one teacher's row of the report: the hours waiting, those confirm will confirm, else the confirmed ones"""
+    waits, person = _inschool.waiting(entry), staff.get(name) or {}
+    held = entry["sent"] if waits else entry["confirmed"]
+    return dict(name=name, depts=person.get("depts") or [_inpdf.NO_DEPT], role=person.get("role") or "", sent_at=held["at"], sent_by=held["by"],
+                hours=held["hours"], waiting=waits, lessons=lessons_out(c.pub, held["hours"], name),
+                changes=changes(c.settings, c.pub, term, entry, held["hours"]) if waits and entry["confirmed"] else None,
+                idle=_idle(c, term, held["hours"]))
+
+
+@bp.post(f"{URL}/report.pdf")
+@need("relief")
+def report_pdf():
+    """the report the heads of department check and sign, for the names given: {term, names, dept?}; dept: that department's
+    teachers only, on its pages. Refused when one of them has neither hours waiting nor confirmed ones. Nothing is saved"""
+    def do(c):
+        b = _web._body()
+        term, names, dept = _term(c, b.get("term")), _names(b), b.get("dept")
+        people, unread = _inschool.read()
+        if unread: raise ValueError(_inschool.DAMAGED)
+        entries = {n: people.get(n, {}).get(term["id"]) for n in names}
+        for n, entry in entries.items():
+            if entry is None: raise ValueError(f"{n} is not on the list for {term['name']}.")
+        none = [n for n, entry in entries.items() if not (_inschool.waiting(entry) or entry["confirmed"])]
+        if none: raise ValueError(f"There are no hours to report for {', '.join(none)}: nothing is waiting or confirmed.")
+        staff = {p["name"]: p for p in _people(c.pub, [])}
+        rows = [_report_row(c, term, n, entry, staff) for n, entry in entries.items()]
+        if dept is not None:
+            rows = [dict(row, depts=[dept]) for row in rows if dept in row["depts"]]
+            if not rows: raise ValueError(NO_SUCH_DEPT)
+        school = (c.pub.get("meta") or {}).get("school") or (c.pub["model"].get("school") or {}).get("name") or ""
+        out = io.BytesIO()
+        _inpdf.report(school, term, rows, _absences._now(), out)
+        out.seek(0)
+        _line(term, "hours reported", f"{len(rows)} teacher{'' if len(rows) == 1 else 's'}", "report made for the heads of department")
+        return send_file(out, mimetype="application/pdf", as_attachment=True, download_name=_file(f"scheduled hours {term['name']} {dept or 'all'}", "pdf"))
+    return _route(_web.TEAM, do)
 
 
 # ---- one's own, and the team for another
@@ -388,8 +443,8 @@ def form_csv():
         b = _web._body()
         _, term, entry = _asked(c, b)
         text = _incsv.form(_clean(c, b.get("hours"), term, entry))          # its byte-order mark is in it
-        name = " ".join(re.sub(r"[^\w .-]", " ", f"scheduled hours {term['name']}").split())
-        return send_file(io.BytesIO(text.encode("utf-8")), mimetype="text/csv", as_attachment=True, download_name=f"{name}.csv")
+        return send_file(io.BytesIO(text.encode("utf-8")), mimetype="text/csv", as_attachment=True,
+                         download_name=_file(f"scheduled hours {term['name']}", "csv"))
     return _route(("relief",), do)
 
 

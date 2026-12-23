@@ -130,6 +130,14 @@ def why_out(slot, start, end) -> str:
     return f"Not in school then (in {said})"
 
 
+def slot_words(slot) -> str:
+    """a stored slot as people read it"""
+    slot = _sound(slot)
+    if slot["kind"] != "in": return "Not in" if slot["kind"] == "out" else "School hours"
+    a, b = slot["start"], slot["end"]
+    return f"In {a} to {b}" if a and b else f"In from {a}" if a else f"In until {b}"
+
+
 def with_hours(settings, name, term_id, hours) -> dict:
     """a copy of settings in which these count as name's confirmed hours for the term; settings itself is not changed"""
     out = copy.deepcopy(settings)

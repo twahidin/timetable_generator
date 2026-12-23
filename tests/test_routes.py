@@ -385,6 +385,7 @@ GUARDS = {
     "relief_inweb.send_back": ('relief',),
     "relief_inweb.remove": ('relief',),
     "relief_inweb.form_csv": ('relief',),
+    "relief_inweb.report_pdf": ('relief',),
     "relief_inweb.read_csv": ('relief',),
     # Telegram (relief/tgweb.py): a person's own link, and connecting the bot (whoever saves the relief settings)
     "relief_tg.status": ('relief',),
@@ -735,7 +736,7 @@ RELIEF_INSIDE.update({(m, u): ("relief.team", TEAM_ONLY) for m, u in (
     ("POST", "/api/relief/today/remind"), ("GET", "/api/relief/summary"),
     ("POST", f"/api/relief/absences/{_X}/covers/{_K}/send-out"), ("POST", "/api/relief/today/send-out"),
     ("GET", f"/api/relief/load/{urllib.parse.quote(TINA)}"), ("GET", "/api/relief/load.csv"),
-    *(("POST", f"/api/relief/school-hours/{x}") for x in ("ask", "open", "keep", "confirm", "send-back", "remove")))})
+    *(("POST", f"/api/relief/school-hours/{x}") for x in ("ask", "open", "keep", "confirm", "send-back", "remove", "report.pdf")))})
 
 @t
 def relief_requests_ask_the_narrower_right_inside():

@@ -1,12 +1,12 @@
 """Plain-assert tests for the scheduled hours routes: .venv/bin/python tests/test_relief_inweb.py"""
-import contextlib, datetime, io, json, logging, os, secrets, shutil, sys, tempfile, urllib.parse
+import contextlib, datetime, io, json, logging, os, re, secrets, shutil, subprocess, sys, tempfile, urllib.parse
 for k in ("HEADS_CODE", "SCHOOL_TZ", "RELIEF_JOBS", "TELEGRAM_BOT_TOKEN"): os.environ.pop(k, None)
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="",      # before store is imported: the tests write there
                   COMMITTEE_CODE=secrets.token_hex(4), TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import access, app as A, history as H, store  # noqa: E402
 from accounts import people as AP  # noqa: E402
-from relief import absences as AB, cover as CV, inschool as S, lessons as LS, people as P, settings as RS  # noqa: E402
+from relief import absences as AB, cover as CV, inpdf as PDF, inschool as S, lessons as LS, people as P, settings as RS  # noqa: E402
 from ttgen.spec import day_names  # noqa: E402
 
 D = datetime.date
@@ -489,5 +489,188 @@ def malformed_bodies_are_400():
         old, store.published = store.published, lambda: None
         try: assert A.app.test_client().get(BASE).status_code == 401 and team.get(BASE).status_code == 409 and team.get("/api/relief/me").status_code == 200
         finally: store.published = old
+
+# ---- the report for HODs
+PDFTOTEXT = shutil.which("pdftotext")            # without it the words of a report are not read back; all else is still checked
+if not PDFTOTEXT: print("pdftotext is not installed: the words of the reports are NOT checked")
+
+def report(c=None, names=(FLEX,), term=T4["id"], **body):
+    """-> (the answer, the rows the PDF was drawn from)"""
+    seen, real = [], PDF.report
+    def spy(school, term, rows, made_at, out): seen.extend(rows); return real(school, term, rows, made_at, out)
+    PDF.report = spy
+    try: return post(c or team, "report.pdf", term, names=list(names), **body), seen
+    finally: PDF.report = real
+def made(r):
+    assert r.status_code == 200 and r.mimetype == "application/pdf" and r.data.startswith(b"%PDF"), (r.status_code, r.get_data(as_text=True)[:300])
+    return r.data
+def page_count(data): return len(re.findall(rb"/Type\s*/Page[^s]", data))
+def words(data):
+    """the text of each page, its runs of spaces made one; None without pdftotext"""
+    if not PDFTOTEXT: return None
+    got = subprocess.run([PDFTOTEXT, "-layout", "-", "-"], input=data, capture_output=True, check=True).stdout.decode()
+    return [re.sub(r"[ \t]+", " ", page) for page in got.split("\f")[:page_count(data)]]
+def filled(name, hours, term=T4["id"]):
+    """on the list and sent, by the team"""
+    S.ask([name], term, TEAMER, now()); S.fill_in(name, term, hours, TEAMER, now())
+@contextlib.contextmanager
+def published(pub):
+    old, store.published = store.published, lambda: pub
+    try: yield
+    finally: store.published = old
+
+RICH = hrs(two=True, week={"Odd Mon": OUT, "Even Mon": IN("07:45", ""), "Odd Tue": IN("", "11:15"), "Even Tue": IN("08:20", "13:40"), "Even Wed": OUT},
+           dates={"2026-10-20": OUT, "2026-10-21": IN("09:10", "12:50")})
+
+@t
+def a_department_starts_a_page():
+    pub = world()
+    rows = {x["name"]: x for x in pub["model"]["setup"]["teachers"]}
+    rows[FLEX]["dept2"] = "Science"
+    gone = "Ms Left Lim"
+    for name in (FLEX, IRENE, gone): filled(name, EARLY)
+    with published(pub):
+        r, got = report(names=(IRENE, gone, FLEX, IRENE))
+        data = made(r)
+        assert "scheduled hours Term 4 all.pdf" in r.headers["Content-Disposition"], r.headers
+        assert {x["name"]: x["depts"] for x in got} == {FLEX: ["English", "Science"], IRENE: ["Mathematics"], gone: ["No department"]}, got
+        assert page_count(data) == 4, page_count(data)
+        if PDFTOTEXT:
+            for page, dept, who in zip(words(data), ("English", "Mathematics", "Science", "No department"), (FLEX, IRENE, FLEX, gone)):
+                assert f"Department: {dept}" in page and who in page and page.count("Verified by") == 1, (dept, page)
+                assert "Sample School" in page and "Scheduled hours" in page and "Term 4, 7 Sep 2026 to 20 Nov 2026" in page and "Made 12 Oct 2026" in page, page
+        r, got = report(names=(IRENE, gone, FLEX), dept="Science")
+        data = made(r)
+        assert "scheduled hours Term 4 Science.pdf" in r.headers["Content-Disposition"] and [x["name"] for x in got] == [FLEX] and page_count(data) == 1
+        if PDFTOTEXT: assert "Department: Science" in words(data)[0] and IRENE not in words(data)[0] and "English" not in words(data)[0]
+        assert [x["name"] for x in report(names=(IRENE, gone, FLEX), dept="No department")[1]] == [gone]
+        with nothing_saved():
+            for dept in ("Art", "", 5, ["Science"], {}): no(report(names=(IRENE, FLEX), dept=dept)[0], 400, "None of those teachers is in that department.")
+            no(report(names=(IRENE,), dept="No department")[0], 400, "None of those teachers is in that department.")
+
+@t
+def it_says_what_was_sent():
+    confirm(EARLY)
+    confirm(EARLY, name=IRENE)
+    ok(post(team, "open", name=FLEX))
+    ok(post(flex, "send", hours=RICH))
+    at = entry()["sent"]["at"]
+    store.write_json(RS.PATH, dict(fat_role=FAT, calendar=dict(CAL, holidays=CAL["holidays"] + [dict(start="2026-10-21", end="2026-10-21", name="Closed")])))
+    r, got = report(names=(FLEX, IRENE))
+    data = made(r)
+    mine, hers = (next(x for x in got if x["name"] == n) for n in (FLEX, IRENE))
+    assert (mine["waiting"], mine["sent_at"], mine["sent_by"], mine["hours"]) == (True, at, FLEX, RICH) and mine["role"] == FAT
+    assert (hers["waiting"], hers["hours"], hers["changes"], hers["sent_at"], hers["sent_by"]) == (False, EARLY, None, entry(IRENE)["confirmed"]["at"], TEAMER)
+    assert mine["changes"] and mine["lessons"] and list(mine["idle"]) == ["2026-10-21"]
+    if PDFTOTEXT:
+        text = "\n".join(words(data))
+        english, maths = words(data)
+        sent = datetime.datetime.fromisoformat(at)
+        assert f"Waiting to be confirmed. Sent 12 Oct 2026, {sent:%H:%M}." in english and "Filled in by" not in english, english
+        assert f"Confirmed 12 Oct 2026" in maths and f"by {TEAMER}" in maths and "Waiting" not in maths and "What changes" not in maths, maths
+        for line in ("Day Odd week Even week", "Mon Not in In from 07:45", "Tue In until 11:15 In 08:20 to 13:40", "Wed School hours Not in",
+                     "Thu School hours School hours", "Tue 20 Oct Not in", "Wed 21 Oct In 09:10 to 12:50", "Wed 21 Oct is not a school day in the calendar.",
+                     "Lessons these hours leave out", "What changes from the hours confirmed now", "Odd Mon School hours Not in"):
+            assert line in english, (line, english)
+        assert all(x in " ".join(english.split()) for x in mine["lessons"]), english
+        assert "Mon School hours" in maths and "Tue In until 11:00" in maths and "Odd week" not in maths, "one column when the weeks are the same"
+        assert all(x in maths for x in ("Verified by", "Signature", "Date")) and text.count("Verified by") == 2
+
+@t
+def who_filled_it_in_and_what_is_not_there():
+    filled(FLEX, hrs(two=True))
+    data = made(report()[0])
+    assert report()[1][0]["changes"] is None, "no hours in force yet"
+    if PDFTOTEXT:
+        page = words(data)[0]
+        assert f"Filled in by {TEAMER}." in page and "What changes" not in page and "Different dates" not in page, page
+        assert "Lessons these hours leave out" in page and "None." in page and "odd and even weeks alike" in page, page
+    ok(post(team, "confirm", name=FLEX, sent_at=entry()["sent"]["at"]))
+    ok(post(team, "send", name=FLEX, hours=hrs(two=True)))       # waiting again, and the same
+    data = made(report()[0])
+    assert report()[1][0]["changes"] == []
+    if PDFTOTEXT: assert "Nothing changes." in words(data)[0]
+
+@t
+def only_waiting_or_confirmed_hours():
+    nothing = lambda *n: f"There are no hours to report for {', '.join(n)}: nothing is waiting or confirmed."
+    confirm(EARLY, name=IRENE)
+    ask(FLEX, TEAMER)
+    with nothing_saved(): no(report(names=(FLEX, IRENE, TEAMER))[0], 400, nothing(FLEX, TEAMER))
+    for back in ("send-back", "open"):
+        ok(post(team, "send", name=FLEX, hours=EARLY))
+        ok(post(team, back, name=FLEX, **(dict(sent_at=entry()["sent"]["at"], note="Again") if back == "send-back" else {})))
+        with nothing_saved(): no(report()[0], 400, nothing(FLEX))
+        got = report(names=(IRENE,))[1]
+        assert got[0]["waiting"] is False
+    ok(post(team, "send", name=IRENE, hours=hrs()))
+    ok(post(team, "open", name=IRENE))                           # sent but opened: the confirmed ones
+    got = report(names=(IRENE,))[1]
+    assert (got[0]["waiting"], got[0]["hours"]) == (False, EARLY), got
+
+@t
+def it_is_what_confirm_confirms():
+    ask()
+    ok(post(flex, "send", hours=RICH))
+    r, got = report()
+    data = made(r)
+    ok(post(team, "confirm", name=FLEX, sent_at=got[0]["sent_at"]))
+    held = in_force()
+    assert held == got[0]["hours"] == RICH
+    if PDFTOTEXT:
+        page = words(data)[0]
+        said = lambda s: "Not in" if s["kind"] == "out" else "School hours" if s["kind"] == "school" else (
+            f"In {s['start']} to {s['end']}" if s["start"] and s["end"] else f"In from {s['start']}" if s["start"] else f"In until {s['end']}")
+        lines = [f"{d} {said(held['week'][f'Odd {d}'])} {said(held['week'][f'Even {d}'])}" for d in WD]
+        lines += [f"{S._nice(D.fromisoformat(iso))} {said(slot)}" for iso, slot in held["dates"].items()]
+        assert [x.strip() for x in page.splitlines() if re.match(r" ?(Mon|Tue|Wed|Thu|Fri)\b", x)] == lines, page
+    ok(post(team, "send", name=FLEX, hours=RICH))
+    shown = report()[1][0]["sent_at"]
+    ok(post(team, "send", name=FLEX, hours=EARLY))               # filled in again after the report
+    no(post(team, "confirm", name=FLEX, sent_at=shown), 400, S.MOVED)
+
+@t
+def long_and_odd():
+    fresh([dict(T4, end="2026-12-18")])
+    days = [D(2026, 9, 7) + datetime.timedelta(n) for n in range(100)]
+    days = [d for d in days if d.weekday() < 5 and d != D(2026, 10, 23)][:60]
+    name = "Ms Zoë <Lim> & Ng"
+    filled(name, hrs(dates={d.isoformat(): OUT for d in days}))
+    data = made(report(names=(name,))[0])
+    assert page_count(data) == 2, page_count(data)
+    if PDFTOTEXT:
+        first, second = words(data)
+        assert name in first and f"{name} (continued)" in second and "Department: No department" in second and "Page 2" in second, (first, second)
+        assert all(f"{S._nice(d)} Not in" in first + second for d in days) and second.count("Verified by") == 1 and "Verified by" not in first
+    short = "Mr Short Teo"                                       # one that does not fit what is left of a page starts the next
+    filled(short, hrs(dates={d.isoformat(): OUT for d in days[:5]}))
+    for n in ("Mr Short Ang", "Mr Short Bay"): filled(n, hrs(dates={d.isoformat(): OUT for d in days[:5]}))
+    data = made(report(names=(short, "Mr Short Ang", "Mr Short Bay"))[0])
+    assert page_count(data) >= 2
+    if PDFTOTEXT:
+        got = words(data)
+        assert "(continued)" not in "".join(got) and all(p.count("Verified by") == sum(p.count(n) for n in (short, "Mr Short Ang", "Mr Short Bay")) for p in got), got
+
+@t
+def the_report_is_the_team_s():
+    filled(FLEX, EARLY); filled(IRENE, EARLY)
+    with nothing_saved():
+        no(report(client())[0], 401, SIGN_IN)
+        for c in (flex, irene, head): no(report(c)[0], 403, TEAM_ONLY)
+        for names in (None, FLEX, [], [5], [None], [""], {}): no(post(team, "report.pdf", names=names), 400, "Choose a teacher and a term.")
+        no(post(team, "report.pdf"), 400, "Choose a teacher and a term.")
+        no(report(names=(FLEX, TEAMER))[0], 400, f"{TEAMER} is not on the list for Term 4.")
+        no(report(term=T1["id"])[0], 400, f"{FLEX} is not on the list for Term 1.")
+        no(report(term=T3["id"])[0], 400, "Term 3 is over.")
+        for raw in ("[]", "null", "{", ""): no(team.post(f"{BASE}/report.pdf", data=raw, content_type="application/json"), 400)
+    start, was = len(history()), disk()
+    made(report(names=(FLEX, IRENE, FLEX))[0])
+    made(report()[0])
+    lines = history()[start:]
+    assert [(e["what"], e["who"], e["text"]) for e in lines] == [("hours reported", TEAMER, f"Scheduled hours for Term 4, {n}: report made for the heads of department")
+                                                                for n in ("2 teachers", "1 teacher")], lines
+    assert disk() == was, "nothing is saved"
+    with open(S.PATH, "w") as f: f.write('{"people": {')
+    with nothing_saved(): no(report()[0], 400, S.DAMAGED)
 
 print(f"{COUNT} scheduled hours route tests passed")
