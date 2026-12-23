@@ -167,8 +167,14 @@ t("the lessons left out are named a moment after the last change, only the lates
   await p.kind("Mon", "out"); await p.tick(200); await p.kind("Wed", "out"); assert.strictEqual(p.posts("look").length, 0); await p.tick(1500); assert.strictEqual(p.posts("look").length, 1);
   assert.deepStrictEqual(p.posts("look")[0].body, { term: "t1", hours: hours({ Mon: slot("out"), Wed: slot("out") }) });
   await p.kind("Mon", "school"); await p.tick(1500); two.give(200, { lessons: [LESSON] }); await p.settle(); has(p, LESSON, "You can still send them"); one.give(200, { lessons: ["old"] }); await p.settle(); hasNot(p, "old"); has(p, LESSON);
-  p.api.look = no(400, "Mon 8 Feb is not a school day in the calendar."); await p.kind("Mon", "out"); await p.tick(1500); hasNot(p, LESSON, "8 Feb"); assert.ok(!p.$('[data-ho="send"]').disabled);
+  p.api.look = new Error("nobody"); await p.kind("Fri", "out"); await p.tick(1500); has(p, LESSON, "Could not check again which lessons these hours leave out."); assert.ok(!p.$('[data-ho="send"]').disabled);
   await p.send(); assert.strictEqual(p.posts("send").length, 1);
+});
+t("hours the server refuses are said where the lessons are named, before Send, and do not stop it", async () => {
+  const WHY = "Mon 8 Feb is not a school day in the calendar.", p = await opened(view(entry()), { look: no(400, WHY), send: no(400, WHY) });
+  await p.addDate("2027-02-08"); await p.tick(1500); assert.strictEqual(p.text('[data-sh="lessons"]'), WHY); await p.send(); assert.strictEqual(p.posts("send").length, 1);
+  p.api.look = ok({ lessons: [] }); await p.click('[data-sh="remove"]'); await p.tick(1500); hasNot(p, WHY); assert.strictEqual(p.text('[data-sh="lessons"]'), "");
+  for (const a of [new Error("nobody"), no(500, "Broken."), no(401, "Please sign in again.")]) { p.api.look = a; await p.kind("Mon", p.shown().Mon === "out" ? "school" : "out"); await p.tick(1500); assert.strictEqual(p.text('[data-sh="lessons"]'), "Could not check again which lessons these hours leave out."); }
 });
 t("hours sent back: the lessons they leave out are named at once", async () => {
   const p = await opened(view(entry({ sent: sent(), back: { note: "x", by: RUTH, at: at(6) }, lessons: ["You teach 3B English on Wed"], idle: [TUE] })));
@@ -180,6 +186,21 @@ t("an upload fills the form and sends nothing; the same file can be chosen again
   const el = await p.upload("Day"), body = p.posts("read-csv")[0].body; assert.strictEqual(body.get("term"), "t1"); assert.strictEqual(body.get("file").name, "my hours.csv"); assert.strictEqual(body.get("name"), null); assert.strictEqual(el.value, "");
   has(p, TOLD); assert.ok(p.$('[data-sh="two"]').checked && p.dirty()); assert.strictEqual(p.shown()["Even Mon"], "in 09:00-"); assert.strictEqual(p.shown()["Odd Fri"], "school"); assert.strictEqual(p.shown()[TUE], "out");
   assert.strictEqual(p.posts("send").length, 0); await p.tick(1500); assert.strictEqual(p.posts("look").length, 1); await p.upload(); assert.strictEqual(p.posts("read-csv").length, 2);
+});
+t("Send waits while a file is being read, then sends the file's hours", async () => {
+  const wait = later(), p = await opened(view(entry()), { "read-csv": wait.answer, send: ok(view(entry({ sent: sent() }))) });
+  await p.upload(); assert.ok(p.$('[data-ho="send"]').disabled); await p.send(); assert.strictEqual(p.posts("send").length, 0); assert.ok(p.dirty());
+  wait.give(200, { hours: SENT }); await p.settle(); assert.ok(!p.$('[data-ho="send"]').disabled && !p.$(".sh-form").disabled); has(p, TOLD); await p.send(); assert.deepStrictEqual(p.posts("send")[0].body.hours, SENT);
+  const bad = await opened(view(entry()), { "read-csv": no(400, "Broken.") }); await bad.upload(); assert.ok(!bad.$('[data-ho="send"]').disabled, "a refused file gives Send back");
+});
+t("a file's answer that comes after the form was locked or stopped changes nothing", async () => {
+  const form = async () => { const wait = later(), p = await opened(view(null, { list: [] }), { "read-csv": wait.answer }, { me: { hours_asked: false, can_team: true } });
+    const f = p.window.Relief.hoursForm(p.$("#pane-hours"), { hours: hours(), two: false, term: T1, name: RUTH }); await p.upload(); return { p, f, give: async () => { wait.give(200, { hours: SENT }); await p.settle(); } }; };
+  let { p, f, give } = await form(); assert.strictEqual(f.why(), "The file is still being read. Wait a moment, then try again.");
+  f.lock(true); await give(); assert.ok(p.$(".sh-form").disabled, "the caller's lock stands"); assert.deepStrictEqual(p.shown(), SCHOOL); hasNot(p, TOLD); has(p, "The file was not filled in. Upload it again.");
+  f.lock(false); assert.ok(!p.$(".sh-form").disabled && f.why() === ""); p.api["read-csv"] = ok({ hours: SENT }); await p.upload(); assert.strictEqual(p.shown().Wed, "out", "and it can be uploaded again");
+  ({ p, f, give } = await form()); f.lock(true); f.lock(false); await give(); assert.deepStrictEqual(p.shown(), SCHOOL, "locked and unlocked before the answer"); assert.ok(!f.dirty() && !p.$(".sh-form").disabled);
+  ({ p, f, give } = await form()); f.stop(); await give(); assert.deepStrictEqual(p.shown(), SCHOOL); hasNot(p, TOLD); await p.tick(1500); assert.strictEqual(p.posts("look").length, 0);
 });
 t("a file with bad rows fills in nothing and names each row", async () => {
   const p = await opened(view(entry()), { "read-csv": no(400, "The file could not be read, so nothing was filled in.", { rows: [{ row: 3, text: "25 is not a time like 15:00." }, { row: 5, text: "<b>x is not a weekday." }] }) });
@@ -202,7 +223,7 @@ t("coming back to the tab reads again and keeps what is typed; untouched, it sho
 });
 t("a choice of term when asked for more than one; with something unsent it asks first", async () => {
   const both = { terms: [T1, Object.assign({}, T2, { asked: true })] }, p = await opened(c => ok(view(c.url.endsWith("term=t2") ? entry({ confirmed: confirmed() }) : entry(), Object.assign({ term: c.url.endsWith("term=t2") ? "t2" : "t1" }, both))));
-  const pick = '[data-ho="term"]'; assert.deepStrictEqual(p.all(`${pick} option`).map(o => p.text(o)), ["Term 1", "Term 2"]); assert.strictEqual(p.calls.find(c => c.url.startsWith(URL)).url, URL, "it opens on the term the server chooses");
+  const pick = '[data-ho="term"]'; assert.deepStrictEqual(p.all(`${pick} option`).map(o => p.text(o)), ["Term 1, 4 Jan to 12 Mar 2027", "Term 2, 22 Mar to 28 May 2027"]); assert.strictEqual(p.calls.find(c => c.url.startsWith(URL)).url, URL, "it opens on the term the server chooses");
   await p.kind("Mon", "out"); await p.change(pick, "t2"); has(p, "What you typed for Term 1 has not been sent."); assert.strictEqual(p.$(pick).value, "t1"); assert.strictEqual(p.shown().Mon, "out");
   await p.click("button", "Stay on Term 1"); hasNot(p, "has not been sent"); await p.change(pick, "t2"); await p.click("button", "Leave it and open Term 2");
   assert.strictEqual(p.calls[p.calls.length - 1].url, `${URL}?term=t2`); has(p, "Confirmed by"); assert.ok(!p.dirty() && !p.$(".sh-form")); await p.change(pick, "t1"); assert.deepStrictEqual(p.shown(), SCHOOL);
@@ -211,6 +232,15 @@ t("hours that could not be read: said, and nothing to press; what was typed come
   let p = await opened(view(null, { unread: true })); has(p, "The scheduled hours could not be read."); assert.strictEqual(p.all("#pane-hours button, #pane-hours input, #pane-hours select").length, 0);
   p = await opened(view(entry())); await p.kind("Mon", "out"); await p.click("#tab-mine"); p.first = ok(view(null, { unread: true })); await p.click("#tab-hours"); assert.ok(p.$("#shForm").hidden && !p.$('[data-ho="send"]') && p.dirty());
   p.first = ok(view(entry())); await p.click("#tab-mine"); await p.click("#tab-hours"); assert.ok(!p.$("#shForm").hidden); assert.strictEqual(p.shown().Mon, "out");
+});
+t("while a request to change is sent its box stays, with what is in it, and takes nothing more", async () => {
+  const wait = later(), p = await opened(view(entry({ confirmed: confirmed() })), { "ask-change": wait.answer }); await p.click("button", "Ask to change my hours"); await p.type('[data-ho="note"]', "No Fridays");
+  const box = p.$('[data-ho="note"]'); await p.key(box, "Enter"); assert.ok(p.$('[data-ho="note"]') === box && box.readOnly && p.focus() === box, "the same box, still with the focus"); assert.ok(p.$('[data-ho="ask-go"]').disabled && p.$('[data-ho="ask-off"]').disabled);
+  await p.key(box, "Enter"); assert.strictEqual(p.posts("ask-change").length, 1); wait.give(400, { error: "Broken." }); await p.settle(); has(p, "Broken."); assert.ok(p.$('[data-ho="note"]') === box && !box.readOnly && box.value === "No Fridays" && !p.$('[data-ho="ask-go"]').disabled);
+});
+t("the heading says the term's dates and year, both years when it runs over", async () => {
+  let p = await opened(view(entry())); assert.strictEqual(p.text("#shTerm"), "Term 1, 4 Jan to 12 Mar 2027");
+  p = await opened(view(entry(), { terms: [Object.assign({}, T1, { start: "2026-12-28" })] })); assert.strictEqual(p.text("#shTerm"), "Term 1, 28 Dec 2026 to 12 Mar 2027");
 });
 t("a request being written, or a question about another term, while the hours cannot be read", async () => {
   const two = { terms: [T1, Object.assign({}, T2, { asked: true })] }, locked = ok(view(entry({ confirmed: confirmed() }), two)), p = await opened(locked), again = async a => { p.first = a; await p.click("#tab-mine"); await p.click("#tab-hours"); };
@@ -239,7 +269,7 @@ t("names, notes and terms are text, never markup", async () => {
     const p = await opened(view(entry(e), { terms: [term] })); assert.ok(!p.$("#pane-hours img")); has(p, BAD);
   }
 });
-t("on a phone the rows stack, nothing is wider than the page and controls can be tapped", () => {
+t("the phone style rules are there: the times on their own line, boxes that may shrink, controls 44 px high (no layout is checked)", () => {
   const rule = (sel, within) => css("relief.html", sel, within);
   assert.ok(rule(".sh-times", PHONE).includes("grid-column:1 / -1")); assert.ok(rule(".sh-form").includes("min-width:0"), "a fieldset is as wide as its longest line otherwise");
   assert.ok(/min-height:4[4-9]px/.test(rule(".sh button", PHONE)) && /min-height:4[4-9]px/.test(rule(".sh select", PHONE)) && /min-height:4[4-9]px/.test(rule(".sh input", PHONE)));

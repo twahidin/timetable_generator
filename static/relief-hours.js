@@ -6,9 +6,10 @@
    Relief.hoursForm(box, {hours, two, term, name, lessons, idle, onChange}) draws the hours to fill in, in box: the week, the dates, the CSV
    form and its upload, and the lessons the hours leave out. two: the timetable has odd and even weeks. term: {id, name, start, end}.
    name: whose hours, when they are someone else's (sent with every question to the server). lessons and idle, as the server gives
-   them: the lessons these hours leave out, and the dates that do nothing now. onChange() is called on every edit. It gives
-   {hours(): as the server takes them, dirty(): typed and not sent, why(): the sentence why they cannot be sent as they stand, or "",
-   lock(on): nothing can be typed, stop(): its answers still to come are dropped}. Sending, and what the page says of it, is the caller's. */
+   them: the lessons these hours leave out, and the dates that do nothing now. onChange() is called on every edit, and when
+   a file begins and ends being read. It gives {hours(): as the server takes them, dirty(): typed and not sent, why(): the sentence why they cannot be sent as they stand, or "",
+   reading(): a file is being read, lock(on): nothing can be typed, and a file still being read is given up, stop(): its answers still
+   to come are dropped}. Sending, and what the page says of it, is the caller's. */
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day, say = R.say;
   const $ = (s, el) => el.querySelector(s);
@@ -46,7 +47,7 @@
      never again while it stays: a choice shows or hides its times, a date is put in or taken out alone. Only another number of
      weeks, or an upload, draws the rows anew. */
   function form(box, opts) {
-    const F = { two: false, week: {}, dates: {}, seq: 0, timer: null, busy: false, stopped: false }, id = `sh${++made}`, term = opts.term, idle = opts.idle || [];
+    const F = { two: false, week: {}, dates: {}, seq: 0, timer: null, out: "", file: 0, busy: false }, id = `sh${++made}`, term = opts.term, idle = opts.idle || [];
     const about = more => Object.assign({ term: term.id }, opts.name ? { name: opts.name } : {}, more);
     const slotOf = k => F.week[k] || F.dates[k], label = k => (F.dates[k] ? day(k) : k);
     box.innerHTML = `<fieldset class="sh-form"><h3>Each week</h3>
@@ -88,21 +89,26 @@
 
     const half = el => !!(el.validity && el.validity.badInput);   /* begun and not finished: the browser gives it as empty */
     function why() {
+      if (F.busy) return "The file is still being read. Wait a moment, then try again.";
       const el = [...root.querySelectorAll('input[type="time"]')].find(x => slotOf(x.dataset.k).kind === "in" && half(x));
       if (el) return `On ${label(el.dataset.k)}, finish the time or clear it.`;
       return at("date").value || half(at("date")) ? "Press Add for the date you typed, or Back to leave it out." : "";
     }
 
-    /* ---- what the hours leave out, asked a moment after the last change; only the latest answer counts, and a refusal says nothing */
+    /* ---- what the hours leave out, asked a moment after the last change; only the latest answer counts. Hours
+       the server refuses are said there; when it cannot be asked, the lessons last named stay. None of it stops Send */
+    const edited = () => { if (opts.onChange) opts.onChange(); };
     function changed() {
       F.seq++; clearTimeout(F.timer);
       F.timer = setTimeout(look, LOOK_AFTER);
-      if (opts.onChange) opts.onChange();
+      edited();
     }
 
     async function look() {
       const seq = F.seq, r = await post("look", about({ hours: hours() }));
-      if (seq === F.seq) at("lessons").innerHTML = lessonsOut(r.ok && r.data.lessons, opts.name);
+      if (seq !== F.seq) return;
+      if (r.ok) F.out = lessonsOut(r.data.lessons, opts.name);
+      at("lessons").innerHTML = r.ok ? F.out : r.status === 400 ? `<div class="notice">${esc(r.error)}</div>` : `${F.out}<p class="small muted">Could not check again which lessons these hours leave out.</p>`;
     }
 
     /* ---- the weeks and the dates */
@@ -177,13 +183,14 @@
       if (!file) return;
       for (const [k, v] of Object.entries(about())) fd.append(k, v);
       fd.append("file", file, file.name);
-      F.busy = true; root.disabled = true; tell({ text: `Reading ${file.name}…`, wait: true });
-      const r = await R.api(`${URL_}/read-csv`, { method: "POST", body: fd });
       input.value = "";   /* the same file, put right, can be chosen again */
+      const mine = ++F.file;
+      F.busy = true; root.disabled = true; tell({ text: `Reading ${file.name}…`, wait: true }); edited();
+      const r = await R.api(`${URL_}/read-csv`, { method: "POST", body: fd });
+      if (mine !== F.file) return;   /* locked or stopped meanwhile: given up */
       F.busy = false; root.disabled = false;
-      if (F.stopped) return;
       if (r.ok) { fill(r.data.hours); adding(false); changed(); tell({ text: "Check these, then press Send.", bad: false }); }
-      else tell({ text: r.error, bad: true, status: r.status, rows: r.data && r.data.rows });
+      else { tell({ text: r.error, bad: true, status: r.status, rows: r.data && r.data.rows }); edited(); }
       at("upload").focus();
     }
 
@@ -225,13 +232,17 @@
     });
 
     fill(opts.hours);
-    at("lessons").innerHTML = lessonsOut(opts.lessons, opts.name);
+    at("lessons").innerHTML = F.out = lessonsOut(opts.lessons, opts.name);
     const start = JSON.stringify(hours());
     return {
       hours, why,
-      dirty: () => F.busy || !!why() || JSON.stringify(hours()) !== start,
-      lock(on) { root.disabled = on; },
-      stop() { F.stopped = true; F.seq++; clearTimeout(F.timer); },
+      dirty: () => !!why() || JSON.stringify(hours()) !== start,
+      reading: () => F.busy,
+      lock(on) {
+        if (on && F.busy) { F.file++; F.busy = false; tell({ text: "The file was not filled in. Upload it again.", bad: true }); }
+        root.disabled = on;
+      },
+      stop() { F.file++; F.seq++; clearTimeout(F.timer); },
     };
   }
   R.hoursForm = form;
@@ -243,6 +254,10 @@
   const H = { pane: null, data: null, err: null, seq: 0, form: null, formTerm: null, key: "", stuck: false, ask: false, note: "", leave: null, busy: "", msg: null, drawn: {} };
   const cur = () => (H.data && H.data.term) || "";
   const termName = id => ((H.data.terms || []).find(x => x.id === id) || {}).name || "";
+  const termWords = x => {   /* "Term 1, 4 Jan to 12 Mar 2027": its name may not say the year */
+    const from = x.start.slice(0, 4), to = x.end.slice(0, 4);
+    return `${x.name}, ${day(x.start).slice(4)}${from === to ? "" : ` ${from}`} to ${day(x.end).slice(4)} ${to}`;
+  };
   const dirty = () => !!(H.busy || (H.form && H.form.dirty()) || (H.ask && H.note.trim()));
 
   /* What an entry means for its teacher, worked out here only. open: they may send (nothing sent or confirmed yet, or sent back, or
@@ -282,7 +297,7 @@
         if (!H.form || H.key !== key) {
           drop(); H.key = key; H.formTerm = d.term;
           H.form = form($("#shForm", H.pane), { hours: s.held || { two: false, week: {}, dates: {} }, two: d.two, term: d.terms.find(x => x.id === d.term), lessons: e.lessons, idle: e.idle,
-            onChange() { if (H.msg && !H.busy) { H.msg = null; paint(); } } });
+            onChange() { if (!H.busy) H.msg = null; paint(); } });
         }
       }
     }
@@ -297,7 +312,7 @@
     return true;
   }
 
-  const button = (act, words, cls) => `<button type="button" class="${cls || ""}" data-ho="${act}"${H.busy ? " disabled" : ""}>${esc(words)}</button>`;
+  const button = (act, words, cls) => `<button type="button" class="${cls || ""}" data-ho="${act}">${esc(words)}</button>`;
 
   function acts(d, s) {
     if (H.stuck) return `<p class="notice">${s ? "The relief team has your hours now" : "You are no longer asked for these hours"}, so what you typed here cannot be sent.</p>${button("drop", "Leave what I typed")}`;
@@ -312,7 +327,7 @@
   function paint() {
     const d = H.data, live = d && !d.unread && !d.pending, e = live ? d.mine : null, s = e && stateOf(e);
     const terms = d && !d.unread ? (d.terms || []).filter(x => x.asked || x.id === d.term) : [];
-    put("shTerm", terms.length > 1 ? `<label for="shPick" class="vh">Term</label><select id="shPick" data-ho="term">${terms.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select>` : terms.length ? `<span class="muted">${esc(terms[0].name)}</span>` : "");
+    put("shTerm", terms.length > 1 ? `<label for="shPick" class="vh">Term</label><select id="shPick" data-ho="term">${terms.map(x => `<option value="${esc(x.id)}">${esc(termWords(x))}</option>`).join("")}</select>` : terms.length ? `<span class="muted">${esc(termWords(terms[0]))}</span>` : "");
     if (terms.length > 1) $("#shPick", H.pane).value = d.term;
     put("shLeave", H.leave ? `<div class="ab-ask" role="group" aria-label="Leave what you typed?"><span class="q">${esc(`What you typed for ${termName(d.term)} has not been sent.`)}</span>${button("leave", `Leave it and open ${termName(H.leave)}`)}${button("stay", `Stay on ${termName(d.term)}`)}</div>` : "");
     put("shErr", H.err ? `<p>${say(H.err)} <button type="button" data-ho="reload">Try again</button></p>` : "");
@@ -323,6 +338,8 @@
     put("shRead", s && !s.open && !H.stuck ? hoursRead(s.held, e.idle) + lessonsOut(e.lessons) : "");
     if (put("shAct", live ? acts(d, s) : "") && $("#shNote", H.pane)) $("#shNote", H.pane).value = H.note;
     put("shSay", live && H.msg ? say(H.msg) : "");
+    for (const b of H.pane.querySelectorAll("button[data-ho]")) b.disabled = !!H.busy || !!(b.dataset.ho === "send" && H.form && H.form.reading());
+    if ($("#shNote", H.pane)) $("#shNote", H.pane).readOnly = !!H.busy;   /* not disabled, which would close a phone's keyboard */
   }
 
   function focusOn(...sels) {   /* what had the focus is gone: the first of these there is */
