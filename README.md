@@ -733,6 +733,9 @@ node tests/relief_change.test.js        # relief: changing a request's dates or 
 .venv/bin/python tests/test_relief.py    # relief: personal teacher codes, people, settings, calendar, routes
 .venv/bin/python tests/test_relief_requests.py  # relief requests: lessons, the free-then list, absences, work files, routes
 .venv/bin/python tests/test_relief_change.py    # relief: changing a request, its preview and save routes
+.venv/bin/python tests/test_relief_inschool.py  # relief: scheduled hours, the rules, the record and the CSV form
+.venv/bin/python tests/test_relief_inweb.py  # relief: scheduled hours, the routes and the report for HODs
+node tests/relief_hours.test.js          # relief: the Scheduled hours tab, a teacher's and the relief team's
 .venv/bin/python tests/test_relief_telegram.py  # relief on Telegram: the client, linking, the queue, messages, answers, reports (no network, no token)
 .venv/bin/python tests/test_exams.py     # exams and events: days, papers, seating, invigilators, routes
 ```
@@ -762,6 +765,7 @@ and an earlier copy is kept. **Save to file** and **Load from file**, on step 7,
 | `static/relief.html`, `static/relief-settings.html` | the Relief home (`relief.js`: My absences, Ask for relief; `relief-plan.js`: Relief Planning, Planned by me; `relief-day.js`: a free teacher's day on the "free then" list; `relief-inbox.js`: All Relief Requests; `relief-ahead.js`: Planned Relief Assignments; `relief-telegram.js`: Link Telegram; `relief-summary.js`: Weekly summary; `relief-form.js`: shared) and the Relief settings page, with their scripts |
 | `tests/test_relief.py` | relief: codes, people, calendar, settings and the routes |
 | `tests/test_relief_requests.py` | relief requests: lessons, the free-then list, absences, files and their routes |
+| `tests/test_relief_inschool.py`, `tests/test_relief_inweb.py` | relief: teachers' scheduled hours, the rules and the routes |
 | `tests/test_relief_telegram.py` | relief on Telegram, on the server: no network, and never a real token |
 | `tests/relief_*.test.js`, `tests/dom.js` | relief's page scripts, run with Node in a small stand-in for the browser |
 | `ttgen/checks.py` | will it fit: the sums on a setup before it is downloaded (class periods, breaks, rooms, teachers' time); in the package, so the skill's check runs them too (`checks.py` at the root is a name for it) |
