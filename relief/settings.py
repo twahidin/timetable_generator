@@ -18,6 +18,7 @@ DEFAULT_RULES = [
     "Then other teachers, lightest week first (teaching periods plus relief periods this week); if tied, whoever has had less relief this term; spread over the week.",
 ]
 _TIME = re.compile(r"\A([01]\d|2[0-3]):[0-5]\d\Z")
+_MARK = re.compile(r"\A[0-9a-f]{8}\Z")     # a term's mark, as they are made
 UNREAD = "The settings could not be read. Reload the page and try again."
 NAMELESS = "Give each term and holiday a name."
 FORMULA = ("=", "+", "-", "@", "\t", "\r")     # what a spreadsheet reads as the start of a formula
@@ -152,7 +153,7 @@ def _check(new, pub):
     for a, b, name, tm in terms:
         if two and tm.get("starts_as") not in ("Odd", "Even"): raise ValueError(f"Say whether {name} starts in an Odd or an Even week.")
         clean_terms.append(dict(name=name, start=a.isoformat(), end=b.isoformat(), starts_as=tm.get("starts_as") if tm.get("starts_as") in ("Odd", "Even") else None, open=tm.get("open") is True))
-        if _marked(tm): clean_terms[-1]["id"] = tm["id"]     # as sent: save says whether it is taken
+        if "id" in tm: clean_terms[-1]["id"] = tm["id"] if isinstance(tm["id"], str) else None     # as sent: save says whether it is taken
     holidays = []
     for h in _of(cal, "holidays", list, []):
         if not isinstance(h, dict): raise ValueError(UNREAD)
@@ -170,11 +171,12 @@ def _check(new, pub):
 def _marked(tm) -> bool: return isinstance(tm.get("id"), str) and tm["id"] != ""
 
 
-def _saved_terms(saved) -> list:
-    """the terms of a settings file as read; [] for a file of any other shape"""
+def _saved_terms(saved):
+    """the terms of a settings file as read; None when it holds no saved calendar to check against (missing, unreadable or of
+    another shape)"""
     cal = saved.get("calendar") if isinstance(saved, dict) else None
     terms = cal.get("terms") if isinstance(cal, dict) else None
-    return [tm for tm in terms if isinstance(tm, dict)] if isinstance(terms, list) else []
+    return [tm for tm in terms if isinstance(tm, dict)] if isinstance(terms, list) else None
 
 
 def _new_mark(taken) -> str:
@@ -195,17 +197,20 @@ def _same_name(tm, old) -> bool:
 
 
 def _mark(terms, saved):
-    """settles the mark of each of terms (clean, about to be saved) against the saved file's terms. A sent mark that is saved is
-    kept. A term sent with none (a page open since before there were marks) takes the mark of a saved term with the same start,
-    else the same name and overlapping dates. Each saved mark is used once; every other term is given a new one"""
-    free = {old["id"]: old for old in saved if _marked(old)}
-    taken = set(free)
+    """settles the mark of each of terms (clean, about to be saved) against the saved file's terms (_saved_terms). A sent mark
+    that is saved is kept; with no saved calendar (saved is None) a well formed one sent once is kept, so that losing the settings
+    does not also lose what is filed under the term. A term sent with no "id" at all (a page open since before there were marks)
+    takes the mark of a saved term with the same start, else the same name and overlapping dates. An "id" that is there but
+    empty or None says the term is new. Each saved mark is used once; every other term is given a new one"""
+    keyless = [tm for tm in terms if "id" not in tm]
     sent = [tm.pop("id", None) for tm in terms]
+    if saved is None: free = {m: {} for m in sent if m and _MARK.match(m) and sent.count(m) == 1}
+    else: free = {old["id"]: old for old in saved if _marked(old)}
+    taken = set(free)
     for tm, mark in zip(terms, sent):
         if mark in free:
             tm["id"] = mark; del free[mark]
-    for tm, mark in zip(terms, sent):
-        if mark: continue     # a sent mark that is not taken here is not saved, or is used already
+    for tm in keyless:
         found = next((m for same in (_same_start, _same_name) for m, old in free.items() if same(tm, old)), None)
         if found:
             tm["id"] = found; del free[found]
@@ -218,7 +223,7 @@ def ensure_term_ids(pub) -> None:
     so never over a missing file, one that cannot be read, or one of another shape"""
     with _LOCK:
         saved = store.read_json(PATH, None)
-        terms = _saved_terms(saved)
+        terms = _saved_terms(saved) or []
         bare = [tm for tm in terms if not _marked(tm)]
         if not bare: return
         taken = {tm["id"] for tm in terms if _marked(tm)}

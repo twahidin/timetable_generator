@@ -201,7 +201,7 @@
     if (ds.up !== undefined) { move(f.rules, Number(ds.up), -1); redraw(`[data-up="${Number(ds.up) - 1}"]`); return; }
     if (ds.down !== undefined) { move(f.rules, Number(ds.down), 1); redraw(`[data-down="${Number(ds.down) + 1}"]`); return; }
     if (ds.unrule !== undefined) { f.rules.splice(Number(ds.unrule), 1); redraw(); return; }
-    if (ds.act === "addTerm") { f.calendar.terms.push({ name: "", start: "", end: "", starts_as: null, open: false }); redraw(`[data-term="name"][data-i="${f.calendar.terms.length - 1}"]`); return; }
+    if (ds.act === "addTerm") { f.calendar.terms.push({ name: "", start: "", end: "", starts_as: null, open: false, id: null }); redraw(`[data-term="name"][data-i="${f.calendar.terms.length - 1}"]`); return; }
     if (ds.unterm !== undefined) { f.calendar.terms.splice(Number(ds.unterm), 1); redraw(); return; }
     if (ds.act === "addHoliday") { f.calendar.holidays.push({ name: "", start: "", end: "" }); redraw(`[data-hol="name"][data-i="${f.calendar.holidays.length - 1}"]`); return; }
     if (ds.unhol !== undefined) { f.calendar.holidays.splice(Number(ds.unhol), 1); redraw(); return; }

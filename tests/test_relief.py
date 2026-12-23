@@ -266,9 +266,10 @@ def a_made_up_mark_is_not_taken():
     a, b = two_marked()
     got = save_terms(a, dict(b, id=a["id"]))
     assert got["Term 1"] == a["id"] and got["Term 2"] not in (a["id"], b["id"]), got
-    for odd in (7, ["x"], {"a": 1}):    # not a text: no mark at all, and the save is not refused
+    for odd in (None, "", 7, ["x"], {"a": 1}):    # an "id" that says nothing: a new term, whatever its dates, and the save is not refused
         a, b = two_marked()
-        assert save_terms(dict(a, id=odd), b) == {"Term 1": a["id"], "Term 2": b["id"]}
+        got = save_terms(dict(a, id=odd), b)
+        assert got["Term 1"] not in (a["id"], b["id"]) and got["Term 2"] == b["id"], (odd, got)
 
 @t
 def a_term_typed_in_again_is_new():
@@ -276,6 +277,28 @@ def a_term_typed_in_again_is_new():
     assert save_terms(b) == {"Term 2": b["id"]}
     got = save_terms(T1, b)
     assert got["Term 1"] not in (a["id"], b["id"]) and got["Term 2"] == b["id"], got
+    a, b = two_marked()     # removed and typed in again before one Save: the page sends it with "id": null
+    got = save_terms(dict(T1, id=None), b)
+    assert got["Term 1"] not in (a["id"], b["id"]) and got["Term 2"] == b["id"], got
+
+@t
+def lost_settings_do_not_lose_the_marks():
+    for text in (None, "{ half", "[]", "{}", '{"calendar": []}', '{"calendar": {"terms": "x"}}'):     # no saved calendar to check against
+        a, b = two_marked()
+        if text is None: os.remove(S.PATH)
+        else:
+            with open(S.PATH, "w") as f: f.write(text)
+        assert save_terms(a, b) == {"Term 1": a["id"], "Term 2": b["id"]}, text
+    for bad in ("0BADC0DE", "0badc0d", "0badc0de0", "0badc0dg", "0badc0de\n", "", None, 12345678):     # not a mark as they are made
+        fresh()
+        got = save_terms(dict(T1, id=bad))["Term 1"]
+        assert got != bad and re.match(r"\A[0-9a-f]{8}\Z", got), (bad, got)
+    fresh()
+    got = save_terms(dict(T1, id="0badc0de"), dict(T2, id="0badc0de"))     # used twice: neither keeps it
+    assert "0badc0de" not in got.values() and len(set(got.values())) == 2, got
+    fresh()
+    store.write_json(S.PATH, dict(calendar=dict(terms=[], holidays=[])))     # read, and no terms in it: a sent mark is checked
+    assert save_terms(dict(T1, id="0badc0de"))["Term 1"] != "0badc0de"
 
 def writes(f):
     """how many times f() writes a file through the store"""
