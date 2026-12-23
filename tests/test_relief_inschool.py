@@ -1,9 +1,11 @@
 """Plain-assert tests for scheduled hours: .venv/bin/python tests/test_relief_inschool.py"""
-import copy, datetime, os, sys
+import copy, datetime, io, json, os, sys, tempfile, zipfile
+os.environ["DATA_DIR"] = tempfile.mkdtemp()      # before store is imported: the tests write the scheduled hours record
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from relief import calendar as C  # noqa: E402
 from relief import inschool as S  # noqa: E402
+from relief import incsv as V  # noqa: E402
 from ttgen.spec import day_names  # noqa: E402
 
 def raises(exc, f, text=None):
@@ -177,6 +179,343 @@ def which_dates_clean_takes():
         assert clean(dict(dates={iso: OUT}), keep=[iso])["dates"] == {iso: OUT}
     raises(ValueError, lambda: clean(dict(dates={"soon": OUT}), keep=["soon"]), "soon is not a date.")
     raises(ValueError, lambda: clean(dict(dates={"2027-02-08": IN("x")}), keep=["2027-02-08"]), "On Mon 8 Feb, x is not a time like 15:00.")
+
+
+@t
+def only_plain_digits_are_digits():
+    raises(ValueError, lambda: clean(dict(week=dict(Mon=IN("1３:00")))), "On Mon, 1３:00 is not a time like 15:00.")
+    assert not S._ISO.match("２027-02-16") and not S._TIME.match("13:0０")
+
+# ---------------------------------------------------------------- the record
+
+TID = T1["id"]
+AT = lambda n: f"2027-01-04T08:00:{n:02d}+08:00"
+NOT_ASKED = "The relief team has not asked for these hours."
+LOCKED = "Your hours are with the relief team. Ask to change them first."
+MOVED = "These hours were changed while you were looking. Check them again."
+NOT_WAITING = "These hours are not waiting to be confirmed."
+DAMAGED = "The scheduled hours could not be read. Tell the timetable committee."
+H1, H2, H3 = hrs(week=dict(Tue=OUT)), hrs(week=dict(Wed=IN("", "13:00"))), hrs(dates={"2027-02-16": dict(OUT)})
+
+def fresh():
+    if os.path.exists(S.PATH): os.remove(S.PATH)
+
+def entry(name="Ms A", term=TID): return S.read()[0][name][term]
+def in_force(name="Ms A"): return S.confirmed()["people"].get(name, {}).get(TID)
+def disk():
+    with open(S.PATH, "rb") as f: return f.read()
+
+def asked(*names):
+    fresh()
+    S.ask(list(names) or ["Ms A"], TID, "Team", AT(0))
+
+def confirmed_h1():
+    asked()
+    S.send("Ms A", TID, H1, "Ms A", AT(1))
+    S.confirm("Ms A", TID, AT(1), "Team", AT(2))
+
+@t
+def the_record_lives_under_the_data_folder():
+    fresh()
+    assert S.PATH == os.path.join(os.environ["DATA_DIR"], "relief", "school_hours.json")
+    assert S.read() == ({}, False) and S.confirmed() == dict(people={}, unread=False)
+
+@t
+def sent_hours_do_not_count_until_confirmed():
+    asked()
+    given = copy.deepcopy(H1)
+    S.send("Ms A", TID, given, "Ms A", AT(1))
+    assert entry()["sent"] == dict(hours=H1, by="Ms A", at=AT(1)) and S.waiting(entry())
+    assert S.confirmed() == dict(people={}, unread=False)
+    S.confirm("Ms A", TID, AT(1), "Team", AT(2))
+    assert S.confirmed() == dict(people={"Ms A": {TID: H1}}, unread=False)
+    assert entry()["sent"] is None and entry()["confirmed"] == dict(hours=H1, by="Team", at=AT(2)) and not S.waiting(entry())
+    settings = dict(calendar=CAL27, in_hours=S.confirmed())
+    assert S.of(settings, "Ms A", D(2027, 2, 16)) == OUT
+    S.open_up("Ms A", TID, "Team", AT(3))
+    S.send("Ms A", TID, H2, "Ms A", AT(4))
+    assert in_force() == H1 and S.waiting(entry())
+    S.confirm("Ms A", TID, AT(4), "Team", AT(5))
+    assert in_force() == H2
+
+@t
+def sent_hours_are_locked():
+    asked()
+    assert S.may_send(entry())
+    S.send("Ms A", TID, H1, "Ms A", AT(1))
+    before = disk()
+    assert not S.may_send(entry())
+    raises(ValueError, lambda: S.send("Ms A", TID, H2, "Ms A", AT(2)), LOCKED)
+    assert disk() == before
+    S.confirm("Ms A", TID, AT(1), "Team", AT(2))
+    assert not S.may_send(entry())
+    raises(ValueError, lambda: S.send("Ms A", TID, H2, "Ms A", AT(3)), LOCKED)
+    S.ask_change("Ms A", TID, "Fridays off", "Ms A", AT(3))
+    S.open_up("Ms A", TID, "Team", AT(4))
+    assert S.may_send(entry())
+    S.send("Ms A", TID, H2, "Ms A", AT(5))
+    e = entry()
+    assert e["opened"] is None and e["change"] is None and e["back"] is None and e["kept"] is None and not S.may_send(e)
+    S.send_back("Ms A", TID, AT(5), "Which Wednesday?", "Team", AT(6))
+    assert S.may_send(entry())
+
+@t
+def asking_to_change():
+    asked()
+    raises(ValueError, lambda: S.ask_change("Ms A", TID, "Fridays", "Ms A", AT(1)), "You can change your hours now: change them and send them.")
+    confirmed_h1()
+    for note, said in (("", "Say what will change."), ("  \n", "Say what will change."), (None, "Say what will change."),
+                       ("x" * 301, "Keep it under 300 characters.")):
+        raises(ValueError, lambda: S.ask_change("Ms A", TID, note, "Ms A", AT(3)), said)
+    S.ask_change("Ms A", TID, "  " + "x" * 300 + " ", "Ms A", AT(3))
+    assert entry()["change"] == dict(note="x" * 300, by="Ms A", at=AT(3)) and in_force() == H1 and not S.may_send(entry())
+    S.keep("Ms A", TID, "Team", AT(4))
+    assert entry()["change"] is None and entry()["kept"] == dict(by="Team", at=AT(4)) and not S.may_send(entry()) and in_force() == H1
+    raises(ValueError, lambda: S.keep("Ms A", TID, "Team", AT(5)), "There is no request to change these hours.")
+    S.ask_change("Ms A", TID, "x", "Ms A", AT(5))
+    assert entry()["kept"] is None
+    S.open_up("Ms A", TID, "Team", AT(6))
+    assert entry()["change"] is None and entry()["opened"] == dict(by="Team", at=AT(6)) and S.may_send(entry()) and in_force() == H1
+    confirmed_h1()                                   # no request needed
+    S.open_up("Ms A", TID, "Team", AT(3))
+    assert S.may_send(entry())
+    asked()                                          # hours still waiting are taken off waiting and kept in the form
+    S.send("Ms A", TID, H1, "Ms A", AT(1))
+    S.open_up("Ms A", TID, "Team", AT(2))
+    assert entry()["sent"] == dict(hours=H1, by="Ms A", at=AT(1)) and not S.waiting(entry())
+    raises(ValueError, lambda: S.confirm("Ms A", TID, AT(1), "Team", AT(3)), NOT_WAITING)
+
+@t
+def confirm_leaves_a_request_to_change_standing():
+    asked()
+    S.send("Ms A", TID, H1, "Ms A", AT(1))
+    S.ask_change("Ms A", TID, "Fridays off", "Ms A", AT(2))
+    S.confirm("Ms A", TID, AT(1), "Team", AT(3))
+    assert entry()["change"]["note"] == "Fridays off" and in_force() == H1
+
+@t
+def confirm_only_what_was_shown():
+    asked()
+    S.send("Ms A", TID, H1, "Ms A", AT(1))
+    S.fill_in("Ms A", TID, H2, "Team", AT(2))
+    before = disk()
+    raises(ValueError, lambda: S.confirm("Ms A", TID, AT(1), "Team", AT(3)), MOVED)
+    raises(ValueError, lambda: S.send_back("Ms A", TID, AT(1), "No", "Team", AT(3)), MOVED)
+    assert disk() == before
+
+@t
+def a_new_send_never_has_the_old_stamp():
+    asked()
+    S.send("Ms A", TID, H1, "Ms A", AT(1))
+    S.fill_in("Ms A", TID, H2, "Team", AT(1))
+    assert entry()["sent"]["at"] == AT(2)
+    S.fill_in("Ms A", TID, H3, "Team", AT(1))        # a third in the same second
+    assert entry()["sent"]["at"] == AT(3)
+    for old in (AT(1), AT(2)): raises(ValueError, lambda: S.confirm("Ms A", TID, old, "Team", AT(4)), MOVED)
+    S.send_back("Ms A", TID, AT(3), "No", "Team", AT(4))
+    S.send("Ms A", TID, H1, "Ms A", AT(3))
+    assert entry()["sent"]["at"] == AT(4)
+
+@t
+def sent_back_with_a_note():
+    confirmed_h1()
+    S.open_up("Ms A", TID, "Team", AT(3))
+    S.send("Ms A", TID, H2, "Ms A", AT(4))
+    for note, said in (("", "Say what to change."), (" ", "Say what to change."), ("x" * 301, "Keep it under 300 characters.")):
+        raises(ValueError, lambda: S.send_back("Ms A", TID, AT(4), note, "Team", AT(5)), said)
+    S.send_back("Ms A", TID, AT(4), " Which day? ", "Team", AT(5))
+    e = entry()
+    assert e["back"] == dict(note="Which day?", by="Team", at=AT(5)) and e["sent"]["hours"] == H2
+    assert not S.waiting(e) and S.may_send(e) and in_force() == H1
+    for f in (lambda: S.confirm("Ms A", TID, AT(4), "Team", AT(6)), lambda: S.send_back("Ms A", TID, AT(4), "No", "Team", AT(6))):
+        raises(ValueError, f, NOT_WAITING)
+    S.send("Ms A", TID, H2, "Ms A", AT(7))
+    assert entry()["back"] is None and S.waiting(entry())
+
+@t
+def only_someone_asked():
+    asked()
+    for name, term in (("Ms B", TID), ("Ms A", T2["id"])):
+        for f in (lambda: S.send(name, term, H1, name, AT(1)), lambda: S.fill_in(name, term, H1, "Team", AT(1)),
+                  lambda: S.confirm(name, term, AT(1), "Team", AT(1)), lambda: S.send_back(name, term, AT(1), "No", "Team", AT(1)),
+                  lambda: S.ask_change(name, term, "x", name, AT(1)), lambda: S.open_up(name, term, "Team", AT(1)),
+                  lambda: S.keep(name, term, "Team", AT(1)), lambda: S.remove(name, term)):
+            raises(ValueError, f, NOT_ASKED)
+    raises(ValueError, lambda: S.confirm("Ms A", TID, None, "Team", AT(1)), NOT_WAITING)      # asked, nothing sent
+
+@t
+def asking_twice_keeps_the_first():
+    fresh()
+    assert S.ask(["Ms A", "Ms B", "Ms A"], TID, "Team", AT(0)) == ["Ms A", "Ms B"]
+    assert entry() == dict(asked=dict(by="Team", at=AT(0)), sent=None, confirmed=None, back=None, change=None, opened=None, kept=None)
+    S.send("Ms A", TID, H1, "Ms A", AT(1))
+    assert S.ask(["Ms A", "Ms C"], TID, "Other", AT(2)) == ["Ms C"]
+    assert entry()["asked"] == dict(by="Team", at=AT(0)) and entry()["sent"]["hours"] == H1
+    assert S.ask(["Ms A"], T2["id"], "Team", AT(3)) == ["Ms A"]
+    before = disk()
+    assert S.ask(["Ms A"], TID, "Team", AT(4)) == [] and disk() == before
+    for names, term in (([""], TID), (["Ms D", None], TID), (["Ms D"], ""), (["Ms D"], None)):
+        raises(ValueError, lambda: S.ask(names, term, "Team", AT(5)), "Choose a teacher and a term.")
+    assert disk() == before
+
+@t
+def the_team_can_fill_in_and_remove():
+    confirmed_h1()
+    S.ask_change("Ms A", TID, "Fridays off", "Ms A", AT(3))
+    S.fill_in("Ms A", TID, H2, "Team", AT(4))        # locked, and filled in all the same
+    e = entry()
+    assert e["sent"] == dict(hours=H2, by="Team", at=AT(4)) and e["change"] is None and S.waiting(e) and in_force() == H1
+    S.send_back("Ms A", TID, AT(4), "No", "Team", AT(5))
+    S.open_up("Ms A", TID, "Team", AT(6))
+    S.fill_in("Ms A", TID, H3, "Team", AT(7))
+    e = entry()
+    assert e["back"] is None and e["opened"] is None and S.waiting(e) and in_force() == H1
+    S.ask(["Ms A"], T2["id"], "Team", AT(8))
+    S.remove("Ms A", TID)
+    assert set(S.read()[0]["Ms A"]) == {T2["id"]} and in_force() is None
+    S.remove("Ms A", T2["id"])
+    assert S.read() == ({}, False)
+
+@t
+def hours_that_cannot_be_read_are_never_written():
+    asked()
+    before = disk()
+    for bad in (None, {}, dict(two=False, week=dict(Mon=OUT), dates={}), hrs(week=dict(Mon=dict(kind="away")))):
+        raises(ValueError, lambda: S.send("Ms A", TID, bad, "Ms A", AT(1)), UNREAD)
+        raises(ValueError, lambda: S.fill_in("Ms A", TID, bad, "Team", AT(1)), UNREAD)
+    assert disk() == before
+
+@t
+def a_damaged_file_is_left_alone():
+    confirmed_h1()
+    S.open_up("Ms A", TID, "Team", AT(3))
+    S.send("Ms A", TID, hrs(two=True), "Ms A", AT(4))
+    S.ask(["Ms B"], TID, "Team", AT(5))
+    good = json.loads(disk())
+    def put(raw):
+        with open(S.PATH, "wb") as f: f.write(raw)
+    def hurt(change):
+        d = copy.deepcopy(good)
+        change(d, d["people"]["Ms A"][TID])
+        return json.dumps(d).encode()
+    bad = [b"", b"not json", b"[]", b"{}", b"null", b'{"people": []}', b'{"people": {"Ms A": []}}', b'{"people": {"Ms A": {}}}', b"\xff\xfe\x00"]
+    bad += [hurt(f) for f in (
+        lambda d, e: d["people"].update({"": d["people"]["Ms A"]}), lambda d, e: d["people"]["Ms A"].update({"": e}),
+        lambda d, e: d["people"]["Ms A"].update({TID: None}), lambda d, e: e.pop("asked"), lambda d, e: e.update(asked=None),
+        lambda d, e: e.pop("sent"), lambda d, e: e.pop("confirmed"), lambda d, e: e.update(asked=dict(by="Team")),
+        lambda d, e: e["sent"].update(at="today"), lambda d, e: e["sent"].update(by=None), lambda d, e: e.update(opened="yes"),
+        lambda d, e: e.update(back=dict(by="Team", at=AT(1))), lambda d, e: e["confirmed"].pop("hours"),
+        lambda d, e: e["confirmed"]["hours"]["week"].update(Tue=dict(kind="away")), lambda d, e: e["confirmed"]["hours"]["week"].pop("Tue"),
+        lambda d, e: e["confirmed"]["hours"].update(two="no"), lambda d, e: e["confirmed"]["hours"].pop("dates"),
+        lambda d, e: e["confirmed"]["hours"]["dates"].update({"soon": OUT}),
+        lambda d, e: e["sent"]["hours"]["week"].update({"Even Fri": IN("1pm")}), lambda d, e: e["sent"]["hours"]["dates"].update({"2027-02-16": None}))]
+    changes = (lambda: S.ask(["Ms C"], TID, "Team", AT(9)), lambda: S.send("Ms B", TID, H1, "Ms B", AT(9)),
+               lambda: S.fill_in("Ms B", TID, H1, "Team", AT(9)), lambda: S.ask_change("Ms A", TID, "x", "Ms A", AT(9)),
+               lambda: S.open_up("Ms A", TID, "Team", AT(9)), lambda: S.keep("Ms A", TID, "Team", AT(9)),
+               lambda: S.confirm("Ms A", TID, AT(4), "Team", AT(9)), lambda: S.send_back("Ms A", TID, AT(4), "No", "Team", AT(9)),
+               lambda: S.remove("Ms B", TID))
+    for raw in bad:
+        put(raw)
+        assert S.read() == ({}, True), raw
+        assert S.confirmed() == dict(people={}, unread=True), raw
+        for f in changes: raises(ValueError, f, DAMAGED)
+        assert disk() == raw, raw
+    put(hurt(lambda d, e: (d.update(extra=1), e.update(extra=2))))       # keys it does not know are fine, and are kept
+    assert S.read()[1] is False
+    S.ask(["Ms C"], TID, "Team", AT(9))
+    after = json.loads(disk())
+    assert after["extra"] == 1 and after["people"]["Ms A"][TID]["extra"] == 2
+
+# ---------------------------------------------------------------- the CSV form
+
+HEAD = "Day or date,In or not,From,To"
+NOT_FORM = [(1, "This is not the CSV form. Download the form and use that.")]
+
+def csv_bytes(*lines, sep=",", end="\r\n"): return end.join(x.replace(",", sep) for x in (HEAD, *lines)).encode("utf-8-sig")
+
+def bad_rows(raw, two=False, date_ok=None):
+    try: V.read(raw, two, date_ok)
+    except V.Unreadable as e: return e.rows
+    raise AssertionError("did not raise")
+
+@t
+def the_form_reads_back():
+    one = hrs(week=dict(Mon=IN("07:30", "13:00"), Wed=OUT, Thu=IN("10:00")))
+    two = hrs(week={"Odd Tue": OUT, "Even Fri": IN("", "13:00")}, two=True)
+    dated = hrs(dates={"2027-02-24": IN("07:30", "12:00"), "2027-02-16": dict(OUT), "2027-02-17": dict(SCHOOL)})
+    for h in (one, two, dated, hrs(), hrs(two=True)):
+        text = V.form(h)
+        assert text.startswith("\ufeff" + HEAD + "\r\n") and text.endswith("\r\n") and text.count("\n") == text.count("\r\n")
+        assert V.read(text.encode("utf-8"), h["two"]) == h, text
+    assert V.form(one).splitlines()[1:4] == ["Mon,In,07:30,13:00", "Tue,In,,", "Wed,Not in,,"]
+    assert V.form(two).splitlines()[1] == "Odd Mon,In,,"
+    assert [x.split(",")[0] for x in V.form(dated).splitlines()[6:]] == ["2027-02-16", "2027-02-17", "2027-02-24"]
+    assert V.read(V.form(one).encode("utf-8"), True) == one      # plain days on a two-week timetable: the weeks do not differ
+
+@t
+def what_excel_does():
+    for said in ("16/2/2027", "16/2/27", "2027-02-16", "16/02/2027"):
+        assert V.read(csv_bytes(f"{said},Not in,,"), False)["dates"] == {"2027-02-16": OUT}, said
+    for said, got in (("13.00", "13:00"), ("13", "13:00"), ("13:00:00", "13:00"), ("1:00 PM", "13:00"), ("1.00", "13:00"), ("1", "13:00"),
+                      ("1.3", "13:30"), ("13:30:00", "13:30"), ("1:30 pm", "13:30"), ("7.3", "07:30"), ("6:45", "06:45"), ("5.00", "17:00"),
+                      ("6", "06:00"), ("1:00 AM", "01:00"), ("12:00 PM", "12:00"), ("12:00 am", "00:00"), ("1:00p.m.", "13:00")):
+        assert V.read(csv_bytes(f"Mon,In,,{said}"), False)["week"]["Mon"] == IN("", got), said
+        assert V.read(csv_bytes(f"Mon,In,{said},"), False)["week"]["Mon"] == IN(got), said
+    want = hrs(week=dict(Mon=IN("07:30", "13:00"), Tue=OUT), dates={"2027-02-16": dict(OUT)})
+    rows = ("  MON , in ,7.30, 1.00 ", "tue,NOT  IN,,", "", "16/2/2027,not in,,", ",,,", "   ,,,")
+    for sep in (",", ";", "\t"):
+        for end in ("\r\n", "\n", "\r"):
+            assert V.read(csv_bytes(*rows, sep=sep, end=end), False) == want, (sep, end)
+    assert V.read(csv_bytes("Mon,Not in").replace(b"\xef\xbb\xbf", b""), False)["week"]["Mon"] == OUT      # no mark, short row
+    assert V.read(csv_bytes("Mon,Not in,,,,"), False)["week"]["Mon"] == OUT                             # trailing empty cells
+    assert V.read(csv_bytes(), False) == hrs()                                                         # days left out: school hours
+    got = V.read(csv_bytes("odd  mon,Not in,,", "EVEN Fri,In,,13:00"), True)
+    assert got == hrs(week={"Odd Mon": OUT, "Even Fri": IN("", "13:00")}, two=True), got
+
+@t
+def each_bad_row_is_named():
+    raw = csv_bytes("Mun,In,,",                  # 2
+                    "Mon,maybe,,",               # 3
+                    "Tue,In,25:00,",             # 4
+                    "Wed,Not in,07:30,",         # 5
+                    "Thu,In,,",                  # 6
+                    "",                          # 7
+                    "Thu,Not in,,",              # 8
+                    "2/16/2027,Not in,,")        # 9
+    assert bad_rows(raw) == [
+        (2, "Mun is not a weekday or a date like 16/2/2027."), (3, "Write In or Not in in the second column."),
+        (4, "25:00 is not a time like 15:00."), (5, "Not in has no times: clear From and To, or write In."),
+        (8, "Thu is already in row 6."), (9, "2/16/2027 is not a weekday or a date like 16/2/2027.")], bad_rows(raw)
+    assert bad_rows(csv_bytes("16/2/2027,Not in,,", "2027-02-16,In,,")) == [(3, "Tue 16 Feb is already in row 2.")]
+    assert bad_rows(csv_bytes("Mon,In,13:00,10:00", "Tue,In,13:00,13:00")) == [
+        (2, "The from time must be before the to time."), (3, "The from time must be before the to time.")]
+    for bad in ("13:60", "1pm2", "0 pm", "13 pm", "1３:00", "13:00:30", "1:3", "0.5625", "noon"):
+        assert bad_rows(csv_bytes(f"Mon,In,{bad},")) == [(2, f"{bad} is not a time like 15:00.")], bad
+    assert bad_rows(csv_bytes("Mon,In,07,30,13,00")) == [(2, "There is something after the To column.")]
+    assert bad_rows(csv_bytes("Mon,,,")) == [(2, "Write In or Not in in the second column.")]
+
+@t
+def odd_and_even_rows():
+    none = "The timetable has no odd and even weeks."
+    mixed = "Write Odd or Even before every weekday, or before none of them."
+    assert bad_rows(csv_bytes("Mon,In,,", "Odd Mon,Not in,,", "Even Tue,In,,"), False) == [(3, none), (4, none)]
+    assert bad_rows(csv_bytes("Mon,In,,", "Odd Tue,Not in,,", "Wed,In,,"), True) == [(3, mixed)]
+    assert bad_rows(csv_bytes("16/2/2027,Not in,,", "Odd Mon,In,,", "Tue,In,,", "Even Wed,In,,"), True) == [(4, mixed)]
+
+@t
+def a_date_that_cannot_be_used_is_named_by_its_row():
+    ok = lambda iso: S.date_why(iso, T1, CAL27, ONE)
+    raw = csv_bytes("Mon,In,,", "8/2/2027,Not in,,", "16/2/2027,Not in,,", "23/3/2027,Not in,,")
+    assert bad_rows(raw, date_ok=ok) == [(3, "Mon 8 Feb is not a school day in the calendar."), (5, "Tue 23 Mar is not in Term 1.")]
+    assert V.read(csv_bytes("16/2/2027,Not in,,"), False, ok)["dates"] == {"2027-02-16": OUT}
+
+@t
+def not_a_csv():
+    book = io.BytesIO()
+    with zipfile.ZipFile(book, "w", zipfile.ZIP_DEFLATED) as z: z.writestr("xl/workbook.xml", "<workbook/>" * 50)
+    for raw in (book.getvalue(), b"", b"\xef\xbb\xbf", b"\r\n\r\n", b"Name,Class\r\nA,1", b"Mon,In,,\r\n", b"%PDF-1.4\n\x00", "é".encode("latin-1"),
+                (HEAD + "\r\n" + "x" * 200000).encode()):
+        assert bad_rows(raw) == NOT_FORM, raw[:40]
 
 
 print(f"{COUNT} scheduled hours tests passed")
