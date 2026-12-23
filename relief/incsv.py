@@ -6,7 +6,8 @@ from relief import inschool as _inschool
 
 HEAD = ["Day or date", "In or not", "From", "To"]
 NOT_FORM = "This is not the CSV form. Download the form and use that."
-_DAY = re.compile(r"\A(?:(odd|even) )?(mon|tue|wed|thu|fri)\Z", re.I | re.ASCII)
+# Mon, Monday, Tues, Thurs, "Odd Monday": as people type it; the first three letters are the day
+_DAY = re.compile(r"\A(?:(odd|even) )?(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:s|nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?)\Z", re.I | re.ASCII)
 _DMY = re.compile(r"\A(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\Z", re.ASCII)
 # 13, 13.00, 1.3 (Excel's 1.30), 13:00, 13:00:00, each with AM or PM or neither
 _CLOCK = re.compile(r"\A(\d{1,2})(?:\.(\d{1,2})|:(\d\d)(?::00)?)? ?([ap])?(?(4)\.?m\.?)\Z", re.I | re.ASCII)
@@ -88,7 +89,7 @@ def read(raw: bytes, two: bool, date_ok=None) -> dict:
             first, said, start, end = (row + [""] * 3)[:4]
             day = _DAY.match(" ".join(first.split()))
             if day:
-                which, name = day.group(1), day.group(2).title()
+                which, name = day.group(1), day.group(2)[:3].title()
                 if which and not two: raise ValueError("The timetable has no odd and even weeks.")
                 if odd_even is None: odd_even = bool(which)
                 if odd_even != bool(which): raise ValueError("Write Odd or Even before every weekday, or before none of them.")
@@ -97,7 +98,7 @@ def read(raw: bytes, two: bool, date_ok=None) -> dict:
             else:
                 if not first: raise ValueError("Write a weekday or a date in the first column.")
                 date = _date(first)
-                if date is None: raise ValueError(f"{first} is not a weekday or a date like 16/2/2027.")
+                if date is None: raise ValueError(f"{first} is not a weekday or a date. Write Mon, Tue, Wed, Thu or Fri, or a date like 16/2/2027.")
                 key, into, shown = date.isoformat(), dates, _inschool._nice(date)
             if key in seen: raise ValueError(f"{shown} is already in row {seen[key]}.")
             seen[key] = number

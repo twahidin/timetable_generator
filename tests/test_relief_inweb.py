@@ -7,7 +7,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import access, app as A, history as H, store  # noqa: E402
 from reportlab.pdfgen import canvas  # noqa: E402
 from accounts import people as AP  # noqa: E402
-from relief import absences as AB, cover as CV, incsv as IC, inpdf as PDF, inschool as S, lessons as LS, people as P, settings as RS, tell  # noqa: E402
+from exams import approval as EA, relief_links as RL, schedules as SC  # noqa: E402
+from relief import absences as AB, cover as CV, fill as FI, incsv as IC, inpdf as PDF, inschool as S, lessons as LS, people as P, settings as RS, tell  # noqa: E402
 from ttgen.spec import day_names  # noqa: E402
 
 D = datetime.date
@@ -125,7 +126,7 @@ TEACHER_KEYS = {"terms", "term", "two", "mine", "unread"}
 TEAM_KEYS = TEACHER_KEYS | {"list", "people", "fat", "fat_role"}
 EARLY = hrs(week=dict(Tue=IN("", "11:00")))
 TEAM_CALLS = (("ask", dict(names=[IRENE])), ("open", dict(name=FLEX)), ("keep", dict(name=FLEX)), ("confirm", dict(name=FLEX, sent_at="x")),
-              ("send-back", dict(name=FLEX, sent_at="x", note="Check Tuesday")), ("remove", dict(name=FLEX)))
+              ("send-back", dict(name=FLEX, sent_at="x", note="Check Tuesday")), ("remove", dict(name=FLEX, sent_at=None)))
 OWN_CALLS = (("send", dict(hours=EARLY)), ("ask-change", dict(note="Fridays off")), ("look", dict(hours=EARLY)), ("form.csv", dict(hours=EARLY)))
 
 @t
@@ -197,7 +198,7 @@ def ask_send_confirm_end_to_end():
     got = ok(post(team, "confirm", name=FLEX, sent_at=entry()["sent"]["at"]))
     assert got["list"][0]["entry"]["confirmed"]["hours"] == EARLY and in_force() == EARLY
     assert free() == (False, [dict(name=FLEX, why="Not in school then (in until 11:00)")])
-    ok(post(team, "remove", name=FLEX))
+    ok(post(team, "remove", name=FLEX, sent_at=stamp()))
     assert entry() is None and free() == (True, [])
     lines = history()[start:]
     assert [(e["what"], e["who"]) for e in lines] == [("hours asked", TEAMER), ("hours sent", FLEX), ("hours sent back", TEAMER), ("hours sent", FLEX),
@@ -253,6 +254,15 @@ def a_fill_in_says_which_sent_hours_it_replaces():
     ok(post(team, "send", sent_at=None, **body))
 
 @t
+def remove_takes_off_only_the_hours_the_page_showed():
+    ask()
+    with nothing_saved(): no(post(team, "remove", name=FLEX), 400, "Reload the page, then take them off again.")
+    ok(post(flex, "send", hours=EARLY))                          # while the question is open on the team's page
+    with nothing_saved():
+        for shown in (None, "x", 5): no(post(team, "remove", name=FLEX, sent_at=shown), 400, S.MOVED)
+    assert ok(post(team, "remove", name=FLEX, sent_at=stamp()))["list"] == [] and entry() is None
+
+@t
 def hours_open_already_write_no_line():
     ask()
     with nothing_saved(): assert set(ok(post(team, "open", name=FLEX))) == TEAM_KEYS, "not filled in yet: open from the start"
@@ -291,7 +301,7 @@ def confirm_lists_what_it_rules_out():
     sci = dict(periods="P6–P7", time="10:30–11:30", classes=["1A"], subject="Science", absent=EVE, state="approved")
     assert [{k: v for k, v in x.items() if k != "id"} for x in got["reliefs"]] == [dict(sci, date="2026-10-13"), dict(sci, date="2026-10-27")], got["reliefs"]
     assert got["reliefs"][0]["id"] == r["id"]
-    assert got["shared"] == [dict(date="2026-10-13", periods="P9", classes=["5A"], subject="Art", absent=EVE, id=r["id"])], got["shared"]
+    assert got["shared"] == [dict(date="2026-10-13", periods="P9", classes=["5A"], subject="Art", absent=EVE, id=r["id"], key=key(r, "Art"))], got["shared"]
     assert got["changes"] == [dict(day="Tue", was="School hours", now="In until 11:00")], got["changes"]
     assert got["lessons"] == [f"{FLEX} teaches 5A Art on Even Tue, 12:00 to 12:30, when they are not in"], got["lessons"]
     other = ok(post(team, "look", name=FLEX, hours=hrs()))       # other hours than those sent
@@ -312,7 +322,36 @@ def a_split_lesson_and_a_new_pick_are_looked_at_each_by_itself():
     CV.change(r["id"], k, IRENE, TEAMER, PUB, st); CV.send_out(r["id"], k, IRENE, TEAMER, PUB, st); CV.ask_change(r["id"], k, "A meeting", IRENE)
     CV.set_pick(r["id"], k, dict(who=FLEX, by="ai", reason="x"), PUB, st, into="change")
     ask()
-    assert [(x["periods"], x["state"]) for x in ok(post(team, "look", name=FLEX, hours=EARLY))["reliefs"]] == [("P6–P7", "change")]
+    got = ok(post(team, "look", name=FLEX, hours=EARLY))["reliefs"]
+    assert [(x["periods"], x["state"], x.get("new_pick")) for x in got] == [("P6–P7", "change", True)], got      # Irene asked to change; Flex waits for the team
+    ask(IRENE)
+    got = ok(post(team, "look", name=IRENE, hours=EARLY))["reliefs"]
+    assert [(x["state"], "new_pick" in x) for x in got] == [("change", False)], got                               # the one who asked is no new pick
+
+@t
+def relief_asked_for_a_shared_lesson_while_its_hours_wait():
+    """what the panel's Ask for relief anyway does, pressed before Confirm: the lesson asks for relief at once, and nothing of the hours changes"""
+    r = absent(periods=[8, 8], lessons=[dict(key=lesson_key("Art", "2026-10-13"), needed=True)]); AB._save(dict(r, exams=dict(id="e1", kind="exam"), by="the exams committee",
+        lessons=[dict(r["lessons"][0], needed=False, not_needed=dict(by="app", why=f"{FLEX} is there"))]))       # as an exam's request is kept
+    ask(); ok(post(flex, "send", hours=EARLY)); was = disk()
+    [x] = ok(post(team, "look", name=FLEX))["shared"]
+    url = f"/api/relief/absences/{x['id']}/lessons/{urllib.parse.quote(x['key'], safe='')}/needed"
+    no(flex.post(url, json={}), 403)
+    ok(team.post(url, json={}))
+    assert ok(post(team, "look", name=FLEX))["shared"] == [] and disk() == was and in_force() is None
+    y = AB.load(r["id"])["lessons"][0]; assert (y["needed"], y["not_needed"], y["relief"]) == (True, None, None)
+    ok(post(team, "confirm", name=FLEX, sent_at=stamp())); assert AB.load(r["id"])["lessons"][0] == y
+
+@t
+def a_lesson_damaged_by_hand_is_passed_over():
+    good = absent(); give(good, "Science")
+    bad = absent("2026-10-27"); r = AB.load(bad["id"]); del r["lessons"][0]["date"]; AB._save(r)
+    ask(); ok(post(flex, "send", hours=EARLY))
+    with logged() as lines: got = ok(post(team, "look", name=FLEX))
+    assert [x["id"] for x in got["reliefs"]] == [good["id"]], got["reliefs"]
+    assert sorted(x["date"] for x in got["shared"]) == ["2026-10-13", "2026-10-27"], "the damaged absence's other lesson is still read"
+    assert lines == ["relief: a lesson could not be held against scheduled hours (KeyError)"], lines
+    ok(post(team, "confirm", name=FLEX, sent_at=stamp()))
 
 @t
 def the_times_are_those_in_use_on_the_date():
@@ -452,8 +491,8 @@ def gone_from_the_timetable():
     S.ask(["Ms Left Lim", FLEX], T4["id"], TEAMER, now())
     assert [(x["name"], x["gone"]) for x in get(team)["list"]] == [(FLEX, False), ("Ms Left Lim", True)]
     no(post(team, "ask", names=["Ms Left Lim"]), 400)
-    assert [x["name"] for x in ok(post(team, "remove", name="Ms Left Lim"))["list"]] == [FLEX]
-    no(post(team, "remove", name="Ms Left Lim"), 400, S.NOT_ASKED)
+    assert [x["name"] for x in ok(post(team, "remove", name="Ms Left Lim", sent_at=None))["list"]] == [FLEX]
+    no(post(team, "remove", name="Ms Left Lim", sent_at=None), 400, S.NOT_ASKED)
 
 @t
 def csv_over_the_wire():
@@ -821,8 +860,42 @@ def every_change_asks_what_there_is_to_tell_and_nothing_else_does():
         assert told(fill(FLEX, EARLY)) and told(post(team, "confirm", name=FLEX, sent_at=stamp()))
         assert told(post(flex, "ask-change", note="Fridays off")) and told(post(team, "keep", name=FLEX)) and told(post(team, "open", name=FLEX))
         boom = True
-        with logged() as lines: assert told(post(team, "remove", name=FLEX)) and entry() is None, "asking never fails the save"
+        with logged() as lines: assert told(post(team, "remove", name=FLEX, sent_at=None)) and entry() is None, "asking never fails the save"
         assert len(lines) == 1 and "RuntimeError" in lines[0] and FLEX not in lines[0], lines
     finally: tell.soon = real
+
+@t
+def confirmed_hours_bring_the_exam_relief_up_to_date():
+    """Eve invigilates over her Art of Tue 13 Oct, 12:00 to 12:30, which Flex takes with her: nobody is asked for while Flex is there"""
+    soon, asked = FI.soon, []
+    def backups(): return [(r["teacher"], [(x["subject"], x["needed"]) for x in r["lessons"]]) for r in AB.all_records() if r.get("exams") and not r["cancelled"]]
+    def run(**kw):
+        assert not S._LOCK.locked() and not AB._LOCK.locked()
+        asked.append(backups())
+    def exam():
+        e = SC.new("exam", "Sec 4 Prelim", ["Sec 4"], "2026-10-13", "2026-10-13", HEAD, pub=PUB)
+        e["made"] = dict(seats=[], unseated=[], published_at=None, duties=[dict(date="2026-10-13", start=720, end=750, room="R9", names=[EVE])])
+        e.update(status="approved", approved=EA.public(e))
+        return SC.save(e, PUB, CAL, "x", check=False)
+    FI.soon = run
+    PUB["model"]["classes"] = [dict(name=n, level=f"Sec {n[0]}") for n in ("1A", "1B", "2A", "3B", "5A", "5B")]      # what an exam reads
+    try:
+        exam(); RL.sync_all(PUB, CAL, MONDAY)
+        assert backups() == [], "Flex is there"
+        ask(); ok(post(flex, "send", hours=EARLY)); assert backups() == [] and asked == [], "only confirmed hours count"
+        ok(post(team, "confirm", name=FLEX, sent_at=stamp()))
+        assert backups() == [(EVE, [("Art", True)])] and asked == [backups()], "asked for before the picks run"
+        no(post(team, "confirm", name=FLEX, sent_at="x"), 400); assert len(asked) == 1, "refused: nothing follows"
+        ok(post(team, "remove", name=FLEX, sent_at=None))
+        assert backups() == [(EVE, [("Art", True)])] and len(asked) == 2, "what is asked for stays; the picks run, since Flex is free again"
+        real, RL.sync_all = RL.sync_all, lambda *a, **k: 1 / 0
+        try:
+            with logged() as lines: confirm(EARLY)
+        finally: RL.sync_all = real
+        assert in_force() == EARLY and lines == ["relief: exams sync failed"], lines
+        assert len(asked) == 3, "and the picks still run"
+    finally:
+        FI.soon = soon; del PUB["model"]["classes"]
+        for s in SC.all_saved(): SC.delete(s["id"])
 
 print(f"{COUNT} scheduled hours route tests passed")

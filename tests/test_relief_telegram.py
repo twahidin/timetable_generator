@@ -9831,7 +9831,7 @@ def a_queued_hours_message_that_is_not_so_any_more_is_dropped():
             if do: swept(); at("09:10"); do()
             TE.sweep(); assert [r["state"] for r in outs(kind)] == ["queued"], kind
             at("09:20"); then(); send(); return outs(kind)[0]["state"]
-    gone, by_kind = lambda: IS.remove(SAM, T4), dict((k, do) for k, _, do in HOURS_STEPS)
+    gone, by_kind = lambda: IS.remove(SAM, T4, (IS.read()[0][SAM][T4]["sent"] or {}).get("at")), dict((k, do) for k, _, do in HOURS_STEPS)
     for kind in HOURS_KINDS:
         assert held(by_kind.get(kind), gone, kind) == "dropped", kind
         assert held(by_kind.get(kind), lambda: None, kind) == "sent", kind

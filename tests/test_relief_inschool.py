@@ -383,7 +383,7 @@ def only_someone_asked():
         for f in (lambda: S.send(name, term, H1, name, AT(1)), lambda: S.fill_in(name, term, H1, None, "Team", AT(1)),
                   lambda: S.confirm(name, term, AT(1), "Team", AT(1)), lambda: S.send_back(name, term, AT(1), "No", "Team", AT(1)),
                   lambda: S.ask_change(name, term, "x", name, AT(1)), lambda: S.open_up(name, term, "Team", AT(1)),
-                  lambda: S.keep(name, term, "Team", AT(1)), lambda: S.remove(name, term)):
+                  lambda: S.keep(name, term, "Team", AT(1)), lambda: S.remove(name, term, None)):
             raises(ValueError, f, NOT_ASKED)
     raises(ValueError, lambda: S.confirm("Ms A", TID, None, "Team", AT(1)), NOT_WAITING)      # asked, nothing sent
 
@@ -415,9 +415,12 @@ def the_team_can_fill_in_and_remove():
     e = entry()
     assert e["back"] is None and e["opened"] is None and S.waiting(e) and in_force() == H1
     S.ask(["Ms A"], T2["id"], "Team", AT(8))
-    S.remove("Ms A", TID)
+    for shown in (None, AT(4)): raises(ValueError, lambda: S.remove("Ms A", TID, shown), S.MOVED)      # other hours than those sent now
+    assert entry() == e
+    S.remove("Ms A", TID, AT(7))
     assert set(S.read()[0]["Ms A"]) == {T2["id"]} and in_force() is None
-    S.remove("Ms A", T2["id"])
+    raises(ValueError, lambda: S.remove("Ms A", T2["id"], AT(7)), S.MOVED)      # nothing is sent there
+    S.remove("Ms A", T2["id"], None)
     assert S.read() == ({}, False)
 
 @t
@@ -457,7 +460,7 @@ def a_damaged_file_is_left_alone():
                lambda: S.fill_in("Ms B", TID, H1, None, "Team", AT(9)), lambda: S.ask_change("Ms A", TID, "x", "Ms A", AT(9)),
                lambda: S.open_up("Ms A", TID, "Team", AT(9)), lambda: S.keep("Ms A", TID, "Team", AT(9)),
                lambda: S.confirm("Ms A", TID, AT(4), "Team", AT(9)), lambda: S.send_back("Ms A", TID, AT(4), "No", "Team", AT(9)),
-               lambda: S.remove("Ms B", TID))
+               lambda: S.remove("Ms B", TID, None))
     for raw in bad:
         put(raw)
         assert S.read() == ({}, True), raw
@@ -519,6 +522,17 @@ def what_excel_does():
     assert got == hrs(week={"Odd Mon": OUT, "Even Fri": IN("", "13:00")}, two=True), got
 
 @t
+def longer_weekday_names():
+    for day, names in dict(Mon=("Monday", "MONDAY"), Tue=("Tues", "tuesday"), Wed=("Weds", "Wednesday"), Thu=("Thur", "Thurs", "THURSDAY"), Fri=("Friday",)).items():
+        for said in names:
+            assert V.read(csv_bytes(f"{said},Not in,,"), False) == hrs(week={day: OUT}), said
+            assert V.read(csv_bytes(f"odd  {said},Not in,,"), True) == hrs(week={f"Odd {day}": OUT}, two=True), said
+    assert bad_rows(csv_bytes("Monday,In,,", "Mon,In,,")) == [(3, "Mon is already in row 2.")]
+    for said in ("Sat", "Saturday", "Mond", "Mondays", "Mon Tue", "Odd Sunday", "2/16/2027"):
+        assert bad_rows(csv_bytes(f"{said},In,,"), True) == [(2, f"{said} is not a weekday or a date. Write Mon, Tue, Wed, Thu or Fri, or a date like 16/2/2027.")], said
+    assert [x.split(",")[0] for x in V.form(hrs()).splitlines()[1:]] == list(S.WEEKDAYS), "the form keeps the short names"
+
+@t
 def each_bad_row_is_named():
     raw = csv_bytes("Mun,In,,",                  # 2
                     "Mon,maybe,,",               # 3
@@ -529,9 +543,9 @@ def each_bad_row_is_named():
                     "Thu,Not in,,",              # 8
                     "2/16/2027,Not in,,")        # 9
     assert bad_rows(raw) == [
-        (2, "Mun is not a weekday or a date like 16/2/2027."), (3, "Write In or Not in in the second column."),
+        (2, "Mun is not a weekday or a date. Write Mon, Tue, Wed, Thu or Fri, or a date like 16/2/2027."), (3, "Write In or Not in in the second column."),
         (4, "25:00 is not a time like 15:00."), (5, "Not in has no times: clear From and To, or write In."),
-        (8, "Thu is already in row 6."), (9, "2/16/2027 is not a weekday or a date like 16/2/2027.")], bad_rows(raw)
+        (8, "Thu is already in row 6."), (9, "2/16/2027 is not a weekday or a date. Write Mon, Tue, Wed, Thu or Fri, or a date like 16/2/2027.")], bad_rows(raw)
     assert bad_rows(csv_bytes("16/2/2027,Not in,,", "2027-02-16,In,,")) == [(3, "Tue 16 Feb is already in row 2.")]
     assert bad_rows(csv_bytes("Mon,In,13:00,10:00", "Tue,In,13:00,13:00")) == [
         (2, "The from time must be before the to time."), (3, "The from time must be before the to time.")]

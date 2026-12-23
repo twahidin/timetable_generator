@@ -4,14 +4,15 @@
    lets them be changed. From /api/relief/school-hours, whose every change answers with how things are now.
    The relief team has the list of the teachers asked under it, those waiting for the team first: ask, see and confirm the hours, send
    them back, let them be changed, fill them in, remove, and the report for the heads of department. The number on the tab is how
-   many wait, over every term not over. Confirm shows first what the hours change and leave out, and confirms only the hours it shows.
+   many wait, over every term not over. Confirm shows first what the hours change and leave out, and confirms only the hours it shows. The lessons
+   that ask for no relief because the teacher is there each have Ask for relief anyway, before Confirm and, on See the hours, after it.
 
    Relief.hoursForm(box, {hours, two, term, name, button, lessons, idle, onChange}) draws the hours to fill in, in box: the week, the dates, the CSV
    form and its upload, and the lessons the hours leave out. two: the timetable has odd and even weeks. term: {id, name, start, end}.
    name: whose hours, when they are someone else's (sent with every question to the server). button: the words on the caller's button, "Send" when left out. lessons and idle, as the server gives
    them: the lessons these hours leave out, and the dates that do nothing now. onChange() is called on every edit, and when
    a file begins and ends being read. It gives {hours(): as the server takes them, dirty(): typed and not sent, why(): the sentence why they cannot be sent as they stand, or "",
-   reading(): a file is being read, lock(on): nothing can be typed, and a file still being read is given up, stop(): its answers still
+   reading(): a file is being read, lock(on): nothing can be typed, and a file still being read is given up, over(on): they can no longer be sent, stop(): its answers still
    to come are dropped}. Sending, and what the page says of it, is the caller's. */
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day, say = R.say;
@@ -57,9 +58,9 @@
     return `<div class="sh-read"><h3>Each week</h3>${weekParts(h.two, (k, d) => row(d, h.week[k]))}${dates ? `<h3>Dates that are different</h3>${dates}` : ""}</div>`;
   }
 
-  function lessonsOut(list, name) {
+  function lessonsOut(list, name, open) {   /* open: they can still be sent */
     if (!list || !list.length) return "";
-    return `<div class="notice"><div>${name ? "These hours leave out lessons. They can still be saved, and the lessons stay with the teacher." : "These hours leave out lessons of yours. You can still send them, and the lessons stay yours."}</div>
+    return `<div class="notice"><div>${name ? "These hours leave out lessons. They can still be saved, and the lessons stay with the teacher." : `These hours leave out lessons of yours. ${open ? "You can still send them, and the" : "The"} lessons stay yours.`}</div>
       <ul class="sh-list">${list.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
   }
 
@@ -68,7 +69,7 @@
      never again while it stays: a choice shows or hides its times, a date is put in or taken out alone. Only another number of
      weeks, or an upload, draws the rows anew. */
   function form(box, opts) {
-    const F = { two: false, week: {}, dates: {}, seq: 0, timer: null, out: "", file: 0, busy: false }, id = `sh${++made}`, term = opts.term, idle = opts.idle || [];
+    const F = { two: false, week: {}, dates: {}, seq: 0, timer: null, out: [], over: false, file: 0, busy: false }, id = `sh${++made}`, term = opts.term, idle = opts.idle || [];
     const about = more => Object.assign({ term: term.id }, opts.name ? { name: opts.name } : {}, more);
     const slotOf = k => F.week[k] || F.dates[k], label = k => (F.dates[k] ? day(k) : k);
     box.innerHTML = `<fieldset class="sh-form"><h3>Each week</h3>
@@ -125,11 +126,12 @@
       edited();
     }
 
+    const out = () => lessonsOut(F.out, opts.name, !F.over);
     async function look() {
       const seq = F.seq, r = await post("look", about({ hours: hours() }));
       if (seq !== F.seq) return;
-      if (r.ok) F.out = lessonsOut(r.data.lessons, opts.name);
-      at("lessons").innerHTML = r.ok ? F.out : r.status === 400 ? `<div class="notice">${esc(r.error)}</div>` : `${F.out}<p class="small muted">Could not check again which lessons these hours leave out.</p>`;
+      if (r.ok) F.out = r.data.lessons;
+      at("lessons").innerHTML = r.ok ? out() : r.status === 400 ? `<div class="notice">${esc(r.error)}</div>` : `${out()}<p class="small muted">Could not check again which lessons these hours leave out.</p>`;
     }
 
     /* ---- the weeks and the dates */
@@ -241,7 +243,7 @@
     });
 
     fill(opts.hours);
-    at("lessons").innerHTML = F.out = lessonsOut(opts.lessons, opts.name);
+    F.out = opts.lessons || []; at("lessons").innerHTML = out();
     const start = JSON.stringify(hours());
     return {
       hours, why,
@@ -251,6 +253,7 @@
         if (on && F.busy) { F.file++; F.busy = false; tell({ text: "The file was not filled in. Upload it again.", bad: true }); }
         root.disabled = on;
       },
+      over(on) { if (F.over !== on) { F.over = on; at("lessons").innerHTML = out(); } },
       stop() { F.file++; F.seq++; clearTimeout(F.timer); },
     };
   }
@@ -306,7 +309,7 @@
     H.data = d; H.err = null;
     if (!d.unread && (!s || s.open || e.change)) { H.ask = false; H.note = ""; }
     if (!d.unread) {
-      if (H.form && H.formTerm === d.term && H.form.dirty()) H.stuck = !(s && s.open);
+      if (H.form && H.formTerm === d.term && H.form.dirty()) { H.stuck = !(s && s.open); H.form.over(H.stuck); }
       else if (!s || !s.open) drop();
       else {
         const key = JSON.stringify([d.term, s.held, d.two, e.lessons, e.idle]);
@@ -417,9 +420,9 @@
 
   /* ================================================================ the relief team's list */
   /* open: what is open under the list, one thing at a time: {kind, name?, ...}. kind "see": someone's hours, with Confirm or Send back
-     (foot) while they wait; at: the stamp of the sent hours shown, which is what is confirmed; look: what they change and leave
-     out, as the server said, err: why it could not (reading: it is being asked); note: the note to send back. "fill": the form for
-     them (form; at: the stamp of what was sent when it was opened). "remove": the question. "ask": the teachers ticked (picked) and
+     (foot) while they wait; at: the stamp of the sent hours shown, which is what is confirmed; of: the hours looked at, those or the ones in
+     force; look: what they change and leave out, as the server said, err: why it could not (reading: it is being asked); note: the note to send back. "fill": the form for
+     them (form; at: the stamp of what was sent when it was opened). "remove": the question (at: the same). "ask": the teachers ticked (picked) and
      what is searched (find). "report": the ticks changed by hand (ticks: name -> on), and dept. leave: {next}, what to open once what
      is typed is left. msg: what is said, in the panel or above the list (list: true); seen: by a reading, so that the next may say otherwise. term: the term all of it is for. */
   const T = { open: null, leave: null, msg: null, term: "" };
@@ -427,6 +430,7 @@
   const rowFor = name => (isTeam(H.data) && H.data.list.find(x => x.name === name)) || null;
   const short = at => day(at).slice(4);   /* "4 Jan" */
   const live = x => !!x && !x.gone && standing(x.entry).waiting;   /* these can be confirmed or sent back */
+  const inForce = x => !!x && !x.gone && !x.entry.sent && !!x.entry.confirmed;   /* the hours shown are the confirmed ones */
   const asks = x => standing(x.entry).waiting || !!x.entry.change;   /* it waits for the team, as the server counts it */
   const sl = (act, words, cls, more) => `<button type="button" class="${cls || ""}" data-sl="${act}"${more || ""}>${esc(words)}</button>`;
   const listHTML = list => (list.length ? `<ul class="sh-list">${list.join("")}</ul>` : `<p class="muted">Nothing.</p>`);
@@ -467,7 +471,7 @@
     return !!p && (p.kind === "fill" ? p.form.dirty() : p.kind === "ask" ? p.picked.size > 0 : p.kind === "see" && !!p.note.trim());
   }
   const stuck = p => unsent() && (p.kind === "fill" ? !rowFor(p.name) : p.kind === "see" && !live(rowFor(p.name)));   /* and it can no longer be sent */
-  const see = (name, foot) => ({ kind: "see", name, foot, at: "", look: null, err: null, reading: false, note: "", seq: 0 });
+  const see = (name, foot) => ({ kind: "see", name, foot, at: "", of: "", look: null, err: null, reading: false, note: "", seq: 0 });
   const offered = () => { const on = new Set(H.data.list.map(x => x.name)); return (H.data.people || []).filter(x => !on.has(x.name)); };   /* who can be asked still */
   const everyone = () => { const role = new Set(H.data.fat || []); return H.data.fat_role ? offered().filter(x => role.has(x.name)) : []; };
   const reported = () => { const l = H.data.list.filter(x => !x.gone && (live(x) || x.entry.confirmed)); return l.filter(live).concat(l.filter(x => !live(x))); };
@@ -487,9 +491,9 @@
     shut();
     if (next && next.name && !x) next = null;
     T.open = next;
+    if (next && (next.kind === "fill" || next.kind === "remove")) next.at = sentAt(x);
     if (next && next.kind === "fill") {
       const s = standing(x.entry);
-      next.at = sentAt(x);
       next.form = form($("#slForm", H.pane), { hours: s.held ? s.held.hours : { two: false, week: {}, dates: {} }, two: H.data.two, term: H.data.terms.find(q => q.id === cur()), name: x.name, button: "Save", onChange() { hush(); paint(); } });
     }
     settle(); paint();
@@ -523,40 +527,52 @@
       return;
     }
     if (p.kind !== "see") return;
-    const at = live(x) ? x.entry.sent.at : "";
+    const at = live(x) ? x.entry.sent.at : "", of = at ? `sent ${at}` : inForce(x) ? `confirmed ${x.entry.confirmed.at}` : "", was = p.of;
     if (p.at && p.at !== at) because(at ? "These hours have changed since you opened them. Check them again." : "These hours are not waiting for you any more.");
     if (!at && !p.note.trim()) p.foot = "confirm";
-    if (at && (p.at !== at || (!p.look && !p.err && !p.reading))) { p.at = at; look(); } else p.at = at;
+    p.at = at; p.of = of;
+    if (of && (was !== of || (!p.look && !p.err && !p.reading))) look();
   }
 
-  async function look() {   /* what the hours sent change and leave out; Confirm waits for it */
-    const p = T.open, seq = ++p.seq;
-    Object.assign(p, { look: null, err: null, reading: true }); paint();
-    const r = await post("look", { term: cur(), name: p.name });
+  async function look(keep) {   /* what the hours shown change and leave out; Confirm waits for it. keep: the last answer stays on the page meanwhile */
+    const p = T.open, seq = ++p.seq, x = rowFor(p.name);
+    Object.assign(p, { look: keep ? p.look : null, err: null, reading: true }); paint();
+    const r = await post("look", Object.assign({ term: cur(), name: p.name }, inForce(x) ? { hours: x.entry.confirmed.hours } : {}));
     if (T.open !== p || seq !== p.seq) return;
-    p.reading = false;
+    p.reading = false; p.look = null;
     if (r.ok) p.look = r.data; else p.err = { text: r.error, bad: true, status: r.status };
     paint();
     if (!H.busy && (r.status === 400 || r.status === 403)) load(cur());
+  }
+
+  async function needed(b) {   /* Ask for relief anyway on a lesson that has none because the teacher is there, whoever's request it is in; then the lines are read again */
+    const p = T.open, x = p.look.shared[Number(b.dataset.v)];
+    H.seq++; H.busy = "needed"; T.msg = null; paint();
+    const r = await R.api(`/api/relief/absences/${encodeURIComponent(x.id)}/lessons/${encodeURIComponent(x.key)}/needed`, R.json("POST", {}));
+    H.busy = "";
+    T.msg = r.ok ? { text: `Relief asked for: ${RF.title(x)} on ${day(x.date)}, for ${x.absent}.`, bad: false } : { text: r.error, bad: true, status: r.status };
+    if (r.ok || [400, 403, 404].includes(r.status)) await look(true); else paint();
+    if (T.open === p) focusOn(...(r.ok ? [] : [`[data-sl="needed"][data-v="${b.dataset.v}"]`]), '[data-sl="needed"]', "#slTitle");
   }
 
   function seeHTML(p, x) {
     const e = x.entry, c = e.confirmed, held = standing(e).held, lead = [];
     if (e.sent) lead.push(`${e.sent.by === x.name ? "Sent" : `Filled in by ${e.sent.by}`} on ${day(e.sent.at)}.`); else if (c) lead.push(`Confirmed by ${c.by} on ${day(c.at)}. These hours apply.`);
     if (e.back) lead.push(`Sent back by ${e.back.by} on ${day(e.back.at)}: “${e.back.note}”`); else if (e.opened) lead.push(`Opened for changes on ${day(e.opened.at)}.`);
-    return `<p>${esc(lead.join(" "))}</p>${held ? hoursRead(held.hours) : ""}${live(x) ? lookHTML(p, c) : ""}`;
+    return `<p>${esc(lead.join(" "))}</p>${held ? hoursRead(held.hours) : ""}${p.of ? lookHTML(p, c, live(x)) : ""}`;
   }
 
-  function lookHTML(p, c) {
+  function lookHTML(p, c, waits) {   /* waits: they are to be confirmed; else they are in force */
     if (p.err) return `<p>${say(p.err)} ${sl("look", "Try again")}</p>`;
-    if (!p.look) return `<p class="muted">Reading what these hours change…</p>`;
+    if (!p.look) return `<p class="muted">Reading what these hours ${waits ? "change" : "leave out"}…</p>`;
     const l = p.look, STATE = { waiting: "waiting for you", approved: "approved", acknowledged: "acknowledged", change: "asked to change" };
-    const lesson = x => `<li>${esc(`${day(x.date)}, ${x.periods}${x.time ? `, ${x.time}` : ""}: ${RF.title(x)}, for ${x.absent}`)}${STATE[x.state] ? ` <span class="muted">(${STATE[x.state]})</span>` : ""}
-      ${sl("request", "Open the request", "linkish", ` data-id="${esc(x.id)}" aria-label="${esc(`Open the request of ${x.absent}, ${day(x.date)}`)}"`)}</li>`;
-    return `<h3>What changes from ${c ? "the hours in force" : "school hours"}</h3>${listHTML(l.changes.map(x => `<li>${esc(`${x.day}: was ${x.was}, now ${x.now}`)}</li>`))}
+    const lesson = more => (x, i) => `<li>${esc(`${day(x.date)}, ${x.periods}${x.time ? `, ${x.time}` : ""}: ${RF.title(x)}, for ${x.absent}`)}${x.new_pick || STATE[x.state] ? ` <span class="muted">(${x.new_pick ? "new pick, waiting for you" : STATE[x.state]})</span>` : ""}
+      ${more ? more(x, i) : ""}${sl("request", "Open the request", "linkish", ` data-id="${esc(x.id)}" aria-label="${esc(`Open the request of ${x.absent}, ${day(x.date)}`)}"`)}</li>`;
+    const anyway = (x, i) => `${sl("needed", "Ask for relief anyway", "small", ` data-v="${i}" aria-label="${esc(`Ask for relief anyway: ${RF.title(x)}, ${day(x.date)}, for ${x.absent}`)}"`)} `;
+    return `${waits ? `<h3>What changes from ${c ? "the hours in force" : "school hours"}</h3>${listHTML(l.changes.map(x => `<li>${esc(`${x.day}: was ${x.was}, now ${x.now}`)}</li>`))}` : ""}
       <h3>Lessons these hours leave out</h3>${listHTML(l.lessons.map(x => `<li>${esc(x)}</li>`))}${l.lessons.length ? `<p class="small muted">The lessons stay with the teacher.</p>` : ""}
-      <h3>Reliefs these hours leave out</h3>${listHTML(l.reliefs.map(lesson))}${l.reliefs.length ? `<p class="small muted">After you confirm, one waiting for you is picked again. One approved stays with them until you change it on Today's Relief Assignments.</p>` : ""}
-      <h3>Lessons with no relief because they are there</h3>${listHTML(l.shared.map(lesson))}${l.shared.length ? `<p class="small muted">They would not be there now. Open the request and press Ask for relief anyway if the lesson needs relief.</p>` : ""}`;
+      <h3>Reliefs these hours leave out</h3>${listHTML(l.reliefs.map(lesson()))}${l.reliefs.length ? `<p class="small muted">${waits ? "After you confirm, one" : "One"} waiting for you, a new pick too, is picked again. One approved stays with them until you change it on Today's Relief Assignments.</p>` : ""}
+      <h3>Lessons with no relief because they are there</h3>${listHTML(l.shared.map(lesson(anyway)))}${l.shared.length ? `<p class="small muted">By these hours they are not in school then. Press Ask for relief anyway if the lesson needs relief: it is then on Today's Relief Assignments.${waits ? " After you confirm, See the hours shows these again." : ""}</p>` : ""}`;
   }
 
   const tick = (name, more) => `<label class="sl-tick"><input type="checkbox" data-sl="tick" data-name="${esc(name)}"> <span>${esc(name)}${more ? ` <span class="small muted">${esc(more)}</span>` : ""}</span></label>`;
@@ -566,8 +582,8 @@
   }
 
   const sentAt = x => (x.entry.sent ? x.entry.sent.at : null);   /* the stamp of the sent hours; null: none */
-  const cameIn = e => (e.sent ? `<p class="notice">Hours have come in since you opened this. What you save takes their place.</p>${hoursRead(e.sent.hours)}`   /* shown, since a fill-in replaces only sent hours that were */
-    : `<p class="notice">${e.confirmed ? "The hours sent have been confirmed since you opened this." : "The hours sent have been taken off since you opened this."} What you save waits for Confirm.</p>`);
+  const cameIn = (e, sent, none) => (e.sent ? `<p class="notice">Hours have come in since you opened this. ${sent}</p>${hoursRead(e.sent.hours)}`   /* shown, since a step here replaces or removes only sent hours that were */
+    : `<p class="notice">${e.confirmed ? "The hours sent have been confirmed since you opened this." : "The hours sent have been taken off since you opened this."} ${none}</p>`);
 
   /* the parts of the panel: its title, what it says, its ticks, and its buttons */
   function parts(p) {
@@ -580,9 +596,9 @@
         : `<div class="bar"><b>Has the HOD verified these hours?</b>${sl("confirm-go", busy("confirm") ? "Confirming…" : "Confirm", "primary")}
           ${sl("back", "Send back", "", ` data-name="${esc(p.name)}"`)}${back}</div>`];
       case "fill": return [`Fill in for ${p.name}`, `<p>What you save waits for Confirm like any other, so that the HOD can verify it first.</p>
-        ${sentAt(x) !== p.at ? cameIn(x.entry) : ""}`, "",
+        ${sentAt(x) !== p.at ? cameIn(x.entry, "What you save takes their place.", "What you save waits for Confirm.") : ""}`, "",
         `<div class="bar">${sl("fill-go", busy("send") ? "Saving…" : "Save", "primary")}${back}</div>`];
-      case "remove": return [`Remove ${p.name}`, `<p>${esc(`Take ${p.name} off the list for ${termName(cur())}? `)}${esc(standing(x.entry).held ? "Their hours for the term go too, and school hours apply again." : "School hours apply.")}</p>`, "",
+      case "remove": return [`Remove ${p.name}`, `<p>${esc(`Take ${p.name} off the list for ${termName(cur())}? `)}${esc(standing(x.entry).held ? "Their hours for the term go too, and school hours apply again." : "School hours apply.")}</p>${sentAt(x) !== p.at ? cameIn(x.entry, "They go too.", x.entry.confirmed ? "They go too." : "") : ""}`, "",
         `<div class="bar">${sl("remove-go", "Take them off", "danger")}${sl("close", "Keep them on the list")}</div>`];
       case "ask": { const n = p.picked.size, every = everyone().length ? `<p>${sl("every", `Every ${H.data.fat_role}`)}</p>` : ""; return [`Ask for hours for ${termName(cur())}`, `${every}<label for="slFind">Find a teacher: a name or a department</label> <input type="search" id="slFind" data-sl="find" autocomplete="off">`, askHTML(p),
         `${n ? `<p class="small">${esc(`Ticked: ${[...p.picked].join(", ")}`)}</p>` : ""}<div class="bar">${sl("ask-go", n ? `Ask ${R.plural(n, "teacher")}` : "Ask", "primary")}${sl("close", "Back")}</div>`]; }
@@ -612,7 +628,7 @@
     const left = p && (p.kind === "ask" ? "The teachers you ticked have not been asked." : `What you typed for ${p.name} has not been sent.`);
     put("slLeave", p && T.leave && !stuck(p) ? `<div class="ab-ask" role="group" aria-label="Leave what you typed?"><span class="q">${esc(left)}</span>${sl("leave", "Leave it")}${sl("stay", "Stay")}</div>` : "");
     put("slPSay", p && m && !m.list ? say(m) : "");
-    const off = { "confirm-go": () => !p.look, "fill-go": () => p.form.reading(), "ask-go": () => !p.picked.size, "report-go": () => !ticked(p).length };
+    const off = { "confirm-go": () => !p.look || p.reading, needed: () => p.reading, "fill-go": () => p.form.reading(), "ask-go": () => !p.picked.size, "report-go": () => !ticked(p).length };
     for (const b of H.pane.querySelectorAll('button[data-sl],select[data-sl],[data-sl="tick"]')) b.disabled = !!H.busy || !!(off[b.dataset.sl] && off[b.dataset.sl]());
     for (const el of H.pane.querySelectorAll('[data-sl="note"],[data-sl="find"]')) el.readOnly = !!H.busy;
   }
@@ -667,12 +683,13 @@
       case "leave": place(T.leave ? T.leave.next : null); return;
       case "stay": T.leave = null; paint(); focusOn("#slNote", "#slFind", "#slTitle"); return;
       case "look": look(); return;
+      case "needed": needed(b); return;
       case "request": R.showRequest(b.dataset.id); return;
       case "every": hush(); everyone().forEach(x => p.picked.add(x.name)); paint(); return;
       case "confirm-go": teamStep("confirm", { name: p.name, sent_at: p.at }, `${p.name}'s hours are confirmed.`, true); return;
       case "back-go": sendBack(); return;
       case "fill-go": fillIn(); return;
-      case "remove-go": teamStep("remove", { name: p.name }, `${p.name} is off the list.`, true); return;
+      case "remove-go": teamStep("remove", { name: p.name, sent_at: sentAt(rowFor(p.name)) }, `${p.name} is off the list.`, true); return;
       case "ask-go": teamStep("ask", { names: [...p.picked] }, `Asked ${R.plural(p.picked.size, "teacher")}.`, true); return;
       case "report-go": report(); return;
     }

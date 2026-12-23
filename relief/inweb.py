@@ -37,6 +37,7 @@ CHOOSE = "Choose a teacher and a term."
 OWN_ONLY = "You can only ask to change your own hours."
 NOT_SENT = "No hours have been sent yet."
 OLD_PAGE = "Reload the page, then fill the hours in again."
+OLD_REMOVE = "Reload the page, then take them off again."
 NO_SUCH_DEPT = "None of those teachers is in that department."
 NO_FILE = "Choose a file."
 TOO_BIG = "This file is too large. The form is a small file."
@@ -207,27 +208,33 @@ def _mine(c, entry, term):
 
 def _ruled_out(c, name, term, hours):
     """what is on record from today to the end of the term that hours, once confirmed, would leave out: reliefs (the covers that
-    book name) and shared (the lessons the app marked not needed since name is there), by date and period. A lesson an approved
-    exam or event stops is in neither"""
+    book name; new_pick: as the new pick of a request to change, which waits for the team) and shared (the lessons the app marked
+    not needed since name is there; key: the lesson's, to ask for its relief all the same), by date and period. A lesson an approved
+    exam or event stops is in neither; one that cannot be read is passed over, and its kind of error logged"""
     then = _inschool.with_hours(c.settings, name, term["id"], hours)
     links = _web._links_or_none(c.pub, c.settings["calendar"])
     first, reliefs, shared = max(_lessons.today().isoformat(), term["start"]), [], []
+    def hold(x, r):
+        if not first <= x["date"] <= term["end"] or _cover.stopped(links, x): return
+        date = datetime.date.fromisoformat(x["date"])
+        dated = store.at(c.pub, date)
+        def left_out(y): return _free.not_in(then, name, date, int(y["p"]), int(y.get("n") or 1), bounds(dated["model"]))
+        about = dict(date=x["date"], classes=list(x.get("classes") or []), subject=x.get("subject") or "", absent=r["teacher"], id=r["id"])
+        if x.get("needed"):
+            for y in _cover.covers(x):
+                if name not in _cover.booked(y) or not left_out(y): continue
+                a, b = _words.times(dated, x, y)
+                row = dict(about, periods=_words.periods_text(y), time=f"{a}–{b}" if a and b else "", state=_cover.state(r, x, y))
+                if name != y.get("relief"): row["new_pick"] = True          # booked as the new pick of someone else's request to change
+                reliefs.append((x["date"], int(y["p"]), row))
+        elif (x.get("not_needed") or {}).get("by") == "app" and name in (x.get("others") or []) and left_out(x):
+            shared.append((x["date"], int(x["p"]), dict(about, periods=_words.periods_text(x), key=x["key"])))
     for r in _absences.all_records():
         if r.get("cancelled"): continue
         for x in r.get("lessons") or []:
-            if not first <= x["date"] <= term["end"] or _cover.stopped(links, x): continue
-            date = datetime.date.fromisoformat(x["date"])
-            dated = store.at(c.pub, date)
-            def left_out(y): return _free.not_in(then, name, date, int(y["p"]), int(y.get("n") or 1), bounds(dated["model"]))
-            about = dict(date=x["date"], classes=list(x.get("classes") or []), subject=x.get("subject") or "", absent=r["teacher"], id=r["id"])
-            if x.get("needed"):
-                for y in _cover.covers(x):
-                    if name not in _cover.booked(y) or not left_out(y): continue
-                    a, b = _words.times(dated, x, y)
-                    row = dict(about, periods=_words.periods_text(y), time=f"{a}–{b}" if a and b else "", state=_cover.state(r, x, y))
-                    reliefs.append((x["date"], int(y["p"]), row))
-            elif (x.get("not_needed") or {}).get("by") == "app" and name in (x.get("others") or []) and left_out(x):
-                shared.append((x["date"], int(x["p"]), dict(about, periods=_words.periods_text(x))))
+            try: hold(x, r)
+            except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:      # changed by hand: the others are still looked at
+                current_app.logger.error("relief: a lesson could not be held against scheduled hours (%s)", type(e).__name__)
     return tuple([v for _, _, v in sorted(found, key=lambda f: f[:2])] for found in (reliefs, shared))
 
 
@@ -279,9 +286,18 @@ def _line(term, what, who, words):
         except Exception as e: current_app.logger.error("relief: the history entry for %s could not be made (%s)", what, type(e).__name__)
 
 
-def _saved(c, term, what, who, words):
-    """after a save: its History line, then what there is to say on Telegram (relief/tell.py), then the GET answer"""
+def _in_step(c):
+    """after the hours in force change, their lock released, as after a change of an absence (relief/web.py's _after_change): the
+    backups of approved exams and events first (a shared lesson whose co-teacher is no longer in school then needs one), then the
+    picks. Neither fails the save"""
+    _web._sync_exams(c.pub)
+    _web._soon()
+
+
+def _saved(c, term, what, who, words, after=None):
+    """after a save: its History line, then after(c), then what there is to say on Telegram (relief/tell.py), then the GET answer"""
     _line(term, what, who, words)
+    if after: after(c)
     _web._tell_soon()
     return _view(c, term)
 
@@ -312,15 +328,15 @@ def ask():
     return _route(_web.TEAM, do)
 
 
-def _team(what, words, act):
-    """a relief team route for one person: act(name, term id, body, me, at), then its History line; none when act says False,
-    that there was nothing to do"""
+def _team(what, words, act, after=None):
+    """a relief team route for one person: act(name, term id, body, me, at), then its History line and after(c); neither when act
+    says False, that there was nothing to do"""
     def do(c):
         b = _web._body()
         term, name = _term(c, b.get("term")), _name(b)
         if name is None: raise ValueError(CHOOSE)
         if act(name, term["id"], b, c.me, _absences._now()) is False: return _view(c, term)
-        return _saved(c, term, what, name, words)
+        return _saved(c, term, what, name, words, after)
     return _route(_web.TEAM, do)
 
 
@@ -339,8 +355,8 @@ def keep():
 @bp.post(f"{URL}/confirm")
 @need("relief")
 def confirm():
-    """only the hours sent at sent_at, those the page showed; the picks follow at relief's next run"""
-    return _team("hours confirmed", "confirmed", lambda name, id, b, me, at: _inschool.confirm(name, id, b.get("sent_at"), me, at))
+    """only the hours sent at sent_at, those the page showed; exam relief and the picks follow at once (_in_step)"""
+    return _team("hours confirmed", "confirmed", lambda name, id, b, me, at: _inschool.confirm(name, id, b.get("sent_at"), me, at), _in_step)
 
 
 @bp.post(f"{URL}/send-back")
@@ -352,7 +368,11 @@ def send_back():
 @bp.post(f"{URL}/remove")
 @need("relief")
 def remove():
-    return _team("hours removed", "taken off the list", lambda name, id, b, me, at: _inschool.remove(name, id))
+    """with the sent hours the page showed (sent_at, their stamp, or null for none) and no others"""
+    def act(name, id, b, me, at):
+        if "sent_at" not in b: raise ValueError(OLD_REMOVE)
+        _inschool.remove(name, id, b["sent_at"])
+    return _team("hours removed", "taken off the list", act, _in_step)
 
 
 def _report_row(c, term, name, entry, staff) -> dict:

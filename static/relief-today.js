@@ -17,7 +17,7 @@
    "Will be sent at 06:45" (held) or what its teacher was sent; a waiting row asked after the cut-off says so; above the rows, a
    line for the reliefs held and, on the next school day past the cut-off, one for what sending out now does and one for how many
    of today's lessons still to come are open, waiting or not sent out (hours.today_left: "Today still has 1 to arrange: show today.",
-   whose "show today" shows today; nobody is pinged for them after the cut-off), and one when the scheduled hours could not be read (hours_unread).
+   whose "show today" shows today; nobody is pinged for them after the cut-off), and one when the scheduled hours could not be read (hours_unread: Fill now is off then, since the app picks nobody).
    Approve sends the name it shows (who), and Approve all the waiting rows it shows ({id, ckey, who} each); Send out and Send
    out all the same, with the approval shown ({id, ckey, who, approved_at}): the server
    refuses or skips a pick that has changed since this page read it ("The pick has changed since you looked…"), and the
@@ -229,7 +229,7 @@
     const first = toRemind().length ? `<button type="button" data-td="remind-all"${off || T.busy.size ? " disabled" : ""}>${all}</button> ` : T.bot ? `<span class="td-gap" aria-hidden="true">${all}</span> ` : "";
     const html = `${first}<button type="button" class="primary" data-td="all"${off || !w ? " disabled" : ""}>${esc(w ? `Approve all ${w} waiting` : "Approve all waiting")}</button>
       <button type="button" class="primary" data-td="send-all"${off || !u ? " disabled" : ""}>${esc(u ? `Send out ${u} approved` : "Send out approved")}</button>
-      <button type="button" data-td="fill"${off ? " disabled" : ""}>Fill now</button>
+      <button type="button" data-td="fill"${off || T.data.hours_unread ? " disabled" : ""}>Fill now</button>
       <button type="button" class="small" data-td="reload"${T.loading ? " disabled" : ""}>${T.loading ? "Reading…" : "Refresh"}</button>`;
     $("#tdActs", T.pane).classList.toggle("tg", !!T.bot);   /* room under the buttons only while a bot is connected: Remind all keeps its place */
     if (html === T.acts) return;
@@ -248,7 +248,7 @@
     if (h && h.past_cut_off && T.date && T.date === h.next_day) lines.push({ text: `Past the cut-off (${h.cut_off}). Nobody on the team is pinged until the morning message at ${h.morning}. What you send out now is sent at ${h.send_from} on ${day(T.date)}.` });
     const left = h ? Number(h.today_left) || 0 : 0;   /* past the cut-off, on a later day: today's lessons still to come that are open, waiting or not sent out */
     if (left > 0 && h.today && T.date && T.date !== h.today) lines.push({ text: `Today still has ${left} to arrange:`, today: h.today });
-    if (T.data && T.data.hours_unread) lines.push({ text: R.HOURS_UNREAD, bad: true });
+    if (T.data && T.data.hours_unread) lines.push({ text: `${R.HOURS_UNREAD} Fill now is off until they can be read.`, bad: true });
     if (held.length) {
       const first = held.map(r => String(r.goes_at)).sort()[0], at = first.slice(11, 16), d = first.slice(0, 10), one = held.length === 1;
       lines.push({ text: `${one ? "1 relief sent out: it" : `${held.length} reliefs sent out: they`} will be sent at ${at} on ${day(d)}. You can still change ${one ? "it" : "them"} until then.` });
@@ -327,7 +327,7 @@
     if (T.open && !live(T.open)) T.open = null;
     if (T.split && !live(T.split)) T.split = null;
     if (T.nn && (!live(T.nn) || findRow(T.nn).over)) T.nn = null;   /* over meanwhile: its box closes */
-    if (!T.data.filling) T.top = T.top.filter(m => !m.fill);
+    if (!T.data.filling || T.data.hours_unread) T.top = T.top.filter(m => !m.fill);
     if (same) { paintActs(); paintSaid(); } else { paintDay(); paint(); }
     schedule();
   }

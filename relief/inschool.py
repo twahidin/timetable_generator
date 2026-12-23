@@ -268,6 +268,11 @@ def _put(entry, hours, by, at):
     entry.update(sent=dict(hours=copy.deepcopy(hours), by=by, at=at), back=None, change=None, opened=None, kept=None)
 
 
+def _sent_at(entry):
+    """the stamp of the hours sent, None for none: what the page showed is held against it"""
+    return entry["sent"]["at"] if entry["sent"] else None
+
+
 def send(name, term_id, hours, by, at):
     """the teacher's own hours, as clean() gave them; they are locked once sent"""
     def act(entry):
@@ -280,7 +285,7 @@ def fill_in(name, term_id, hours, sent_at, by, at):
     """the team's: locked or not, these replace what was sent and wait to be confirmed like any other. sent_at: the stamp of the sent
     hours the team was shown, None for none; refused when the record holds others now"""
     def act(entry):
-        if (entry["sent"]["at"] if entry["sent"] else None) != sent_at: raise ValueError(MOVED)
+        if _sent_at(entry) != sent_at: raise ValueError(MOVED)
         _put(entry, hours, by, at)
     _on(name, term_id, act)
 
@@ -338,10 +343,12 @@ def send_back(name, term_id, sent_at, note, by, at):
     _on(name, term_id, act)
 
 
-def remove(name, term_id):
-    """takes name off the term's list, confirmed hours and all"""
+def remove(name, term_id, sent_at):
+    """takes name off the term's list, confirmed hours and all. sent_at: as in fill_in; refused when the record holds other sent hours
+    now, which nobody has seen"""
     def act(people):
         if term_id not in people.get(name, {}): raise ValueError(NOT_ASKED)
+        if _sent_at(people[name][term_id]) != sent_at: raise ValueError(MOVED)
         del people[name][term_id]
         if not people[name]: del people[name]
     _change(act)

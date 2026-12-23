@@ -312,7 +312,7 @@ p.sh-note{margin:6px 0}
 .sl-tick input{flex:none}
 .sl-panel input[type=search]{width:100%;max-width:440px;box-sizing:border-box}
 @media (max-width:640px){.sh button,.sh select,.sh input{min-height:44px;font-size:16px}.sh-two{min-height:44px}.sh .sh-two input,.sh .sl-tick input{min-height:0;width:22px;height:22px;flex:none}   /* 16px: a phone does not zoom in on the box */
-  .sh-row{grid-template-columns:84px minmax(0,1fr) auto}.sh-times{grid-column:1 / -1}.sh-times input{flex:1 1 0;min-width:0}.sh-row .sh-x{grid-column:3;grid-row:1;min-width:44px}
+  .sh-row{grid-template-columns:84px minmax(0,1fr) auto}.sh-times{grid-column:1 / -1;display:grid;grid-template-columns:auto minmax(0,1fr)}.sh-times input{min-width:0}.sh-row .sh-x{grid-column:3;grid-row:1;min-width:44px}
   .sl-row{grid-template-columns:minmax(0,1fr)}.sl-tick{min-height:44px}.sl-panel{padding:4px 10px 12px}}
 @media (max-width:760px){.td-row{grid-template-columns:64px minmax(0,1fr)}.td-row>.td-relief,.td-row>.td-state{grid-column:1 / -1}.td-row.td-cols{display:none}
   .td-acts{justify-content:flex-start}}

@@ -181,6 +181,12 @@ t("locked: the hours without controls, the lessons they leave out, and a request
   p.api["ask-change"] = ok(view(entry({ sent: sent(), change: { note: "Fridays off <b>now", by: FLEX, at: at(7) } }))); await p.key(box, "Enter");
   assert.deepStrictEqual(p.posts("ask-change")[1].body, { term: "t1", note: "Fridays off <b>now" }); has(p, "You asked to change them on Thu 7 Jan: “Fridays off <b>now”"); assert.ok(!p.dirty() && !p.$('[data-ho="note"]'));
 });
+t("the lessons left out: that they can still be sent is said only while they can", async () => {
+  const LESSON = "You teach 3B English on Wed", STILL = "You can still send them", lessons = [LESSON];
+  for (const e of [{ sent: sent() }, { confirmed: confirmed() }]) { const p = await opened(view(entry(Object.assign({ lessons }, e)))); has(p, LESSON, "These hours leave out lessons of yours. The lessons stay yours."); hasNot(p, STILL); }
+  const p = await opened(view(entry({ lessons, sent: sent(), back: { note: "x", by: RUTH, at: at(6) } }))); has(p, LESSON, `${STILL}, and the lessons stay yours.`);
+  await p.kind("Mon", "out"); p.first = ok(view(entry({ lessons, sent: sent(SENT, 7, RUTH) }))); await p.click("#tab-mine"); await p.click("#tab-hours"); has(p, "so what you typed here cannot be sent", LESSON); hasNot(p, STILL);
+});
 t("the lessons left out are named a moment after the last change, only the latest answer, and Send still works", async () => {
   const LESSON = "You teach 3B English on Wed, 11:00 to 12:00, when you are not in", one = later(), two = later(), waits = [one, two], p = await opened(view(entry()), { look: () => waits.shift().answer, send: ok(view(entry({ sent: sent() }))) });
   await p.kind("Mon", "out"); await p.tick(200); await p.kind("Wed", "out"); assert.strictEqual(p.posts("look").length, 0); await p.tick(1500); assert.strictEqual(p.posts("look").length, 1);
@@ -292,6 +298,7 @@ t("the phone style rules are there: the times on their own line, boxes that may 
   const rule = (sel, within) => css("relief.html", sel, within);
   assert.ok(rule(".sh-times", PHONE).includes("grid-column:1 / -1")); assert.ok(rule(".sh-form").includes("min-width:0"), "a fieldset is as wide as its longest line otherwise");
   assert.ok(/min-height:4[4-9]px/.test(rule(".sh button", PHONE)) && /min-height:4[4-9]px/.test(rule(".sh select", PHONE)) && /min-height:4[4-9]px/.test(rule(".sh input", PHONE)));
+  assert.ok(/display:grid;grid-template-columns:auto minmax\(0,1fr\)/.test(rule(".sh-times", PHONE)), "from and to on two lines: a 12-hour clock's 10:00 AM needs the room");
   assert.ok(rule(".sh-times input", PHONE).includes("min-width:0") && rule(".sh-note").includes("overflow-wrap:anywhere"));
 });
 /* ---- the relief team's list */
@@ -336,7 +343,7 @@ t("Ask a teacher: no role, no such button; a refusal keeps the ticks; one asked 
   const p = await team([], { ask: no(400, `${LEO} is not on the published timetable.`) }, { view: { fat: [], fat_role: "" } }); await p.click("button", "+ Ask a teacher"); assert.ok(!p.panel().includes("Every"));
   await p.change(p.box(LEO), true); await p.change(p.box(IRENE), true); p.first = ok(teamView([[IRENE, entry()]])); await p.go("Ask 2 teachers"); assert.ok(p.panel().includes("is not on the published timetable.")); assert.ok(p.box(LEO).checked && !p.box(IRENE)); assert.ok(p.btn("Ask 1 teacher"));
 });
-const RELIEF = { date: "2027-01-12", periods: "P6–P7", time: "10:30–11:30", classes: ["1A"], subject: "Science", absent: RUTH, state: "approved", id: "r1" }, SHARED = { date: "2027-01-13", periods: "P2", classes: ["2B"], subject: "Art", absent: LEO, id: "r2" };
+const RELIEF = { date: "2027-01-12", periods: "P6–P7", time: "10:30–11:30", classes: ["1A"], subject: "Science", absent: RUTH, state: "approved", id: "r1" }, SHARED = { date: "2027-01-13", periods: "P2", classes: ["2B"], subject: "Art", absent: LEO, id: "r2", key: "2027-01-13/2B/Art#1" };
 const FULL = { lessons: [`${FLEX} teaches 3B English on Wed, 11:00 to 12:00, when they are not in`], reliefs: [RELIEF], shared: [SHARED], changes: [{ day: "Wed", was: "School hours", now: "Not in" }] };
 t("Confirm shows everything first, waits for it, then posts the stamp of the hours shown", async () => {
   const look = later(), p = await team([[FLEX, entry({ sent: sent(), confirmed: confirmed(hours(), 4) })]], { look: look.answer, confirm: ok(teamView([[FLEX, entry({ confirmed: confirmed() })]])) });
@@ -345,6 +352,23 @@ t("Confirm shows everything first, waits for it, then posts the stamp of the hou
   for (const w of ["What changes from the hours in force", "Wed: was School hours, now Not in", FULL.lessons[0], `Tue 12 Jan, P6–P7, 10:30–11:30: 1A Science, for ${RUTH}`, "approved", `Wed 13 Jan, P2: 2B Art, for ${LEO}`]) assert.ok(says.includes(w), `${w} not in ${says}`);
   assert.strictEqual(p.all('#slPanel [data-sl="request"]').length, 2); await p.go("Confirm"); assert.deepStrictEqual(p.posts("confirm").map(c => c.body), [{ term: "t1", name: FLEX, sent_at: at(5) }]);
   has(p, `${FLEX}'s hours are confirmed.`, "Confirmed 6 Jan"); assert.strictEqual(p.panel(), "");
+});
+t("Ask for relief anyway on a shared lesson, an exam's request too: one step at a time, then the lines are read again; a refusal is said and the note stays", async () => {
+  const wait = later(), two = Object.assign({}, FULL, { shared: [SHARED, Object.assign({}, SHARED, { id: "r3", key: "k3", absent: PILLAI })] }), p = await team([[FLEX, entry({ sent: sent() })]], { look: ok(two) }), first = p.server, asked = [], ASK = "Ask for relief anyway";
+  let answer = wait.answer; p.server = c => { if (!c.url.startsWith("/api/relief/absences/")) return first(c); asked.push(c); return answer; }; const asks = () => p.all('#slPanel [data-sl="needed"]');
+  await p.press(FLEX, "Send back"); await p.type('[data-sl="note"]', "Which Friday?"); const box = p.$('[data-sl="note"]'); assert.strictEqual(asks().length, 2); assert.ok(p.panel().includes("Press Ask for relief anyway if the lesson needs relief") && !p.panel().includes("Open the request and press")); assert.ok(asks().every(b => p.text(b) === ASK && b.attrs["aria-label"].startsWith(ASK)));
+  await p.click(asks()[0]); assert.ok(p.all("#slPanel button").every(b => b.disabled) && p.all("#slList button").every(b => b.disabled)); await p.click(asks()[1]); assert.deepStrictEqual(asked.map(c => [c.method, c.url]), [["POST", "/api/relief/absences/r2/lessons/2027-01-13%2F2B%2FArt%231/needed"]]);
+  const again = later(); p.api.look = again.answer; wait.give(200, { id: "r2", lessons: [] }); await p.settle(); assert.strictEqual(p.posts("look").length, 2); assert.ok(asks().every(b => b.disabled), "off until the lines are read again"); again.give(200, Object.assign({}, two, { shared: two.shared.slice(1) })); await p.settle();
+  assert.strictEqual(asks().length, 1); assert.ok(p.panel().includes("Relief asked for: 2B Art on Wed 13 Jan, for Mr Leonard Teo.") && !asks()[0].disabled); assert.ok(p.$('[data-sl="note"]') === box && box.value === "Which Friday?" && !box.readOnly && p.dirty());
+  p.api.look = ok(Object.assign({}, two, { shared: two.shared.slice(1) })); answer = no(400, "This lesson is over."); await p.click(asks()[0]); assert.ok(p.panel().includes("This lesson is over.") && asks().length === 1 && !asks()[0].disabled); assert.strictEqual(p.posts("look").length, 3, "refused: how things are is read again");
+  answer = new Error("nobody"); await p.click(asks()[0]); assert.ok(p.panel().includes("Could not reach the server.") && asks().length === 1 && box.value === "Which Friday?"); assert.strictEqual(p.posts("look").length, 3); assert.strictEqual(p.reads(), 1, "the list is as it was");
+  await p.go("Back"); await p.go("Leave it"); await p.go("Confirm"); assert.strictEqual(asked.length, 3, "Confirm asks for nothing by itself");
+});
+t("after Confirm, See the hours still has the lessons with no relief and the reliefs left out, each with its step", async () => {
+  const p = await team([[FLEX, entry({ sent: sent(SENT, 5) })]], { look: ok(Object.assign({}, FULL)), confirm: ok(teamView([[FLEX, entry({ confirmed: confirmed() })]])) }), first = p.server, asked = []; p.server = c => { if (!c.url.startsWith("/api/relief/absences/")) return first(c); asked.push(c.url); return ok({}); };
+  await p.press(FLEX, "Confirm"); assert.ok(p.panel().includes("After you confirm, See the hours shows these again.")); await p.go("Confirm"); assert.strictEqual(p.panel(), "");
+  p.api.look = ok(Object.assign({}, FULL, { changes: [] })); await p.press(FLEX, "See the hours"); assert.deepStrictEqual(p.posts("look")[1].body, { term: "t1", name: FLEX, hours: SENT }, "the hours in force"); assert.ok(p.panel().includes(`2B Art, for ${LEO}`) && p.panel().includes(`1A Science, for ${RUTH}`) && !p.btn("Confirm")); assert.ok(!p.panel().includes("What changes") && !p.panel().includes("After you confirm"));
+  p.api.look = ok(CONFIRMS); await p.go("Ask for relief anyway"); assert.strictEqual(asked.length, 1); assert.ok(p.panel().includes("Relief asked for: 2B Art") && !p.btn("Ask for relief anyway"));
 });
 t("each relief and shared lesson opens its request on All Relief Requests", async () => {
   const rec = more => Object.assign({ id: "r1", teacher: RUTH, by: RUTH, how: "asked", at: at(6), dates: ["2027-01-12"], periods: null, reason: "Medical", reason_text: "", lessons: [], cover: { total: 0 } }, more);
@@ -367,14 +391,18 @@ t("Open the request while another request's Edit is open: that one closes, asked
   assert.deepStrictEqual(asked, [`Close the Edit of ${RUTH}'s request? What you chose there is not saved.`]); assert.strictEqual(title(), `Edit: ${RUTH}'s request`); assert.strictEqual(p.$('#pane-inbox .in-edit input[data-rc="why"]').value, "Moved");
   answer = true; await link("r3"); assert.strictEqual(title(), `Edit: ${PILLAI}'s request`);
 });
+t("a relief whose new pick is this teacher is said to be one, not an approved relief asked to change", async () => {
+  const p = await team([[FLEX, entry({ sent: sent() })]], { look: ok(Object.assign({}, FULL, { reliefs: [Object.assign({}, RELIEF, { state: "change", new_pick: true }), Object.assign({}, RELIEF, { state: "change", id: "r9" })] })) }); await p.press(FLEX, "See the hours");
+  const lines = p.all("#slPanel li").map(x => p.text(x)).filter(x => x.includes("1A Science")); assert.ok(lines[0].includes("(new pick, waiting for you)") && !lines[0].includes("asked to change"), lines[0]); assert.ok(lines[1].includes("(asked to change)")); assert.ok(p.panel().includes("one waiting for you, a new pick too, is picked again"));
+});
 t("nothing to say is said; without confirmed hours it is against school hours; the look that fails says so and can be tried again", async () => {
   const p = await team([[FLEX, entry({ sent: sent(SENT, 5, RUTH) })]], { look: new Error("nobody") }); await p.press(FLEX, "See the hours"); assert.ok(p.panel().includes(`Filled in by ${RUTH} on Tue 5 Jan.`) && p.panel().includes("Could not reach the server.") && p.btn("Confirm").disabled);
   p.api.look = ok(CONFIRMS); await p.go("Try again"); assert.ok(p.panel().includes("What changes from school hours") && p.panel().includes("Nothing.") && !p.btn("Confirm").disabled);
 });
-t("confirmed or sent-back hours are shown without Confirm, and nothing is asked", async () => {
+t("confirmed or sent-back hours are shown without Confirm; only what the hours in force leave out is asked", async () => {
   const p = await team([[FLEX, entry({ confirmed: confirmed() })], [LEO, entry({ sent: sent(), back: { note: "Which Friday?", by: RUTH, at: at(6) } })]]);
   await p.press(FLEX, "See the hours"); assert.ok(p.panel().includes(`Confirmed by ${RUTH} on Wed 6 Jan.`) && p.panel().includes("In 07:30 to 13:00") && !p.btn("Confirm")); await p.press(LEO, "See the hours"); assert.ok(p.panel().includes("Which Friday?") && !p.btn("Confirm") && !p.panel().includes("HOD verified"));
-  await p.go("Close"); assert.strictEqual(p.panel(), ""); assert.strictEqual(p.posts("look").length, 0); assert.strictEqual(p.focus().dataset.sl, "see");
+  await p.go("Close"); assert.strictEqual(p.panel(), ""); assert.deepStrictEqual(p.posts("look").map(c => c.body), [{ term: "t1", name: FLEX, hours: SENT }]); assert.strictEqual(p.focus().dataset.sl, "see");
 });
 t("filled in again by a colleague: Confirm is refused, says why, and the new hours are shown and looked at again", async () => {
   const MOVED = "These hours were changed while you were looking. Check them again.", p = await team([[FLEX, entry({ sent: sent() })]], { confirm: no(400, MOVED) }); await p.press(FLEX, "Confirm");
@@ -452,7 +480,12 @@ t("a fill-in says which sent hours it replaces: refused when others came in, kep
 });
 t("Remove asks first; a refusal keeps the question", async () => {
   const p = await team([[FLEX, entry({ confirmed: confirmed() })]], { remove: no(500, "Broken.") }); await p.press(FLEX, "Remove"); assert.ok(p.panel().includes(`Take ${FLEX} off the list for Term 1?`) && p.panel().includes("school hours apply again")); assert.strictEqual(p.posts("remove").length, 0);
-  await p.go("Take them off"); assert.ok(p.panel().includes("Broken.") && p.panel().includes("off the list")); await p.go("Keep them on the list"); assert.strictEqual(p.panel(), ""); await p.press(FLEX, "Remove"); p.api.remove = ok(teamView([])); await p.go("Take them off"); assert.deepStrictEqual(p.posts("remove")[1].body, { term: "t1", name: FLEX }); has(p, `${FLEX} is off the list.`); assert.deepStrictEqual(p.rows(), []);
+  await p.go("Take them off"); assert.ok(p.panel().includes("Broken.") && p.panel().includes("off the list")); await p.go("Keep them on the list"); assert.strictEqual(p.panel(), ""); await p.press(FLEX, "Remove"); p.api.remove = ok(teamView([])); await p.go("Take them off"); assert.deepStrictEqual(p.posts("remove")[1].body, { term: "t1", name: FLEX, sent_at: null }); has(p, `${FLEX} is off the list.`); assert.deepStrictEqual(p.rows(), []);
+});
+t("Remove says which sent hours the page showed: refused when others came in, which are shown before it is pressed again", async () => {
+  const MOVED = "These hours were changed while you were looking. Check them again.", p = await team([[FLEX, entry()]], { remove: no(400, MOVED) }); await p.press(FLEX, "Remove"); assert.ok(!p.panel().includes("since you opened this"));
+  p.first = ok(teamView([[FLEX, entry({ sent: sent(hours({ Tue: slot("in", "08:15", "10:45") }), 7) })]])); await p.go("Take them off"); assert.strictEqual(p.posts("remove")[0].body.sent_at, null); assert.ok(p.panel().includes(MOVED) && p.panel().includes("Hours have come in since you opened this. They go too.") && p.panel().includes("In 08:15 to 10:45") && p.panel().includes("Their hours for the term go too"));
+  p.api.remove = ok(teamView([])); await p.go("Take them off"); assert.strictEqual(p.posts("remove")[1].body.sent_at, at(7)); has(p, `${FLEX} is off the list.`);
 });
 t("Let them change and Keep as they are; one step at a time, everything off meanwhile", async () => {
   const wait = later(), change = { note: "x", by: LEO, at: at(7) }, list = [[FLEX, entry({ sent: sent() })], [LEO, entry({ confirmed: confirmed(), change })]], p = await team(list, { open: wait.answer });
