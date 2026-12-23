@@ -17,6 +17,7 @@ def t(f):
 
 PRIYA, MENON, ARJUN, HEAD, HEAD2 = "Priya Nair", "Priya Menon", "Arjun Nair", "Mr Head", "Mdm Head"
 V = dict(name="All Maths", dept="MA", rows="teacher", week="", teachers=[], added=[PRIYA], levels=[], classes=[])
+HALF = "All \ud83d"                                     # half an emoji: it cannot be written to a file
 UNREAD, NAME, FOUR = "That view could not be read.", "Give the view a name of 1 to 30 characters.", "You can keep 4 views."
 
 def put(records):
@@ -38,11 +39,12 @@ def check_and_clean():
     assert VW.check([]) is None and VW.check([V] * 4) is None and VW.check([V] * 5) == FOUR
     assert VW.check([dict(V, name=" ")]) == VW.check([dict(V, name="x" * 31)]) == VW.check([dict(V, name="x" * 81)]) == NAME
     assert VW.check([dict(V, name=" " + "x" * 30 + " ", rows="class", week="Odd", extra=1)]) is None
-    assert VW.check([dict(V, teachers=["x" * 80], classes=["1A"] * 300)]) is None
+    assert VW.check([dict(V, dept="x" * 300, teachers=["x" * 300], levels=["x" * 300], classes=["1A"] * 300, week="x" * 80)]) is None
     missing = [[{k: v for k, v in V.items() if k != gone}] for gone in V]
     for bad in ("x", "abcde", None, {}, [1], [dict(V, name=3)], [dict(V, rows="room")], [dict(V, rows=["teacher"])], [dict(V, dept=None)],
                 [dict(V, week="x" * 81)], [dict(V, teachers=PRIYA)], [dict(V, added=[1])], [dict(V, levels=None)],
-                [dict(V, teachers=["x" * 81])], [dict(V, classes=["1A"] * 301)], *missing):
+                [dict(V, teachers=["x" * 301])], [dict(V, dept="x" * 301)], [dict(V, classes=["1A"] * 301)], *missing,
+                *([dict(V, **{k: [HALF] if k in VW.LISTS else HALF})] for k in VW.KEYS if k != "rows")):
         assert VW.check(bad) == UNREAD, bad
     assert VW.clean([V, 7, dict(V, extra=1)]) == [V, V] and VW.clean("x") == [] and VW.clean(None) == []
     assert VW.clean([dict(V, rows="room"), dict(V, name=""), dict(V, name=" All Maths ")]) == [V]
@@ -79,6 +81,15 @@ def rename():
     assert P.update(lambda d: VW.rename(d, {PRIYA: MENON})) == 0
     d = {"people": {HEAD: "not a dict", HEAD2: {"views": "x"}, ARJUN: {}}}
     assert VW.rename(d, {PRIYA: MENON}) == 0 and d == {"people": {HEAD: "not a dict", HEAD2: {"views": "x"}, ARJUN: {}}}
+
+@t
+def rename_to_a_name_that_cannot_be_kept_leaves_the_old_one():
+    long = dict(V, added=["x" * 200])
+    put({HEAD: dict(views=[long])})
+    assert P.update(lambda d: VW.rename(d, {"x" * 200: "y" * 300})) == 1 and views_of(HEAD) == [dict(V, added=["y" * 300])]
+    put({HEAD: dict(views=[dict(V, added=[PRIYA, ARJUN])])})
+    assert P.update(lambda d: VW.rename(d, {PRIYA: "y" * 301})) == 0 and views_of(HEAD) == [dict(V, added=[PRIYA, ARJUN])]
+    assert P.update(lambda d: VW.rename(d, {PRIYA: "y" * 301, ARJUN: MENON})) == 1 and views_of(HEAD) == [dict(V, added=[PRIYA, MENON])]
 
 @t
 def moves():
@@ -232,6 +243,13 @@ def personal(sid):
     with c.session_transaction() as s: s.update(role="personal", sid=sid)
     return c
 
+def read(c):
+    r = c.get(API); assert r.status_code == 200, r.status_code; return r.get_json()
+
+def save(c, views, stamp=None):
+    """a save as the page sends it, with the stamp of the list it read (read now unless given) -> (code, answer)"""
+    r = c.put(API, json=dict(views=views, stamp=stamp or read(c)["stamp"])); return r.status_code, r.get_json()
+
 def text(c, url="/timetable"):
     r = c.get(url); assert r.status_code == 200, (url, r.status_code); return r.get_data(as_text=True)
 
@@ -259,9 +277,8 @@ def only_a_head_signed_in_by_name_has_the_right():
 def heads_read_their_own_views_and_departments():
     mine, theirs = [dict(V, name="Mine")], [dict(V, name="Theirs")]
     cast(one=mine, two=theirs)
-    assert signed(ONE).get(API).get_json() == dict(views=mine, depts=["Mathematics"])
-    assert signed(TWO).get(API).get_json() == dict(views=theirs, depts=[])
-    assert signed(BOTH).get(API).get_json() == dict(views=[], depts=["Science"])      # a head on the committee too
+    for n, views, depts in ((ONE, mine, ["Mathematics"]), (TWO, theirs, []), (BOTH, [], ["Science"])):   # BOTH: a head on the committee too
+        got = read(signed(n)); assert got == dict(views=views, depts=depts, stamp=got["stamp"]) and got["stamp"], got
 
 @t
 def everyone_else_is_refused():
@@ -276,17 +293,53 @@ def everyone_else_is_refused():
 def a_head_saves_only_their_own():
     theirs = [dict(V, name="Theirs")]; cast(two=theirs)
     c = signed(ONE); was = len(H.read(limit=1000))
-    r = c.put(API, json=dict(views=[dict(V, name=" Mine ", extra=1)], name=TWO, person=TWO))
-    assert r.status_code == 200 and r.get_json() == dict(views=[dict(V, name="Mine")]), r.get_json()
+    r = c.put(API, json=dict(views=[dict(V, name=" Mine ", extra=1)], name=TWO, person=TWO, stamp=read(c)["stamp"]))
+    assert r.status_code == 200 and r.get_json() == dict(views=[dict(V, name="Mine")], stamp=read(c)["stamp"]), r.get_json()
     assert views_of(ONE) == [dict(V, name="Mine")] and views_of(TWO) == theirs
     assert c.get(API).get_json()["views"] == [dict(V, name="Mine")] and P.record(P.load(), ONE)["depts"] == ["Mathematics"]
-    assert c.put(API, json=dict(views=[])).get_json() == dict(views=[]) and views_of(ONE) == []
+    assert save(c, [])[1]["views"] == [] and views_of(ONE) == []
     assert len(H.read(limit=1000)) == was and was                                       # a save is not written to the History
+
+CHANGED = (409, {"error": "Your views were changed somewhere else."})
+
+@t
+def a_list_read_as_someone_else_is_not_saved():
+    for one, two in (([V], [dict(V, name="Theirs")]), ([V], [V]), ([], [])):      # two heads' equal lists have two stamps
+        cast(one=one, two=two); a, b = signed(ONE), signed(TWO); stamp = read(a)["stamp"]; before = raw_accounts()
+        assert save(b, [dict(V, name="Mine")], stamp) == CHANGED and raw_accounts() == before
+        assert save(a, [dict(V, name="Mine")], stamp)[0] == 200 and views_of(TWO) == two
+
+@t
+def an_old_list_is_not_saved_and_the_newest_one_is():
+    cast(one=[V]); c = signed(ONE); old = read(c)["stamp"]
+    for n in ("First", "Second"):                                  # two saves in a row, each with the stamp of the answer before it
+        code, got = save(c, [dict(V, name=n)], old if n == "First" else got["stamp"]); assert code == 200 and got["views"][0]["name"] == n, got
+    before = raw_accounts()
+    for bad in (old, 7, [old], ""): r = c.put(API, json=dict(views=[], stamp=bad)); assert (r.status_code, r.get_json()) == CHANGED, bad
+    r = c.put(API, json=dict(views=[])); assert (r.status_code, r.get_json()) == CHANGED
+    assert raw_accounts() == before and save(c, [], got["stamp"])[0] == 200
+
+@t
+def a_page_left_open_through_a_publish_does_not_bring_the_old_name_back():
+    cast(one=[V]); c = signed(ONE); old = read(c)["stamp"]
+    A._rename_in_views({PRIYA}, {"model": {"setup": {"teachers": [dict(name=MENON, earlier_names=[PRIYA])]}}}, {})
+    before = raw_accounts()
+    assert save(c, [dict(V, week="Odd")], old) == CHANGED and raw_accounts() == before and views_of(ONE) == [dict(V, added=[MENON])]
+
+@t
+def the_stamp_tells_the_person_but_not_their_name():
+    cast(one=[V], two=[V]); a, b = signed(ONE), signed(TWO)
+    who = lambda c: read(c)["stamp"].split("-")[0]
+    mine = who(a); save(a, [])
+    assert mine == who(a) != who(b)                                    # the first part is the person's, whatever they keep
+    stamp = read(a)["stamp"]
+    assert not any(x.lower() in stamp.lower() for x in ONE.split()), stamp
+    assert A._plan_person(ONE)[2:] not in stamp                       # the hash that keys their Plan with AI talks stays on the server
 
 @t
 def what_cannot_be_kept_changes_nothing():
     cast(one=[V]); c = signed(ONE); before = raw_accounts()
-    for body, why in ((dict(views=[V] * 5), FOUR), (dict(views=[dict(V, name="")]), NAME), (dict(views="x"), UNREAD), ({}, UNREAD), ([V], UNREAD), (7, UNREAD)):
+    for body, why in ((dict(views=[V] * 5), FOUR), (dict(views=[dict(V, name="")]), NAME), (dict(views="x"), UNREAD), (dict(views=[dict(V, added=[HALF])]), UNREAD), ({}, UNREAD), ([V], UNREAD), (7, UNREAD)):
         r = c.put(API, json=body); assert (r.status_code, r.get_json()) == (400, dict(error=why)), (body, r.status_code, r.get_json())
     r = c.put(API, data="{", content_type="application/json"); assert (r.status_code, r.get_json()) == (400, dict(error=UNREAD))
     r = c.put(API, json=dict(views=[]), headers={"Origin": "https://elsewhere.example"}); assert r.status_code == 403, r.status_code

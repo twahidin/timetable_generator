@@ -230,13 +230,19 @@ function school() {
   };
 }
 const saved = over => view(Object.assign({ name: "All Maths" }, over));
-/* the page of a head whose record holds these views. p.put: what a PUT is answered with; p.puts(): the views each PUT sent */
+const CHANGED = "Your views were changed somewhere else, so they were read again. Your last change is not saved.";
+/* the page of a head whose record holds these views. p.put: what a PUT is answered with; p.puts(): the views each PUT sent.
+   p.keep: the stored views of each person, p.me the one signed in; p.get and p.put answer from them as the server does: a
+   save only with the stamp of the list as it is now, and each view's keys sorted by name */
 async function head({ views = [], depts = ["MA"], tweak, get, hash = "#views" } = {}) {
   const p = dom.open("", { text: HTML, hash, more: {
     matchMedia: () => ({ matches: false }), CSS: { escape: s => s }, navigator: {}, URL, Blob: function () {}, getComputedStyle: () => ({ position: "sticky" }) },
     server: c => c.url === API ? (c.method === "PUT" ? p.put(c) : p.get(c)) : { status: 404, data: { error: "x" } } });
-  p.get = get || (() => ({ status: 200, data: { views, depts } }));
-  p.put = c => ({ status: 200, data: { views: c.body.views } });
+  p.me = "A"; p.keep = { A: views, B: [] };
+  const answer = more => ({ status: 200, data: Object.assign({ views: p.keep[p.me].map(v => Object.fromEntries(Object.entries(v).sort())), stamp: `${p.me}-${JSON.stringify(p.keep[p.me])}` }, more) });
+  p.read = () => answer({ depts });
+  p.save = c => { if (c.body.stamp !== answer().data.stamp) return { status: 409, data: { error: "Your views were changed somewhere else." } }; p.keep[p.me] = c.body.views; return answer(); };
+  p.get = get || p.read; p.put = p.save;
   p.puts = () => p.calls.filter(c => c.method === "PUT").map(c => c.body.views);
   const d = Object.assign(school(), { app: { mode: "teacher", tabs: ["classes", "teachers", "lessons", "free"], views: true, dates: false, exams: false } });
   if (tweak) tweak(d);
@@ -404,9 +410,10 @@ const TAB = [
     p.put = () => first.answer;
     for (const b of ['[data-mv="rows"][data-n="class"]', '[data-mv="week"][data-n="Odd"]', '[data-mv="week"][data-n="Even"]']) await p.click(b);
     assert.deepStrictEqual(p.puts().map(v => [v[0].rows, v[0].week]), [["class", ""]]);
-    p.put = c => ({ status: 200, data: { views: c.body.views } });
-    first.give(200, { views: [saved({ rows: "class" })] }); await p.settle();
+    p.put = p.save;
+    const one = p.save(p.calls.find(c => c.method === "PUT")); first.give(one.status, one.data); await p.settle();
     assert.deepStrictEqual(p.puts().map(v => [v[0].rows, v[0].week]), [["class", ""], ["class", "Even"]]);
+    assert.deepStrictEqual([last(p.calls).body.stamp, p.keep.A[0].week, p.text(".mv-say")], [one.data.stamp, "Even", ""], "the waiting save goes with the stamp of the answer before it");
     assert.strictEqual(p.find('[data-mv="week"][data-n="Even"]').getAttribute("aria-pressed"), "true", "an old answer does not undo the screen");
   }],
   ["a save that fails keeps the choices, says so, and goes again with the next change; a refusal shows its own sentence", async () => {
@@ -416,7 +423,7 @@ const TAB = [
       await p.click('[data-mv="rows"][data-n="class"]');
       assert.deepStrictEqual([p.text(".mv-say"), p.names()[0], p.puts().length], [UNSAVED, "3A", 1]);
       p.eval('show("free", null)'); p.eval('show("views", null)'); assert.deepStrictEqual([p.text(".mv-say"), p.names()[0]], [UNSAVED, "3A"], "and on coming back to the tab");
-      p.put = c => ({ status: 200, data: { views: c.body.views } });
+      p.put = p.save;
       await p.click('[data-mv="week"][data-n="Odd"]');
       assert.deepStrictEqual([p.text(".mv-say"), last(p.puts())[0].rows, last(p.puts())[0].week], ["", "class", "Odd"]);
       p.put = () => ({ status: 400, data: { error: "Give the view <a> name." } });
@@ -429,10 +436,109 @@ const TAB = [
     await p.click('[data-mv="rows"][data-n="class"]');
     await p.pass(24900); assert.deepStrictEqual([p.text(".mv-say"), p.puts().length], ["", 1]);
     await p.pass(200); assert.deepStrictEqual([p.text(".mv-say"), p.names()[0], p.puts().length], [UNSAVED, "3A", 1]);
-    p.put = c => ({ status: 200, data: { views: c.body.views } });
+    p.put = p.save;
     await p.click('[data-mv="week"][data-n="Odd"]');
     assert.deepStrictEqual([p.text(".mv-say"), last(p.puts())[0].rows, last(p.puts())[0].week], ["", "class", "Odd"]);
-    await p.pass(60000); assert.deepStrictEqual([p.text(".mv-say"), p.puts().length], ["", 2], "an answered save is not given up later");
+    assert.deepStrictEqual(p.timers, [], "nothing is left to give up an answered save");
+  }],
+  ["views that are never answered are given up after 25 seconds too, and Try again reads them", async () => {
+    const p = await head({ get: () => new Promise(() => {}) });
+    await p.pass(24900); assert.ok(p.text("#view").includes("Loading your views…"));
+    await p.pass(200); assert.ok(p.text("#view").includes("Your views could not be read. Sign in again or try once more."), p.text("#view"));
+    p.get = () => ({ status: 200, data: { views: [saved()], depts: [] } }); await p.click("button", "Try again");
+    assert.deepStrictEqual([p.tabs()[0], p.timers], ["All Maths", []]);
+  }],
+  ["both calls carry the sign-in and are never kept by the browser", async () => {
+    const p = await head({ views: [saved()] }); await p.click('[data-mv="week"][data-n="Odd"]');
+    assert.deepStrictEqual(p.calls.filter(c => c.url === API).map(c => [c.method, c.opts.credentials, c.opts.cache]), [["GET", "same-origin", "no-store"], ["PUT", "same-origin", "no-store"]]);
+  }],
+  ["views changed somewhere else: nothing more is sent, they are read again on the same view, and the sentence goes with the next save", async () => {
+    const p = await head({ views: [saved(), saved({ name: "Two" })] }), first = dom.later(), held = dom.later();
+    await p.click("button", "Two"); await p.click('[data-mv="pop"][data-n="teachers"]');
+    p.keep.A = [saved({ name: "New" }), saved(), saved({ name: "Two", week: "Even" })];
+    p.put = () => first.answer; await p.click('[data-mv="rows"][data-n="class"]'); await p.click('[data-mv="week"][data-n="Odd"]');
+    const box = p.$(".mv-name"); p.put = p.save; p.get = () => held.answer; first.give(409, { error: "x" }); await p.settle();
+    box.value = "Half typed"; p.$(".mv").on.change[0]({ target: box });   /* as a browser says of a box taken off the page while it is typed in */
+    assert.ok(p.text("#view").endsWith("Loading your views…") && p.puts().length === 1, "the waiting change is dropped with the rest");
+    await p.click(p.$("#school")); await p.key(p.$("#school"), "Escape");
+    p.window.on.beforeprint.forEach(f => f({})); assert.ok(!p.$(".mv-print"));
+    held.give(200, p.read().data); await p.settle();
+    assert.deepStrictEqual([p.tabs().slice(0, 3), p.text('[data-mv="view"][aria-pressed="true"]'), p.text(".mv-say")], [["New", "All Maths", "Two"], "Two", CHANGED]);
+    assert.deepStrictEqual([p.find('[data-mv="week"][data-n="Even"]').getAttribute("aria-pressed"), p.puts().length], ["true", 1]);
+    await p.click('[data-mv="rows"][data-n="class"]');
+    assert.deepStrictEqual([p.text(".mv-say"), p.puts().length, p.keep.A.map(v => v.rows + v.week)], ["", 2, ["teacher", "teacher", "classEven"]]);
+    p.get = p.read; p.keep.A = [saved({ name: "Other" })]; await p.click('[data-mv="rows"][data-n="teacher"]');
+    assert.deepStrictEqual([p.tabs()[0], p.text('[data-mv="view"][aria-pressed="true"]'), p.keep.A.length], ["Other", "Other", 1], "a view that has gone: the first one");
+  }],
+  ["views changed somewhere else that cannot be read again: Try again, and then the sentence", async () => {
+    const p = await head({ views: [saved()] }); p.keep.A = []; p.get = () => new Error("no network");
+    await p.click('[data-mv="rows"][data-n="class"]'); assert.deepStrictEqual(p.all("#view button").map(b => p.text(b)), ["Try again"]);
+    p.get = p.read; await p.click("button", "Try again"); assert.deepStrictEqual([p.text(".mv-say"), p.puts().length], [CHANGED, 1]);
+  }],
+  ["someone else signed in by now: their views are read, and nothing of the first head's is sent for them", async () => {
+    const p = await head({ views: [saved({ name: "A's" })] }); p.keep.B = [saved({ name: "B's" })]; p.me = "B";
+    await p.click('[data-mv="rows"][data-n="class"]');
+    assert.deepStrictEqual([p.tabs()[0], p.text(".mv-say"), p.puts().length, p.keep.B], ["B's", CHANGED, 1, [saved({ name: "B's" })]]);
+  }],
+  ["a save that was taken but never answered: the next one is refused once, and goes again when it was this page's own", async () => {
+    for (const [who, stored, kept, mine] of [["A", null, "classOdd", true], ["A", [saved({ rows: "class", week: "Even" })], "classOdd", true], ["A", [saved({ week: "Even" })], "teacherEven", false], ["B", null, "class", false]]) {
+      const p = await head({ views: [saved()] });
+      p.put = c => { p.save(c); return new Error("the answer is lost"); };
+      await p.click('[data-mv="rows"][data-n="class"]'); assert.strictEqual(p.text(".mv-say"), UNSAVED);
+      p.put = () => new Error("lost on the way"); await p.click('[data-mv="week"][data-n="Even"]');
+      p.put = p.save; if (stored) p.keep.A = stored; p.keep.B = p.keep.A; p.me = who;   /* B's list is the very list this page sent for A */
+      const again = dom.later(); p.put = c => (p.puts().length > 3 ? again.answer.then(() => p.save(c)) : p.save(c));
+      await p.click('[data-mv="week"][data-n="Odd"]');
+      assert.strictEqual(p.text(".mv-say"), mine ? "" : CHANGED, "not said of a change that goes again"); again.give(); await p.settle();
+      assert.deepStrictEqual(p.keep[who].map(v => v.rows + v.week), [kept], who);
+      assert.deepStrictEqual([p.text(".mv-say"), p.puts().length, p.find(`[data-mv="week"][data-n="${kept.replace(/class|teacher/, "")}"]`).getAttribute("aria-pressed")], [mine ? "" : CHANGED, mine ? 4 : 3, "true"]);
+    }
+  }],
+  ["a page the browser kept: what it held is cleared at once and read again, and a late answer from before changes nothing", async () => {
+    const p = await head({ views: [saved({ name: "A's" }), saved({ name: "A's two" })] }), old = dom.later(), held = dom.later();
+    await p.click("button", "A's two"); await p.click('[data-mv="pop"][data-n="teachers"]');
+    p.put = () => old.answer; await p.click('[data-mv="rows"][data-n="class"]'); await p.click('[data-mv="week"][data-n="Odd"]');
+    p.window.on.beforeprint.forEach(f => f({})); assert.ok(p.$(".mv-print"));
+    p.keep.B = [saved({ name: "B's" })]; p.me = "B"; p.get = () => held.answer; p.put = p.save;
+    await p.back(false); assert.strictEqual(p.tabs()[0], "A's", "a page loaded anew is left alone");
+    await p.back(true);
+    assert.ok(p.text("#view").endsWith("Loading your views…") && !p.$(".mv-print") && !p.document.body.textContent.includes("A's"));
+    await p.click(p.$("#school")); await p.key(p.$("#school"), "Escape");
+    old.give(200, { views: [saved({ name: "A's" })], stamp: "A-old" }); await p.settle();
+    assert.ok(p.text("#view").endsWith("Loading your views…") && p.puts().length === 1, "the waiting save is dropped");
+    held.give(200, p.read().data); await p.settle();
+    assert.deepStrictEqual([p.tabs(), p.text(".mv-say")], [["B's", "+ New view"], ""]);
+    await p.click('[data-mv="week"][data-n="Odd"]');
+    assert.deepStrictEqual([p.puts().length, p.keep.B.map(v => v.name + v.week), p.keep.A.length], [2, ["B'sOdd"], 2], "a save out at the time does not hold back the next");
+  }],
+  ["a page kept while its views were being read, or while another tab was open, reads them again", async () => {
+    const old = dom.later(), p = await head({ get: () => old.answer }); p.me = "B"; p.keep.B = [saved({ name: "B's" })]; p.get = p.read;
+    await p.back(true); assert.strictEqual(p.tabs()[0], "B's");
+    old.give(200, { views: [saved({ name: "A's" })], depts: [], stamp: "A-" }); await p.settle(); assert.strictEqual(p.tabs()[0], "B's", "the late answer");
+    const gets = () => p.calls.filter(c => c.url === API).length, was = gets();
+    await p.click('[data-tab="free"]'); p.me = "A"; p.keep.A = [saved({ name: "A's" })]; await p.back(true);
+    assert.ok(p.text("#view").startsWith("Who's free") && gets() === was);
+    await p.click('[data-tab="views"]'); assert.deepStrictEqual([gets(), p.tabs()[0]], [was + 1, "A's"]);
+    const never = await head({ hash: "" }); await never.back(true); assert.ok(!never.calls.some(c => c.url === API));
+  }],
+  ["a page the browser kept while a save was out: its answer, or its refusal, that comes after the new views were read changes nothing", async () => {
+    for (const status of [200, 409]) {
+      const p = await head({ views: [saved({ name: "A's" })] }), old = dom.later(); p.put = () => old.answer; await p.click('[data-mv="rows"][data-n="class"]');
+      p.keep.B = [saved({ name: "B's" })]; p.me = "B"; p.put = p.save; await p.back(true); const gets = p.calls.length;
+      old.give(status, { views: [saved({ name: "A's" })], stamp: "A-old" }); await p.settle();
+      assert.deepStrictEqual([p.tabs()[0], p.text(".mv-say"), p.calls.length], ["B's", "", gets], String(status));
+      await p.click('[data-mv="week"][data-n="Odd"]'); assert.deepStrictEqual([p.text(".mv-say"), p.keep.B[0].week], ["", "Odd"]);
+    }
+  }],
+  ["a list that was lost before a save that was kept is no longer taken for this page's own", async () => {
+    const p = await head({ views: [saved()] }); p.put = () => new Error("lost on the way"); await p.click('[data-mv="rows"][data-n="class"]');
+    p.put = p.save; await p.click('[data-mv="week"][data-n="Odd"]');
+    p.keep.A = [saved({ rows: "class" })]; await p.click('[data-mv="week"][data-n="Even"]');
+    assert.deepStrictEqual([p.text(".mv-say"), p.keep.A[0].week, p.puts().length], [CHANGED, "", 3]);
+  }],
+  ["the same head back on a kept page is on the same view", async () => {
+    const p = await head({ views: [saved(), saved({ name: "Two" })] }); await p.click("button", "Two"); await p.back(true);
+    assert.strictEqual(p.text('[data-mv="view"][aria-pressed="true"]'), "Two");
   }],
   ["views that cannot be read: a sentence and Try again, and nothing is ever saved over them", async () => {
     for (const bad of [{ status: 401, data: { error: "Please sign in again." } }, new Error("no network"), { status: 503, data: { error: "x" } }, { status: 200, data: { error: "x" } }]) {

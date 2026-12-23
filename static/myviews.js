@@ -292,46 +292,67 @@ var MyViews = (function () {
 
   // ---- The tab. ----
 
-  var API = "/api/timetable/views", MOST = 4, PATIENCE = 25000;   // ms a save may wait for its answer
+  var API = "/api/timetable/views", MOST = 4, PATIENCE = 25000;   // ms a call may wait for its answer
   var UNSAVED = "Your change is not saved. Sign in again or try once more.";
+  var CHANGED = "Your views were changed somewhere else, so they were read again. Your last change is not saved.";
   /* the head's views, read once and kept while the page is open. Nothing is drawn that could change a view, and nothing is
-     saved, before views is a list: a list that was never read must not be saved over the one that is kept */
-  var st = { views: null, own: [], cur: 0, failed: false, asked: false, note: "", out: false, waiting: false, open: "", items: [], sure: false };
+     saved, before views is a list: a list that was never read must not be saved over the one that is kept. stamp: the server's,
+     of the list as it was read or last saved. lost: the lists sent since then with no word that they were kept */
+  function fresh() { return { views: null, own: [], stamp: "", lost: [], cur: 0, failed: false, asked: false, note: "", out: false, waiting: false, open: "", items: [], sure: false }; }
+  var st = fresh();
   var root = null, page = null, T = null, width = 0;
 
   function $(sel) { return root.querySelector(sel); }
   function on() { return st.views[st.cur]; }
 
-  // -> the answer's views and all when it is one, else {why: the server's sentence for a refused view, or ""}
+  /* nothing of the views is held or shown any more: they may be another person's by now. An answer to a call made before this is
+     for an st that has gone, and is left alone */
+  function forget() { st = fresh(); root.innerHTML = ""; emptyPaper(); }
+
+  // -> the answer's views and all when it is one, else {why: the server's sentence for a refused view, or "", changed: not the list that was read}
   function ask(method, body) {
-    var o = { method: method, credentials: "same-origin", cache: "no-store" }, late = 0;
-    if (body) {   // a save that is never answered would hold back every later one
-      var stop = new AbortController();
-      late = setTimeout(function () { stop.abort(); }, PATIENCE);
-      o.headers = { "Content-Type": "application/json" }; o.body = JSON.stringify(body); o.signal = stop.signal;
-    }
+    var stop = new AbortController(), o = { method: method, credentials: "same-origin", cache: "no-store", signal: stop.signal };
+    var late = setTimeout(function () { stop.abort(); }, PATIENCE);   // a save that is never answered would hold back every later one
+    if (body) { o.headers = { "Content-Type": "application/json" }; o.body = JSON.stringify(body); }
     return fetch(API, o).then(function (r) {
       return r.json().then(function (j) {
         if (r.status === 200 && j && Array.isArray(j.views)) return j;
-        return { why: r.status === 400 && j && j.error || "" };
+        return { why: r.status === 400 && j && j.error || "", changed: r.status === 409 };
       });
     }).catch(function () { return { why: "" }; }).then(function (j) { clearTimeout(late); return j; });
   }
 
-  function load() {
+  /* at: the name of the view to show, the first when there is none. was: what was held when a save was refused. When the same person's
+     list is now one that was sent and never answered, the change was this page's own: what was held goes on from there */
+  function load(at, was) {
+    var now = st, mine = false;
     st.asked = true; st.failed = false;
     draw();
     ask("GET").then(function (j) {
-      if (j.views) { st.views = j.views; st.own = j.depts || []; } else st.failed = true;
+      if (st !== now) return;
+      if (j.views) {
+        mine = !!was && person(was.stamp) === person(j.stamp) && was.lost.indexOf(asText(j.views)) >= 0;
+        st.views = mine ? was.views : j.views; st.own = j.depts || []; st.stamp = j.stamp;
+        st.cur = mine ? was.cur : Math.max(0, names(st.views).indexOf(at));
+        if (mine) st.note = "";
+      } else st.failed = true;
       if (document.body.contains(root)) draw();   // not when another tab is open by now
+      if (mine) save();
     });
   }
+  function person(stamp) { return String(stamp).split("-")[0]; }
+  function asText(views) { return JSON.stringify(views, ["name", "dept", "rows", "week", "teachers", "added", "levels", "classes"]); }   // the same for the same views, whatever the order of their keys
+  function shown() { return st.views && st.views.length ? on().name : ""; }
 
   // one save at a time; a change made while one is out waits, and what is sent then is the views as they are by then
   function save() {
     if (st.out) { st.waiting = true; return; }
+    var now = st, sent = asText(st.views);
     st.out = true; st.waiting = false;
-    ask("PUT", { views: st.views }).then(function (j) {
+    ask("PUT", { views: st.views, stamp: st.stamp }).then(function (j) {
+      if (st !== now) return;
+      if (j.changed) { var at = shown(); forget(); st.note = CHANGED; load(at, now); return; }
+      if (j.views) { st.stamp = j.stamp; st.lost = []; } else st.lost.push(sent);
       st.out = false; st.note = j.views ? "" : j.why || UNSAVED;
       say();
       if (st.waiting) save();
@@ -359,6 +380,11 @@ var MyViews = (function () {
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
       if (st.open) { var b = button(st.open); shut(); b.focus(); } else if (st.sure) keep();
+    });
+    window.addEventListener("pageshow", function (e) {   // Back to a page the browser kept: someone else may have signed in since
+      if (!e.persisted) return;
+      var at = shown(); forget();
+      if (document.body.contains(root)) load(at);
     });
     window.addEventListener("beforeprint", fillPaper);
     window.addEventListener("afterprint", emptyPaper);
@@ -572,7 +598,8 @@ var MyViews = (function () {
   }
 
   function changed(e) {
-    var t = e.target, v = st.views && on();
+    if (!st.views) return;   // a box that is left as it is taken off the page
+    var t = e.target, v = on();
     if (t.matches(".mv-name")) {
       var name = t.value.trim() || v.name;
       t.value = name;

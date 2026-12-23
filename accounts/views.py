@@ -1,5 +1,7 @@
 """My views: the timetable views a person keeps, as `views` on their record. Nothing here writes: rename changes the data of
 a people.update it is called inside. people.py reads this module, so this one never reads people.py"""
+import hashlib, json, re
+
 MOST = 4
 NAMES = ("teachers", "added")              # the lists that hold teachers' names
 LISTS = NAMES + ("levels", "classes")
@@ -7,13 +9,23 @@ KEYS = ("name", "dept", "rows", "week") + LISTS
 FOUR = f"You can keep {MOST} views."
 NAME = "Give the view a name of 1 to 30 characters."
 UNREADABLE = "That view could not be read."
+CHANGED = "Your views were changed somewhere else."
+HALF = re.compile("[\ud800-\udfff]")     # half an emoji: a file cannot hold it
 
-def _text(v):
-    return isinstance(v, str) and len(v) <= 80
+class Changed(Exception):
+    """raised inside a people.update to write nothing: the list to be saved over is not the one that was read"""
+
+def stamp(who, kept):
+    """what a page sends back with a save, so that it is saved only over the list it was read from: a part for the person, the
+    same whatever they keep, "-", and a part for the person and their views. who: a text that stands for the person, not their name"""
+    return "-".join(hashlib.sha256(json.dumps(x).encode()).hexdigest()[:32] for x in ([who], [who, kept]))
+
+def _text(v, most=300):
+    return isinstance(v, str) and len(v) <= most and not HALF.search(v)
 
 def _why(v):
     """why one view is refused, None when it is not. An unknown key is no reason"""
-    if not (isinstance(v, dict) and all(k in v for k in KEYS) and isinstance(v["name"], str) and _text(v["dept"]) and _text(v["week"])
+    if not (isinstance(v, dict) and all(k in v for k in KEYS) and _text(v["name"]) and _text(v["dept"]) and _text(v["week"], 80)
             and v["rows"] in ("teacher", "class") and all(isinstance(v[k], list) and len(v[k]) <= 300 and all(map(_text, v[k])) for k in LISTS)):
         return UNREADABLE
     return None if 1 <= len(v["name"].strip()) <= 30 else NAME
@@ -31,8 +43,9 @@ def clean(got):
 
 def rename(data, moves):
     """inside a people.update: each old teacher name in anyone's views becomes the new one (moves: {old: new}), no name twice
-    in a view -> how many records changed. A record that holds none of the old names is left as it is stored"""
-    n = 0
+    in a view -> how many records changed. A record that holds none of the old names is left as it is stored, and so is a name
+    whose new one a view cannot hold"""
+    n, moves = 0, {old: new for old, new in moves.items() if _text(new)}
     for r in data["people"].values():
         if not isinstance(r, dict): continue
         kept = clean(r.get("views"))

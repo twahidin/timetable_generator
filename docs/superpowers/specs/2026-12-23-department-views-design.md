@@ -56,7 +56,8 @@ rows stay in sight while scrolling. Breaks are striped, as on the other pages.
   always has a row.
 
 **Saving.** Each change is saved at once to the person's own record, with no Save button. If it cannot be saved, the page says so
-and keeps the choices on screen. A view keeps the choices, not the lessons, so it follows each newly published timetable and any
+and keeps the choices on screen. If the views were changed somewhere else since they were read (another computer, a rename at
+publish, another person signed in), the change is refused, the views are read again, and the page says so. A view keeps the choices, not the lessons, so it follows each newly published timetable and any
 special timetable in use that week.
 
 **Who.** HODs and SHs signed in by name (password, Google or the hub), whatever other committees they are on. Each sees only their own views and may choose any

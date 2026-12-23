@@ -23,12 +23,23 @@ Design: `docs/superpowers/specs/2026-12-23-department-views-design.md`. Plan: `2
 5. The Week choice does not change the rows or the length of the days, so the page does not jump.
 6. The narrowest period, 11.5 px, is for the screen. A printed sheet is drawn at its full size and shrunk as a whole.
 7. In a special week a class row shows the lessons that the Classes tab shows.
-8. A save that gets no answer in 25 seconds is given up, and the next change tries again.
+8. A call that gets no answer in 25 seconds is given up. After a save, the next change tries again; after a read, Try again does.
+9. A save goes only over the list it was read from. `GET` and `PUT` give a stamp (a hash made from the signed-in person and their
+   views as stored) and a save sends it back; any other stamp gets a 409 and nothing is written. The person still comes only from
+   the sign-in. After a 409 the page drops what it held, reads the views again and says that the last change is not saved.
+10. A page that the browser kept (Back) clears the views it held and reads them again before it draws or saves anything.
+11. The stamp's first part is the same for one person whatever they keep. It lets the page tell its own save, taken but never
+    answered, from someone else's change: only then does it send its newest state again after a 409.
 
 ## Known limits
 
-- With the page open on two computers, the last change wins.
-- A save given up after 25 seconds may still have been taken, so the warning can then be wrong until the next change.
+- With the page open on two computers, the first change wins: the other page's next change is refused, and its views are read again.
+- A tab left open keeps showing the views it read, also after someone else signs in from another tab, until its next change or
+  until it is loaded again. That change is refused.
+- A save given up after 25 seconds may still have been taken, so the warning can then be wrong until the next change. That
+  change is not lost.
+- A teacher, class or department whose name is over 300 characters cannot be put in a view, and a rename to such a name leaves the
+  old one in the view.
 - Two renames in one publish that hand a name on (B becomes C, then A becomes B): a view holding B then means the new B. The
   accounts work the same way.
 - "The same person" renamed onto a name that already has its own sign-in: the new sign-in's own views stay and the old
@@ -39,8 +50,11 @@ Design: `docs/superpowers/specs/2026-12-23-department-views-design.md`. Plan: `2
 
 ## Checked
 
-- In a browser, on a made-up school (24 teachers, 12 classes, 26 periods): every control but a Levels tick; a second head sees
-  none of the first one's views; a plain teacher has no tab; 1366 and 375 px wide, light and dark.
+- In a browser, on a made-up school (24 teachers, 12 classes, 26 periods): every control but a Levels tick; a plain teacher has no tab;
+  1366 and 375 px wide, light and dark.
+- A second head sees none of the first one's views, in headless Chrome: on a page loaded anew; after Back to the first head's page,
+  which Chrome gave back from its store, where one click saved only to the second head; and with the first head's tab left open,
+  where the click was refused and the second head's own views came.
 - PDFs by headless Chrome: 17 rows 2 pages, 18 rows 4, 12 classes 2, a day to period 25, and from the dark theme. A class
   timetable prints as it did.
 - On the solved October timetable (402 lessons, 52 teachers, 16 classes; counts only): the coloured lessons equal the Lessons

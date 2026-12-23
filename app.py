@@ -4412,22 +4412,26 @@ def timetable_views():
     name = who()["name"]
     if not people.readable(): return {"error": people.UNREADABLE}, 503
     r = people.record(people.load(), name)
-    return jsonify(views=r["views"], depts=r["depts"])
+    return jsonify(views=r["views"], depts=r["depts"], stamp=saved_views.stamp(_plan_person(name), r["views"]))
 
 @app.put("/api/timetable/views")
 @need("views")
 def timetable_views_save():
-    """keep the whole list as the head's views -> the list as kept. Not written to the History: it changes nothing for anyone else"""
-    name, got = who()["name"], request.get_json(silent=True)
-    got = got.get("views") if isinstance(got, dict) else None
+    """keep the whole list as the head's views, only over the list the page read: its stamp must be the one of the views as they are
+    now, of whoever is signed in now -> the list as kept and its stamp. Not written to the History: it changes nothing for anyone else"""
+    name, sent = who()["name"], request.get_json(silent=True)
+    got = sent.get("views") if isinstance(sent, dict) else None
     why = saved_views.check(got)
     if why: return {"error": why}, 400
-    kept = saved_views.clean(got)
+    kept, me = saved_views.clean(got), _plan_person(name)
     def save(d):
-        r = people.record(d, name); r["views"] = kept; d["people"][name] = r
+        r = people.record(d, name)
+        if sent.get("stamp") != saved_views.stamp(me, r["views"]): raise saved_views.Changed
+        r["views"] = kept; d["people"][name] = r
     try: people.update(save)
     except people.Unreadable: return {"error": people.UNREADABLE}, 503
-    return jsonify(views=kept)
+    except saved_views.Changed: return {"error": saved_views.CHANGED}, 409
+    return jsonify(views=kept, stamp=saved_views.stamp(me, kept))
 
 @app.get("/api/me/exams")
 @need("own")
