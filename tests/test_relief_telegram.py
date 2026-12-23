@@ -9746,7 +9746,9 @@ def hours_school(*linked, **kw):
     finally: none()
 
 def h_ask(name=SAM, term=T4): IS.ask([name], term, TEAM, clock.now)
-def h_send(name=SAM, by=None, term=T4): (IS.fill_in if by else IS.send)(name, term, HOURS, by or name, clock.now)
+def h_send(name=SAM, by=None, term=T4):
+    if by: IS.fill_in(name, term, HOURS, (h_of(name, term)["sent"] or {}).get("at"), by, clock.now)
+    else: IS.send(name, term, HOURS, name, clock.now)
 def h_of(name=SAM, term=T4): return IS.read()[0][name][term]
 def h_confirm(name=SAM, term=T4, by=TEAM): IS.confirm(name, term, h_of(name, term)["sent"]["at"], by, clock.now)
 def h_back(note="Check Tuesday.", name=SAM): IS.send_back(name, T4, h_of(name)["sent"]["at"], note, TEAM, clock.now)

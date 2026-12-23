@@ -149,6 +149,8 @@
     else I.edit.ed = window.ReliefChange.mount(box, r, { lessons: true, cancel: true, onDone: (rec, said) => editDone(id, rec, said), onStep: rec => stepDone(rec), onStale: () => load() });
   }
 
+  function toEdit() { const first = $("#inBox .in-edit .rc .seg button.on", I.pane); if (first) first.focus(); }   /* the focus into the open Edit */
+
   function openEdit(id) {
     const old = I.edit;
     if (old && old.ed && old.ed.busy()) return;   /* one on its way: it finishes first */
@@ -156,7 +158,7 @@
     I.edit = old && old.id === id ? null : { id, teacher: (find(id) || {}).teacher || "", ed: null };   /* Edit again closes it */
     I.said = null;
     paint();
-    if (I.edit) { const first = $("#inBox .in-edit .rc .seg button.on", I.pane); if (first) first.focus(); }
+    if (I.edit) toEdit();
     else focusBtn("edit", id);
   }
 
@@ -194,7 +196,10 @@
   function openWanted() {
     const r = find(I.want), ed = I.edit && I.edit.ed;
     I.want = "";
-    if (r && I.edit && I.edit.id === r.id) return;   /* open already */
+    if (r && I.edit && I.edit.id === r.id) {   /* open already: found again for whoever asked */
+      toEdit(); $("#inBox .in-edit", I.pane).scrollIntoView({ block: "nearest" });
+      return;
+    }
     if (ed && (ed.busy() || ed.dirty() && !window.confirm(`Close the Edit of ${I.edit.teacher}'s request? What you chose there is not saved.`))) return;
     const v = r && VIEWS.find(w => w[2](r));
     if (v) I.view = v[0];

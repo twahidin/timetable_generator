@@ -92,7 +92,7 @@ class El {
   closest(sel) { for (let x = this; x; x = x.parent) if (x.matches(sel)) return x; return null; }
   addEventListener(type, f) { (this.on[type] = this.on[type] || []).push(f); }
   focus() { if (!this.disabled && this.page.root.contains(this)) this.page.focused = this; }
-  scrollIntoView() {}
+  scrollIntoView() { this.seen = true; }
   click() { this.page.pressed.push(this); }   /* pressed by the page itself: a download's link, a hidden file box */
   get clientWidth() { return 0; }
   getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }; }
@@ -100,9 +100,10 @@ class El {
   close() { this.open = false; }
 }
 
+const MOST = 1000;   /* calls in one case: far over what any page asks */
 /* the page static/{html} (or text, a page's own HTML), its scripts not run yet; more: what its scripts find beside the names below. server(call): the answer to a fetch of {method, url, body}: {status, data}, a promise of one, or an Error (nobody answers) */
 function open(html, { server, hash = "", search = "", now = "2026-10-13T07:20:00+08:00", hidden = false, text = null, more = {} }) {
-  const page = { calls: [], drawn: [], pressed: [], focused: null, now: Date.parse(now), timers: [], server };
+  const page = { calls: [], over: "", drawn: [], pressed: [], focused: null, now: Date.parse(now), timers: [], server };
   page.parse = (into, text) => {
     const open_ = [into];
     let at = 0;
@@ -140,17 +141,18 @@ function open(html, { server, hash = "", search = "", now = "2026-10-13T07:20:00
     fetch: async (url, o = {}) => {
       const call = { method: o.method || "GET", url, body: typeof o.body === "string" ? JSON.parse(o.body) : o.body, opts: o };   /* a form with a file is given as it is */
       page.calls.push(call);
+      if (page.calls.length > MOST) { page.over = page.over || `${call.method} ${url}: asked over and over`; return new Promise(() => {}); }   /* never answered, so the page stops, and settle() fails the case */
       const cut = o.signal && new Promise((_, no) => o.signal.addEventListener("abort", () => no(new Error("given up"))));   /* the page stops waiting, as a browser lets it */
       const a = await (cut ? Promise.race([page.server(call), cut]) : page.server(call));
       if (a instanceof Error) throw a;
       const data = a.data === undefined ? undefined : JSON.stringify(a.data);   /* as it is when the server answers */
       return { ok: a.status >= 200 && a.status < 300, status: a.status, json: async () => JSON.parse(data), text: async () => data,
-               headers: { get: k => (a.headers || {})[k] ?? null }, blob: async () => ({ of: a.data }) };
+               headers: { get: k => (a.headers || {})[k] ?? null }, blob: async () => { if (a.cut) throw new Error("cut off part-way"); return { of: a.data }; } };
     }
   });
   page.run = (...files) => { for (const f of files) vm.runInContext(read(f), ctx, { filename: f }); };
   page.eval = code => vm.runInContext(code, ctx);   /* a page's own inline script, or a question to it */
-  page.settle = async () => { for (let i = 0; i < 6; i++) await new Promise(f => setImmediate(f)); };
+  page.settle = async () => { for (let i = 0; i < 6; i++) await new Promise(f => setImmediate(f)); assert.ok(!page.over, page.over); };
   page.tick = async ms => {   /* time passes, and the timers that are due run */
     const end = page.now + ms;
     for (;;) {

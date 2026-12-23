@@ -25,14 +25,16 @@
   let made = 0;
 
   async function save(path, body, name) {   /* a file the server makes, saved under its name (else name) -> null, or what went wrong */
-    let r;
-    try { r = await fetch(`${URL_}/${path}`, Object.assign({ cache: "no-store" }, R.json("POST", body))); }
-    catch (e) { return { text: "Could not reach the server. Check the connection and try again.", bad: true }; }
+    let r, blob;
+    try {
+      r = await fetch(`${URL_}/${path}`, Object.assign({ cache: "no-store" }, R.json("POST", body)));
+      if (r.ok) blob = await r.blob();   /* the connection can go part-way through the file too */
+    } catch (e) { return { text: "Could not reach the server. Check the connection and try again.", bad: true }; }
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       return { text: (j && j.error) || "The file could not be made.", bad: true, status: r.status };
     }
-    const blob = await r.blob(), cd = r.headers.get("Content-Disposition") || "", m = /filename="?([^";]+)"?/.exec(cd);
+    const cd = r.headers.get("Content-Disposition") || "", m = /filename="?([^";]+)"?/.exec(cd);
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob); link.download = m ? m[1] : name;
     document.body.appendChild(link); link.click(); link.remove();
@@ -374,7 +376,7 @@
     if (seq !== H.seq) return;
     if (r.ok) { take(r.data); return; }
     if (r.status === 400 && term && !dirty()) { load(""); return; }   /* that term is over, or gone */
-    H.err = { text: r.error, bad: true, status: r.status }; paint();
+    H.err = { text: r.error, bad: true, status: r.status }; settle(); paint();
   }
 
   const OWN = {   /* a step on my own hours: its form, where it is said, what goes once it is saved, and the focus after it */
@@ -390,7 +392,7 @@
     H.busy = ""; H.seq++;   /* a reading that began before this answer says less than it */
     if (r.ok) { who.done(); who.say({ text: said, bad: false }); take(r.data); who.focus(true); return; }
     if (f) f.lock(false);
-    who.say({ text: r.error, bad: true, status: r.status }); paint(); who.focus(false);
+    who.say({ text: r.error, bad: true, status: r.status }); settle(); paint(); who.focus(false);   /* settle: the reading this step put aside may have been the one to ask what the hours shown change */
     if (r.status === 400 || r.status === 403) await load(cur());
   }
 
@@ -473,9 +475,10 @@
   const ticked = p => reported().filter(x => isTicked(p, x)).map(x => x.name);
   const deptsOf = names => [...new Set((H.data.people || []).filter(x => names.includes(x.name)).flatMap(x => x.depts || []))].sort();
 
-  function shut() {
+  function shut() {   /* the panel is emptied, not only hidden: the next may have the same HTML, and would keep this one's note, search or ticks */
     if (T.open && T.open.form) T.open.form.stop();
     $("#slForm", H.pane).innerHTML = "";
+    for (const id of ["slHead", "slBody", "slTicks", "slFoot", "slLeave", "slPSay"]) put(id, "");
     Object.assign(T, { open: null, leave: null, msg: null });
   }
 
@@ -486,7 +489,7 @@
     T.open = next;
     if (next && next.kind === "fill") {
       const s = standing(x.entry);
-      next.at = x.entry.sent ? x.entry.sent.at : "";
+      next.at = sentAt(x);
       next.form = form($("#slForm", H.pane), { hours: s.held ? s.held.hours : { two: false, week: {}, dates: {} }, two: H.data.two, term: H.data.terms.find(q => q.id === cur()), name: x.name, button: "Save", onChange() { hush(); paint(); } });
     }
     settle(); paint();
@@ -562,6 +565,10 @@
     return fit.length ? `<div class="sl-ticks">${fit.map(x => tick(x.name, (x.depts || []).join(", "))).join("")}</div>` : `<p class="muted">${all.length ? `No teacher matches “${esc(p.find.trim())}”.` : "Everyone on the timetable has been asked."}</p>`;
   }
 
+  const sentAt = x => (x.entry.sent ? x.entry.sent.at : null);   /* the stamp of the sent hours; null: none */
+  const cameIn = e => (e.sent ? `<p class="notice">Hours have come in since you opened this. What you save takes their place.</p>${hoursRead(e.sent.hours)}`   /* shown, since a fill-in replaces only sent hours that were */
+    : `<p class="notice">${e.confirmed ? "The hours sent have been confirmed since you opened this." : "The hours sent have been taken off since you opened this."} What you save waits for Confirm.</p>`);
+
   /* the parts of the panel: its title, what it says, its ticks, and its buttons */
   function parts(p) {
     const x = rowFor(p.name), busy = act => H.busy === act, back = sl("close", "Close");
@@ -573,7 +580,7 @@
         : `<div class="bar"><b>Has the HOD verified these hours?</b>${sl("confirm-go", busy("confirm") ? "Confirming…" : "Confirm", "primary")}
           ${sl("back", "Send back", "", ` data-name="${esc(p.name)}"`)}${back}</div>`];
       case "fill": return [`Fill in for ${p.name}`, `<p>What you save waits for Confirm like any other, so that the HOD can verify it first.</p>
-        ${(x.entry.sent ? x.entry.sent.at : "") !== p.at ? `<p class="notice">Hours have come in since you opened this. What you save takes their place.</p>` : ""}`, "",
+        ${sentAt(x) !== p.at ? cameIn(x.entry) : ""}`, "",
         `<div class="bar">${sl("fill-go", busy("send") ? "Saving…" : "Save", "primary")}${back}</div>`];
       case "remove": return [`Remove ${p.name}`, `<p>${esc(`Take ${p.name} off the list for ${termName(cur())}? `)}${esc(standing(x.entry).held ? "Their hours for the term go too, and school hours apply again." : "School hours apply.")}</p>`, "",
         `<div class="bar">${sl("remove-go", "Take them off", "danger")}${sl("close", "Keep them on the list")}</div>`];
@@ -639,7 +646,7 @@
   function fillIn() {
     const p = T.open, no = p.form.why();
     if (no) { wrong(no); return; }
-    teamStep("send", { name: p.name, hours: p.form.hours() }, `${p.name}'s hours are saved. They wait for Confirm.`, true);
+    teamStep("send", { name: p.name, hours: p.form.hours(), sent_at: sentAt(rowFor(p.name)) }, `${p.name}'s hours are saved. They wait for Confirm.`, true);
   }
 
   function teamClick(b) {
@@ -736,6 +743,7 @@
       if (H.msg && !H.msg.bad) H.msg = null;
       if (T.msg && !T.msg.bad) T.msg = null;
       if (T.open && T.open.kind === "see") Object.assign(T.open, { look: null, err: null, reading: false, seq: T.open.seq + 1 });   /* asked again after the reading: a relief may have been changed meanwhile */
+      paint();
       load(cur());
     },
     dirty,

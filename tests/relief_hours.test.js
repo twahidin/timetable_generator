@@ -352,7 +352,7 @@ t("each relief and shared lesson opens its request on All Relief Requests", asyn
   p.server = c => (c.url === "/api/relief/absences" ? ok({ absences: list, as_of: at(7) }) : first(c)); p.run("relief-dates.js", "relief-change.js", "relief-inbox.js"); await p.settle();
   await p.press(FLEX, "See the hours"); const link = id => p.click(p.all('[data-sl="request"]').find(b => b.dataset.id === id));
   await link("r1"); assert.ok(!p.$("#pane-inbox").hidden); assert.strictEqual(p.text("#pane-inbox .in-for b"), `Edit: ${RUTH}'s request`);
-  await p.click("#tab-hours"); assert.ok(p.panel().includes("Has the HOD verified")); assert.strictEqual(p.posts("look").length, 2, "read again: a relief may have been changed"); await link("r1"); assert.ok(p.$("#pane-inbox .in-edit"), "still open, not closed by a second press");
+  await p.click("#tab-hours"); assert.ok(p.panel().includes("Has the HOD verified")); assert.strictEqual(p.posts("look").length, 2, "read again: a relief may have been changed"); await link("r1"); assert.ok(p.$("#pane-inbox .in-edit"), "still open, not closed by a second press"); assert.ok(p.focus() && p.focus().closest(".in-edit"), "and the focus is in it"); assert.strictEqual(p.$("#pane-inbox .in-edit").seen, true, "brought into view");
   await p.click("#tab-hours"); await link("r2"); assert.ok(p.text("#pane-inbox").includes(`${LEO}'s request, Wed 13 Jan, cannot be changed here.`)); list = []; await p.click("#tab-hours"); await link("r1"); assert.ok(p.text("#pane-inbox").includes("That request is not on the list any more."));
 });
 t("Open the request while another request's Edit is open: that one closes, asked about first when it holds unsaved choices", async () => {
@@ -406,7 +406,7 @@ t("a note that is left goes; one for hours no longer waiting stays until it is l
 t("Fill in for them: the form, its words, what it posts, and that it waits for Confirm", async () => {
   const p = await team([[FLEX, entry()]], { "read-csv": ok({ hours: SENT }), send: no(400, "On Mon, 25:00 is not a time like 15:00.") }); await p.press(FLEX, "Fill in for them"); assert.ok(p.panel().includes("waits for Confirm") && !p.dirty()); assert.deepStrictEqual(p.shown(), SCHOOL);
   await p.upload(); assert.ok(p.panel().includes("Check these, then press Save.") && !p.panel().includes("press Send")); assert.strictEqual(p.posts("read-csv")[0].body.get("name"), FLEX); const box = p.$('select[data-k="Mon"]');
-  await p.go("Save"); assert.deepStrictEqual(p.posts("send")[0].body, { term: "t1", name: FLEX, hours: SENT }); assert.ok(p.panel().includes("On Mon, 25:00 is not a time like 15:00.") && p.$('select[data-k="Mon"]') === box && !p.$(".sh-form").disabled && p.dirty());
+  await p.go("Save"); assert.deepStrictEqual(p.posts("send")[0].body, { term: "t1", name: FLEX, hours: SENT, sent_at: null }); assert.ok(p.panel().includes("On Mon, 25:00 is not a time like 15:00.") && p.$('select[data-k="Mon"]') === box && !p.$(".sh-form").disabled && p.dirty());
   await p.go("Close"); assert.ok(p.panel().includes(`What you typed for ${FLEX} has not been sent.`)); await p.go("Stay"); p.api.send = ok(teamView([[FLEX, entry({ sent: sent(SENT, 7, HUGO) })]])); await p.go("Save"); has(p, "They wait for Confirm.", "Waiting for you to confirm"); assert.ok(!p.$(".sh-form") && !p.dirty());
 });
 t("Fill in for them: off while a file is read, a time not finished is said, hours that came in since are said, and one removed cannot be saved", async () => {
@@ -422,6 +422,33 @@ t("a step on another line leaves what is being typed, and it can still be typed"
 t("a note for hours taken off waiting is there again when new ones are sent", async () => {
   const p = await team([[FLEX, entry({ sent: sent() })]]), note = '[data-sl="note"]'; await p.press(FLEX, "Send back"); await p.type(note, "Which Friday?"); p.first = ok(teamView([[FLEX, entry({ sent: sent(), opened: { by: RUTH, at: at(6) } })]])); await p.back(); assert.ok(!p.$(note));
   p.first = ok(teamView([[FLEX, entry({ sent: sent(SENT, 7) })]])); await p.back(); assert.strictEqual(p.$(note).value, "Which Friday?"); p.api["send-back"] = ok(teamView([])); await p.click('[data-sl="back-go"]'); assert.strictEqual(p.posts("send-back")[0].body.sent_at, at(7));
+});
+t("nothing of one panel is in the next: a note, ticks, a search, a fill-in", async () => {
+  const p = await team([[FLEX, entry({ sent: sent() })], [LEO, entry({ sent: sent() })], [IRENE, entry()], [PILLAI, entry()]], { "send-back": ok(teamView([])) }), note = '[data-sl="note"]', find = '[data-sl="find"]';
+  await p.press(FLEX, "Send back"); await p.type(note, "For Flex only"); await p.press(LEO, "Send back"); await p.go("Leave it"); assert.strictEqual(p.text("#slTitle"), `${LEO}'s hours`); assert.strictEqual(p.$(note).value, ""); assert.ok(!p.dirty());
+  await p.type(note, "For Leo"); await p.press(LEO, "Send back"); await p.go("Leave it"); assert.strictEqual(p.$(note).value, "", "the same teacher again");
+  await p.click("button", "+ Ask a teacher"); await p.type(find, "art"); assert.strictEqual(p.box(HUGO).checked, false); await p.click("button", "+ Ask a teacher"); assert.strictEqual(p.$(find).value, ""); assert.ok(p.box(HUGO) && p.box(RUTH));
+  await p.type(find, "ruth"); await p.change(p.box(RUTH), true); await p.click("button", "+ Ask a teacher"); await p.go("Leave it"); assert.strictEqual(p.$(find).value, ""); assert.ok(!p.box(RUTH).checked && p.btn("Ask").disabled);
+  await p.click("button", "Download the report for HODs"); await p.change(p.box(FLEX), false); await p.change('[data-sl="dept"]', "Maths"); await p.click("button", "Download the report for HODs"); assert.ok(p.box(FLEX).checked); assert.strictEqual(p.$('[data-sl="dept"]').value, "");
+  await p.press(IRENE, "Fill in for them"); await p.kind("Mon", "out"); await p.press(PILLAI, "Fill in for them"); await p.go("Leave it"); assert.strictEqual(p.text("#slTitle"), `Fill in for ${PILLAI}`); assert.deepStrictEqual(p.shown(), SCHOOL); assert.ok(!p.dirty());
+  await p.press(LEO, "Send back"); await p.type(note, "Which day?"); await p.key(p.$(note), "Enter"); assert.deepStrictEqual(p.posts("send-back").map(c => c.body), [{ term: "t1", name: LEO, sent_at: at(5), note: "Which day?" }]);
+});
+t("what the hours change is read all the same when a step fails, or the list cannot be read, on coming back", async () => {
+  const list = [[FLEX, entry({ sent: sent() })], [LEO, entry({ confirmed: confirmed() })]], slow = later(), p = await team(list, { open: no(500, "Broken.") }); await p.press(FLEX, "Confirm");
+  p.first = () => slow.answer; await p.back(); assert.ok(p.btn("Confirm").disabled); await p.press(LEO, "Let them change"); has(p, "Broken."); assert.strictEqual(p.posts("look").length, 2); assert.ok(!p.btn("Confirm").disabled && !p.panel().includes("Reading"));
+  p.first = no(500, "Down."); await p.back(); has(p, "Down."); assert.ok(!p.btn("Confirm").disabled && !p.panel().includes("Reading"));
+});
+t("a file cut off part-way is said, and the tab goes on: the report and the CSV form", async () => {
+  const cut = { status: 200, data: "x", cut: true }, p = await team([[FLEX, entry({ sent: sent() })], [LEO, entry()]], { "report.pdf": cut, "form.csv": cut }); await p.click("button", "Download the report for HODs"); await p.go("Download the PDF");
+  assert.ok(p.panel().includes("Could not reach the server.") && !p.btn("Download the PDF").disabled && !p.dirty()); assert.strictEqual(p.pressed.length, 0);
+  await p.press(LEO, "Fill in for them"); await p.click('[data-sh="download"]'); assert.ok(p.panel().includes("Could not reach the server.") && !p.panel().includes("Making the file"));
+});
+t("a fill-in says which sent hours it replaces: refused when others came in, kept, and saved over those once they are shown", async () => {
+  const MOVED = "These hours were changed while you were looking. Check them again.", p = await team([[FLEX, entry({ sent: sent(SENT, 5), opened: { by: RUTH, at: at(6) } })]], { send: no(400, MOVED) }); await p.press(FLEX, "Fill in for them"); await p.kind("Fri", "out");
+  p.first = ok(teamView([[FLEX, entry({ sent: sent(hours({ Tue: slot("in", "08:15", "10:45") }), 7) })]])); await p.go("Save"); assert.ok(p.panel().includes(MOVED) && p.panel().includes("Hours have come in since you opened this") && p.panel().includes("In 08:15 to 10:45")); assert.ok(p.shown().Fri === "out" && p.dirty());
+  p.api.send = ok(teamView([])); await p.go("Save"); assert.deepStrictEqual(p.posts("send").map(c => c.body.sent_at), [at(5), at(7)]);
+  const q = await team([[FLEX, entry({ sent: sent(SENT, 5), opened: { by: RUTH, at: at(6) } })]], { send: no(400, MOVED) }); await q.press(FLEX, "Fill in for them"); q.first = ok(teamView([[FLEX, entry({ confirmed: confirmed() })]])); await q.go("Save");
+  assert.ok(q.panel().includes("The hours sent have been confirmed since you opened this.")); await q.go("Save"); assert.strictEqual(q.posts("send")[1].body.sent_at, null);
 });
 t("Remove asks first; a refusal keeps the question", async () => {
   const p = await team([[FLEX, entry({ confirmed: confirmed() })]], { remove: no(500, "Broken.") }); await p.press(FLEX, "Remove"); assert.ok(p.panel().includes(`Take ${FLEX} off the list for Term 1?`) && p.panel().includes("school hours apply again")); assert.strictEqual(p.posts("remove").length, 0);

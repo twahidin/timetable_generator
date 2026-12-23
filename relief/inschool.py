@@ -276,9 +276,13 @@ def send(name, term_id, hours, by, at):
     _on(name, term_id, act)
 
 
-def fill_in(name, term_id, hours, by, at):
-    """the team's: locked or not, these replace what was sent and wait to be confirmed like any other"""
-    _on(name, term_id, lambda entry: _put(entry, hours, by, at))
+def fill_in(name, term_id, hours, sent_at, by, at):
+    """the team's: locked or not, these replace what was sent and wait to be confirmed like any other. sent_at: the stamp of the sent
+    hours the team was shown, None for none; refused when the record holds others now"""
+    def act(entry):
+        if (entry["sent"]["at"] if entry["sent"] else None) != sent_at: raise ValueError(MOVED)
+        _put(entry, hours, by, at)
+    _on(name, term_id, act)
 
 
 def ask_change(name, term_id, note, by, at):
@@ -292,11 +296,14 @@ def ask_change(name, term_id, note, by, at):
 
 def open_up(name, term_id, by, at):
     """the team lets the hours be changed, asked or not; what was sent stays in the form but is no longer waiting. Hours open already
-    (may_send) stay as they are, with no new stamp: the teacher is told once. A request still standing on them is answered"""
+    (may_send) stay as they are, with no new stamp: the teacher is told once. A request still standing on them is answered.
+    -> whether they were opened now"""
     def act(entry):
-        if may_send(entry): entry.update(change=None)
-        else: entry.update(opened=dict(by=by, at=at), change=None, kept=None)
-    _on(name, term_id, act)
+        locked = not may_send(entry)
+        if locked: entry.update(opened=dict(by=by, at=at), kept=None)
+        entry.update(change=None)
+        return locked
+    return _on(name, term_id, act)
 
 
 def keep(name, term_id, by, at):

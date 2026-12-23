@@ -36,6 +36,7 @@ NO_TERM = "Add the term in Relief settings first."
 CHOOSE = "Choose a teacher and a term."
 OWN_ONLY = "You can only ask to change your own hours."
 NOT_SENT = "No hours have been sent yet."
+OLD_PAGE = "Reload the page, then fill the hours in again."
 NO_SUCH_DEPT = "None of those teachers is in that department."
 NO_FILE = "Choose a file."
 TOO_BIG = "This file is too large. The form is a small file."
@@ -312,12 +313,13 @@ def ask():
 
 
 def _team(what, words, act):
-    """a relief team route for one person: act(name, term id, body, me, at), then its History line"""
+    """a relief team route for one person: act(name, term id, body, me, at), then its History line; none when act says False,
+    that there was nothing to do"""
     def do(c):
         b = _web._body()
         term, name = _term(c, b.get("term")), _name(b)
         if name is None: raise ValueError(CHOOSE)
-        act(name, term["id"], b, c.me, _absences._now())
+        if act(name, term["id"], b, c.me, _absences._now()) is False: return _view(c, term)
         return _saved(c, term, what, name, words)
     return _route(_web.TEAM, do)
 
@@ -395,13 +397,16 @@ def report_pdf():
 @bp.post(f"{URL}/send")
 @need("relief")
 def send():
-    """one's own hours (the relief team's too): sent, refused while locked. The team for another: filled in, locked or not. Both
-    wait to be confirmed"""
+    """one's own hours (the relief team's too): sent, refused while locked. The team for another: filled in, locked or not, over
+    the sent hours the page showed (sent_at, their stamp, or null for none) and no others. Both wait to be confirmed"""
     def do(c):
         b = _web._body()
         name, term, entry = _asked(c, b)
-        hours, own = _clean(c, b.get("hours"), term, entry), name == c.me
-        (_inschool.send if own else _inschool.fill_in)(name, term["id"], hours, c.me, _absences._now())
+        own = name == c.me
+        if not own and "sent_at" not in b: raise ValueError(OLD_PAGE)
+        hours = _clean(c, b.get("hours"), term, entry)
+        if own: _inschool.send(name, term["id"], hours, c.me, _absences._now())
+        else: _inschool.fill_in(name, term["id"], hours, b["sent_at"], c.me, _absences._now())
         return _saved(c, term, "hours sent" if own else "hours filled in", name, "sent" if own else "filled in for them")
     return _route(("relief",), do)
 

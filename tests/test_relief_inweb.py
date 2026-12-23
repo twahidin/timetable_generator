@@ -83,10 +83,12 @@ def upload(c, raw, term=T4["id"], **form): return c.post(f"{BASE}/read-csv", dat
 def entry(name=FLEX, term=T4["id"]): return S.read()[0].get(name, {}).get(term)
 def in_force(name=FLEX, term=T4["id"]): return S.confirmed()["people"].get(name, {}).get(term)
 def ask(*names, term=T4["id"]): return ok(post(team, "ask", term, names=list(names or [FLEX])))
+def stamp(name=FLEX, term=T4["id"]): return (entry(name, term)["sent"] or {}).get("at")
+def fill(name, hours, term=T4["id"]): return post(team, "send", term, name=name, hours=hours, sent_at=stamp(name, term))
 def confirm(hours, name=FLEX, term=T4["id"]):
     """asked, filled in by the team and confirmed"""
     ask(name, term=term)
-    ok(post(team, "send", term, name=name, hours=hours))
+    ok(fill(name, hours, term))
     return ok(post(team, "confirm", term, name=name, sent_at=entry(name, term)["sent"]["at"]))
 def disk():
     try:
@@ -164,7 +166,7 @@ def the_numbers_on_the_tabs():
     me = lambda c: {k: v for k, v in ok(c.get("/api/relief/me")).items() if k.startswith("hours")}
     assert me(flex) == dict(hours_asked=False) and me(team) == dict(hours_asked=False, hours_waiting=0) and me(head) == dict(hours_asked=False)
     S.ask([IRENE], T3["id"], TEAMER, now())
-    S.fill_in(IRENE, T3["id"], EARLY, TEAMER, now())
+    S.fill_in(IRENE, T3["id"], EARLY, None, TEAMER, now())
     assert me(irene) == dict(hours_asked=False) and me(team)["hours_waiting"] == 0, "a term that is over"
     ask(FLEX); ask(IRENE, term=T1["id"])
     assert me(flex) == me(irene) == dict(hours_asked=True) and me(team)["hours_waiting"] == 0
@@ -222,7 +224,7 @@ def changing_during_the_term():
     ok(post(flex, "send", hours=later))
     assert in_force() == EARLY and free() == early, "still the confirmed ones"
     shown = entry()["sent"]["at"]
-    ok(post(team, "send", name=FLEX, hours=hrs()))               # filled in again while the team looks
+    ok(fill(FLEX, hrs()))               # filled in again while the team looks
     no(post(team, "confirm", name=FLEX, sent_at=shown), 400, S.MOVED)
     shown = entry()["sent"]["at"]
     ok(post(team, "open", name=FLEX))                            # opened while the team looks
@@ -234,6 +236,29 @@ def changing_during_the_term():
     assert [(e["what"], e["who"]) for e in lines] == [("hours change asked", FLEX), ("hours kept", TEAMER), ("hours change asked", FLEX), ("hours opened", TEAMER), ("hours sent", FLEX),
                                                     ("hours filled in", TEAMER), ("hours opened", TEAMER), ("hours sent", FLEX), ("hours confirmed", TEAMER)], lines
     assert "Fridays" not in json.dumps(lines) and all(FLEX in e["text"] for e in lines)
+
+@t
+def a_fill_in_says_which_sent_hours_it_replaces():
+    ask()
+    body = dict(name=FLEX, hours=hrs(week=dict(Mon=OUT)))
+    ok(post(flex, "send", hours=EARLY))                          # while the team fills in
+    was = stamp()
+    with nothing_saved():
+        no(post(team, "send", **body), 400, "Reload the page, then fill the hours in again.")
+        for shown in (None, "x", 5): no(post(team, "send", sent_at=shown, **body), 400, S.MOVED)
+    ok(post(team, "send", sent_at=was, **body))
+    assert entry()["sent"]["hours"] == body["hours"] and entry()["sent"]["by"] == TEAMER
+    ok(post(team, "confirm", name=FLEX, sent_at=stamp()))
+    with nothing_saved(): no(post(team, "send", sent_at=was, **body), 400, S.MOVED)
+    ok(post(team, "send", sent_at=None, **body))
+
+@t
+def hours_open_already_write_no_line():
+    ask()
+    with nothing_saved(): assert set(ok(post(team, "open", name=FLEX))) == TEAM_KEYS, "not filled in yet: open from the start"
+    confirm(EARLY); ok(post(team, "open", name=FLEX))
+    assert history()[-1]["what"] == "hours opened"
+    with nothing_saved(): assert ok(post(team, "open", name=FLEX))["list"][0]["entry"]["opened"]
 
 @t
 def the_team_s_own_hours_wait_too():
@@ -335,7 +360,7 @@ def dates_that_do_nothing_any_more():
     assert get(flex)["mine"]["idle"] == []
     store.write_json(RS.PATH, dict(fat_role=FAT, calendar=dict(terms=[dict(T4, end="2026-11-13")], holidays=[dict(start="2026-10-21", end="2026-10-21", name="Closed")])))
     assert get(flex)["mine"]["idle"] == ["2026-10-21", "2026-11-19"]
-    ok(post(team, "send", name=FLEX, hours=h))                   # kept dates never stop a save
+    ok(fill(FLEX, h))                   # kept dates never stop a save
     form = post(flex, "form.csv", hours=h).data
     assert ok(upload(flex, form)) == dict(hours=h)
     no(post(flex, "look", hours=hrs(dates={"2026-11-18": OUT})), 400, "Wed 18 Nov is not in Term 4.")
@@ -513,7 +538,7 @@ def words(data):
     return [re.sub(r"[ \t]+", " ", page) for page in got.split("\f")[:page_count(data)]]
 def filled(name, hours, term=T4["id"]):
     """on the list and sent, by the team"""
-    S.ask([name], term, TEAMER, now()); S.fill_in(name, term, hours, TEAMER, now())
+    S.ask([name], term, TEAMER, now()); S.fill_in(name, term, hours, stamp(name, term), TEAMER, now())
 @contextlib.contextmanager
 def published(pub):
     old, store.published = store.published, lambda: pub
@@ -587,7 +612,7 @@ def who_filled_it_in_and_what_is_not_there():
         assert f"Filled in by {TEAMER}." in page and "What changes" not in page and "Different dates" not in page, page
         assert "Lessons these hours leave out" in page and "None." in page and "odd and even weeks alike" in page, page
     ok(post(team, "confirm", name=FLEX, sent_at=entry()["sent"]["at"]))
-    ok(post(team, "send", name=FLEX, hours=hrs(two=True)))       # waiting again, and the same
+    ok(fill(FLEX, hrs(two=True)))       # waiting again, and the same
     data = made(report()[0])
     assert report()[1][0]["changes"] == []
     if PDFTOTEXT: assert "Nothing changes." in words(data)[0]
@@ -599,12 +624,12 @@ def only_waiting_or_confirmed_hours():
     ask(FLEX, TEAMER)
     with nothing_saved(): no(report(names=(FLEX, IRENE, TEAMER))[0], 400, nothing(FLEX, TEAMER))
     for back in ("send-back", "open"):
-        ok(post(team, "send", name=FLEX, hours=EARLY))
+        ok(fill(FLEX, EARLY))
         ok(post(team, back, name=FLEX, **(dict(sent_at=entry()["sent"]["at"], note="Again") if back == "send-back" else {})))
         with nothing_saved(): no(report()[0], 400, nothing(FLEX))
         got = report(names=(IRENE,))[1]
         assert got[0]["waiting"] is False
-    ok(post(team, "send", name=IRENE, hours=hrs()))
+    ok(fill(IRENE, hrs()))
     ok(post(team, "open", name=IRENE))                           # sent but opened: the confirmed ones
     got = report(names=(IRENE,))[1]
     assert (got[0]["waiting"], got[0]["hours"]) == (False, EARLY), got
@@ -625,9 +650,9 @@ def it_is_what_confirm_confirms():
         lines = [f"{d} {said(held['week'][f'Odd {d}'])} {said(held['week'][f'Even {d}'])}" for d in WD]
         lines += [f"{S._nice(D.fromisoformat(iso))} {said(slot)}" for iso, slot in held["dates"].items()]
         assert [x.strip() for x in page.splitlines() if re.match(r" ?(Mon|Tue|Wed|Thu|Fri)\b", x)] == lines, page
-    ok(post(team, "send", name=FLEX, hours=RICH))
+    ok(fill(FLEX, RICH))
     shown = report()[1][0]["sent_at"]
-    ok(post(team, "send", name=FLEX, hours=EARLY))               # filled in again after the report
+    ok(fill(FLEX, EARLY))               # filled in again after the report
     no(post(team, "confirm", name=FLEX, sent_at=shown), 400, S.MOVED)
 
 @t
@@ -793,7 +818,7 @@ def every_change_asks_what_there_is_to_tell_and_nothing_else_does():
         assert post(team, "report.pdf", names=[FLEX]).status_code == 200 and seen == []
         no(post(team, "confirm", name=FLEX, sent_at="x"), 400); assert seen == [], "refused"
         assert told(post(team, "send-back", name=FLEX, sent_at=stamp(), note="Check Tuesday"))
-        assert told(post(team, "send", name=FLEX, hours=EARLY)) and told(post(team, "confirm", name=FLEX, sent_at=stamp()))
+        assert told(fill(FLEX, EARLY)) and told(post(team, "confirm", name=FLEX, sent_at=stamp()))
         assert told(post(flex, "ask-change", note="Fridays off")) and told(post(team, "keep", name=FLEX)) and told(post(team, "open", name=FLEX))
         boom = True
         with logged() as lines: assert told(post(team, "remove", name=FLEX)) and entry() is None, "asking never fails the save"

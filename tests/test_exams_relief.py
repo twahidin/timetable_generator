@@ -785,7 +785,7 @@ def _hours(name, slot):
     if slot is None: return
     at = "2026-11-30T08:00:00+08:00"
     IS.ask([name], "aaaa1111", GRACE, at)
-    IS.fill_in(name, "aaaa1111", dict(two=False, week={d: slot for d in IS.WEEKDAYS}, dates={}), GRACE, at)
+    IS.fill_in(name, "aaaa1111", dict(two=False, week={d: slot for d in IS.WEEKDAYS}, dates={}), None, GRACE, at)
     IS.confirm(name, "aaaa1111", at, GRACE, at)
 
 @t

@@ -316,19 +316,36 @@ def confirm_leaves_a_request_to_change_standing():
 def confirm_only_what_was_shown():
     asked()
     S.send("Ms A", TID, H1, "Ms A", AT(1))
-    S.fill_in("Ms A", TID, H2, "Team", AT(2))
+    S.fill_in("Ms A", TID, H2, AT(1), "Team", AT(2))
     before = disk()
     raises(ValueError, lambda: S.confirm("Ms A", TID, AT(1), "Team", AT(3)), MOVED)
     raises(ValueError, lambda: S.send_back("Ms A", TID, AT(1), "No", "Team", AT(3)), MOVED)
     assert disk() == before
 
 @t
+def a_fill_in_replaces_only_what_was_shown():
+    """sent_at: the stamp of the sent hours the page showed, None for none"""
+    asked()
+    S.send("Ms A", TID, H1, "Ms A", AT(1))           # sent while the team filled in
+    before = disk()
+    for shown in (None, AT(0), "x", 5, [AT(1)]): raises(ValueError, lambda: S.fill_in("Ms A", TID, H2, shown, "Team", AT(2)), MOVED)
+    assert disk() == before
+    S.fill_in("Ms A", TID, H2, AT(1), "Team", AT(2))
+    assert entry()["sent"] == dict(hours=H2, by="Team", at=AT(2))
+    S.confirm("Ms A", TID, AT(2), "Other", AT(3))    # confirmed while the team filled in again
+    before = disk()
+    raises(ValueError, lambda: S.fill_in("Ms A", TID, H3, AT(2), "Team", AT(4)), MOVED)
+    assert disk() == before
+    S.fill_in("Ms A", TID, H3, None, "Team", AT(4))
+    assert entry()["sent"]["hours"] == H3 and in_force() == H2
+
+@t
 def a_new_send_never_has_the_old_stamp():
     asked()
     S.send("Ms A", TID, H1, "Ms A", AT(1))
-    S.fill_in("Ms A", TID, H2, "Team", AT(1))
+    S.fill_in("Ms A", TID, H2, AT(1), "Team", AT(1))
     assert entry()["sent"]["at"] == AT(2)
-    S.fill_in("Ms A", TID, H3, "Team", AT(1))        # a third in the same second
+    S.fill_in("Ms A", TID, H3, AT(2), "Team", AT(1))        # a third in the same second
     assert entry()["sent"]["at"] == AT(3)
     for old in (AT(1), AT(2)): raises(ValueError, lambda: S.confirm("Ms A", TID, old, "Team", AT(4)), MOVED)
     S.send_back("Ms A", TID, AT(3), "No", "Team", AT(4))
@@ -363,7 +380,7 @@ def sending_back_answers_a_request_to_change():
 def only_someone_asked():
     asked()
     for name, term in (("Ms B", TID), ("Ms A", T2["id"])):
-        for f in (lambda: S.send(name, term, H1, name, AT(1)), lambda: S.fill_in(name, term, H1, "Team", AT(1)),
+        for f in (lambda: S.send(name, term, H1, name, AT(1)), lambda: S.fill_in(name, term, H1, None, "Team", AT(1)),
                   lambda: S.confirm(name, term, AT(1), "Team", AT(1)), lambda: S.send_back(name, term, AT(1), "No", "Team", AT(1)),
                   lambda: S.ask_change(name, term, "x", name, AT(1)), lambda: S.open_up(name, term, "Team", AT(1)),
                   lambda: S.keep(name, term, "Team", AT(1)), lambda: S.remove(name, term)):
@@ -389,12 +406,12 @@ def asking_twice_keeps_the_first():
 def the_team_can_fill_in_and_remove():
     confirmed_h1()
     S.ask_change("Ms A", TID, "Fridays off", "Ms A", AT(3))
-    S.fill_in("Ms A", TID, H2, "Team", AT(4))        # locked, and filled in all the same
+    S.fill_in("Ms A", TID, H2, None, "Team", AT(4))        # locked, and filled in all the same
     e = entry()
     assert e["sent"] == dict(hours=H2, by="Team", at=AT(4)) and e["change"] is None and S.waiting(e) and in_force() == H1
     S.send_back("Ms A", TID, AT(4), "No", "Team", AT(5))
     S.open_up("Ms A", TID, "Team", AT(6))
-    S.fill_in("Ms A", TID, H3, "Team", AT(7))
+    S.fill_in("Ms A", TID, H3, AT(4), "Team", AT(7))
     e = entry()
     assert e["back"] is None and e["opened"] is None and S.waiting(e) and in_force() == H1
     S.ask(["Ms A"], T2["id"], "Team", AT(8))
@@ -409,7 +426,7 @@ def hours_that_cannot_be_read_are_never_written():
     before = disk()
     for bad in (None, {}, dict(two=False, week=dict(Mon=OUT), dates={}), hrs(week=dict(Mon=dict(kind="away")))):
         raises(ValueError, lambda: S.send("Ms A", TID, bad, "Ms A", AT(1)), UNREAD)
-        raises(ValueError, lambda: S.fill_in("Ms A", TID, bad, "Team", AT(1)), UNREAD)
+        raises(ValueError, lambda: S.fill_in("Ms A", TID, bad, None, "Team", AT(1)), UNREAD)
     assert disk() == before
 
 @t
@@ -437,7 +454,7 @@ def a_damaged_file_is_left_alone():
         lambda d, e: e["confirmed"]["hours"]["dates"].update({"soon": OUT}),
         lambda d, e: e["sent"]["hours"]["week"].update({"Even Fri": IN("1pm")}), lambda d, e: e["sent"]["hours"]["dates"].update({"2027-02-16": None}))]
     changes = (lambda: S.ask(["Ms C"], TID, "Team", AT(9)), lambda: S.send("Ms B", TID, H1, "Ms B", AT(9)),
-               lambda: S.fill_in("Ms B", TID, H1, "Team", AT(9)), lambda: S.ask_change("Ms A", TID, "x", "Ms A", AT(9)),
+               lambda: S.fill_in("Ms B", TID, H1, None, "Team", AT(9)), lambda: S.ask_change("Ms A", TID, "x", "Ms A", AT(9)),
                lambda: S.open_up("Ms A", TID, "Team", AT(9)), lambda: S.keep("Ms A", TID, "Team", AT(9)),
                lambda: S.confirm("Ms A", TID, AT(4), "Team", AT(9)), lambda: S.send_back("Ms A", TID, AT(4), "No", "Team", AT(9)),
                lambda: S.remove("Ms B", TID))
@@ -585,7 +602,7 @@ SCI, ART = (next(x["key"] for x in LS.on_date(PUB4, CAL4, EVE, D13) if x["subjec
 def confirm(name, slot, term=T4["id"]):
     """name's confirmed hours: slot every weekday"""
     S.ask([name], term, "Team", AT(0))
-    S.fill_in(name, term, hrs(week={d: slot for d in WD}), "Team", AT(1))
+    S.fill_in(name, term, hrs(week={d: slot for d in WD}), (S.read()[0][name][term]["sent"] or {}).get("at"), "Team", AT(1))
     S.confirm(name, term, S.read()[0][name][term]["sent"]["at"], "Team", AT(2))
 
 def damage():
@@ -639,7 +656,7 @@ def someone_not_in_is_busy_with_why():
     today = free(settings=without)
     assert SAM in names(today) and today["busy"] == [] and free() == today
     S.ask([SAM], T4["id"], "Team", AT(0))
-    S.fill_in(SAM, T4["id"], hrs(week={d: OUT for d in WD}), "Team", AT(1))
+    S.fill_in(SAM, T4["id"], hrs(week={d: OUT for d in WD}), None, "Team", AT(1))
     assert free() == today, "hours only sent count for nothing"
     confirm(SAM, IN("", "11:30"))
     assert free() == today, "in to the very end of the lesson"
