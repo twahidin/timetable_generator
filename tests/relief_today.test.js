@@ -448,6 +448,21 @@ t("Send out: the top button and the row's, what each sends and says", async () =
   assert.deepStrictEqual(p.top(), ["Sent out 1 relief for Tue 13 Oct. They will be sent at 06:45."]);
   const q = await today(day([row({ out: "unsent", told: null, stale: true, warn: "Mr Sam Tan is no longer free then: change it" })])); assert.ok(!q.btn("Send out"));
 });
+t("Change: a press on a teacher's strip opens their day, a second press closes it, and Choose in it chooses them", async () => {
+  const p = await today(day([row({ pick: { who: MAYA, by: "team", reason: "" } })]));
+  const who = name => ({ name, depts: [], subjects: [], fat: false, week: 1, today: 0, term: 0, marks: [], over: false });
+  const periods = [...Array(10).keys()].map(i => ({ p: i, start: `${String(8 + (i >> 1)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`, end: "" }));
+  p.run("relief-day.js", "relief-plan.js"); await p.settle();
+  p.steps = ok({ groups: [{ title: "Science", people: [who(SAM), who(RUTH)] }], teaching: [], busy: [], day: { periods, people: { [SAM]: [], [RUTH]: [{ kind: "lesson", p: 0, n: 2, start: "08:00", end: "09:00", classes: ["2A"], subject: "Art", group: "", room: "", who: "", title: "" }] } } });
+  await p.press("Change");
+  const strip = name => p.row().querySelector(`.day-strip[data-name="${name}"]`), opened = () => p.row().querySelectorAll(".day-full").map(e => e.getAttribute("aria-label"));
+  assert.deepStrictEqual(opened(), []);
+  await p.click(strip(SAM)); assert.deepStrictEqual(opened(), [`${SAM}'s day`]); assert.strictEqual(p.focus(), strip(SAM)); assert.strictEqual(strip(SAM).getAttribute("aria-expanded"), "true");
+  await p.click(strip(RUTH)); assert.deepStrictEqual(opened(), [`${RUTH}'s day`], "one at a time");
+  await p.click(strip(RUTH)); assert.deepStrictEqual(opened(), []);
+  await p.click(strip(RUTH)); await p.click(p.row().querySelector('.day-full [data-pl="choose"]'));
+  assert.deepStrictEqual(p.calls.filter(c => c.method === "PUT").map(c => c.body), [{ relief: RUTH }]);
+});
 t("Approve and Change say that Send out is next", async () => {
   const p = await today(day([inState("waiting")])); p.steps = ok({}); await p.press("Approve"); assert.strictEqual(p.under(), `${SAM} approved: press Send out to tell them.`);
 });

@@ -14,7 +14,49 @@ function list(busy) {
   return p.window.Relief.freeList({ data, x: LESSON, chosen: "", also: new Map(), busy: false, teaching: false, duty: true });
 }
 
+/* the list with days: periods of 30 minutes from 08:00 */
+const at = m => `${String(8 + Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const PERIODS = [...Array(12).keys()].map(p => ({ p, start: at(p * 30), end: at(p * 30 + 30) }));
+const block = more => Object.assign({ kind: "lesson", title: "", classes: ["2A"], subject: "Art", group: "", room: "R1", who: "" }, { start: PERIODS[more.p || 0].start, end: PERIODS[(more.p || 0) + (more.n || 1) - 1].end }, more);
+function withDays(blocks, o = {}, name = RUTH) {
+  const p = open("relief.html", { server: () => ({ status: 200, data: {} }), hash: "" });
+  p.run("relief-form.js", "relief.js", "relief-day.js", "relief-plan.js");
+  const data = { groups: [{ title: "Other departments", people: [{ name, depts: [], subjects: [], fat: false, week: 1, today: 0, term: 0, marks: [], over: false }] }], teaching: [], busy: [], day: { periods: PERIODS, people: { [name]: blocks } } };
+  const box = p.$("#pane-today");
+  box.innerHTML = p.window.Relief.freeList(Object.assign({ data, x: LESSON, chosen: "", also: new Map(), busy: false }, o));
+  return { box, p, bars: [...box.querySelectorAll(".day-strip .day-b")].map(b => [b.getAttribute("class").split("k-")[1], b.getAttribute("style"), b.getAttribute("title")]),
+           lines: [...box.querySelectorAll(".day-full li")].map(l => p.text(l)) };
+}
+
 run([
+  ["the strip has each block and this relief at their places, named", () => {
+    const { bars, box } = withDays([block({ p: 0, n: 3 }), block({ kind: "relief", p: 9, n: 3, who: SAM })]);
+    assert.deepStrictEqual(bars, [["lesson", "left:0%;width:25%", "2A Art, P1–P3"], ["now", "left:41.667%;width:16.667%", "This relief: 1A Science, P6–P7"], ["relief", "left:75%;width:25%", `Relief: 2A Art, for ${SAM}, P10–P12`]]);
+    assert.ok(!box.querySelector(".day-full") && box.querySelector(".day-strip").getAttribute("aria-expanded") === "false");
+  }],
+  ["the opened day lists the blocks, the gaps and this relief, with Choose and the timetable", () => {
+    const { lines, box, p } = withDays([block({ p: 0, n: 3 }), block({ kind: "duty", p: null, n: 0, start: "18:20", end: "19:00", title: "Invigilating: Maths", room: "" })], { their: RUTH });
+    assert.deepStrictEqual(lines, ["08:00–09:30P1–P32A Art · R1", "09:30–10:30P4–P5free", "10:30–11:30P6–P71A Science This relief", "11:30–14:00P8–P12free", "18:20–19:00Invigilating: Maths"]);
+    assert.ok(p.text(box.querySelector(".day-full")).includes("3 periods teaching · 2 relief (this one) · 1 exam duty or event"), p.text(box.querySelector(".day-full")));
+    assert.strictEqual(box.querySelectorAll(".day-full [data-pl=\"choose\"]").length, 1);
+    assert.strictEqual(box.querySelector(".day-full a").getAttribute("href"), `/timetable#teachers/${encodeURIComponent(RUTH)}`);
+  }],
+  ["the one already chosen has no second Choose, and only the open name opens", () => {
+    assert.strictEqual(withDays([], { their: RUTH, chosen: RUTH }).box.querySelectorAll('[data-pl="choose"]').length, 0);
+    assert.ok(!withDays([], { their: SAM }).box.querySelector(".day-full"));
+  }],
+  ["the planner's own choices are on the strip", () => {
+    const { bars } = withDays([], { mine: new Map([[RUTH, [{ p: 1, n: 1, classes: ["3C"], subject: "Music" }]]]) });
+    assert.deepStrictEqual(bars.map(b => b[0] + " " + b[2]), ["relief Relief: 3C Music, P2", "now This relief: 1A Science, P6–P7"]);
+  }],
+  ["names and lessons are text, never markup", () => {
+    const odd = 'Ms "Quo" <b>Te', { box, p } = withDays([block({ p: 0, subject: "<img src=x>", room: "<i>" })], { their: odd }, odd);
+    assert.ok(!box.querySelector("img") && box.querySelectorAll(".day-full").length === 1);
+    assert.strictEqual(p.window.Relief.day.sel('a"b\\c'), '.day-strip[data-name="a\\"b\\\\c"]');
+  }],
+  ["an answer with no days gives the list as it was", () => {
+    assert.ok(!list([]).includes("day-") && !list([]).includes("has-day"));
+  }],
   ["the fold counts the busy people and says what they may be busy with", () => {
     const html = list([{ name: SAM, why: "Invigilating: Maths" }, { name: MAYA, why: "Teacher-only period: Staff meeting" }]);
     assert.ok(html.includes(`the 2 ${LABEL}`), html);
