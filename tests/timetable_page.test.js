@@ -1083,6 +1083,10 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     P.run('show("classes", "3A")'); assert(!P.el("main").classList.contains("wide"));
     const H = boot({ "/api/published/exams": LIST }, V, null, false, { views: true, hash: "#views" }); await H.tick();
     assert.strictEqual(H.shown.length, 1);
+    const N = boot({ "/api/published/exams": LIST }, V, null, false, { hash: "#views" }); await N.tick();   /* its script did not load */
+    assert(N.view().includes("My views could not be opened. Load the page again."), N.view());
+    assert(N.wins.pageshow, "the page's last lines, after its first tab, still run");
+    N.run('show("classes", "3A")'); assert(N.view().includes("Class 3A"));
     const C = boot({}, { mode: "committee", tabs: null, views: true }, null, false, { views: true }); assert(C.el("tabs")._html.includes("My views"), "a head on the committee");
     for (const app of [APP, null, Object.assign({}, APP, { views: "yes" })]) {   /* no MyViews on these pages: a mention of it would throw */
       const Q = boot({ "/api/published/exams": LIST }, app, null, false, { hash: "#views" }); await Q.tick();

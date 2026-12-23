@@ -517,7 +517,11 @@ function show(tab, key, opts = {}) {
   if (!wide) renderList();
   if (tab === "lessons") { if (opts.filters) { S.lf = opts.filters; S.showAll = false; } return renderLessons(); }
   if (tab === "free") return renderFree();
-  if (tab === "views") { setHash("#views"); return MyViews.show($("#view"), viewsPage()); }
+  if (tab === "views") {
+    setHash("#views");
+    if (typeof MyViews === "undefined") { $("#view").innerHTML = `<div class="card empty">My views could not be opened. Load the page again.</div>`; return; }   /* its file did not load: the rest of the page still works */
+    return MyViews.show($("#view"), viewsPage());
+  }
   if (tab === "checks") return renderChecks();
   if (tab === "exams") return renderExams();
   if (tab === "students" && (key === "__build" || !STU.length)) return renderBuilder(opts.build);

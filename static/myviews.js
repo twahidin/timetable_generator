@@ -258,7 +258,7 @@ var MyViews = (function () {
 
   // ---- The tab. ----
 
-  var API = "/api/timetable/views", MOST = 4;
+  var API = "/api/timetable/views", MOST = 4, PATIENCE = 25000;   // ms a save may wait for its answer
   var UNSAVED = "Your change is not saved. Sign in again or try once more.";
   /* the head's views, read once and kept while the page is open. Nothing is drawn that could change a view, and nothing is
      saved, before views is a list: a list that was never read must not be saved over the one that is kept */
@@ -270,14 +270,18 @@ var MyViews = (function () {
 
   // -> the answer's views and all when it is one, else {why: the server's sentence for a refused view, or ""}
   function ask(method, body) {
-    var o = { method: method, credentials: "same-origin", cache: "no-store" };
-    if (body) { o.headers = { "Content-Type": "application/json" }; o.body = JSON.stringify(body); }
+    var o = { method: method, credentials: "same-origin", cache: "no-store" }, late = 0;
+    if (body) {   // a save that is never answered would hold back every later one
+      var stop = new AbortController();
+      late = setTimeout(function () { stop.abort(); }, PATIENCE);
+      o.headers = { "Content-Type": "application/json" }; o.body = JSON.stringify(body); o.signal = stop.signal;
+    }
     return fetch(API, o).then(function (r) {
       return r.json().then(function (j) {
         if (r.status === 200 && j && Array.isArray(j.views)) return j;
         return { why: r.status === 400 && j && j.error || "" };
       });
-    }).catch(function () { return { why: "" }; });
+    }).catch(function () { return { why: "" }; }).then(function (j) { clearTimeout(late); return j; });
   }
 
   function load() {
@@ -325,7 +329,7 @@ var MyViews = (function () {
     var wait = 0;
     window.addEventListener("resize", function () {
       clearTimeout(wait);
-      wait = setTimeout(function () { if (st.views && $(".mv-grid")) { under(); if ($(".mv-grid").clientWidth !== width) drawGrid(); } }, 120);
+      wait = setTimeout(function () { if (document.body.contains(root) && $(".mv-grid")) { under(); if ($(".mv-grid").clientWidth !== width) drawGrid(); } }, 120);
     });
   }
 

@@ -245,6 +245,7 @@ async function head({ views = [], depts = ["MA"], tweak, get, hash = "#views" } 
   p.names = () => p.all(".mv-rows .mv-nm").map(e => p.text(e));
   p.blocks = () => p.all(".mv-x").map(e => (e.classes().includes("pale") ? "grey " : "") + p.text(e));
   p.tabs = () => p.all(".mv-tabs button").map(e => p.text(e));
+  p.pass = p.tick;   // time passes, in milliseconds
   p.tick = async (label, on) => { const l = p.all(".mv-pop label").find(e => p.text(e) === label); assert(l, label); return p.change(l.querySelector("input"), on); };
   return p;
 }
@@ -417,6 +418,17 @@ const TAB = [
       await p.click('[data-mv="week"][data-n=""]'); assert.strictEqual(p.text(".mv-say"), "Give the view <a> name.");
     }
   }],
+  ["a save that gets no answer is given up after 25 seconds: the sentence is shown and the next change goes", async () => {
+    const p = await head({ views: [saved()] });
+    p.put = () => new Promise(() => {});
+    await p.click('[data-mv="rows"][data-n="class"]');
+    await p.pass(24900); assert.deepStrictEqual([p.text(".mv-say"), p.puts().length], ["", 1]);
+    await p.pass(200); assert.deepStrictEqual([p.text(".mv-say"), p.names()[0], p.puts().length], [UNSAVED, "3A", 1]);
+    p.put = c => ({ status: 200, data: { views: c.body.views } });
+    await p.click('[data-mv="week"][data-n="Odd"]');
+    assert.deepStrictEqual([p.text(".mv-say"), last(p.puts())[0].rows, last(p.puts())[0].week], ["", "class", "Odd"]);
+    await p.pass(60000); assert.deepStrictEqual([p.text(".mv-say"), p.puts().length], ["", 2], "an answered save is not given up later");
+  }],
   ["views that cannot be read: a sentence and Try again, and nothing is ever saved over them", async () => {
     for (const bad of [{ status: 401, data: { error: "Please sign in again." } }, new Error("no network"), { status: 503, data: { error: "x" } }, { status: 200, data: { error: "x" } }]) {
       const p = await head({ get: () => bad });
@@ -434,6 +446,23 @@ const TAB = [
     await p.click('[data-tab="free"]'); held.give(200, { views: [saved()], depts: [] }); await p.settle();
     assert.ok(p.text("#view").startsWith("Who's free"));
     await p.click('[data-tab="views"]'); assert.deepStrictEqual([gets(), p.tabs()[0]], [1, "All Maths"]);
+  }],
+  ["a window made wider or narrower draws the grid again while the tab is open, and not after it is left", async () => {
+    const p = await head({ views: [saved()] }), grid = p.$(".mv-grid");
+    let wide = 900, drawn = 0;
+    Object.defineProperty(grid, "clientWidth", { get: () => wide });
+    const size = async w => { wide = w; p.drawn.length = 0; p.window.on.resize.forEach(f => f({ type: "resize" })); await p.pass(200); drawn = p.drawn.filter(e => e === grid).length; };
+    await size(1000); assert.strictEqual(drawn, 1);
+    await size(1000); assert.strictEqual(drawn, 0, "the same width");
+    await p.click('[data-tab="free"]'); await size(0); assert.strictEqual(drawn, 0, "the grid is no longer on the page");
+  }],
+  ["the page's and the window's listeners are added once, however often the tab is shown", async () => {
+    const p = await head({ hash: "", views: [saved()] });
+    const count = () => [p.document, p.window].map(x => Object.fromEntries(Object.entries(x.on).map(([k, l]) => [k, l.length])));
+    const before = count(); p.eval('show("views", null)'); await p.settle(); const once = count();
+    assert.ok(once[0].keydown === before[0].keydown + 1 && once[1].resize === 1, "the first time does add them");
+    for (let i = 0; i < 3; i++) { p.eval('show("free", null)'); p.eval('show("views", null)'); }
+    assert.deepStrictEqual(count(), once);
   }],
 ];
 

@@ -133,13 +133,14 @@ function open(html, { server, hash = "", search = "", now = "2026-10-13T07:20:00
   class Clock extends Date { constructor(...a) { if (a.length) super(...a); else super(page.now); } static now() { return page.now; } }
   let n = 0;
   const ctx = vm.createContext({ ...more,
-    window: page.window, document: page.document, location: page.location, Date: Clock, URLSearchParams,
+    window: page.window, document: page.document, location: page.location, Date: Clock, URLSearchParams, AbortController,
     history: { replaceState: (a, b, url) => { page.location.hash = url; } }, localStorage: { getItem: () => null, setItem: (k, v) => { page.stored = [k, v]; } },
     setTimeout: (f, ms) => { page.timers.push({ id: ++n, f, at: page.now + (ms || 0) }); return n; }, clearTimeout: id => { page.timers = page.timers.filter(t => t.id !== id); },
     fetch: async (url, o = {}) => {
       const call = { method: o.method || "GET", url, body: o.body === undefined ? undefined : JSON.parse(o.body), opts: o };
       page.calls.push(call);
-      const a = await page.server(call);
+      const cut = o.signal && new Promise((_, no) => o.signal.addEventListener("abort", () => no(new Error("given up"))));   /* the page stops waiting, as a browser lets it */
+      const a = await (cut ? Promise.race([page.server(call), cut]) : page.server(call));
       if (a instanceof Error) throw a;
       const data = a.data === undefined ? undefined : JSON.stringify(a.data);   /* as it is when the server answers */
       return { ok: a.status >= 200 && a.status < 300, status: a.status, json: async () => JSON.parse(data), text: async () => data };
