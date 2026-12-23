@@ -102,6 +102,11 @@ def absent(date="2026-10-13", by=None, periods=None, lessons=()):
                   "planned" if by else "asked", may_choose=bool(by))
 def key(r, subject): return next(x["key"] for x in r["lessons"] if x["subject"] == subject)
 def lesson_key(subject, date): return next(x["key"] for x in LS.on_date(PUB, CAL, EVE, D.fromisoformat(date)) if x["subject"] == subject)
+def free():
+    """Flex on the free list for Eve's Science of Tue 13 Oct, 10:30 to 11:30: (whether listed, their row among those not free)"""
+    i = urllib.parse.quote(lesson_key("Science", "2026-10-13"), safe="")
+    got = ok(head.get(f"/api/relief/free?absent={urllib.parse.quote(EVE)}&key={i}"))
+    return FLEX in [p["name"] for g in got["groups"] for p in g["people"]], [b for b in got["busy"] if b["name"] == FLEX]
 def give(r, subject, who=FLEX): CV.change(r["id"], key(r, subject), who, TEAMER, PUB, RS.load(PUB))
 
 TEACHER_KEYS = {"terms", "term", "two", "mine", "unread"}
@@ -163,10 +168,6 @@ def the_numbers_on_the_tabs():
 @t
 def ask_send_confirm_end_to_end():
     start = len(history())
-    i = lesson_key("Science", "2026-10-13")
-    def free():
-        got = ok(head.get(f"/api/relief/free?absent={urllib.parse.quote(EVE)}&key={urllib.parse.quote(i, safe='')}"))
-        return FLEX in [p["name"] for g in got["groups"] for p in g["people"]], [b for b in got["busy"] if b["name"] == FLEX]
     got = ask(FLEX, IRENE, FLEX)
     assert [x["name"] for x in got["list"]] == [FLEX, IRENE] and entry()["asked"]["by"] == TEAMER
     ask(FLEX)                                                    # asked already: nothing new, no line
@@ -195,12 +196,13 @@ def ask_send_confirm_end_to_end():
 @t
 def changing_during_the_term():
     later = hrs(week=dict(Tue=IN("", "14:00")))
+    early = (False, [dict(name=FLEX, why="Not in school then (in until 11:00)")])
     confirm(EARLY)
     start = len(history())
     no(post(flex, "send", hours=later), 400, S.LOCKED)
     no(post(flex, "ask-change", note="  "), 400, "Say what will change.")
     got = ok(post(flex, "ask-change", note="Fridays off"))
-    assert got["mine"]["change"]["note"] == "Fridays off" and in_force() == EARLY
+    assert got["mine"]["change"]["note"] == "Fridays off" and in_force() == EARLY and free() == early
     ok(post(team, "keep", name=FLEX))
     assert entry()["kept"] and not entry()["change"]
     no(post(team, "keep", name=FLEX), 400)
@@ -208,7 +210,7 @@ def changing_during_the_term():
     ok(post(flex, "ask-change", note="Fridays off"))
     ok(post(team, "open", name=FLEX))
     ok(post(flex, "send", hours=later))
-    assert in_force() == EARLY, "still the confirmed ones"
+    assert in_force() == EARLY and free() == early, "still the confirmed ones"
     shown = entry()["sent"]["at"]
     ok(post(team, "send", name=FLEX, hours=hrs()))               # filled in again while the team looks
     no(post(team, "confirm", name=FLEX, sent_at=shown), 400, S.MOVED)
@@ -217,7 +219,7 @@ def changing_during_the_term():
     no(post(team, "confirm", name=FLEX, sent_at=shown), 400, S.NOT_WAITING)
     for bad in (None, 5, [shown]): assert post(team, "confirm", name=FLEX, sent_at=bad).status_code == 400
     ok(post(flex, "send", hours=later)); ok(post(team, "confirm", name=FLEX, sent_at=entry()["sent"]["at"]))
-    assert in_force() == later
+    assert in_force() == later and free() == (True, [])
     lines = history()[start:]
     assert [(e["what"], e["who"]) for e in lines] == [("hours change asked", FLEX), ("hours kept", TEAMER), ("hours change asked", FLEX), ("hours opened", TEAMER), ("hours sent", FLEX),
                                                     ("hours filled in", TEAMER), ("hours opened", TEAMER), ("hours sent", FLEX), ("hours confirmed", TEAMER)], lines

@@ -209,7 +209,8 @@ def _ruled_out(c, name, term, hours):
                 for y in _cover.covers(x):
                     if name not in _cover.booked(y) or not left_out(y): continue
                     a, b = _words.times(dated, x, y)
-                    reliefs.append((x["date"], int(y["p"]), dict(about, periods=_words.periods_text(y), time=f"{a}–{b}" if a and b else "", state=_cover.state(r, x, y))))
+                    row = dict(about, periods=_words.periods_text(y), time=f"{a}–{b}" if a and b else "", state=_cover.state(r, x, y))
+                    reliefs.append((x["date"], int(y["p"]), row))
             elif (x.get("not_needed") or {}).get("by") == "app" and name in (x.get("others") or []) and left_out(x):
                 shared.append((x["date"], int(x["p"]), dict(about, periods=_words.periods_text(x))))
     return tuple([v for _, _, v in sorted(found, key=lambda f: f[:2])] for found in (reliefs, shared))
@@ -238,7 +239,9 @@ def counts(name, team, pub) -> dict:
     terms = {tm.get("id") for tm in _open_terms(_settings.calendar(pub).get("terms") or [])}
     people, _ = _inschool.read()
     out = dict(hours_asked=any(id in terms for id in people.get(name, {})))
-    if team: out["hours_waiting"] = sum(1 for held in people.values() for id, e in held.items() if id in terms and (_inschool.waiting(e) or e["change"]))
+    if team:
+        entries = [e for held in people.values() for id, e in held.items() if id in terms]
+        out["hours_waiting"] = sum(1 for e in entries if _inschool.waiting(e) or e["change"])
     return out
 
 
