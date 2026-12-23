@@ -112,6 +112,25 @@ run([
     await p.type(find, "ruth"); await p.key(p.$(find), "Escape"); await p.key(p.$(find), "Escape"); assert.ok(!p.$(find));
     await p.click(`${list} [data-pl="free"]`); assert.deepStrictEqual(names(), [SAM, RUTH]);
   }],
+  ["the bar shows the periods left, and the sum behind it", () => {
+    const p = open("relief.html", { server: () => ({ status: 200, data: {} }), hash: "" });
+    p.run("relief-form.js", "relief.js", "relief-day.js", "relief-plan.js");
+    const load = (left, more) => Object.assign({ left, allowance: 40, lessons: 20, other: 0, relief: 0, exams: 0 }, more);
+    const who = (name, l) => ({ name, depts: [], subjects: [], fat: false, week: 1, today: 0, term: 0, marks: [], over: false, load: l });
+    const people = [who("A", load(60)), who("B", load(15, { other: 3, relief: 2 })), who("C", load(0)), who("D", load(-1, { exams: -4 })), who("E", null)];
+    const data = { groups: [{ title: "Other departments", people }], teaching: [], busy: [], day: { periods: PERIODS, people: { B: [] } } };
+    const box = p.$("#pane-today");
+    box.innerHTML = p.window.Relief.freeList({ data, x: LESSON, chosen: "", also: new Map(), busy: false, their: "B" });
+    const all = [...box.querySelectorAll(".cand-left")];
+    assert.deepStrictEqual(all.map(x => p.text(x)), ["60 left", "15 left", "0 left", "over by 1", "no allowance set"]);
+    assert.deepStrictEqual([...box.querySelectorAll(".left-bar i")].map(x => x.getAttribute("style")), ["width:100%", "width:50%", "width:0%", "width:0%"]);
+    assert.deepStrictEqual(all.map(x => / none/.test(x.getAttribute("class"))), [false, false, true, true, false]);
+    const sum = "15 periods left these two weeks: allowance 40 − 20 lessons − 3 other duties − 2 relief";
+    assert.strictEqual(all[1].getAttribute("title"), sum);
+    assert.strictEqual(all[3].getAttribute("title"), "Over by 1 period these two weeks: allowance 40 − 20 lessons − 0 relief + 4 exams and events");
+    assert.ok(p.text(box.querySelector(".day-full")).includes(sum), "a phone has no pointing: the opened day says it too");
+    assert.ok(!/\bweek \d/.test(p.text(box)));
+  }],
   ["no one busy shows no fold", () => {
     assert.ok(!list([]).includes("busy then"));
   }],

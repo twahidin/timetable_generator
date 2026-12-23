@@ -6,6 +6,7 @@ from exams.days import bounds, rule_on_day
 from ttgen.spec import family, rules_with_staff
 from relief import cover as _cover        # cover imports this module too: neither reads the other's names at import
 from relief import inschool as _inschool
+from relief import left as _left          # left imports this module too, as cover does
 from relief import lessons as _lessons
 from relief.calendar import school_day, term_of, week_of
 from relief.people import people as _people
@@ -128,9 +129,10 @@ def _rule_hits(rule, day, p, n):
 def free_then(pub, settings, records, lesson, absent, links=None):
     """the people free for the lesson (a dict from lessons.on_date) of the absent teacher; "teaches {subject}" compares
     subject families (ttgen.spec.family: Mathematics G2 teaches a Mathematics G3 lesson), the title keeps the lesson's own subject:
-    -> dict(groups=[dict(title, people=[dict(name, depts, subjects, fat, week, today, term, marks, over)])], teaching=[names],
+    -> dict(groups=[dict(title, people=[dict(name, depts, subjects, fat, week, today, term, marks, over, load)])], teaching=[names],
     busy=[dict(name, why)]); links (exams.relief_links.Links) lets a lesson that stops free its teacher and keeps out
-    people on an exam duty or at an event then (busy); someone whose confirmed scheduled hours leave out any of the lesson is busy too"""
+    people on an exam duty or at an event then (busy), as someone whose confirmed scheduled hours leave out any of the lesson is;
+    load: left.loads, and each group is in left.order, the unmarked first"""
     cal = settings.get("calendar") or {}
     lim = settings.get("limits") or {}
     fat_role = settings.get("fat_role") or ""
@@ -183,7 +185,9 @@ def free_then(pub, settings, records, lesson, absent, links=None):
         free.append(dict(name=name, depts=list(who["depts"]), subjects=sorted(taught.get(name, ())), fat=fat,
                          week=week_so_far(pub, cal, records, name, date, skip=skip, links=links), today=today, term=relief_periods(records, name, term_dates, skip=skip, links=links),
                          marks=marks, over=over))
-    free.sort(key=lambda x: (bool(x["marks"]), x["week"], x["term"], x["name"]))
+    load = _left.loads(pub, cal, records, [x["name"] for x in free], date, skip=(absent, lesson.get("key")), links=links)
+    for x in free: x["load"] = load[x["name"]]
+    free.sort(key=lambda x: (bool(x["marks"]), _left.order(x)))
     titles, buckets = [], {}
     for dept in absent_depts:
         titles += [f"{dept} · teaches {subject}", f"{dept} · other subjects"]

@@ -42,7 +42,7 @@
     return `<button type="button" class="day-strip" data-pl="their-day" data-name="${esc(name)}" aria-expanded="${open ? "true" : "false"}" aria-label="${esc(`${name}'s day`)}">${bars.join("")}</button>`;
   }
 
-  function full(d, name, x, extra, foot) {
+  function full(d, name, x, extra, foot, left) {   /* left: a line on their periods left */
     if (!has(d, name)) return "";
     const all = blocks(d, name, x, extra), np = size(d, x), taken = new Set();
     all.forEach(b => { for (let p = b.p; p < b.p + b.n; p++) taken.add(p); });
@@ -58,7 +58,7 @@
     const facts = [`${R.plural(sum("lesson"), "period")} teaching`, `${sum("relief") + sum("now")} relief (${sum("relief") ? `${sum("now")} of them this one` : "this one"})`];
     if (duties) facts.push(`${duties} exam ${duties === 1 ? "duty or event" : "duties or events"}`);
     const line = b => `<li class="k-${b.kind}"><span class="day-t">${esc(RF.time(b))}</span><span class="day-p">${b.n ? esc(RF.periods(b)) : ""}</span><span class="day-w">${b.kind === "free" ? "free" : esc(text(b))}${b.room ? ` <span class="muted">· ${esc(b.room)}</span>` : ""}${b.kind === "now" ? ` <b class="day-now">This relief</b>` : ""}</span></li>`;
-    return `<div class="day-full" role="group" aria-label="${esc(`${name}'s day`)}"><div><b>${esc(name)} on ${esc(RF.day(x.date))}</b> <span class="small muted">${esc(facts.join(" · "))}</span></div>
+    return `<div class="day-full" role="group" aria-label="${esc(`${name}'s day`)}"><div><b>${esc(name)} on ${esc(RF.day(x.date))}</b> <span class="small muted">${esc(facts.join(" · "))}</span>${left ? `<div class="small muted">${esc(left)}</div>` : ""}</div>
       <ul>${all.map(line).join("")}</ul>
       <div class="bar">${foot || ""}<a class="ghost filebtn small" data-pl="timetable" href="/timetable#teachers/${encodeURIComponent(name)}" target="_blank" rel="noopener">Their timetable ↗</a></div></div>`;
   }

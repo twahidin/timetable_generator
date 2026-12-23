@@ -26,10 +26,12 @@ relief requests on the Relief home, in tabs that show only to those who may use 
   officer), and **My absences**: everything asked or planned for them, where they acknowledge relief someone else
   planned, set or change the work, mark a lesson not needed, or cancel with a line saying why.
 - **Management and the relief team** (school leaders, HODs and SHs, and anyone ticked for the **Relief team** on the admin page): **Relief Planning**: plan relief for a colleague, choosing a
-  relief teacher for each lesson from its "free then" list (same department and subject first, lightest week first,
+  relief teacher for each lesson from its "free then" list (same department and subject first, most periods left first,
   Flexi Adjunct Teachers marked, anyone over a checked limit dimmed but still choosable) or leaving it for the relief
   team; **Planned by me**, where each absence opens with Choose on its open lessons; and **Download** of the relief
-  sheet for a range of dates (every absence with lessons then; never the reason).
+  sheet for a range of dates (every absence with lessons then; never the reason). A bar beside each name on the list
+  shows the periods they have left: their allowance less their lessons, other duties and relief in the two weeks (an Odd
+  week and the Even week after it). The app's own picks use the same order.
 - **The relief team:** **All Relief Requests**: every absence, who sent it and how, the acknowledgement, the work,
   the relief chosen or open, cancellations, and what is new since they last looked, with **Edit** on each request that is
   still to come (below, "Changing a request").

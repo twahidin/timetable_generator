@@ -109,6 +109,7 @@ def teaching_periods_is_zero_without_terms():
 
 # ---- Task 2: load and the "free then" list ----
 from relief import free as FR  # noqa: E402
+from relief import left as LF  # noqa: E402
 
 FAT = "Flexi Adjunct Teacher"
 SAM, RUTH, MAYA, PETE, FLEX = "Mr Sam Tan", "Ms Ruth Goh", "Ms Maya Lee", "Mr Pete Ong", "Mr Flex Ng"
@@ -236,6 +237,65 @@ def order_is_lightest_week_then_term():
     flat = [x for gr in got["groups"] for x in gr["people"]]
     assert [x["name"] for x in flat] == ["Mr D", "Mr A One", "Mr A Two", "Mr C", "Mr B"], [x["name"] for x in flat]
     assert [(x["week"], x["term"]) for x in flat] == [(0, 0), (1, 0), (1, 0), (1, 1), (1, 2)], [(x["week"], x["term"]) for x in flat]
+
+def allow(pub, **by):
+    """allowances (and other duties, as a pair) on the published teachers, by name with _ for a space"""
+    for x in pub["model"]["teachers"]:
+        v = by.get(x["name"].replace(" ", "_"))
+        if v is not None: x["allowance"], x["other"] = v if isinstance(v, tuple) else (v, "")
+    return pub
+
+@t
+def the_cycle_is_an_odd_week_and_the_even_week_after_it():
+    iso = lambda ds: [d.isoformat() for d in ds]
+    two = iso(LF.cycle(CAL, DAYS, D13))
+    assert two == ["2026-10-%02d" % d for d in (5, 6, 7, 8, 9, 12, 13, 14, 15, 16)], two
+    assert iso(LF.cycle(CAL, DAYS, D(2026, 10, 5))) == two and iso(LF.cycle(CAL, DAYS, D(2026, 10, 9))) == two
+    assert iso(LF.cycle(CAL, DAYS, D(2026, 10, 19)))[0] == "2026-10-19", "the next Odd Monday starts afresh"
+    assert "2026-10-23" not in iso(LF.cycle(CAL, DAYS, D(2026, 10, 19))), "a holiday"
+    # a term that starts in an Even week: its first week stands alone after a break
+    back = dict(terms=[dict(name="A", start="2026-09-07", end="2026-09-18", starts_as="Odd"), dict(name="B", start="2026-09-28", end="2026-10-30", starts_as="Even")], holidays=[])
+    assert iso(LF.cycle(back, DAYS, D(2026, 9, 30))) == ["2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02"]
+    even = dict(terms=[dict(name="A", start="2026-09-21", end="2026-09-25", starts_as="Even"), dict(name="B", start="2026-09-28", end="2026-10-30", starts_as="Even")], holidays=[])
+    assert len(LF.cycle(even, DAYS, D(2026, 9, 30))) == 5, "two Even weeks running: not one cycle"
+    meet = dict(terms=[dict(name="A", start="2026-09-21", end="2026-09-30", starts_as="Even"), dict(name="B", start="2026-10-01", end="2026-10-30", starts_as="Even")], holidays=[])
+    assert "2026-10-01" in iso(LF.cycle(meet, DAYS, D(2026, 10, 1))) and "2026-09-30" in iso(LF.cycle(meet, DAYS, D(2026, 9, 30))), "two terms meet in one week: the date is in its own cycle"
+    one = dict(terms=[dict(name="A", start="2026-09-07", end="2026-11-20", starts_as="")], holidays=[])
+    assert iso(LF.cycle(one, day_names(1), D13)) == ["2026-10-%02d" % d for d in range(12, 17)], "a one-week timetable: one week"
+
+@t
+def periods_left_is_the_allowance_less_all_they_have():
+    pub = allow(world(), **{MAYA.replace(" ", "_"): (20, 3), PETE.replace(" ", "_"): ("10", "lunch duty"), FLEX.replace(" ", "_"): 1})
+    taught = {n: sum(x["n"] for x in pub["model"]["lessons"] if n in x["teachers"]) for n in (MAYA, PETE)}
+    recs = [rec(GONE, [rl("2026-10-05", 3, 2, MAYA, key="a"), rl("2026-10-16", 0, 1, MAYA, key="b"), rl("2026-10-14", 1, 1, MAYA, needed=False, key="c"),
+                       rl("2026-10-02", 0, 4, MAYA, key="d"), rl("2026-10-19", 0, 3, MAYA, key="e"), rl("2026-10-14", 5, 2, FLEX, key="f")],
+                dates=("2026-10-02", "2026-10-05", "2026-10-14", "2026-10-16", "2026-10-19"))]
+    got = LF.loads(pub, CAL, recs, [MAYA, PETE, FLEX, SAM, "Mr Nobody"], D13)
+    assert got[MAYA] == dict(allowance=20, lessons=taught[MAYA], other=3, relief=3, exams=0, left=20 - taught[MAYA] - 3 - 3), got[MAYA]
+    assert got[PETE]["other"] == 0 and got[PETE]["left"] == 10 - taught[PETE], "other duties in words count as none, as on the setup page"
+    assert got[FLEX]["left"] == -1 and got[SAM] is None and got["Mr Nobody"] is None, got
+    assert LF.loads(pub, CAL, recs, [MAYA], D13, skip=(GONE, "a"))[MAYA]["relief"] == 1, "the relief being chosen for is not counted"
+    two = allow(make([L(TUE, 5, 2, ["1A"], "Maths", [EVE], "G1"), L(TUE, 5, 2, ["1B"], "Maths", [EVE], "G2")]), **{EVE.replace(" ", "_"): 9})
+    assert LF.loads(two, CAL, [], [EVE], D13)[EVE]["lessons"] == 4, "two groups at once count twice, as in the setup's load"
+    class Links:
+        def stopped(self, x): return ""
+        def week_change(self, name, dates): return len(dates)
+    assert LF.loads(two, CAL, [], [EVE], D13, links=Links())[EVE]["left"] == 9 - 4 - 10
+
+@t
+def the_list_has_most_periods_left_first():
+    names_ = ["Mr A", "Mr B", "Mr C", "Mr D", "Mr E"]
+    pub = world(rows=[dict(name=EVE, dept="Science")] + [dict(name=n, dept="Mathematics") for n in names_],
+                extra=[L(FRI, 0, 3, ["5A"], "Maths", ["Mr A"])])
+    allow(pub, Mr_A=30, Mr_B=12, Mr_C=2, Mr_E=40)
+    pub["model"]["setup"]["rules"] = [dict(rule="Not available", scope="Teacher", target="Mr E", strength="Prefer", week="Both", day="All", **{"from": 0, "to": 11})]
+    recs = [rec(GONE, [rl("2026-10-06", 0, 4, "Mr C", key="x")], dates=("2026-10-06",))]
+    flat = [x for g in FR.free_then(pub, settings(), recs, lesson_of(pub), EVE)["groups"] for x in g["people"]]
+    assert [(x["name"], x["load"] and x["load"]["left"]) for x in flat] == [("Mr A", 27), ("Mr B", 12), ("Mr C", -2), ("Mr D", None), ("Mr E", 40)], [(x["name"], x["load"]) for x in flat]
+    assert flat[-1]["marks"] == ["prefers not"], "a marked teacher stays last"
+    p = lambda name, left, week, term: dict(name=name, load=dict(left=left) if left is not None else None, week=week, term=term)
+    tied = [p("A", 5, 1, 4), p("B", 5, 9, 0), p("C", None, 9, 0), p("D", None, 1, 4), p("E", 5, 2, 4)]
+    assert [x["name"] for x in sorted(tied, key=LF.order)] == ["B", "A", "E", "D", "C"], "a tie: the least relief this term; no allowance: the lightest week"
 
 @t
 def week_so_far_counts_teaching_and_chosen_relief():
