@@ -273,7 +273,7 @@
     const a = document.activeElement, k = a && a !== document.body && T.pane.contains(a) ? keyOf(a) : null;
     if (!k || !a.dataset) return null;
     const sel = a.dataset.td ? `[data-td="${a.dataset.td}"]` : a.dataset.pl ? `[data-pl="${a.dataset.pl}"]` : "";
-    return sel ? { k, sel: a.closest(".day-full") ? `.day-full ${sel}` : sel, extra: a.dataset.name || a.dataset.at || "", at: a.tagName === "INPUT" ? a.selectionStart : null } : null;
+    return sel ? { k, sel: a.closest(".day-full") ? `.day-full ${sel}` : sel, extra: a.dataset.name || a.dataset.at || "", at: a.tagName === "INPUT" ? [a.selectionStart, a.selectionEnd] : null } : null;
   }
 
   function refocus(f, any) {   /* the same button of the same row again; any: else the row's first button */
@@ -282,7 +282,7 @@
     let b = [...el.querySelectorAll(f.sel)].find(x => !f.extra || x.dataset.name === f.extra || x.dataset.at === f.extra);
     if ((!b || b.disabled) && any) b = [...el.querySelectorAll("button")].find(x => !x.disabled);
     if (b && !b.disabled) b.focus({ preventScroll: true });
-    if (b && f.at !== null && f.at !== undefined && b.setSelectionRange) b.setSelectionRange(f.at, f.at);   /* typing goes on where it was */
+    if (b && f.at && b.setSelectionRange) b.setSelectionRange(f.at[0], f.at[1]);   /* typing goes on where it was */
   }
 
   function paintRows() {   /* the rows, keeping the focus on the same button of the same row when it is still there */

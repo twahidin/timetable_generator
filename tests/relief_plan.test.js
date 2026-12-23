@@ -73,9 +73,29 @@ run([
     assert.deepStrictEqual(see(SAM.toUpperCase()).names, [SAM]); assert.deepStrictEqual(see(SAM).tiers, ["Science"], "an empty group is not drawn");
     assert.deepStrictEqual(see("ar art").names, [RUTH]); assert.deepStrictEqual(see("sc art").names, []);
     assert.ok(see(MAYA).all.includes("No free teacher matches") && see(MAYA).all.includes(`Not free then: ${MAYA}: teaching then`), see(MAYA).all);
-    assert.ok(see("lee").all.includes("Mr <b>Lee: Staff meeting")); assert.ok(see("zzz").all.includes("They may be away"));
+    assert.ok(see("lee").all.includes("Mr <b>Lee: Staff meeting")); assert.ok(see("zzz").all.includes("may be away") && see("zzz").all.includes("finds only those who are free"));
     assert.ok(see('"<img>').box.querySelector("img") === null && see('"<img>').box.querySelector(".pl-find").getAttribute("value") === '"<img>');
     assert.ok(see("", { groups: [] }).all.includes("No one is free then.") && !see("", { groups: [] }).box.querySelector(".pl-find"));
+  }],
+  ["Relief Planning: typing filters and keeps the focus; Escape clears it, then closes the list; it opens again empty", async () => {
+    const who = name => ({ name, depts: [], subjects: [], fat: false, week: 1, today: 0, term: 0, marks: [], over: false });
+    const lesson = Object.assign({ key: "2026-10-13|1", room: "R1", start: "10:30", end: "11:30" }, LESSON);
+    const p = open("relief.html", { now: "2026-10-13T07:20:00+08:00", hash: "#plan", server: c => {
+      const ok = data => ({ status: 200, data });
+      if (c.url === "/api/relief/me") return ok({ name: SAM, depts: [], published: true, today: "2026-10-13", can_plan: true });
+      if (c.url === "/api/relief/people") return ok([{ name: MAYA, depts: [] }]);
+      if (c.url.startsWith("/api/relief/lessons?")) return ok({ lessons: [lesson], periods: PERIODS, duties: {} });
+      if (c.url.startsWith("/api/relief/free?")) return ok({ groups: [{ title: "Others", people: [who(SAM), who(RUTH)] }], teaching: [], busy: [] });
+      return ok({ absences: [], lessons: [], periods: [], days: ["2026-10-13"], off: {} });
+    } });
+    p.run("relief-form.js", "relief-dates.js", "relief.js", "relief-day.js", "relief-plan.js"); await p.settle();
+    await p.click(`#plWho [data-pp="pick"][data-name="${MAYA}"]`);
+    const list = "#plLessonList", find = `${list} [data-pl="find"]`, names = () => p.all(`${list} .pl-found .cand b`).map(b => p.text(b));
+    await p.click(`${list} [data-pl="free"]`); assert.deepStrictEqual(names(), [SAM, RUTH]);
+    await p.type(find, "ruth"); assert.deepStrictEqual(names(), [RUTH]); assert.strictEqual(p.focus(), p.$(find));
+    await p.key(p.$(find), "Escape"); assert.deepStrictEqual(names(), [SAM, RUTH]); assert.strictEqual(p.$(find).value, "");
+    await p.type(find, "ruth"); await p.key(p.$(find), "Escape"); await p.key(p.$(find), "Escape"); assert.ok(!p.$(find));
+    await p.click(`${list} [data-pl="free"]`); assert.deepStrictEqual(names(), [SAM, RUTH]);
   }],
   ["no one busy shows no fold", () => {
     assert.ok(!list([]).includes("busy then"));

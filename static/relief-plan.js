@@ -134,7 +134,7 @@
     const shown = found.map(g => `<div class="tier">${esc(g.title)}</div>${g.people.map(person).join("")}`).join("");
     if (!words.length) return shown;
     const not = listOf(d.teaching).filter(t => fits(t)).map(t => `${t}: teaching then`).concat(listOf(d.busy).filter(b => fits(b.name)).map(b => `${b.name}: ${b.why}`));
-    return (shown || `<p class="small pl-none">No free teacher matches “${esc(String(o.find).trim())}”.${not.length ? "" : " They may be away, not available then, already on another relief, or never given relief."}</p>`)
+    return (shown || `<p class="small pl-none">No free teacher matches “${esc(String(o.find).trim())}”.${not.length ? "" : " A teacher you typed by name may be away, not available then, already on another relief, or never given relief. A department or subject finds only those who are free."}</p>`)
       + (not.length ? `<div class="small pl-not"><b>Not free then:</b> ${not.map(esc).join(" · ")}</div>` : "");
   }
   function freeTyped(el, o) {   /* the box keeps its focus; how many are left is said, not the whole list */
