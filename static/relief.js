@@ -1,6 +1,6 @@
 "use strict";
 /* The Relief home (/relief) for a member of staff signed in by name (their own code or password). Tabs: My absences and Ask for relief
-   (this file); Reliefs I'm covering, Relief Planning, All Relief Requests, Today's Relief Assignments, Planned Relief Assignments, Term Relief Report and Weekly summary come from relief-covering.js,
+   (this file); Reliefs I'm covering, Scheduled hours, Relief Planning, All Relief Requests, Today's Relief Assignments, Planned Relief Assignments, Term Relief Report and Weekly summary come from relief-covering.js, relief-hours.js,
    relief-plan.js, relief-inbox.js, relief-today.js, relief-ahead.js, relief-load.js and relief-summary.js, which call
    Relief.tab(name, {init(pane, me), shown(pane), dirty()}). A tab shows only when the person may open it and its code is
    loaded. Each tab keeps its own part of the page, so moving between tabs loses nothing typed; leaving the page with
@@ -12,7 +12,7 @@
 (function () {
   const RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent;
   const $ = (s, el = document) => el.querySelector(s);
-  const TABS = [["mine", () => true], ["ask", () => true], ["covering", () => true], ["plan", me => !!me.can_plan], ["inbox", me => !!me.can_team],
+  const TABS = [["mine", () => true], ["ask", () => true], ["covering", () => true], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!me.can_team],
                 ["today", me => !!me.can_team], ["ahead", me => !!me.can_team], ["load", me => !!me.can_team], ["summary", me => !!me.can_team]];
   const UNREACHABLE = "Could not reach the server. Check the connection and try again.";
   const mods = {};
@@ -44,7 +44,7 @@
       r = await fetch(url, Object.assign({ cache: "no-store" }, opts || {}));
       j = await r.json().catch(() => ({}));
     } catch (e) { return { ok: false, status: 0, error: UNREACHABLE }; }
-    if (!r.ok) return { ok: false, status: r.status, error: (j && j.error) || "Something went wrong. Try again." };
+    if (!r.ok) return { ok: false, status: r.status, error: (j && j.error) || "Something went wrong. Try again.", data: j };   /* data: what else a refusal says (a CSV's bad rows) */
     return { ok: true, status: r.status, data: j };
   }
 
