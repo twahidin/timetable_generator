@@ -14,7 +14,7 @@ from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
 import access, checks, compare, draft, history, hubrooms, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
-from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips
+from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
 from relief import calendar as relief_calendar
@@ -149,7 +149,7 @@ def _must_change_first():
 
 # every right a session can hold (accounts/rights.py gives them); need() refuses any other name when the app starts
 RIGHTS = frozenset({"committee", "setup", "timetable", "files", "history", "history.dept", "history.own", "codes", "admin", "own", "exams", "events",
-                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage"})
+                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage", "views"})
 
 def need(*names):
     """the route needs one of these rights: the server decides, from the records, on every request. Without one, the
@@ -1991,15 +1991,16 @@ def draft_publish():
     """publish the draft. Each renamed teacher with an account or a Telegram link (_rename_pairs) needs a choice in the body
     ({"renames": [{"old", "new", "choice": "same" | "different"}, ...]}, a choice for the pair as shown): without it, or
     without an admin for an account, nothing is published (409). After the publish the accounts and links follow
-    (_apply_renames), then the exams-to-relief sync, as before. _PUBLISHING is held from working out the pairs until their
-    lines are kept, so two publishes at once never apply one pair twice; the sync runs after it is let go (it takes the
-    exams' own lock, and nothing here holds both). The answer carries `renamed` only when there are lines"""
+    (_apply_renames) and saved views take every new name (_rename_in_views, account or none), then the exams-to-relief sync,
+    as before. _PUBLISHING is held from working out the pairs until their lines are kept, so two publishes at once never
+    apply one pair twice; the sync runs after it is let go (it takes the exams' own lock, and nothing here holds both). The answer carries `renamed` only when there are lines"""
     body = request.get_json(force=True, silent=True)
     choices = renames.read_choices(body.get("renames") if isinstance(body, dict) else None)
     with _PUBLISHING:
         pairs = _rename_pairs()
         why = renames.refusal(pairs, choices, has("admin"))
         if why: return {"error": why, "renames": _renames_shown(pairs)}, 409
+        was = _pub_names(store.published())   # read before the publish replaces them
         try:
             got = draft.publish(by=by()["as"])
             _draft_entry("publish", "Published the timetable", "Step 9 · Publish")
@@ -2014,6 +2015,7 @@ def draft_publish():
             app.logger.exception("publishing the draft"); return {"error": f"Could not publish the timetable: {e}"}, 500
         pub = store.published()
         lines = _apply_renames(pairs, choices, pub) if pairs and pub else []
+        if pub: _rename_in_views(was, pub, choices)   # after the accounts: a joined one has its views by now
         try: store.published_note("renamed", lines)   # an empty list too, so an older list never lingers
         except Exception as e: print(f"WARNING: what followed the renamed teachers could not be kept ({type(e).__name__})", file=sys.stderr, flush=True)
     if lines and isinstance(got, dict): got = dict(got, renamed=lines)   # no lines: the publish's own answer, as before renames
@@ -2413,6 +2415,8 @@ def timetable(mine=False):
     own = _own_on(book, pub, on)
     key = ("view", "mine") if mine else ("view", r, home, me is not None) if r == "staff" else ("view", r, home)
     if own: key += ("on", own)
+    mv = not mine and has("views")   # a head's page carries My views: a kept page of its own, with the flag alone (no one's name or views)
+    if mv: key += ("myviews",)
     if key not in pub["views"]:
         view = {"student": "student", "staff": "staff"}.get(r, "full")
         app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=files_for(r), dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
@@ -2420,6 +2424,7 @@ def timetable(mine=False):
         if r == "staff": app_cfg["me"] = _ME if me is not None else None
         if mine: app_cfg.update(mine=True, files=[], placeholder=None)
         if own: app_cfg["on"] = own
+        if mv: app_cfg["views"] = True
         if _laid_stamp(book, pub) is not None: app_cfg["laid"] = _laid_stamp(book, pub)   # only for a laid week: a page left open over the week's edge reloads
         text = render_html(pub["model"], view, app=app_cfg)
         if len(pub["views"]) < 64: pub["views"][key] = text   # a made-up date cannot fill the memory
@@ -3379,6 +3384,15 @@ def _pub_names(pub):
     """the names of the teacher rows of a published timetable, stripped (as relief/people.py reads them)"""
     rows = (((pub or {}).get("model") or {}).get("setup") or {}).get("teachers") or []
     return {str(t.get("name") or "").strip() for t in rows if isinstance(t, dict)} - {""}
+
+def _rename_in_views(was, pub, choices):
+    """after a publish: each renamed teacher (renames.moves; was: the names published before) takes the new name in everyone's
+    saved views. The accounts file is written only when a view holds an old name. Never a failed publish"""
+    try:
+        moves = renames.moves(was, pub["model"].get("setup"), choices)
+        if not moves or (people.readable() and not saved_views.rename(people.load(), moves)): return   # tried on a copy read for this
+        people.update(lambda d: saved_views.rename(d, moves))
+    except Exception as e: print(f"WARNING: the new names could not be put into saved views after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
 
 def _rename_pairs():
     """renames.pairs for the setup as it is now against the timetable published now, for the person signed in; [] when
@@ -4390,6 +4404,34 @@ def timetable_my_periods():
     m = _shown(pub)[0]["model"]; me = rights[1]
     return jsonify(staff=[[c["teacher"], c["d"], c["p"], c["n"], c["name"], c["place"], c["t0"], c["t1"], c["before"], c["after"], c["m0"], c["m1"]] for c in export.staff_cells(m, me)],
                    lines=export.staff_lines(m, me))
+
+@app.get("/api/timetable/views")
+@need("views")
+def timetable_views():
+    """a head's own saved views and their own ticked departments: the person is the sign-in's, never the request's"""
+    name = who()["name"]
+    if not people.readable(): return {"error": people.UNREADABLE}, 503
+    r = people.record(people.load(), name)
+    return jsonify(views=r["views"], depts=r["depts"], stamp=saved_views.stamp(_plan_person(name), r["views"]))
+
+@app.put("/api/timetable/views")
+@need("views")
+def timetable_views_save():
+    """keep the whole list as the head's views, only over the list the page read: its stamp must be the one of the views as they are
+    now, of whoever is signed in now -> the list as kept and its stamp. Not written to the History: it changes nothing for anyone else"""
+    name, sent = who()["name"], request.get_json(silent=True)
+    got = sent.get("views") if isinstance(sent, dict) else None
+    why = saved_views.check(got)
+    if why: return {"error": why}, 400
+    kept, me = saved_views.clean(got), _plan_person(name)
+    def save(d):
+        r = people.record(d, name)
+        if sent.get("stamp") != saved_views.stamp(me, r["views"]): raise saved_views.Changed
+        r["views"] = kept; d["people"][name] = r
+    try: people.update(save)
+    except people.Unreadable: return {"error": people.UNREADABLE}, 503
+    except saved_views.Changed: return {"error": saved_views.CHANGED}, 409
+    return jsonify(views=kept, stamp=saved_views.stamp(me, kept))
 
 @app.get("/api/me/exams")
 @need("own")

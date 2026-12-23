@@ -1219,6 +1219,8 @@ def html_data(m, view="full", student_id=None, app=None):
 
 TOPBAR = '<link rel="stylesheet" href="/static/topbar.css"><script defer src="/static/topbar.js"></script><header id="topbar" class="tb" data-area="{area}" data-page="{page}" data-dark></header>'
 
+MYVIEWS = '<link rel="stylesheet" href="/static/myviews.css"><script src="/static/myviews.js"></script>'
+
 def _attr(s):
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
 
@@ -1230,6 +1232,8 @@ def render_html(m, view="full", student_id=None, app=None, title=None):
     bar = (app or {}).get("topbar")
     if bar:   # served by the app: the shared top bar (the app's /static/topbar.js draws it) right before the page's own header; a saved copy has none
         mid = mid.replace("<body>", "<body>" + TOPBAR.format(area=_attr(bar.get("area", "")), page=_attr(bar.get("page", ""))), 1)
+    if (app or {}).get("views") is True:   # served by the app to a head: My views' own files, right after <body> and not deferred, so they run before the page's script
+        mid = mid.replace("<body>", "<body>" + MYVIEWS, 1)
     data = json.dumps(html_data(m, view, student_id, app), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/").replace("<!--", "\\u003c!--")   # <!-- in a script with <script> after it would keep the script from ending
     title = title or f"{m['school']['name']} · {m['school']['timetable']}"
     return head + title.replace("&", "&amp;").replace("<", "&lt;") + mid + data + tail
