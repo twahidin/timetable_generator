@@ -80,9 +80,13 @@ def slot_on(hours, cal, date) -> dict:
     return hours["week"].get(day, _slot())
 
 
-def _sound(slot) -> bool:
-    return isinstance(slot, dict) and slot.get("kind") in KINDS and all(
-        v == "" or (isinstance(v, str) and bool(_TIME.match(v))) for v in (slot.get("start"), slot.get("end")))
+def _sound(slot):
+    """a stored slot with all three keys (only "in" has times, "" when left out); None when it cannot be read"""
+    if not isinstance(slot, dict) or slot.get("kind") not in KINDS: return None
+    if slot["kind"] != "in": return _slot(slot["kind"])
+    start, end = slot.get("start", ""), slot.get("end", "")
+    if not all(v == "" or (isinstance(v, str) and _TIME.match(v)) for v in (start, end)): return None
+    return _slot("in", start, end)
 
 
 def _in(d, key) -> dict:
@@ -97,8 +101,7 @@ def of(settings, name, date):
     if term is None or not term.get("id"): return None
     hours = _in(_in(_in(_in(settings, "in_hours"), "people"), name), term["id"])
     if not (isinstance(hours.get("week"), dict) and isinstance(hours.get("dates"), dict)): return None
-    slot = slot_on(hours, settings["calendar"], date)
-    return dict(slot) if _sound(slot) else None
+    return _sound(slot_on(hours, settings["calendar"], date))
 
 
 def why_out(slot, start, end) -> str:
@@ -114,9 +117,9 @@ def why_out(slot, start, end) -> str:
 
 def with_hours(settings, name, term_id, hours) -> dict:
     """a copy of settings in which these count as name's confirmed hours for the term; settings itself is not changed"""
-    out = dict(settings)
-    was = _in(settings, "in_hours")
-    people = copy.deepcopy(_in(was, "people"))
+    out = copy.deepcopy(settings)
+    was = _in(out, "in_hours")
+    people = _in(was, "people")
     people[name] = dict(_in(people, name), **{term_id: copy.deepcopy(hours)})
     out["in_hours"] = dict(people=people, unread=was.get("unread", False))
     return out

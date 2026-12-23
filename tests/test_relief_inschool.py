@@ -109,16 +109,25 @@ def nothing_confirmed_never_raises():
     assert S.of(dict(in_hours=dict(people={"Ms A": {T1["id"]: hrs()}})), "Ms A", day) is None      # no calendar
 
 @t
+def only_an_in_slot_needs_times():
+    for slot, got in ((dict(kind="out"), OUT), (dict(kind="school"), SCHOOL), (dict(kind="in", end="13:00"), IN("", "13:00")),
+                      (dict(kind="in", start="10:00"), IN("10:00"))):
+        settings = S.with_hours(dict(calendar=CAL27), "Ms A", T1["id"], dict(two=False, week=dict(Tue=slot), dates={}))
+        assert S.of(settings, "Ms A", D(2027, 2, 16)) == got, slot
+
+@t
 def with_hours_changes_nothing_it_is_given():
     first = hrs(week=dict(Tue=OUT))
     settings = dict(calendar=CAL27, in_hours=dict(people={"Ms A": {T2["id"]: hrs()}, "Ms B": {T1["id"]: hrs()}}, unread=True))
+    settings["calendar"] = copy.deepcopy(CAL27)
     before, given = copy.deepcopy(settings), copy.deepcopy(first)
     got = S.with_hours(settings, "Ms A", T1["id"], first)
     assert settings == before and first == given
     assert S.of(got, "Ms A", D(2027, 2, 16)) == OUT
     assert set(got["in_hours"]["people"]) == {"Ms A", "Ms B"} and set(got["in_hours"]["people"]["Ms A"]) == {T1["id"], T2["id"]}
-    assert got["in_hours"]["unread"] is True and got["calendar"] == CAL27
+    assert got["in_hours"]["unread"] is True and got["calendar"] == before["calendar"]
     got["in_hours"]["people"]["Ms B"].clear()
+    got["calendar"]["terms"][0]["name"] = "Changed"
     first["week"]["Tue"]["kind"] = "school"
     assert settings == before and S.of(got, "Ms A", D(2027, 2, 16)) == OUT
     for none in ({}, dict(in_hours=None), dict(in_hours=[]), dict(in_hours=dict(people=None))):
