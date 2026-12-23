@@ -321,6 +321,15 @@ const TAB = [
     await p.click('[data-mv="pop"][data-n="classes"]'); await p.click(p.$("#school")); assert.deepStrictEqual([open(), p.all(".mv-pop").length], [[], 0]);
     await p.click('[data-mv="pop"][data-n="classes"]'); await p.click('[data-mv="pop"][data-n="classes"]'); assert.strictEqual(p.all(".mv-pop").length, 0);
   }],
+  ["a new department closes an open Teachers list, whose ticks were the old department's", async () => {
+    const p = await head({ views: [saved()] }), open = '[data-mv="pop"][data-n="teachers"]';
+    await p.click(open); await p.change(".mv-dept", "SC");
+    assert.deepStrictEqual([p.all(".mv-pop").length, p.$(open).getAttribute("aria-expanded")], [0, "false"]);
+    await p.click(open);
+    assert.deepStrictEqual(p.all(".mv-pop h4").map(e => p.text(e)), ["SC", "EL (tick to add)", "MA (tick to add)"]);
+    await p.tick(ANN, true);
+    assert.deepStrictEqual([last(p.puts())[0].dept, last(p.puts())[0].teachers, last(p.puts())[0].added], ["SC", [], [ANN]]);
+  }],
   ["levels and classes: the classes offered are the chosen levels', and one of another level is unticked", async () => {
     const p = await head({ views: [saved({ rows: "class", classes: ["3B", "4A"] })] });
     assert.deepStrictEqual([p.names(), p.text('[data-mv="pop"][data-n="classes"]')], [["3B", "4A", "3B", "4A"], "3B, 4A ▾"]);

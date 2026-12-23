@@ -522,7 +522,7 @@ var MyViews = (function () {
       t.value = name;
       if (name === v.name) return;
       v.name = name; $('[data-mv="view"][aria-pressed="true"]').textContent = name; save();
-    } else if (t.matches(".mv-dept")) { st.views[st.cur] = sortTicks(T, v, t.value); choice(); }
+    } else if (t.matches(".mv-dept")) { shut(); st.views[st.cur] = sortTicks(T, v, t.value); choice(); }   // an open Teachers list ticks for the old department
     else if (t.closest(".mv-pop") && t.dataset.n !== undefined) tick(st.items[+t.dataset.n], t.checked);
   }
 
