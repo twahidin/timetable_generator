@@ -9870,6 +9870,10 @@ def while_the_hours_cannot_be_read_none_goes_and_the_rest_do():
                 assert len(h.records) == 1, "the sweep says it, not each try"
         finally: KINDS.removeHandler(h)
         OB.send_due(now=now + 50_000); TE.sweep(); send(); assert said(SAM) == [ASKED_T4] and said(EVE) == [PLANNED_EVE, ASKED_T4], "mended: once each"
+    with hours_school(SAM):                                                                # held into the evening: its hours end, and it is made again once mended
+        h_ask(); TE.sweep()
+        with damaged_hours(): at("18:00"); send(); at("06:45", 13); swept(); assert hours_rows() == [("hoursask", SAM, "dropped")] and said(SAM) == []
+        swept(); swept(); assert hours_rows() == [("hoursask", SAM, "sent")] and said(SAM) == [ASKED_T4]
     with hours_school(EVE, SAM):                                                           # whatever fails in the hours (a calendar of an odd shape)
         def boom(*a): raise RuntimeError(f"{SAM} made up")
         h_ask(); absent(by=HUGO)
