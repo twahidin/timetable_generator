@@ -111,7 +111,7 @@
      their (whose day is open), mine (Map: name -> lessons they are chosen for here, for the strip). data.day draws each
      person's day (relief-day.js); find: what is typed in the search box (its input: data-pl="find"), and as it is typed the
      caller calls Relief.freeTyped(input, o), which draws only the people under the box again; without it the list is as it was. Its buttons carry data-pl: "choose" and "their-day"
-     with data-name, "teaching", "duty" and "close". */
+     with data-name, "teaching", "duty" and "close". data.hours_unread: the scheduled hours could not be read, which the list says first. */
   const listOf = v => (Array.isArray(v) ? v : []);
   const countOf = d => listOf(d.groups).reduce((a, g) => a + (g.people || []).length, 0);
 
@@ -152,8 +152,8 @@
   function freeList(o) {
     const d = o.data || {}, x = o.x, teaching = listOf(d.teaching), onDuty = listOf(d.busy), n = countOf(d), D = R.day && d.day && n ? R.day : null, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
     const fold = teaching.length ? ` · <button type="button" class="linkish" data-pl="teaching" aria-expanded="${o.teaching ? "true" : "false"}">${o.teaching ? "Hide" : "Show"} the ${teaching.length} teaching then</button>` : "";
-    const dutyFold = onDuty.length ? ` · <button type="button" class="linkish" data-pl="duty" aria-expanded="${o.duty ? "true" : "false"}">${o.duty ? "Hide" : "Show"} the ${onDuty.length} busy then (an exam duty, an event or a teacher-only period)</button>` : "";
-    return `<div class="pl-list" role="group" aria-label="${esc(`Who is free for ${RF.title(x)}`)}">
+    const dutyFold = onDuty.length ? ` · <button type="button" class="linkish" data-pl="duty" aria-expanded="${o.duty ? "true" : "false"}">${o.duty ? "Hide" : "Show"} the ${onDuty.length} busy then (an exam duty, an event, a teacher-only period or not in school)</button>` : "";
+    return `<div class="pl-list" role="group" aria-label="${esc(`Who is free for ${RF.title(x)}`)}">${d.hours_unread ? `<p class="notice">${esc(R.HOURS_UNREAD)}</p>` : ""}
       <div class="small muted">Free at ${esc(RF.periods(x))} on ${esc(day(x.date))}: ${esc(R.plural(n, "teacher"))}${fold}${dutyFold}</div>
       ${o.teaching && teaching.length ? `<div class="small pl-teaching">${esc(teaching.join(", "))}</div>` : ""}
       ${o.duty && onDuty.length ? `<div class="small pl-teaching">${esc(onDuty.map(b => `${b.name} (${b.why})`).join(", "))}</div>` : ""}

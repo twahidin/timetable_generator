@@ -172,6 +172,7 @@ button.day-strip:focus-visible{outline:2px solid var(--accent);outline-offset:2p
 .day-b{position:absolute;top:0;bottom:0;box-sizing:border-box;border-right:1px solid #fff}
 .day-b.k-lesson{background:#8fa9c9}.day-b.k-relief{background:#b592dc}.day-b.k-duty{background:#e8a94c}.day-b.k-staff{background:#7cbcc4}
 .day-b.k-off,.day-b.k-away{background:repeating-linear-gradient(45deg,#d5d9df 0 3px,#f1f3f5 3px 6px)}
+.day-b.k-notin{background:repeating-linear-gradient(135deg,#6b7480 0 2px,#fff 2px 7px)}   /* not in school: thin dark lines the other way, far apart, so it is not off or away in grey either */
 .day-b.k-now{background:#bfe8cd;border:2px solid var(--ok)}
 .day-key{display:flex;gap:4px 14px;flex-wrap:wrap;margin:8px 0 6px}
 .day-key .day-b{position:static;display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px}
@@ -181,6 +182,7 @@ button.day-strip:focus-visible{outline:2px solid var(--accent);outline-offset:2p
 .day-full li{display:grid;grid-template-columns:96px 66px minmax(0,1fr);gap:8px;padding:3px 6px;border-left:3px solid transparent}
 .day-full li.k-lesson{border-color:#8fa9c9}.day-full li.k-relief{border-color:#b592dc}.day-full li.k-duty{border-color:#e8a94c}.day-full li.k-staff{border-color:#7cbcc4}
 .day-full li.k-off,.day-full li.k-away{border-color:#c3c9d1}
+.day-full li.k-notin{border-color:#6b7480;border-left-style:dashed}
 .day-full li.k-free{color:var(--muted)}
 .day-full li.k-now{border-color:var(--ok);background:var(--ok-bg)}
 .day-now{color:var(--ok);margin-left:4px}
@@ -296,8 +298,19 @@ p.sh-note{margin:6px 0}
 .sh-csv{margin:16px 0 6px}
 .sh-list{margin:6px 0 0;padding-left:20px}
 .sh select{max-width:100%}
-@media (max-width:640px){.sh button,.sh select,.sh input{min-height:44px;font-size:16px}.sh-two{min-height:44px}.sh .sh-two input{min-height:0;width:22px;height:22px;flex:none}   /* 16px: a phone does not zoom in on the box */
-  .sh-row{grid-template-columns:84px minmax(0,1fr) auto}.sh-times{grid-column:1 / -1}.sh-times input{flex:1 1 0;min-width:0}.sh-row .sh-x{grid-column:3;grid-row:1;min-width:44px}}
+.sh-more{margin:4px 0 0;color:#9a5b00}
+/* the relief team's list of scheduled hours, and what is open under it */
+.sl-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,2fr);gap:6px 14px;align-items:start;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.sl-row .bar{margin:0;gap:6px}
+.sl-panel{margin:14px 0 0;padding:4px 14px 12px;border:1px solid var(--line);border-radius:10px;background:#fafbfc;scroll-margin-top:calc(var(--tb-h) + 12px)}
+.sl-panel h3:focus{outline:none}
+.sl-ticks{max-height:320px;overflow:auto;margin:8px 0;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.sl-tick{display:flex;gap:8px;align-items:center;padding:4px 0;overflow-wrap:anywhere}
+.sl-tick input{flex:none}
+.sl-panel input[type=search]{width:100%;max-width:440px;box-sizing:border-box}
+@media (max-width:640px){.sh button,.sh select,.sh input{min-height:44px;font-size:16px}.sh-two{min-height:44px}.sh .sh-two input,.sh .sl-tick input{min-height:0;width:22px;height:22px;flex:none}   /* 16px: a phone does not zoom in on the box */
+  .sh-row{grid-template-columns:84px minmax(0,1fr) auto}.sh-times{grid-column:1 / -1}.sh-times input{flex:1 1 0;min-width:0}.sh-row .sh-x{grid-column:3;grid-row:1;min-width:44px}
+  .sl-row{grid-template-columns:minmax(0,1fr)}.sl-tick{min-height:44px}.sl-panel{padding:4px 10px 12px}}
 @media (max-width:760px){.td-row{grid-template-columns:64px minmax(0,1fr)}.td-row>.td-relief,.td-row>.td-state{grid-column:1 / -1}.td-row.td-cols{display:none}
   .td-acts{justify-content:flex-start}}
 @media (max-width:640px){.relief{padding:12px}.rd-cal{flex-direction:column}.rd-month{flex:none;width:100%;max-width:360px}.seg{display:flex}.seg button{flex:1 1 auto;padding:7px 8px}.bar .grow{display:none}
@@ -320,7 +333,7 @@ p.sh-note{margin:6px 0}
     <button type="button" role="tab" id="tab-mine" data-tab="mine" aria-controls="pane-mine" hidden>My absences<span class="n" id="mineN"></span></button>
     <button type="button" role="tab" id="tab-ask" data-tab="ask" aria-controls="pane-ask" hidden>Ask for relief</button>
     <button type="button" role="tab" id="tab-covering" data-tab="covering" aria-controls="pane-covering" hidden>Reliefs I'm covering</button>
-    <button type="button" role="tab" id="tab-hours" data-tab="hours" aria-controls="pane-hours" hidden>Scheduled hours</button>
+    <button type="button" role="tab" id="tab-hours" data-tab="hours" aria-controls="pane-hours" hidden>Scheduled hours<span class="n" id="hoursN"></span></button>
     <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="pane-plan" hidden>Relief Planning</button>
     <button type="button" role="tab" id="tab-inbox" data-tab="inbox" aria-controls="pane-inbox" hidden>All Relief Requests</button>
     <button type="button" role="tab" id="tab-today" data-tab="today" aria-controls="pane-today" hidden>Today's Relief Assignments</button>

@@ -291,8 +291,12 @@ def ask_change(name, term_id, note, by, at):
 
 
 def open_up(name, term_id, by, at):
-    """the team lets the hours be changed, asked or not; what was sent stays in the form but is no longer waiting"""
-    _on(name, term_id, lambda entry: entry.update(opened=dict(by=by, at=at), change=None, kept=None))
+    """the team lets the hours be changed, asked or not; what was sent stays in the form but is no longer waiting. Hours open already
+    (may_send) stay as they are, with no new stamp: the teacher is told once. A request still standing on them is answered"""
+    def act(entry):
+        if may_send(entry): entry.update(change=None)
+        else: entry.update(opened=dict(by=by, at=at), change=None, kept=None)
+    _on(name, term_id, act)
 
 
 def keep(name, term_id, by, at):

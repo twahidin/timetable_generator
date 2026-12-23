@@ -6,7 +6,7 @@
    own choices, which are not saved yet). */
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc;
-  const KIND = { lesson: "their lesson", relief: "another relief", duty: "exam duty or event", staff: "teacher-only period", off: "not available", away: "away", now: "this relief" };
+  const KIND = { lesson: "their lesson", relief: "another relief", duty: "exam duty or event", staff: "teacher-only period", off: "not available", away: "away", notin: "not in", now: "this relief" };
   const read = d => !!d && Array.isArray(d.periods) && d.periods.length > 0 && !!d.people;
   const size = (d, x) => Math.max(d.periods.length, Number(x.p) + Number(x.n || 1));
   const pc = v => `${+(v * 100).toFixed(3)}%`;
@@ -15,7 +15,7 @@
   function text(b) {
     if (b.kind === "lesson" || b.kind === "now") return RF.title(b);
     if (b.kind === "relief") return `Relief: ${RF.title(b)}${b.who ? `, for ${b.who}` : ""}`;
-    return b.title || (b.kind === "away" ? "Away" : "Not available");
+    return b.title || (b.kind === "away" ? "Away" : b.kind === "notin" ? "Not in school" : "Not available");
   }
 
   function blocks(d, name, x, extra) {   /* the day's blocks, the planner's own choices and this relief, by time */

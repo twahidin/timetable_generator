@@ -8,16 +8,18 @@
    At the top of My absences is the Link Telegram card: relief-telegram.js calls Relief.linkCard({init(box), shown()}).
    For those files, Relief also gives api, json, people, say, absences (the absence cards of My absences, for
    Planned by me), attach (a form's files, after the absence is saved), span, reason and plural; relief-plan.js adds
-   freeList (the "free then" list, for Today's Change). */
+   freeList (the "free then" list, for Today's Change); hoursCount writes the number on the Scheduled hours tab, and HOURS_UNREAD is what
+   Today and that list say when the scheduled hours could not be read. */
 (function () {
   const RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent;
   const $ = (s, el = document) => el.querySelector(s);
   const TABS = [["mine", () => true], ["ask", () => true], ["covering", () => true], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!me.can_team],
                 ["today", me => !!me.can_team], ["ahead", me => !!me.can_team], ["load", me => !!me.can_team], ["summary", me => !!me.can_team]];
   const UNREACHABLE = "Could not reach the server. Check the connection and try again.";
+  const HOURS_UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early.";
   const mods = {};
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays };
+  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays, hoursCount, HOURS_UNREAD };
 
   /* The relief line of a lesson to cover, read cover by cover (x.covers, in time order, never x.parts[i]): the relief teacher
      once approved (approved, acknowledged or asked to change) and the name is sent ("Being arranged" while it is not: the absent
@@ -95,6 +97,13 @@
     paintTabs();
     if (location.hash !== "#" + k) history.replaceState(null, "", "#" + k);
   }
+
+  function tabCount(k, n, title) {   /* the number on a tab, nothing for none; title: what it counts */
+    const el = $(`#${k}N`);
+    if (el) { el.textContent = n ? String(n) : ""; el.title = n ? title : ""; }
+  }
+
+  function hoursCount(n) { tabCount("hours", n, "Scheduled hours waiting for you"); }
 
   function dirtyAny() { return Object.values(mods).some(m => m.started && m.dirty && m.dirty()); }
 
@@ -469,8 +478,8 @@
   });
 
   function paintCount() {
-    const n = (mine.list() || []).filter(needAck).length, el = $("#mineN");
-    if (el) { el.textContent = n ? String(n) : ""; el.title = n ? `${plural(n, "absence")} to acknowledge` : ""; }
+    const n = (mine.list() || []).filter(needAck).length;
+    tabCount("mine", n, `${plural(n, "absence")} to acknowledge`);
   }
 
   let link = null;
@@ -703,6 +712,7 @@
     const about = [(me.depts || []).join(", "), me.on_management ? "Management" : "", me.on_team ? "Relief team" : ""].filter(Boolean).join(" · ");
     const w = $("#who"); w.textContent = about; w.hidden = !about;
     if (note) w.insertAdjacentHTML("afterend", note);
+    if (me.can_team) hoursCount(Number(me.hours_waiting) || 0);   /* before its tab is opened; then relief-hours.js keeps it */
     $("#loading").remove();
     const want = (location.hash || "").slice(1);
     go(allowed(want) ? want : "mine");

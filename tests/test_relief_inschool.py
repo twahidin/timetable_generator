@@ -288,6 +288,23 @@ def asking_to_change():
     raises(ValueError, lambda: S.confirm("Ms A", TID, AT(1), "Team", AT(3)), NOT_WAITING)
 
 @t
+def hours_open_already_are_not_opened_again():
+    """no new stamp, so the teacher hears of it once (relief/tell.py goes by the stamp)"""
+    def twice():
+        before = disk()
+        S.open_up("Ms A", TID, "Other", AT(9))
+        assert disk() == before and S.may_send(entry())
+    asked(); twice()                                 # nothing sent yet: open from the start
+    confirmed_h1(); S.open_up("Ms A", TID, "Team", AT(3)); twice()
+    S.send("Ms A", TID, H2, "Ms A", AT(4)); S.send_back("Ms A", TID, AT(4), "Which day?", "Team", AT(5)); twice()
+    data = json.loads(disk())                        # sent back with a request still standing, as send_back once left it
+    data["people"]["Ms A"][TID]["change"] = dict(note="Fridays off", by="Ms A", at=AT(5))
+    S.store.write_json(S.PATH, data)
+    S.open_up("Ms A", TID, "Team", AT(9))
+    e = entry()
+    assert e["change"] is None and e["opened"] is None and e["back"]["note"] == "Which day?" and e["sent"]["hours"] == H2
+
+@t
 def confirm_leaves_a_request_to_change_standing():
     asked()
     S.send("Ms A", TID, H1, "Ms A", AT(1))

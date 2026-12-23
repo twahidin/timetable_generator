@@ -46,6 +46,26 @@ async function opened(first, api = {}, more = {}) {
   p.leaving = () => { const e = { preventDefault() { this.asked = true; } }; p.window.on.beforeunload.forEach(f => f(e)); return !!e.asked; };
   return p;
 }
+/* the same page for the relief team: list: [name, entry, gone] each */
+const IRENE = "Ms Irene Chua", LEO = "Mr Leonard Teo", PILLAI = "Mdm K. Pillai", HUGO = "Mr Hugo Ong", CONFIRMS = { lessons: [], reliefs: [], shared: [], changes: [] }, AGAIN = "Check them again.";
+const PEOPLE = [[FLEX, ["Science"]], [IRENE, ["Maths", "Science"]], [LEO, ["Maths"]], [PILLAI, []], [HUGO, ["Art"]], [RUTH, ["Art"]]].map(([name, depts]) => ({ name, depts }));
+const waits = e => !!(e.change || e.sent && !e.back && !e.opened);
+const teamView = (list, more) => { const n = list.filter(x => waits(x[1])).length; return view(null, Object.assign({ terms: [Object.assign({}, T1, { asked: false, waiting: n }), Object.assign({}, T2, { waiting: 0 })], list: list.map(([name, e, gone]) => { const { lessons, idle, ...x } = e; return { name, entry: x, gone: !!gone }; }), people: PEOPLE, fat: [FLEX, IRENE, LEO], fat_role: "Flexi Adjunct Teacher" }, more)); };
+async function team(list, api = {}, more = {}) {
+  const p = await opened(Array.isArray(list) ? teamView(list, more.view) : list, Object.assign({ look: ok(CONFIRMS) }, api), { me: Object.assign({ name: HUGO, hours_asked: false, can_team: true, hours_waiting: 0 }, more.me) });
+  p.rows = () => p.all("#slList .sl-row").map(r => p.text(r.querySelector("b")));
+  p.row = name => p.all("#slList .sl-row").find(r => r.dataset.name === name);
+  p.says = name => p.text(p.row(name));
+  p.acts = name => p.row(name).querySelectorAll("button").map(b => p.text(b));
+  p.press = (name, label) => p.click(p.row(name).querySelectorAll("button").find(b => p.text(b) === label));
+  p.panel = () => (p.$("#slPanel").hidden ? "" : p.text("#slPanel"));
+  p.go = label => p.click("#slPanel button", label);
+  p.btn = label => p.all("#slPanel button").find(b => p.text(b) === label);
+  p.box = name => p.all('#slPanel [data-sl="tick"]').find(b => b.dataset.name === name);
+  p.reads = () => p.calls.filter(c => c.method === "GET" && c.url.startsWith(URL)).length;
+  p.back = async () => { await p.click("#tab-mine"); await p.click("#tab-hours"); };
+  return p;
+}
 const has = (p, ...texts) => texts.forEach(x => assert.ok(p.pane().includes(x), `${x} not in: ${p.pane()}`));
 const hasNot = (p, ...texts) => texts.forEach(x => assert.ok(!p.pane().includes(x), `${x} in: ${p.pane()}`));
 const all = []; const t = (name, f) => all.push([name, f]);
@@ -56,9 +76,8 @@ t("the tab: after Reliefs I'm covering, for someone asked and for the relief tea
   assert.ok(!p.$("#pane-hours").hidden && !p.$("#tab-hours").hidden); assert.strictEqual(p.text("#tab-hours"), "Scheduled hours");
   const ids = p.all("#tabs button").map(b => b.id); assert.strictEqual(ids.indexOf("tab-hours"), ids.indexOf("tab-covering") + 1);
   p = await opened(view(entry()), {}, { me: { hours_asked: false } }); assert.ok(p.$("#tab-hours").hidden && p.$("#pane-hours").hidden); assert.ok(!p.calls.some(c => c.url.startsWith(URL)));
-  p = await opened(view(null, { list: [] }), {}, { me: { hours_asked: false, can_team: true } }); assert.ok(!p.$("#tab-hours").hidden);
-  has(p, "Nobody has been asked for their hours here yet."); assert.strictEqual(p.all("#pane-hours button").length, 0);
-  p = await opened(view(null, { list: [{ name: RUTH }] }), {}, { me: { hours_asked: false, can_team: true } }); has(p, "You have not been asked for your hours."); hasNot(p, "Nobody");
+  p = await team([]); assert.ok(!p.$("#tab-hours").hidden);
+  has(p, "Nobody has been asked for their hours here yet."); assert.deepStrictEqual(p.all("#pane-hours button").filter(b => p.text(b)).map(b => p.text(b)), ["+ Ask a teacher"]); hasNot(p, "You have not been asked");
 });
 t("not sent yet: the form starts at school hours every day, one week", async () => {
   const p = await opened(view(entry()));
@@ -194,7 +213,7 @@ t("Send waits while a file is being read, then sends the file's hours", async ()
   const bad = await opened(view(entry()), { "read-csv": no(400, "Broken.") }); await bad.upload(); assert.ok(!bad.$('[data-ho="send"]').disabled, "a refused file gives Send back");
 });
 t("a file's answer that comes after the form was locked or stopped changes nothing", async () => {
-  const form = async () => { const wait = later(), p = await opened(view(null, { list: [] }), { "read-csv": wait.answer }, { me: { hours_asked: false, can_team: true } });
+  const form = async () => { const wait = later(), p = await opened(view(null), { "read-csv": wait.answer }, { me: { hours_asked: false, can_team: true } });
     const f = p.window.Relief.hoursForm(p.$("#pane-hours"), { hours: hours(), two: false, term: T1, name: RUTH }); await p.upload(); return { p, f, give: async () => { wait.give(200, { hours: SENT }); await p.settle(); } }; };
   let { p, f, give } = await form(); assert.strictEqual(f.why(), "The file is still being read. Wait a moment, then try again.");
   f.lock(true); await give(); assert.ok(p.$(".sh-form").disabled, "the caller's lock stands"); assert.deepStrictEqual(p.shown(), SCHOOL); hasNot(p, TOLD); has(p, "The file was not filled in. Upload it again.");
@@ -253,7 +272,7 @@ t("what was said of a save goes when the tab is opened again; a refused note's l
   await p.click("button", "Ask to change my hours"); await p.click('[data-ho="ask-go"]'); has(p, "Say what will change."); const box = p.$('[data-ho="note"]'); await p.type('[data-ho="note"]', "x"); hasNot(p, "Say what will change."); assert.strictEqual(p.$('[data-ho="note"]'), box);
 });
 t("the form for someone else: every question to the server names them, and it says how it stands", async () => {
-  const p = await opened(view(null, { list: [] }), { look: ok({ lessons: [`${RUTH} teaches 1A Art on Mon`] }), "read-csv": ok({ hours: SENT }), "form.csv": { status: 200, data: "csv" } }, { me: { hours_asked: false, can_team: true } });
+  const p = await opened(view(null), { look: ok({ lessons: [`${RUTH} teaches 1A Art on Mon`] }), "read-csv": ok({ hours: SENT }), "form.csv": { status: 200, data: "csv" } }, { me: { hours_asked: false, can_team: true } });
   let edits = 0; const box = p.$("#pane-hours"), f = p.window.Relief.hoursForm(box, { hours: hours(), two: false, term: T1, name: RUTH, onChange: () => edits++ }), plain = x => JSON.parse(JSON.stringify(x));
   assert.deepStrictEqual(plain(f.hours()), hours()); assert.ok(!f.dirty() && f.why() === "" && !p.$('[data-ho="send"]'));
   await p.kind("Mon", "out"); assert.ok(f.dirty() && edits === 1); await p.tick(1500); has(p, `${RUTH} teaches 1A Art on Mon`, "stay with the teacher");
@@ -274,5 +293,174 @@ t("the phone style rules are there: the times on their own line, boxes that may 
   assert.ok(rule(".sh-times", PHONE).includes("grid-column:1 / -1")); assert.ok(rule(".sh-form").includes("min-width:0"), "a fieldset is as wide as its longest line otherwise");
   assert.ok(/min-height:4[4-9]px/.test(rule(".sh button", PHONE)) && /min-height:4[4-9]px/.test(rule(".sh select", PHONE)) && /min-height:4[4-9]px/.test(rule(".sh input", PHONE)));
   assert.ok(rule(".sh-times input", PHONE).includes("min-width:0") && rule(".sh-note").includes("overflow-wrap:anywhere"));
+});
+/* ---- the relief team's list */
+t("the list: what each line says, those waiting or asking first, and its buttons", async () => {
+  const mar = { by: RUTH, at: "2027-03-03T09:00:00+08:00" }, p = await team([["A Asked", entry()], ["B Back", entry({ sent: sent(), back: { note: "Which <b>Friday?", by: RUTH, at: at(5) }, confirmed: confirmed(SENT, 4) })], ["C Confirmed", entry({ confirmed: confirmed() })], ["D Waiting", entry({ sent: sent() })],
+    ["E Change", entry({ confirmed: confirmed(), change: { note: "Fridays off", by: "E", at: at(7) } })], ["F Open", entry({ confirmed: confirmed(), opened: mar })], ["G Both", entry({ sent: sent(), change: { note: "No Mondays", by: "G", at: at(7) } })], ["H Gone", entry({ sent: sent() }), true], ["I Empty", entry({ opened: mar })], ["J Kept", entry({ confirmed: confirmed(), kept: mar })]]);
+  assert.deepStrictEqual(p.rows(), ["D Waiting", "E Change", "G Both", "H Gone", "A Asked", "B Back", "C Confirmed", "F Open", "I Empty", "J Kept"]);
+  const line = (name, words, acts) => { for (const w of words) assert.ok(p.says(name).includes(w), `${name}: ${p.says(name)}`); assert.deepStrictEqual(p.acts(name), acts, name); };
+  line("A Asked", ["Asked 4 Jan, not filled in"], ["Fill in for them", "Remove"]); line("I Empty", ["Asked 4 Jan, not filled in"], ["Fill in for them", "Remove"]);
+  line("B Back", ["Sent back 5 Jan", "Which <b>Friday?", "The hours confirmed 4 Jan apply until new ones are confirmed."], ["See the hours", "Fill in for them", "Remove"]);
+  line("C Confirmed", ["Confirmed 6 Jan"], ["See the hours", "Let them change", "Remove"]); line("J Kept", ["Confirmed 6 Jan"], ["See the hours", "Let them change", "Remove"]);
+  line("D Waiting", ["Waiting for you to confirm"], ["See the hours", "Confirm", "Send back", "Let them change", "Remove"]);
+  line("E Change", ["Asks to change", "“Fridays off”"], ["See the hours", "Let them change", "Keep as they are", "Remove"]);
+  line("G Both", ["Waiting for you to confirm", "Asks to change", "“No Mondays”"], ["See the hours", "Confirm", "Send back", "Let them change", "Keep as they are", "Remove"]);
+  line("F Open", ["Open for changes since 3 Mar"], ["See the hours", "Fill in for them", "Remove"]);
+  line("H Gone", ["Not on the timetable any more: ask again under the new name"], ["See the hours", "Remove"]);
+  assert.ok(!p.says("C Confirmed").includes("timetable") && !p.dirty());
+});
+t("the number on the tab: before it is opened from the page's own reading, then after each change, over all the terms", async () => {
+  let p = await opened(teamView([]), {}, { hash: "", me: { can_team: true, hours_asked: false, hours_waiting: 3 } }); assert.strictEqual(p.text("#hoursN"), "3"); assert.strictEqual(p.$("#hoursN").attrs.title, "Scheduled hours waiting for you");
+  p = await opened(view(entry()), {}, { me: { can_team: false } }); assert.strictEqual(p.text("#hoursN"), "");
+  const two = n => ({ terms: [Object.assign({}, T1, { waiting: n }), Object.assign({}, T2, { waiting: 2 })] }), w = [[FLEX, entry({ confirmed: confirmed(), change: { note: "x", by: FLEX, at: at(7) } })]];
+  p = await team(w, { keep: ok(teamView([[FLEX, entry({ confirmed: confirmed() })]], two(0))) }, { view: two(1), me: { hours_waiting: 9 } }); assert.strictEqual(p.text("#hoursN"), "3");
+  await p.press(FLEX, "Keep as they are"); assert.strictEqual(p.text("#hoursN"), "2"); p.first = ok(teamView([])); await p.back(); assert.strictEqual(p.text("#hoursN"), "");
+});
+t("the team is offered every term not over; another with some waiting says so", async () => {
+  const p = await team([], {}, { view: { terms: [Object.assign({}, T1, { waiting: 4 }), Object.assign({}, T2, { waiting: 2 })] } });
+  assert.deepStrictEqual(p.all('[data-ho="term"] option').map(o => p.text(o)), ["Term 1, 4 Jan to 12 Mar 2027", "Term 2, 22 Mar to 28 May 2027: 2 waiting"]); has(p, "Also waiting: 2 in Term 2");
+  p.first = ok(teamView([[LEO, entry()]], { term: "t2" })); await p.change('[data-ho="term"]', "t2"); assert.strictEqual(p.calls[p.calls.length - 1].url, `${URL}?term=t2`); assert.deepStrictEqual(p.rows(), [LEO]); hasNot(p, "Also waiting");
+  const q = await team([], {}, { view: { terms: [], term: null } }); has(q, "Add the term in Relief settings first."); assert.strictEqual(q.all("#pane-hours button").length, 0);
+});
+t("Ask a teacher: several, found by name or department, every one of the role, those asked already not offered", async () => {
+  const p = await team([[FLEX, entry()]], { ask: ok(teamView([[FLEX, entry()], [IRENE, entry()], [LEO, entry()], [RUTH, entry()]])) }), names = () => p.all('#slPanel [data-sl="tick"]').map(b => b.dataset.name);
+  await p.click("button", "+ Ask a teacher"); assert.deepStrictEqual(names(), [IRENE, LEO, PILLAI, HUGO, RUTH]); assert.ok(p.btn("Ask").disabled && !p.dirty());
+  await p.type('[data-sl="find"]', "maths"); assert.deepStrictEqual(names(), [IRENE, LEO]); const find = p.$('[data-sl="find"]'); await p.type('[data-sl="find"]', "zz"); assert.ok(p.panel().includes("No teacher matches “zz”.")); assert.strictEqual(p.$('[data-sl="find"]'), find);
+  await p.type('[data-sl="find"]', ""); await p.go("Every Flexi Adjunct Teacher"); assert.deepStrictEqual(names().filter(n => p.box(n).checked), [IRENE, LEO]);
+  const box = p.box(RUTH); await p.change(box, true); assert.strictEqual(p.box(RUTH), box, "a tick does not draw the list again"); assert.ok(p.dirty() && p.panel().includes(`${IRENE}, ${LEO}, ${RUTH}`));
+  await p.type('[data-sl="find"]', "ruth"); await p.change(p.box(RUTH), false); await p.change(p.box(RUTH), true); await p.go("Ask 3 teachers");
+  assert.deepStrictEqual(p.posts("ask").map(c => c.body), [{ term: "t1", names: [IRENE, LEO, RUTH] }]); has(p, "Asked 3 teachers."); assert.strictEqual(p.rows().length, 4); assert.ok(p.panel() === "" && !p.dirty());
+});
+t("Ask a teacher: no role, no such button; a refusal keeps the ticks; one asked meanwhile is offered no more", async () => {
+  const p = await team([], { ask: no(400, `${LEO} is not on the published timetable.`) }, { view: { fat: [], fat_role: "" } }); await p.click("button", "+ Ask a teacher"); assert.ok(!p.panel().includes("Every"));
+  await p.change(p.box(LEO), true); await p.change(p.box(IRENE), true); p.first = ok(teamView([[IRENE, entry()]])); await p.go("Ask 2 teachers"); assert.ok(p.panel().includes("is not on the published timetable.")); assert.ok(p.box(LEO).checked && !p.box(IRENE)); assert.ok(p.btn("Ask 1 teacher"));
+});
+const RELIEF = { date: "2027-01-12", periods: "P6–P7", time: "10:30–11:30", classes: ["1A"], subject: "Science", absent: RUTH, state: "approved", id: "r1" }, SHARED = { date: "2027-01-13", periods: "P2", classes: ["2B"], subject: "Art", absent: LEO, id: "r2" };
+const FULL = { lessons: [`${FLEX} teaches 3B English on Wed, 11:00 to 12:00, when they are not in`], reliefs: [RELIEF], shared: [SHARED], changes: [{ day: "Wed", was: "School hours", now: "Not in" }] };
+t("Confirm shows everything first, waits for it, then posts the stamp of the hours shown", async () => {
+  const look = later(), p = await team([[FLEX, entry({ sent: sent(), confirmed: confirmed(hours(), 4) })]], { look: look.answer, confirm: ok(teamView([[FLEX, entry({ confirmed: confirmed() })]])) });
+  await p.press(FLEX, "Confirm"); assert.deepStrictEqual(p.posts("look")[0].body, { term: "t1", name: FLEX }); assert.ok(p.panel().includes("In 07:30 to 13:00") && p.panel().includes("Has the HOD verified these hours?")); assert.ok(p.btn("Confirm").disabled); await p.go("Confirm"); assert.strictEqual(p.posts("confirm").length, 0);
+  look.give(200, FULL); await p.settle(); const says = p.panel();
+  for (const w of ["What changes from the hours in force", "Wed: was School hours, now Not in", FULL.lessons[0], `Tue 12 Jan, P6–P7, 10:30–11:30: 1A Science, for ${RUTH}`, "approved", `Wed 13 Jan, P2: 2B Art, for ${LEO}`]) assert.ok(says.includes(w), `${w} not in ${says}`);
+  assert.strictEqual(p.all('#slPanel [data-sl="request"]').length, 2); await p.go("Confirm"); assert.deepStrictEqual(p.posts("confirm").map(c => c.body), [{ term: "t1", name: FLEX, sent_at: at(5) }]);
+  has(p, `${FLEX}'s hours are confirmed.`, "Confirmed 6 Jan"); assert.strictEqual(p.panel(), "");
+});
+t("each relief and shared lesson opens its request on All Relief Requests", async () => {
+  const rec = more => Object.assign({ id: "r1", teacher: RUTH, by: RUTH, how: "asked", at: at(6), dates: ["2027-01-12"], periods: null, reason: "Medical", reason_text: "", lessons: [], cover: { total: 0 } }, more);
+  const p = await team([[FLEX, entry({ sent: sent() })]], { look: ok(FULL) }), first = p.server; let list = [rec(), rec({ id: "r2", teacher: LEO, dates: ["2027-01-13"], exams: true })];
+  p.server = c => (c.url === "/api/relief/absences" ? ok({ absences: list, as_of: at(7) }) : first(c)); p.run("relief-dates.js", "relief-change.js", "relief-inbox.js"); await p.settle();
+  await p.press(FLEX, "See the hours"); const link = id => p.click(p.all('[data-sl="request"]').find(b => b.dataset.id === id));
+  await link("r1"); assert.ok(!p.$("#pane-inbox").hidden); assert.strictEqual(p.text("#pane-inbox .in-for b"), `Edit: ${RUTH}'s request`);
+  await p.click("#tab-hours"); assert.ok(p.panel().includes("Has the HOD verified")); assert.strictEqual(p.posts("look").length, 2, "read again: a relief may have been changed"); await link("r1"); assert.ok(p.$("#pane-inbox .in-edit"), "still open, not closed by a second press");
+  await p.click("#tab-hours"); await link("r2"); assert.ok(p.text("#pane-inbox").includes(`${LEO}'s request, Wed 13 Jan, cannot be changed here.`)); list = []; await p.click("#tab-hours"); await link("r1"); assert.ok(p.text("#pane-inbox").includes("That request is not on the list any more."));
+});
+t("Open the request while another request's Edit is open: that one closes, asked about first when it holds unsaved choices", async () => {
+  const rec = (id, teacher, date, more) => Object.assign({ id, teacher, by: teacher, how: "asked", at: at(6), dates: [date], periods: null, reason: "Medical", reason_text: "", lessons: [], cover: { total: 0 } }, more);
+  const p = await team([[FLEX, entry({ sent: sent() })]], { look: ok(Object.assign({}, FULL, { shared: [SHARED, Object.assign({}, SHARED, { id: "r3", absent: PILLAI })] })) }), first = p.server, list = [rec("r1", RUTH, "2027-01-12"), rec("r2", LEO, "2027-01-13", { exams: true }), rec("r3", PILLAI, "2027-01-14")];
+  p.server = c => (c.url === "/api/relief/absences" ? ok({ absences: list, as_of: at(7) }) : first(c)); p.run("relief-dates.js", "relief-change.js", "relief-inbox.js"); await p.settle();
+  const link = async id => { await p.click("#tab-hours"); await p.click(p.all('[data-sl="request"]').find(b => b.dataset.id === id)); }, title = () => p.text("#pane-inbox .in-for b");
+  await p.press(FLEX, "See the hours"); await p.click("#tab-inbox"); await p.click(p.all('[data-in="edit"]').find(b => b.dataset.id === "r3")); assert.strictEqual(title(), `Edit: ${PILLAI}'s request`);
+  await link("r1"); assert.strictEqual(title(), `Edit: ${RUTH}'s request`); assert.strictEqual(p.all("#pane-inbox .in-edit").length, 1);
+  await link("r2"); assert.ok(p.text("#pane-inbox").includes(`${LEO}'s request, Wed 13 Jan, cannot be changed here.`));
+  const asked = []; let answer = false; p.window.confirm = q => { asked.push(q); return answer; }; await link("r1"); await p.type('#pane-inbox .in-edit input[data-rc="why"]', "Moved"); await link("r3");
+  assert.deepStrictEqual(asked, [`Close the Edit of ${RUTH}'s request? What you chose there is not saved.`]); assert.strictEqual(title(), `Edit: ${RUTH}'s request`); assert.strictEqual(p.$('#pane-inbox .in-edit input[data-rc="why"]').value, "Moved");
+  answer = true; await link("r3"); assert.strictEqual(title(), `Edit: ${PILLAI}'s request`);
+});
+t("nothing to say is said; without confirmed hours it is against school hours; the look that fails says so and can be tried again", async () => {
+  const p = await team([[FLEX, entry({ sent: sent(SENT, 5, RUTH) })]], { look: new Error("nobody") }); await p.press(FLEX, "See the hours"); assert.ok(p.panel().includes(`Filled in by ${RUTH} on Tue 5 Jan.`) && p.panel().includes("Could not reach the server.") && p.btn("Confirm").disabled);
+  p.api.look = ok(CONFIRMS); await p.go("Try again"); assert.ok(p.panel().includes("What changes from school hours") && p.panel().includes("Nothing.") && !p.btn("Confirm").disabled);
+});
+t("confirmed or sent-back hours are shown without Confirm, and nothing is asked", async () => {
+  const p = await team([[FLEX, entry({ confirmed: confirmed() })], [LEO, entry({ sent: sent(), back: { note: "Which Friday?", by: RUTH, at: at(6) } })]]);
+  await p.press(FLEX, "See the hours"); assert.ok(p.panel().includes(`Confirmed by ${RUTH} on Wed 6 Jan.`) && p.panel().includes("In 07:30 to 13:00") && !p.btn("Confirm")); await p.press(LEO, "See the hours"); assert.ok(p.panel().includes("Which Friday?") && !p.btn("Confirm") && !p.panel().includes("HOD verified"));
+  await p.go("Close"); assert.strictEqual(p.panel(), ""); assert.strictEqual(p.posts("look").length, 0); assert.strictEqual(p.focus().dataset.sl, "see");
+});
+t("filled in again by a colleague: Confirm is refused, says why, and the new hours are shown and looked at again", async () => {
+  const MOVED = "These hours were changed while you were looking. Check them again.", p = await team([[FLEX, entry({ sent: sent() })]], { confirm: no(400, MOVED) }); await p.press(FLEX, "Confirm");
+  p.first = ok(teamView([[FLEX, entry({ sent: sent(hours({ Mon: slot("out") }), 7, RUTH) })]])); const look = later(); p.api.look = look.answer; await p.go("Confirm");
+  assert.ok(p.panel().includes(MOVED) && p.panel().includes("Mon Not in") && !p.panel().includes("In 07:30") && p.btn("Confirm").disabled); look.give(200, CONFIRMS); await p.settle(); p.api.confirm = ok(teamView([])); await p.go("Confirm"); assert.deepStrictEqual(p.posts("confirm").map(c => c.body.sent_at), [at(5), at(7)]);
+});
+t("opened, confirmed or removed by a colleague while they are looked at", async () => {
+  const start = [[FLEX, entry({ sent: sent() })]], p = await team(start); await p.press(FLEX, "Confirm"); p.first = ok(teamView([[FLEX, entry({ sent: sent(), opened: { by: RUTH, at: at(7) } })]])); await p.back(); assert.ok(!p.btn("Confirm") && p.panel().includes("These hours are not waiting for you any more."));
+  p.first = ok(teamView([])); await p.back(); assert.strictEqual(p.panel(), ""); has(p, `${FLEX} is not on the list any more.`);
+  const q = await team(start, { look: no(400, "No hours have been sent yet.") }); q.first = ok(teamView([[FLEX, entry({ confirmed: confirmed() })]])); await q.press(FLEX, "Confirm"); assert.ok(!q.btn("Confirm") && q.panel().includes("not waiting for you any more")); has(q, "Confirmed 6 Jan");
+  const r = await team(start, { look: no(400, "Broken.") }); await r.press(FLEX, "Confirm"); assert.ok(r.panel().includes("Broken.") && r.btn("Try again")); assert.strictEqual(r.posts("look").length, 1, "it does not ask over and over");
+});
+t("Send back needs a note, posts the stamp shown, keeps the note through a refusal and asks before it is left", async () => {
+  const p = await team([[FLEX, entry({ sent: sent() })], [LEO, entry({ confirmed: confirmed() })]], { "send-back": no(400, "Keep it under 300 characters.") }), note = '[data-sl="note"]';
+  await p.press(FLEX, "Send back"); assert.ok(p.panel().includes("In 07:30 to 13:00") && p.focus() === p.$(note) && p.$(`label[for="${p.$(note).id}"]`)); await p.click('[data-sl="back-go"]'); assert.ok(p.panel().includes("Say what to change.")); assert.strictEqual(p.posts("send-back").length, 0);
+  await p.type(note, "Which Friday?"); assert.ok(p.dirty() && p.leaving() && !p.panel().includes("Say what to change.")); const box = p.$(note); await p.key(box, "Enter"); assert.deepStrictEqual(p.posts("send-back")[0].body, { term: "t1", name: FLEX, sent_at: at(5), note: "Which Friday?" });
+  assert.ok(p.panel().includes("Keep it under 300 characters.") && p.$(note) === box && box.value === "Which Friday?"); await p.back(); assert.strictEqual(p.$(note), box);
+  await p.press(LEO, "See the hours"); assert.ok(p.panel().includes(`What you typed for ${FLEX} has not been sent.`) && p.$(note).value === "Which Friday?"); await p.go("Stay"); assert.ok(!p.panel().includes("has not been sent")); await p.change('[data-ho="term"]', "t2"); has(p, "What you typed for Term 1 has not been sent."); await p.click("button", "Stay on Term 1");
+  p.api["send-back"] = ok(teamView([[FLEX, entry({ sent: sent(), back: { note: "Which Friday?", by: HUGO, at: at(7) } })]])); await p.click('[data-sl="back-go"]'); has(p, `Sent back to ${FLEX}.`, "Sent back 7 Jan"); assert.ok(!p.dirty() && p.panel() === "");
+});
+t("Let them change on the hours being looked at says it is done, not that a colleague changed them", async () => {
+  const p = await team([[FLEX, entry({ sent: sent() })]], { open: ok(teamView([[FLEX, entry({ sent: sent(), opened: { by: HUGO, at: at(7) } })]])) }); await p.press(FLEX, "See the hours"); await p.press(FLEX, "Let them change");
+  has(p, `${FLEX} can change their hours now.`); hasNot(p, "not waiting for you any more"); assert.ok(p.panel().includes("In 07:30 to 13:00") && !p.btn("Confirm"));
+});
+t("a note that is left goes; one for hours no longer waiting stays until it is left", async () => {
+  const p = await team([[FLEX, entry({ sent: sent() })], [LEO, entry({ confirmed: confirmed() })]]), note = '[data-sl="note"]'; await p.press(FLEX, "Send back"); await p.type(note, "x"); await p.press(LEO, "Remove"); await p.go("Leave it"); assert.ok(p.panel().includes(`Take ${LEO} off the list`) && !p.dirty());
+  await p.press(FLEX, "Send back"); await p.type(note, "Which Friday?"); p.first = ok(teamView([[FLEX, entry({ confirmed: confirmed() })]])); await p.back(); assert.ok(p.dirty() && p.panel().includes("What you typed cannot be sent now: “Which Friday?”") && !p.$('[data-sl="back-go"]')); await p.go("Leave what I typed"); assert.ok(!p.dirty() && p.panel() === "");
+});
+t("Fill in for them: the form, its words, what it posts, and that it waits for Confirm", async () => {
+  const p = await team([[FLEX, entry()]], { "read-csv": ok({ hours: SENT }), send: no(400, "On Mon, 25:00 is not a time like 15:00.") }); await p.press(FLEX, "Fill in for them"); assert.ok(p.panel().includes("waits for Confirm") && !p.dirty()); assert.deepStrictEqual(p.shown(), SCHOOL);
+  await p.upload(); assert.ok(p.panel().includes("Check these, then press Save.") && !p.panel().includes("press Send")); assert.strictEqual(p.posts("read-csv")[0].body.get("name"), FLEX); const box = p.$('select[data-k="Mon"]');
+  await p.go("Save"); assert.deepStrictEqual(p.posts("send")[0].body, { term: "t1", name: FLEX, hours: SENT }); assert.ok(p.panel().includes("On Mon, 25:00 is not a time like 15:00.") && p.$('select[data-k="Mon"]') === box && !p.$(".sh-form").disabled && p.dirty());
+  await p.go("Close"); assert.ok(p.panel().includes(`What you typed for ${FLEX} has not been sent.`)); await p.go("Stay"); p.api.send = ok(teamView([[FLEX, entry({ sent: sent(SENT, 7, HUGO) })]])); await p.go("Save"); has(p, "They wait for Confirm.", "Waiting for you to confirm"); assert.ok(!p.$(".sh-form") && !p.dirty());
+});
+t("Fill in for them: off while a file is read, a time not finished is said, hours that came in since are said, and one removed cannot be saved", async () => {
+  const wait = later(), p = await team([[FLEX, entry({ sent: sent(), back: { note: "x", by: RUTH, at: at(6) } })]], { "read-csv": wait.answer }); await p.press(FLEX, "Fill in for them"); assert.strictEqual(p.shown().Wed, "out", "it starts at the hours they sent"); await p.upload(); assert.ok(p.btn("Save").disabled); wait.give(200, { hours: hours() }); await p.settle(); assert.ok(!p.btn("Save").disabled);
+  await p.kind("Mon", "in"); const box = p.$('[data-sh="start"][data-k="Mon"]'); box.validity = { badInput: true }; await p.go("Save"); assert.ok(p.panel().includes("On Mon, finish the time or clear it.")); assert.strictEqual(p.posts("send").length, 0);
+  p.first = ok(teamView([[FLEX, entry({ sent: sent(SENT, 7) })]])); await p.back(); assert.ok(p.panel().includes("Hours have come in since you opened this. What you save takes their place.") && p.$('[data-sh="start"][data-k="Mon"]') === box);
+  p.first = ok(teamView([])); await p.back(); assert.ok(p.panel().includes("cannot be sent now") && !p.btn("Save") && p.dirty()); await p.go("Leave what I typed"); assert.ok(!p.dirty() && !p.$(".sh-form"));
+});
+t("a step on another line leaves what is being typed, and it can still be typed", async () => {
+  const change = { note: "x", by: LEO, at: at(7) }, p = await team([[FLEX, entry()], [LEO, entry({ confirmed: confirmed(), change })]], { keep: ok(teamView([[FLEX, entry()], [LEO, entry({ confirmed: confirmed() })]])) }); await p.press(FLEX, "Fill in for them"); await p.kind("Mon", "out");
+  const box = p.$('select[data-k="Mon"]'); await p.press(LEO, "Keep as they are"); has(p, `${LEO}'s hours stay as they are.`); assert.ok(p.$('select[data-k="Mon"]') === box && p.shown().Mon === "out" && !p.$(".sh-form").disabled && p.dirty());
+});
+t("a note for hours taken off waiting is there again when new ones are sent", async () => {
+  const p = await team([[FLEX, entry({ sent: sent() })]]), note = '[data-sl="note"]'; await p.press(FLEX, "Send back"); await p.type(note, "Which Friday?"); p.first = ok(teamView([[FLEX, entry({ sent: sent(), opened: { by: RUTH, at: at(6) } })]])); await p.back(); assert.ok(!p.$(note));
+  p.first = ok(teamView([[FLEX, entry({ sent: sent(SENT, 7) })]])); await p.back(); assert.strictEqual(p.$(note).value, "Which Friday?"); p.api["send-back"] = ok(teamView([])); await p.click('[data-sl="back-go"]'); assert.strictEqual(p.posts("send-back")[0].body.sent_at, at(7));
+});
+t("Remove asks first; a refusal keeps the question", async () => {
+  const p = await team([[FLEX, entry({ confirmed: confirmed() })]], { remove: no(500, "Broken.") }); await p.press(FLEX, "Remove"); assert.ok(p.panel().includes(`Take ${FLEX} off the list for Term 1?`) && p.panel().includes("school hours apply again")); assert.strictEqual(p.posts("remove").length, 0);
+  await p.go("Take them off"); assert.ok(p.panel().includes("Broken.") && p.panel().includes("off the list")); await p.go("Keep them on the list"); assert.strictEqual(p.panel(), ""); await p.press(FLEX, "Remove"); p.api.remove = ok(teamView([])); await p.go("Take them off"); assert.deepStrictEqual(p.posts("remove")[1].body, { term: "t1", name: FLEX }); has(p, `${FLEX} is off the list.`); assert.deepStrictEqual(p.rows(), []);
+});
+t("Let them change and Keep as they are; one step at a time, everything off meanwhile", async () => {
+  const wait = later(), change = { note: "x", by: LEO, at: at(7) }, list = [[FLEX, entry({ sent: sent() })], [LEO, entry({ confirmed: confirmed(), change })]], p = await team(list, { open: wait.answer });
+  await p.press(FLEX, "Let them change"); assert.ok(p.all("#slList button").every(b => b.disabled) && p.find("button", "+ Ask a teacher").disabled); await p.press(LEO, "Keep as they are"); assert.strictEqual(p.posts("keep").length, 0); await p.back(); assert.strictEqual(p.reads(), 1, "nothing is read under a step");
+  wait.give(200, teamView([[FLEX, entry({ sent: sent(), opened: { by: HUGO, at: at(7) } })], list[1]])); await p.settle(); assert.deepStrictEqual(p.posts("open")[0].body, { term: "t1", name: FLEX }); has(p, `${FLEX} can change their hours now.`, "Open for changes since 7 Jan"); assert.ok(p.all("#slList button").every(b => !b.disabled));
+  p.api.keep = no(400, "There is no request to change these hours."); p.first = ok(teamView([[LEO, entry({ confirmed: confirmed() })]])); await p.press(LEO, "Keep as they are"); has(p, "There is no request to change these hours."); assert.deepStrictEqual(p.rows(), [LEO], "read again"); assert.ok(!p.says(LEO).includes("Asks to change"));
+});
+t("a reading that was on its way when a step ended does not put the old list back", async () => {
+  const p = await team([[FLEX, entry({ confirmed: confirmed() })]], { open: ok(teamView([[FLEX, entry({ confirmed: confirmed(), opened: { by: HUGO, at: at(7) } })]])) }), slow = later(); p.first = () => slow.answer;
+  await p.back(); await p.press(FLEX, "Let them change"); slow.give(200, teamView([[FLEX, entry({ confirmed: confirmed() })]])); await p.settle(); has(p, "Open for changes since 7 Jan");
+});
+t("the report: those waiting ticked and first, all departments or one of the ticked, off with nobody ticked", async () => {
+  const p = await team([[FLEX, entry({ sent: sent() })], [IRENE, entry({ confirmed: confirmed(), change: { note: "x", by: IRENE, at: at(7) } })], [LEO, entry()], [PILLAI, entry({ confirmed: confirmed() })], [RUTH, entry({ sent: sent() })], ["Mr Gone", entry({ sent: sent() }), true]], { "report.pdf": { status: 200, data: "pdf", headers: { "Content-Disposition": 'attachment; filename="scheduled hours Term 1 all.pdf"' } } });
+  await p.click("button", "Download the report for HODs"); const names = () => p.all('#slPanel [data-sl="tick"]').map(b => b.dataset.name), depts = () => p.all('[data-sl="dept"] option').map(o => p.text(o)), DL = "Download the PDF";
+  assert.deepStrictEqual(names(), [FLEX, RUTH, IRENE, PILLAI]); assert.deepStrictEqual(names().filter(n => p.box(n).checked), [FLEX, RUTH]); assert.deepStrictEqual(depts(), ["All departments", "Art", "Science"]);
+  await p.go(DL); assert.deepStrictEqual(p.posts("report.pdf")[0].body, { term: "t1", names: [FLEX, RUTH] }); assert.strictEqual(p.pressed[0].download, "scheduled hours Term 1 all.pdf"); assert.strictEqual(p.file, "pdf"); assert.ok(!p.dirty());
+  await p.change(p.box(IRENE), true); assert.deepStrictEqual(depts(), ["All departments", "Art", "Maths", "Science"]); await p.change('[data-sl="dept"]', "Maths"); await p.go(DL); assert.deepStrictEqual(p.posts("report.pdf")[1].body, { term: "t1", names: [FLEX, RUTH, IRENE], dept: "Maths" });
+  await p.change(p.box(IRENE), false); assert.strictEqual(p.$('[data-sl="dept"]').value, ""); await p.go(DL); assert.ok(!("dept" in p.posts("report.pdf")[2].body)); p.api["report.pdf"] = no(400, `There are no hours to report for ${RUTH}: nothing is waiting or confirmed.`); await p.go(DL); assert.ok(p.panel().includes("There are no hours to report for") && p.box(FLEX).checked); assert.strictEqual(p.pressed.length, 3);
+  await p.change(p.box(FLEX), false); await p.change(p.box(RUTH), false); assert.ok(p.btn(DL).disabled);
+});
+t("a team member who was asked: their own form above the list, kept while the team's steps go on", async () => {
+  const list = [[HUGO, entry()], [LEO, entry({ sent: sent() })]], mine = { mine: entry() }, p = await team(list, { open: ok(teamView([list[0], [LEO, entry({ sent: sent(), opened: { by: HUGO, at: at(7) } })]], mine)), send: ok(teamView([[HUGO, entry({ sent: sent() })], list[1]], { mine: entry({ sent: sent() }) })) }, { view: mine });
+  has(p, "Your own hours", "The relief team asked for your hours."); assert.ok(p.pane().indexOf("Each week") < p.pane().indexOf(LEO)); assert.deepStrictEqual(p.acts(HUGO), ["Remove"], "their form is above");
+  await p.kind("Mon", "out"); const box = p.$('select[data-k="Mon"]'); await p.press(LEO, "Let them change"); assert.ok(p.$('select[data-k="Mon"]') === box && p.shown().Mon === "out" && p.dirty()); await p.press(LEO, "See the hours"); await p.send(); assert.deepStrictEqual(p.posts("send")[0].body, { term: "t1", hours: hours({ Mon: slot("out") }) }); has(p, "Sent. The relief team can see them."); assert.ok(p.acts(HUGO).includes("Confirm"));
+});
+t("the team while the hours cannot be read: said, nothing to press, and a note comes back with them", async () => {
+  const list = [[FLEX, entry({ sent: sent() })]], p = await team(list); await p.press(FLEX, "Send back"); await p.type('[data-sl="note"]', "Which Friday?"); p.first = ok(teamView([], { unread: true })); await p.back(); has(p, "The scheduled hours could not be read. Tell the timetable committee.");
+  assert.strictEqual(p.all("#pane-hours button, #pane-hours input, #pane-hours select").length, 0); assert.ok(p.dirty()); p.first = ok(teamView(list)); await p.back(); assert.strictEqual(p.$('[data-sl="note"]').value, "Which Friday?"); await p.settle(); assert.ok(p.$('[data-sl="back-go"]'));
+});
+t("the team's part: every control has a label, and names, notes and requests are text", async () => {
+  const BAD = '<img src=x>"', w = entry({ sent: { hours: SENT, by: BAD, at: at(5) }, change: { note: BAD, by: BAD, at: at(6) } }), p = await team([[BAD, w]], { look: ok({ lessons: [BAD], reliefs: [Object.assign({}, RELIEF, { absent: BAD, subject: BAD, id: BAD })], shared: [Object.assign({}, SHARED, { absent: BAD })], changes: [{ day: BAD, was: BAD, now: BAD }] }) }, { view: { people: [{ name: BAD, depts: [BAD] }, { name: "x", depts: [BAD] }], fat: ["x"], fat_role: BAD } });
+  const labelled = () => { assert.ok(!p.$("#pane-hours img")); for (const c of p.all("#pane-hours select, #pane-hours input")) assert.ok(c.attrs["aria-label"] || c.closest("label") || c.id && p.$(`label[for="${c.id}"]`), c.outerHTML); for (const b of p.all("#pane-hours button")) assert.ok(b.attrs["aria-label"] || p.text(b)); };
+  await p.press(BAD, "Confirm"); labelled(); await p.press(BAD, "Send back"); labelled(); await p.press(BAD, "Remove"); labelled(); await p.click("button", "+ Ask a teacher"); labelled(); await p.click("button", "Download the report for HODs"); labelled(); assert.ok(p.box(BAD).checked);
+});
+t("the team's phone rules are there: a line's parts under each other, nothing wider than the page (no layout is checked)", () => {
+  assert.ok(css("relief.html", ".sl-row", PHONE).includes("minmax(0,1fr)")); assert.ok(css("relief.html", ".sl-row").includes("overflow-wrap:anywhere")); assert.ok(/min-height:0/.test(css("relief.html", '.sh .sl-tick input', PHONE)));
 });
 run(all);

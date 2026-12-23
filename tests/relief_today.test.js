@@ -736,4 +736,9 @@ t("what is typed in the box stays through a reading of the day", async () => {
   assert.strictEqual(p.row().querySelector('input[data-td="nn-why"]').value, "On a trip");
 });
 
+t("scheduled hours that could not be read: said above the rows, and people can still choose; not said when they can be read", async () => {
+  const UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early.";
+  const p = await today(day([inState("open"), maya({ state: "waiting", approved: null })], { hours_unread: true })); assert.deepStrictEqual(p.top(), [UNREAD]); assert.ok(p.btn("Choose") && !p.btn("Approve", "k2").disabled);
+  p.day = day([inState("open")], { hours_unread: false }); await p.click('[data-td="reload"]'); assert.deepStrictEqual(p.top(), []);
+});
 run(all);
