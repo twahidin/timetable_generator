@@ -64,6 +64,7 @@ from exams.days import bounds, hhmm
 from relief import absences as _absences
 from relief import calendar as _calendar
 from relief import cover as _cover
+from relief import day as _their_day
 from relief import files as _files
 from relief import fill as _fill
 from relief import free as _free
@@ -447,6 +448,14 @@ def lessons():
     return jsonify(lessons=[x for v in by_date.values() for x in v], by_date=by_date, periods=every, duties=duties)
 
 
+def _their_days(pub, settings, records, got, lesson, absent, links):
+    """the day of everyone on the "free then" list (day.days), for its strips; None when it cannot be worked out: the list works without"""
+    try: return _their_day.days(pub, settings, records, [p["name"] for g in got["groups"] for p in g["people"]], lesson["date"], skip=(absent, lesson["key"]), links=links)
+    except Exception as e:
+        current_app.logger.error("relief: the days on the free list could not be worked out (%s)", type(e).__name__)
+        return None
+
+
 @bp.get("/api/relief/free")
 @need("relief")
 def free():
@@ -461,9 +470,10 @@ def free():
         except ValueError: raise ValueError(_absences.CHANGED)
         lesson = next((x for x in _lessons.on_date(pub, settings["calendar"], absent, date) if x["key"] == key), None)
         if lesson is None: raise ValueError(_absences.CHANGED)
-        got = _free.free_then(pub, settings, _absences.all_records(), lesson, absent, links=_links_or_none(pub, settings["calendar"]))
+        records, links = _absences.all_records(), _links_or_none(pub, settings["calendar"])
+        got = _free.free_then(pub, settings, records, lesson, absent, links=links)
     except ValueError as e: return _refusal(e)
-    return jsonify(got)
+    return jsonify(dict(got, day=_their_days(pub, settings, records, got, lesson, absent, links)))
 
 
 @bp.get("/api/relief/people")
@@ -1321,9 +1331,11 @@ def cover_free(id, ckey):
         if not x.get("needed"): raise ValueError(_absences.NO_NEED)
         links = _links_or_none(pub, _cal(pub))
         _cover._happens(links, x)
-        got = _free.free_then(pub, _settings.load(pub), _absences.all_records(), dict(x, key=ckey, p=int(c["p"]), n=int(c.get("n") or 1)), r["teacher"], links=links)
+        settings, records = _settings.load(pub), _absences.all_records()
+        lesson = dict(x, key=ckey, p=int(c["p"]), n=int(c.get("n") or 1))
+        got = _free.free_then(pub, settings, records, lesson, r["teacher"], links=links)
     except ValueError as e: return _refusal(e)
-    return jsonify(got)
+    return jsonify(dict(got, day=_their_days(pub, settings, records, got, lesson, r["teacher"], links)))
 
 
 @bp.post("/api/relief/absences/<id>/lessons/<path:key>/split")

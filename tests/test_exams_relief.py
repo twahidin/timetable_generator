@@ -2171,6 +2171,19 @@ def stopped_lesson_is_not_unacknowledged_and_is_not_happening_ahead():
         assert [v["state"] for v in d["rows"]] == ["approved"] * len(stopped) and d["counts"]["need"] == len(stopped) and d["away"] == 1, d
         AB.cancel(r["id"], "test", GRACE, team=True); _drop(r)
 
+@t
+def their_day_shows_duties_and_not_the_lessons_that_stop():
+    from relief import day as DY
+    _clear(); e = _exam(duty_names=(BEN,)); e["made"]["duties"][0].update(start=470, end=530); _approve(e)     # 07:50 to 08:50, mid-period
+    got = DY.days(PUB, SETTINGS, [], [BEN, AISHA], MON, links=_links())["people"]
+    assert [(b["kind"], b["p"], b["n"], b["start"], b["end"]) for b in got[BEN]] == [("duty", 0, 4, "07:50", "08:50")], got[BEN]
+    assert got[BEN][0]["title"].startswith("Invigilating: " + EXAM)
+    assert not [b for b in got[AISHA] if b["classes"] == ["3A"] and b["p"] == 0], got[AISHA]
+    assert [b for b in DY.days(PUB, SETTINGS, [], [AISHA], MON)["people"][AISHA] if b["p"] == 0], "with no exam it is there"
+    e["made"]["duties"][0].update(start=1100, end=1140); _approve(e)
+    late = DY.days(PUB, SETTINGS, [], [BEN], MON, links=_links())
+    assert [(b["p"], b["n"], b["start"]) for b in late["people"][BEN] if b["kind"] == "duty"] == [(None, 0, "18:20")], late
+
 
 _clear()
 print(f"{COUNT} exams and relief tests passed")

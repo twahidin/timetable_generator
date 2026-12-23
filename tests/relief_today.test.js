@@ -337,7 +337,7 @@ t("only the row of the step is followed", async () => {
 });
 t("only on screen; back on screen it is read at once, still five times in all", async () => {
   const p = await today(day([row({ told: told("queued") })])); await p.show(false); await p.tick(60000); assert.strictEqual(p.reads(), 1); await p.show(true); assert.strictEqual(p.reads(), 2); await p.tick(60000); assert.strictEqual(p.reads(), 6);
-  await p.show(false); await p.show(true); await p.tick(60000); assert.strictEqual(p.reads(), 6); await p.click("#tab-mine"); await p.tick(60000); assert.strictEqual(p.reads(), 6); await p.click("#tab-today"); assert.strictEqual(p.reads(), 7, "the tab shown: from the start");
+  await p.tick(3000); assert.strictEqual(p.reads(), 6); await p.click("#tab-mine"); await p.tick(60000); assert.strictEqual(p.reads(), 6); await p.click("#tab-today"); assert.strictEqual(p.reads(), 7, "the tab shown: from the start");
   await p.tick(3000); await p.click("#tab-mine"); await p.tick(60000); assert.strictEqual(p.reads(), 8, "another tab of the page");
 });
 t("a reading that fails ends it, until it is asked for", async () => {
@@ -447,6 +447,27 @@ t("Send out: the top button and the row's, what each sends and says", async () =
   p.steps = ok({ sent: 1, at: "2026-10-13T06:45:00+08:00", skipped: [] }); await p.click("#tdActs button", "Send out 1 approved");
   assert.deepStrictEqual(p.top(), ["Sent out 1 relief for Tue 13 Oct. They will be sent at 06:45."]);
   const q = await today(day([row({ out: "unsent", told: null, stale: true, warn: "Mr Sam Tan is no longer free then: change it" })])); assert.ok(!q.btn("Send out"));
+});
+t("Change: a press on a teacher's strip opens their day, a second press closes it, and Choose in it chooses them", async () => {
+  const p = await today(day([row({ told: told("queued"), pick: { who: MAYA, by: "team", reason: "" } })]));
+  const who = name => ({ name, depts: [], subjects: [], fat: false, week: 1, today: 0, term: 0, marks: [], over: false });
+  const periods = [...Array(10).keys()].map(i => ({ p: i, start: `${String(8 + (i >> 1)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`, end: "" }));
+  p.run("relief-day.js", "relief-plan.js"); await p.settle();
+  p.steps = ok({ groups: [{ title: "Science", people: [who(SAM), who(RUTH)] }], teaching: [], busy: [], day: { periods, people: { [SAM]: [], [RUTH]: [{ kind: "lesson", p: 0, n: 2, start: "08:00", end: "09:00", classes: ["2A"], subject: "Art", group: "", room: "", who: "", title: "" }] } } });
+  await p.press("Change");
+  const strip = name => p.row().querySelector(`.day-strip[data-name="${name}"]`), opened = () => p.row().querySelectorAll(".day-full").map(e => e.getAttribute("aria-label"));
+  assert.deepStrictEqual(opened(), []);
+  await p.click(strip(SAM)); assert.deepStrictEqual(opened(), [`${SAM}'s day`]); assert.strictEqual(p.focus(), strip(SAM)); assert.strictEqual(strip(SAM).getAttribute("aria-expanded"), "true");
+  await p.click(strip(RUTH)); assert.deepStrictEqual(opened(), [`${RUTH}'s day`], "one at a time");
+  await p.click(strip(RUTH)); assert.deepStrictEqual(opened(), []);
+  await p.click(strip(RUTH));
+  for (const what of ["choose", "timetable"]) {   /* the day is read again: the focus stays in the opened day */
+    p.row().querySelector(`.day-full [data-pl="${what}"]`).focus(); p.day = day([row({ told: told("queued"), pick: { who: MAYA, by: "team", reason: what } })]);
+    const at = p.reads(); await p.tick(3000);
+    assert.ok(p.reads() > at, "read again"); assert.strictEqual(p.focus(), p.row().querySelector(`.day-full [data-pl="${what}"]`), what);
+  }
+  await p.click(p.row().querySelector('.day-full [data-pl="choose"]'));
+  assert.deepStrictEqual(p.calls.filter(c => c.method === "PUT").map(c => c.body), [{ relief: RUTH }]);
 });
 t("Approve and Change say that Send out is next", async () => {
   const p = await today(day([inState("waiting")])); p.steps = ok({}); await p.press("Approve"); assert.strictEqual(p.under(), `${SAM} approved: press Send out to tell them.`);

@@ -179,7 +179,7 @@
     if (s.err) return `<div class="pl-list"><p>${say(s.err)}</p><div class="bar"><button type="button" class="small" data-td="free">Try again</button>${close}</div></div>`;
     const mark = r.state === "waiting" ? "Picked" : r.state === "change" ? "Asked to change" : "Chosen";
     return R.freeList({ data: s.data, x: Object.assign({}, r, { date: T.date }), chosen: r.state === "open" ? "" : (r.pick && r.pick.who) || "",
-                        busy: !!s.busy || T.busy.has(k) || T.all, teaching: s.teaching, duty: s.duty, mark });
+                        busy: !!s.busy || T.busy.has(k) || T.all, teaching: s.teaching, duty: s.duty, their: s.their, mark });
   }
 
   function row(r) {
@@ -269,7 +269,7 @@
     const a = document.activeElement, k = a && a !== document.body && T.pane.contains(a) ? keyOf(a) : null;
     if (!k || !a.dataset) return null;
     const sel = a.dataset.td ? `[data-td="${a.dataset.td}"]` : a.dataset.pl ? `[data-pl="${a.dataset.pl}"]` : "";
-    return sel ? { k, sel, extra: a.dataset.name || a.dataset.at || "" } : null;
+    return sel ? { k, sel: a.closest(".day-full") ? `.day-full ${sel}` : sel, extra: a.dataset.name || a.dataset.at || "" } : null;
   }
 
   function refocus(f, any) {   /* the same button of the same row again; any: else the row's first button */
@@ -495,6 +495,11 @@
       case "pl-choose": choose(k, b.dataset.name || ""); return;
       case "pl-teaching": { const s = T.free.get(k); if (s) { s.teaching = !s.teaching; paintRows(); focusIn(k, '[data-pl="teaching"]'); } return; }
       case "pl-duty": { const s = T.free.get(k); if (s) { s.duty = !s.duty; paintRows(); focusIn(k, '[data-pl="duty"]'); } return; }
+      case "pl-their-day": {
+        const s = T.free.get(k), name = b.dataset.name || "";
+        if (s) { s.their = s.their === name ? "" : name; paintRows(); focusIn(k, R.day.sel(name)); }
+        return;
+      }
       case "remind": remind(k, r); return;
       case "keep": act(k, "POST", `${cover}/keep`, {}, () => `${r.pick.who} kept: the relief stays with them.`); return;
       case "split": T.split = k; T.open = null; T.nn = null; T.msg.delete(k); paintRows(); focusIn(k, '[data-td="split-go"]'); return;
