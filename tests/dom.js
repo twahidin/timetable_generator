@@ -20,8 +20,8 @@ class El {
   constructor(page, tag) {
     Object.assign(this, { tag, attrs: {}, kids: [] });
     const dataset = new Proxy({}, { get: (_, k) => this.attrs[kebab(String(k))], set: (_, k, v) => { this.attrs[kebab(k)] = String(v); return true; }, has: (_, k) => kebab(String(k)) in this.attrs });
-    const classList = { contains: c => this.classes().includes(c), toggle: (c, on) => { const l = this.classes().filter(x => x !== c); if (on) l.push(c); this.attrs.class = l.join(" "); } };
-    for (const [k, value] of Object.entries({ page, parent: null, on: {}, style: {}, typed: undefined, dataset, classList })) Object.defineProperty(this, k, { value, writable: true, enumerable: false });   /* a failed assert writes an element down: what is in it, not the whole page */
+    const classList = { contains: c => this.classes().includes(c), toggle: (c, on) => { const l = this.classes().filter(x => x !== c); if (on) l.push(c); this.attrs.class = l.join(" "); }, add: c => classList.toggle(c, true), remove: c => classList.toggle(c, false) };
+    for (const [k, value] of Object.entries({ page, parent: null, on: {}, style: { setProperty(k, v) { this[k] = v; } }, typed: undefined, dataset, classList })) Object.defineProperty(this, k, { value, writable: true, enumerable: false });   /* a failed assert writes an element down: what is in it, not the whole page */
   }
   classes() { return (this.attrs.class || "").split(/\s+/).filter(Boolean); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
@@ -37,6 +37,10 @@ class El {
   set title(v) { this.attrs.title = v; } set href(v) { this.attrs.href = v; }
   get parentElement() { return this.parent; }
   add(kid) { if (kid instanceof El) kid.parent = this; this.kids.push(kid); }
+  appendChild(el) { el.remove(); this.add(el); return el; }
+  before(el) { this.beside(el, 0); }
+  after(el) { this.beside(el, 1); }
+  beside(el, by) { el.remove(); el.parent = this.parent; this.parent.kids.splice(this.parent.kids.indexOf(this) + by, 0, el); }
   remove() { if (this.parent) this.parent.kids = this.parent.kids.filter(k => k !== this); this.parent = null; }
   elements() { return this.kids.flatMap(k => (k instanceof El ? [k, ...k.elements()] : [])); }
   contains(el) { for (let x = el; x; x = x.parent) if (x === this) return true; return false; }
@@ -89,10 +93,14 @@ class El {
   addEventListener(type, f) { (this.on[type] = this.on[type] || []).push(f); }
   focus() { if (!this.disabled && this.page.root.contains(this)) this.page.focused = this; }
   scrollIntoView() {}
+  get clientWidth() { return 0; }
+  getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
 }
 
-/* the page static/{html}, its scripts not run yet. server(call): the answer to a fetch of {method, url, body}: {status, data}, a promise of one, or an Error (nobody answers) */
-function open(html, { server, hash = "", search = "", now = "2026-10-13T07:20:00+08:00", hidden = false }) {
+/* the page static/{html} (or text, a page's own HTML), its scripts not run yet; more: what its scripts find beside the names below. server(call): the answer to a fetch of {method, url, body}: {status, data}, a promise of one, or an Error (nobody answers) */
+function open(html, { server, hash = "", search = "", now = "2026-10-13T07:20:00+08:00", hidden = false, text = null, more = {} }) {
   const page = { calls: [], drawn: [], focused: null, now: Date.parse(now), timers: [], server };
   page.parse = (into, text) => {
     const open_ = [into];
@@ -115,15 +123,16 @@ function open(html, { server, hash = "", search = "", now = "2026-10-13T07:20:00
   page.root = new El(page, "html");
   const body = new El(page, "body");
   page.root.add(body);
-  page.parse(body, /<body>([\s\S]*)<\/body>/.exec(read(html))[1].replace(/<script\b[^>]*><\/script>/g, ""));
+  page.parse(body, /<body>([\s\S]*)<\/body>/.exec(text === null ? read(html) : text)[1].replace(/<script\b[^>]*><\/script>/g, ""));
   page.document = { on: {}, body, title: "", visibilityState: hidden ? "hidden" : "visible", addEventListener(type, f) { (this.on[type] = this.on[type] || []).push(f); },
                     querySelector: s => page.root.querySelector(s), querySelectorAll: s => page.root.querySelectorAll(s), getElementById: id => page.root.querySelector("#" + id),
+                    documentElement: page.root, createElement: tag => new El(page, tag.toLowerCase()),
                     get activeElement() { return page.focused && page.root.contains(page.focused) ? page.focused : body; } };
   page.window = { on: {}, addEventListener(type, f) { (this.on[type] = this.on[type] || []).push(f); } };
   page.location = { hash, search, href: "" };
   class Clock extends Date { constructor(...a) { if (a.length) super(...a); else super(page.now); } static now() { return page.now; } }
   let n = 0;
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ ...more,
     window: page.window, document: page.document, location: page.location, Date: Clock, URLSearchParams,
     history: { replaceState: (a, b, url) => { page.location.hash = url; } }, localStorage: { getItem: () => null, setItem: (k, v) => { page.stored = [k, v]; } },
     setTimeout: (f, ms) => { page.timers.push({ id: ++n, f, at: page.now + (ms || 0) }); return n; }, clearTimeout: id => { page.timers = page.timers.filter(t => t.id !== id); },
@@ -137,6 +146,7 @@ function open(html, { server, hash = "", search = "", now = "2026-10-13T07:20:00
     }
   });
   page.run = (...files) => { for (const f of files) vm.runInContext(read(f), ctx, { filename: f }); };
+  page.eval = code => vm.runInContext(code, ctx);   /* a page's own inline script, or a question to it */
   page.settle = async () => { for (let i = 0; i < 6; i++) await new Promise(f => setImmediate(f)); };
   page.tick = async ms => {   /* time passes, and the timers that are due run */
     const end = page.now + ms;
@@ -176,6 +186,14 @@ function open(html, { server, hash = "", search = "", now = "2026-10-13T07:20:00
   };
   page.key = async (el, key) => { const e = fire(el, "keydown", { key }); await page.settle(); return e; };
   page.type = async (sel, v) => { const el = page.find(sel); el.focus(); el.value = v; fire(el, "input"); await page.settle(); };
+  page.change = async (sel, v) => {   /* a box ticked or not (true, false), a list or a box given this value and left */
+    const el = typeof sel === "string" ? page.find(sel) : sel;
+    el.focus();
+    if (typeof v === "boolean") el.checked = v; else el.value = v;
+    fire(el, "change");
+    await page.settle();
+    return el;
+  };
   page.show = async on => { page.document.visibilityState = on ? "visible" : "hidden"; fire(page.document.body, "visibilitychange"); await page.settle(); };
   page.leave = async () => { (page.window.on.pagehide || []).forEach(f => f({ type: "pagehide" })); await page.settle(); };   /* another page in its place; back: it is there again, kept (persisted) or not */
   page.back = async persisted => { (page.window.on.pageshow || []).forEach(f => f({ type: "pageshow", persisted })); await page.settle(); };

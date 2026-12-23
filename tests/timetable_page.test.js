@@ -107,10 +107,13 @@ function boot(answers, app, tweak, narrow, opt = {}) {   /* opt.day: the device 
   vm.createContext(ctx);
   const d = data(app); if (tweak) tweak(d);   /* tweak: the data as the server cuts it for this view */
   vm.runInContext(`const DATA = ${JSON.stringify(d)};`, ctx);
+  const shown = [];   /* opt.views: the app put static/myviews.js before the page's script; the tab's own drawing is tests/myviews.test.js's */
+  if (opt.views) { vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "static", "myviews.js"), "utf8"), ctx); ctx.MyViews.show = (box, page) => { shown.push(page); box.innerHTML = "<div>My views here</div>"; }; }
+  if (opt.hash) loc.hash = opt.hash;
   vm.runInContext(SCRIPT, ctx);
   const tick = () => new Promise(r => setImmediate(r)).then(() => new Promise(r => setImmediate(r))).then(() => new Promise(r => setImmediate(r)));
   const pick = async iso => { reg.get("onDate").listeners.change[0]({ target: { value: iso } }); await tick(); };
-  return { run: c => vm.runInContext(c, ctx), view: () => reg.get("view")._html, el: id => reg.get(id), fetched, tick, pick, on, wins, opt, document, focused, made, loc, answers, setNarrow: m => { mq.matches = m; mq.ls.forEach(f => f({ matches: m })); } };
+  return { run: c => vm.runInContext(c, ctx), view: () => reg.get("view")._html, el: id => reg.get(id), fetched, shown, tick, pick, on, wins, opt, document, focused, made, loc, answers, setNarrow: m => { mq.matches = m; mq.ls.forEach(f => f({ matches: m })); } };
 }
 
 const APP = { mode: "teacher", tabs: ["classes", "teachers", "rooms", "students", "lessons", "free", "exams"], pdf: true, logout: "/logout", files: [], dates: true, exams: true, published_at: STAMP };
@@ -1066,5 +1069,24 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     const R = boot({ "/api/today": [200, { date: "2026-10-09", day: "Odd Fri", calendar: true, published_at: LAID }] }, Object.assign({}, APP, { mode: "personal", tabs: [], exams: false, dates: false, laid: LAID }), null, false, { day: 5, t: DAY0 });
     await R.tick(); R.answers["/api/today"] = at(null); R.opt.t = DAY0 + 3 * 24 * 3600e3; R.wins.pageshow.forEach(f => f({})); await R.tick();
     assert.strictEqual(R.loc.reloads, 1, "a student's page left open into a main week");
+  });
+  await t("My views: a wide tab on a head's page alone, opened by #views; any other page is as it was", async () => {
+    const V = Object.assign({}, APP, { views: true });
+    const P = boot({ "/api/published/exams": LIST }, V, null, false, { views: true }); await P.tick();
+    assert(P.el("tabs")._html.includes('data-tab="views">My views</button>'), P.el("tabs")._html);
+    assert(!P.shown.length && P.run("S.tab") === "classes", "the page opens where it did");
+    P.run('show("views", null)');
+    assert(P.view().includes("My views here") && P.el("main").classList.contains("wide") && P.loc.hash === "#views");
+    const page = P.shown[0];
+    assert.deepStrictEqual(Object.keys(page.T).sort(), ["classes", "days", "deptOf", "lessons", "levels", "short", "staff", "teachers"]);
+    assert(page.T.lessons.length === 4 && page.T.days.length === 10 && page.clk(470) === "7.50");
+    P.run('show("classes", "3A")'); assert(!P.el("main").classList.contains("wide"));
+    const H = boot({ "/api/published/exams": LIST }, V, null, false, { views: true, hash: "#views" }); await H.tick();
+    assert.strictEqual(H.shown.length, 1);
+    const C = boot({}, { mode: "committee", tabs: null, views: true }, null, false, { views: true }); assert(C.el("tabs")._html.includes("My views"), "a head on the committee");
+    for (const app of [APP, null, Object.assign({}, APP, { views: "yes" })]) {   /* no MyViews on these pages: a mention of it would throw */
+      const Q = boot({ "/api/published/exams": LIST }, app, null, false, { hash: "#views" }); await Q.tick();
+      assert(!Q.el("tabs")._html.includes("My views") && Q.run("S.tab") === "classes" && Q.view().includes("Class 3A"));
+    }
   });
 })().then(() => console.log(`${n} published page tests passed`), e => { console.error(e); process.exit(1); });

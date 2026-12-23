@@ -1,4 +1,7 @@
 const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const dom = require("./dom.js");
 const MyViews = require("../static/myviews.js");
 let n = 0; const t = (name, f) => { f(); n++; };
 
@@ -172,10 +175,24 @@ t("blank: the head's own first department that is on the timetable, else the fir
   assert.strictEqual(MyViews.blank(T, [], 1).dept, "EL");
   assert.strictEqual(MyViews.blank(T, ["PE"], 1).dept, "EL");
 });
-t("sortTicks: a changed department puts every ticked name where it belongs, and leaves the old view alone", () => {
+t("a lesson taught by teachers of two departments is one lesson for both", () => {
+  const both = lesson(10, 0, 8, "Sec 3", ["3I"], "Maths", "Entire Class", ["Tan Ah", "Nair Dee"]);
+  const T2 = Object.assign({}, T, { lessons: T.lessons.concat(both) });
+  assert.deepStrictEqual(MyViews.rowsOf(T2, view({})), ["Nair Dee", "Lim Bee", "Tan Ah", "Ong Cee"]);
+  assert.deepStrictEqual(look(MyViews.blocksOf(T2, view({}), "Nair Dee")), [[6, false, "4B", "EL"], [10, true, "3I", "Ma"]]);
+  assert.deepStrictEqual(look(MyViews.blocksOf(T2, view({ dept: "EL" }), "Nair Dee")), [[10, false, "3I", "Ma"], [6, true, "4B", "EL"]]);
+});
+t("a teacher and a class on a lesson but not in the lists get no row and break nothing", () => {
+  const T2 = Object.assign({}, T, { lessons: T.lessons.concat(lesson(11, 0, 8, "Sec 3", ["9Z", "3I"], "Maths", "Entire Class", ["Relief One", "Tan Ah"])) });
+  assert.deepStrictEqual(MyViews.rowsOf(T2, view({})), rows({}));
+  assert.deepStrictEqual(MyViews.rowsOf(T2, view({ rows: "class" })), rows({ rows: "class" }));
+  assert.strictEqual(MyViews.blocksOf(T2, view({}), "Tan Ah").find(b => b.id === 11).main, "3I +1");
+  assert.strictEqual(MyViews.blocksOf(T2, view({ rows: "class" }), "3I").find(b => b.id === 11).main, "Relief One +1");
+});
+t("sortTicks: a changed department puts every ticked name where it belongs, one who has left with the added, and leaves the old view alone", () => {
   const old = freeze(view({ teachers: ["Tan Ah", "Ong Cee", "Gone Person"], added: ["Koh Eng", "Left Too"], levels: ["Sec 3"] }));
-  assert.deepStrictEqual(MyViews.sortTicks(T, old, "SC"), view({ dept: "SC", teachers: ["Ong Cee", "Gone Person", "Koh Eng"], added: ["Tan Ah", "Left Too"], levels: ["Sec 3"] }));
-  assert.deepStrictEqual(MyViews.sortTicks(T, old, ""), view({ dept: "", teachers: ["Tan Ah", "Ong Cee", "Gone Person", "Koh Eng"], added: ["Left Too"], levels: ["Sec 3"] }));
+  assert.deepStrictEqual(MyViews.sortTicks(T, old, "SC"), view({ dept: "SC", teachers: ["Ong Cee", "Koh Eng"], added: ["Tan Ah", "Gone Person", "Left Too"], levels: ["Sec 3"] }));
+  assert.deepStrictEqual(MyViews.sortTicks(T, old, ""), view({ dept: "", teachers: ["Tan Ah", "Ong Cee", "Koh Eng"], added: ["Gone Person", "Left Too"], levels: ["Sec 3"] }));
   const twice = MyViews.sortTicks(T, view({ teachers: ["Tan Ah"], added: ["Tan Ah"] }), "MA");
   assert.deepStrictEqual([twice.teachers, twice.added], [["Tan Ah"], []]);
   const copy = MyViews.sortTicks(T, old, "MA");
@@ -188,4 +205,233 @@ t("sheets: 18 rows are 17 and 1", () => {
   assert.deepStrictEqual(MyViews.sheets([], 17), []);
 });
 
-console.log(n + " tests passed");
+/* ---- The tab, on the published page itself: its own HTML and script in the small stand-in for a browser. The day starts
+   at 7.30 in periods of 20 minutes, with lunch in periods 8 and 9. Ann (MA) has a lesson of her own department, an English
+   one and a meeting; Odd's name would be HTML if it were not escaped. */
+const PAGE = fs.readFileSync(path.join(__dirname, "..", "ttgen", "timetable_page.html"), "utf8");
+const SCRIPT = PAGE.split("<script>").pop().split("</script>")[0];
+const HTML = PAGE.replace(/<script>[\s\S]*?<\/script>/g, "").replace(/<svg[\s\S]*?<\/svg>/g, "");
+const API = "/api/timetable/views", UNSAVED = "Your change is not saved. Sign in again or try once more.";
+const ANN = "Ann Lee", BOB = "Bob Tan", CAT = "Cat Ng", ODD = 'A <b>"B" & C';
+function school() {
+  const clock = m => `${((Math.floor(m / 60) + 11) % 12) + 1}.${String(m % 60).padStart(2, "0")}`, E = "Entire Class";
+  const days = ["Odd", "Even"].flatMap(w => ["Mon", "Tue", "Wed", "Thu", "Fri"].map(d => `${w} ${d}`)), row = "LLLLLLLLUU" + "L".repeat(16);
+  return {
+    school: { name: "Sample School", timetable: "2027", weeks: 2, period_minutes: 20, start_time: "07:30" }, generated: "1 Oct 2026", days, NP: 26,
+    times: Array.from({ length: 26 }, (_, p) => [clock(450 + 20 * p), clock(470 + 20 * p)]),
+    grid: { "Sec 3": days.map(() => row), "Sec 4": days.map(() => row) }, cgrid: {}, levels: ["Sec 3", "Sec 4"], palette: [["DDEEFF", "3366AA"], ["FFEEDD", "AA6633"]],
+    classes: [["3A", "Sec 3", "", "", []], ["3B", "Sec 3", "", "", []], ["3C", "Sec 3", "", "", []], ["4A", "Sec 4", "", "", []]],
+    teachers: [[ANN, "Ann", "MA", ""], [BOB, "Bob", "MA", ""], [CAT, "Cat", "SC", ""], [ODD, "Odd", "EL", ""]], rooms: [], students: [], parents_name: "",
+    subjects: { Mathematics: ["Ma", 0, "MA"], English: ["EL", 1, "EL"], Science: ["Sci", 1, "SC"] }, checks: { ok: true, problems: [], after: [], notes: [] },
+    lessons: [[1, 0, 1, 2, "Sec 3", "", ["3A"], "Mathematics", E, [ANN], "R1", 0], [2, 0, 6, 2, "Sec 3", "", ["3A", "3B", "3C"], "Mathematics", "M1", [BOB], "R2", 0],
+              [3, 5, 6, 1, "Sec 3", "", ["3B"], "English", E, [ANN], "R1", 0], [4, 0, 12, 2, "Sec 4", "", ["4A"], "Science", E, [CAT], "Lab", 0],
+              [5, 6, 0, 3, "Sec 4", "", ["4A"], "English", E, [ODD], "R4", 0], [6, 8, 0, 6, "Sec 4", "", ["4A"], "Mathematics", E, [BOB], "R4", 0]],
+    staff: [[ANN, 0, 10, 3, "Dept meeting", "Hall", "11.00", "11.45", false, false, 660, 705], [ANN, 1, null, 0, "Late duty", "", "5.00", "6.00", false, true, null, null]], staff_lines: {}
+  };
+}
+const saved = over => view(Object.assign({ name: "All Maths" }, over));
+/* the page of a head whose record holds these views. p.put: what a PUT is answered with; p.puts(): the views each PUT sent */
+async function head({ views = [], depts = ["MA"], tweak, get, hash = "#views" } = {}) {
+  const p = dom.open("", { text: HTML, hash, more: {
+    matchMedia: () => ({ matches: false }), CSS: { escape: s => s }, navigator: {}, URL, Blob: function () {}, getComputedStyle: () => ({ position: "sticky" }) },
+    server: c => c.url === API ? (c.method === "PUT" ? p.put(c) : p.get(c)) : { status: 404, data: { error: "x" } } });
+  p.get = get || (() => ({ status: 200, data: { views, depts } }));
+  p.put = c => ({ status: 200, data: { views: c.body.views } });
+  p.puts = () => p.calls.filter(c => c.method === "PUT").map(c => c.body.views);
+  const d = Object.assign(school(), { app: { mode: "teacher", tabs: ["classes", "teachers", "lessons", "free"], views: true, dates: false, exams: false } });
+  if (tweak) tweak(d);
+  p.run("myviews.js"); p.eval(`const DATA = ${JSON.stringify(d)};`); p.eval(SCRIPT);
+  await p.settle();
+  p.names = () => p.all(".mv-rows .mv-nm").map(e => p.text(e));
+  p.blocks = () => p.all(".mv-x").map(e => (e.classes().includes("pale") ? "grey " : "") + p.text(e));
+  p.tabs = () => p.all(".mv-tabs button").map(e => p.text(e));
+  p.tick = async (label, on) => { const l = p.all(".mv-pop label").find(e => p.text(e) === label); assert(l, label); return p.change(l.querySelector("input"), on); };
+  return p;
+}
+const last = xs => xs[xs.length - 1];
+const TAB = [
+  ["the grid: a Time and a Period row for each week, colour and grey, and the start times", async () => {
+    const p = await head({ views: [saved()] });
+    assert.deepStrictEqual([p.all(".mv-time").length, p.all(".mv-per").length], [2, 2]);
+    assert.deepStrictEqual(p.names(), [ANN, BOB, ANN, BOB]);
+    assert.deepStrictEqual(p.blocks(), ["grey Dept meeting", "3A Ma 7.50", "3A +2 Ma 9.30", "grey 3B", "4A Ma 7.30"]);
+    assert.strictEqual(p.text(".mv-count"), "2 teachers · 3 lessons over the two weeks. Grey: a lesson outside your choices.");
+    assert.deepStrictEqual(p.$(".mv-time .mv-d").querySelectorAll("i").map(e => p.text(e)), ["8", "9", "10", "11"]);
+    assert.deepStrictEqual(p.$(".mv-per .mv-d").querySelectorAll("i").map(e => p.text(e)).slice(0, 3), ["0", "1", "2"]);
+    assert.ok(!p.text("#view").includes("Late duty"), "a teacher-only period outside the day's periods is not drawn");
+    assert.ok(p.$(".mv-x").getAttribute("title").startsWith("Dept meeting\n11.00–11.45"));
+    assert.ok(p.all(".mv-x")[2].getAttribute("title").includes("3A, 3B, 3C") && p.all(".mv-x")[2].getAttribute("title").includes(BOB));
+    assert.strictEqual(p.puts().length, 0, "looking saves nothing");
+  }],
+  ["words that do not fit: a single period is written upwards and keeps its +1, a long name is not dropped, a wide block says it all", async () => {
+    const one = (id, d, p, n, who, group) => [id, d, p, n, "Sec 4", "", ["4A"], "Mathematics", group || "Entire Class", who, "R9", 0];
+    const p = await head({ views: [saved({ rows: "class", classes: ["4A"] })], tweak: d => { d.teachers[1][1] = "Bobbington"; d.lessons = [one(1, 0, 0, 1, [BOB, ANN]), one(2, 1, 0, 2, [BOB]), one(3, 2, 0, 6, [BOB, ANN]), one(4, 3, 0, 2, [BOB], "G1"), one(4, 3, 0, 2, [ANN], "G2")]; } });
+    assert.deepStrictEqual(p.blocks(), ["Bobbi +1", "Bobbington Ma 7.30", "Bobbington +1 Ma 7.30", "2 groups Ma 7.30"]);
+    assert.deepStrictEqual(p.all(".mv-x").map(e => !!e.querySelector(".up")), [true, false, false, false]);
+  }],
+  ["each weekday ends at its last block in either week, whatever rows are drawn", async () => {
+    const p = await head({ views: [saved()] });
+    const ends = i => p.all(".mv-per")[i].querySelectorAll(".mv-d").map(d => d.querySelectorAll("i").length);
+    assert.deepStrictEqual(ends(0), ends(1));
+    assert.deepStrictEqual([ends(0)[0], ends(0)[3]], [13, 6], "Mon ends with the Odd week's meeting, Thu with the Even week's lesson");
+    const cols = h => /--mv-c:([^;"]+)/.exec(h)[1];
+    const draw = rows => p.eval(`MyViews.gridHTML(viewsPage().T, ${JSON.stringify(saved())}, viewsPage(), 1400, ${JSON.stringify(rows)})`);
+    assert.strictEqual(cols(draw([BOB])), cols(draw([ANN, BOB])));
+    assert.ok(!draw([BOB]).includes(ANN) && draw([]) === "");
+  }],
+  ["coloured blocks that overlap share the height; a grey one does not", async () => {
+    const p = await head({ views: [saved()], tweak: d => { d.lessons.push([7, 0, 6, 2, "Sec 4", "", ["4A"], "Mathematics", "Entire Class", [BOB], "R9", 0], [8, 0, 6, 2, "Sec 4", "", ["4A"], "English", "Entire Class", [BOB], "R9", 0]); } });
+    const bob = p.all(".mv-x").filter(e => e.getAttribute("title").includes(BOB) && e.getAttribute("title").includes("Odd Mon 9.30"));
+    assert.deepStrictEqual(bob.map(e => [e.classes().includes("pale"), /height:/.test(e.getAttribute("style"))]), [[true, false], [false, true], [false, true]]);
+  }],
+  ["a click on a coloured or a grey lesson opens the lesson box, with its periods", async () => {
+    const p = await head({ views: [saved()] });
+    await p.click(p.all(".mv-x")[2]);
+    assert.ok(p.$("#dlg").open && p.text("#dlgT").endsWith("Odd Mon 9.30–10.10 · periods 6 to 7"), p.text("#dlgT"));
+    await p.click(p.all(".mv-x")[3]);
+    assert.ok(p.text("#dlgT").endsWith("Even Mon 9.30–9.50 · period 6"), p.text("#dlgT"));
+    p.$("#dlg").close(); await p.click(p.all(".mv-x")[0]);
+    assert.ok(!p.$("#dlg").open, "a teacher-only period has no lesson box");
+    p.eval("lessonDialog(1)"); assert.ok(p.text("#dlgT").endsWith("7.50–8.30"), "the other tabs' box is as it was");
+  }],
+  ["the Teachers list: the view's own department first, a name to find, a tick that redraws only the grid and the button", async () => {
+    const p = await head({ views: [saved()] });
+    const words = () => p.text('[data-mv="pop"][data-n="teachers"]');
+    assert.strictEqual(words(), "All of MA ▾");
+    await p.click('[data-mv="pop"][data-n="teachers"]');
+    assert.deepStrictEqual(p.all(".mv-pop h4").map(e => p.text(e)), ["MA", "EL (tick to add)", "SC (tick to add)"]);
+    assert.deepStrictEqual(p.all(".mv-pop label").map(e => p.text(e)), [ANN, BOB, ODD, CAT], "a name is shown as text");
+    const list = p.$(".mv-pop");
+    await p.tick(ODD, true);
+    assert.strictEqual(p.$(".mv-pop"), list, "the open list is not drawn again");
+    assert.deepStrictEqual([words(), p.names().slice(0, 3), last(p.puts())[0].added], ["All of MA + 1 added ▾", [ODD, ANN, BOB], [ODD]]);
+    await p.tick(BOB, true);
+    assert.deepStrictEqual([words(), p.names().slice(0, 2), last(p.puts())[0].teachers], ["1 chosen + 1 added ▾", [ODD, BOB], [BOB]]);
+    await p.tick(ODD, false); await p.tick(BOB, false);
+    assert.deepStrictEqual([words(), last(p.puts())[0].teachers, last(p.puts())[0].added], ["All of MA ▾", [], []]);
+    await p.type(".mv-find", "ANN"); assert.deepStrictEqual(p.all(".mv-pop label").filter(e => !e.hidden).map(e => p.text(e)), [ANN]);
+    assert.deepStrictEqual(p.all(".mv-pop section").map(e => e.hidden), [false, true, true]);
+    await p.type(".mv-find", "zz"); assert.strictEqual(p.$(".mv-none").hidden, false);
+  }],
+  ["the lists close on Escape, on a click outside and when another opens", async () => {
+    const p = await head({ views: [saved()] }), open = () => p.all('[data-mv="pop"]').filter(b => b.getAttribute("aria-expanded") === "true").map(b => b.dataset.n);
+    await p.click('[data-mv="pop"][data-n="teachers"]'); assert.deepStrictEqual(open(), ["teachers"]);
+    await p.click('[data-mv="pop"][data-n="levels"]'); assert.deepStrictEqual([open(), p.all(".mv-pop").length], [["levels"], 1]);
+    await p.key(p.$(".mv-pop input"), "Escape"); assert.deepStrictEqual([open(), p.all(".mv-pop").length, p.focus().dataset.n], [[], 0, "levels"]);
+    await p.click('[data-mv="pop"][data-n="classes"]'); await p.click(p.$("#school")); assert.deepStrictEqual([open(), p.all(".mv-pop").length], [[], 0]);
+    await p.click('[data-mv="pop"][data-n="classes"]'); await p.click('[data-mv="pop"][data-n="classes"]'); assert.strictEqual(p.all(".mv-pop").length, 0);
+  }],
+  ["levels and classes: the classes offered are the chosen levels', and one of another level is unticked", async () => {
+    const p = await head({ views: [saved({ rows: "class", classes: ["3B", "4A"] })] });
+    assert.deepStrictEqual([p.names(), p.text('[data-mv="pop"][data-n="classes"]')], [["3B", "4A", "3B", "4A"], "3B, 4A ▾"]);
+    await p.click('[data-mv="pop"][data-n="levels"]'); await p.tick("Sec 3", true);
+    assert.deepStrictEqual([last(p.puts())[0].levels, last(p.puts())[0].classes, p.names()], [["Sec 3"], ["3B"], ["3B", "3B"]]);
+    await p.click('[data-mv="pop"][data-n="classes"]');
+    assert.deepStrictEqual(p.all(".mv-pop label").map(e => p.text(e)), ["3A", "3B", "3C"]);
+    for (const c of ["3A", "3C"]) await p.tick(c, true);
+    assert.strictEqual(p.text('[data-mv="pop"][data-n="classes"]'), "3 chosen ▾");
+  }],
+  ["names that have left are listed, can be unticked, and do not turn into the whole department", async () => {
+    const p = await head({ views: [saved({ teachers: ["Gone <i>One</i>"], levels: ["Sec 9"], classes: ["9Z"] })] });
+    assert.strictEqual(p.text(".mv-grid"), "No lesson fits these choices.");
+    for (const [k, gone] of [["teachers", "Gone <i>One</i>"], ["levels", "Sec 9"], ["classes", "9Z"]]) {
+      await p.click(`[data-mv="pop"][data-n="${k}"]`);
+      assert.strictEqual(p.text(last(p.all(".mv-pop h4"))), "Not on this timetable");
+      await p.tick(gone, false); assert.deepStrictEqual(last(p.puts())[0][k], []);
+    }
+    assert.deepStrictEqual(p.names().slice(0, 2), [ANN, BOB]);
+  }],
+  ["department, rows and week", async () => {
+    const p = await head({ views: [saved({ added: [CAT] })] });
+    assert.deepStrictEqual(p.all(".mv-dept option").map(o => p.text(o)), ["Whole school", "EL", "MA", "SC"]);
+    await p.change(".mv-dept", "SC");
+    assert.deepStrictEqual([last(p.puts())[0].dept, last(p.puts())[0].teachers, last(p.puts())[0].added, p.names()], ["SC", [CAT], [], [CAT, CAT]]);
+    await p.change(".mv-dept", ""); await p.click('[data-mv="rows"][data-n="class"]');
+    assert.deepStrictEqual([p.names().slice(0, 1), last(p.puts())[0].rows], [["4A"], "class"]);
+    await p.click('[data-mv="week"][data-n="Even"]');
+    assert.deepStrictEqual([p.all(".mv-per").length, last(p.puts())[0].week, p.find('[data-mv="week"][data-n="Even"]').getAttribute("aria-pressed")], [1, "Even", "true"]);
+    await p.click('[data-mv="week"][data-n=""]'); assert.deepStrictEqual([p.all(".mv-per").length, last(p.puts())[0].week], [2, ""]);
+  }],
+  ["a department that has left stays in the box; an unknown week is Both; one week has no Week; no departments have no Department", async () => {
+    const p = await head({ views: [saved({ dept: "PE", week: "Third" })] });
+    assert.ok(p.all(".mv-dept option").map(o => p.text(o)).includes("PE (not on this timetable)") && p.text(".mv-grid") === "No lesson fits these choices.");
+    assert.strictEqual(p.find('[data-mv="week"][data-n=""]').getAttribute("aria-pressed"), "true");
+    const one = await head({ views: [saved()], tweak: d => { d.days = d.days.slice(0, 5).map(x => x.split(" ")[1]); d.school.weeks = 1; d.lessons = d.lessons.filter(x => x[1] < 5); Object.keys(d.grid).forEach(k => { d.grid[k].length = 5; }); } });
+    assert.deepStrictEqual([one.all('[data-mv="week"]').length, one.all(".mv-per").length, one.text(".mv-count").includes("2 lessons over the week.")], [0, 1, true]);
+    const bare = await head({ views: [saved({ dept: "" })], tweak: d => { Object.values(d.subjects).forEach(s => { s[2] = ""; }); d.teachers.forEach(x => { x[2] = ""; }); } });
+    assert.deepStrictEqual([bare.all(".mv-dept").length, bare.text('[data-mv="pop"][data-n="teachers"]')], [0, "Everyone ▾"]);
+  }],
+  ["no views yet, a new one, four at most, and the lowest free number", async () => {
+    const p = await head({ depts: ["SC"] });
+    assert.ok(p.text("#view").includes("Choose the teachers, classes or levels you want to see on one page.") && !p.$(".mv-grid"));
+    await p.click("button", "+ New view");
+    assert.deepStrictEqual(p.puts(), [[Object.assign(saved(), { name: "View 1", dept: "SC" })]]);
+    for (let i = 0; i < 3; i++) await p.click("button", "+ New view");
+    assert.deepStrictEqual(p.tabs(), ["View 1", "View 2", "View 3", "View 4"]);
+    await p.click(p.all('[data-mv="view"]')[1]); await p.click("button", "Delete view"); await p.click("button", "Keep");
+    assert.strictEqual(p.tabs().length, 4);
+    await p.click("button", "Delete view"); await p.click("button", "Delete");
+    assert.deepStrictEqual([p.tabs(), last(p.puts()).length], [["View 1", "View 3", "View 4", "+ New view"], 3]);
+    await p.click("button", "+ New view"); assert.strictEqual(p.tabs()[3], "View 2");
+    for (let i = 0; i < 4; i++) { await p.click("button", "Delete view"); await p.click("button", "Delete"); }
+    assert.ok(p.text("#view").includes("Choose the teachers") && last(p.puts()).length === 0);
+  }],
+  ["the name is saved when the box is left; an emptied one goes back", async () => {
+    const p = await head({ views: [saved()] }), box = p.$(".mv-name");
+    assert.strictEqual(box.getAttribute("maxlength"), "30");
+    await p.type(".mv-name", "Upper <b>sec</b>"); assert.strictEqual(p.puts().length, 0);
+    await p.change(".mv-name", " Upper <b>sec</b> ");
+    assert.deepStrictEqual([last(p.puts())[0].name, p.tabs()[0], box.value], ["Upper <b>sec</b>", "Upper <b>sec</b>", "Upper <b>sec</b>"]);
+    await p.change(".mv-name", "  "); assert.deepStrictEqual([box.value, p.puts().length], ["Upper <b>sec</b>", 1]);
+  }],
+  ["one save at a time: the changes made meanwhile wait, and the newest state goes", async () => {
+    const p = await head({ views: [saved()] }), first = dom.later();
+    p.put = () => first.answer;
+    for (const b of ['[data-mv="rows"][data-n="class"]', '[data-mv="week"][data-n="Odd"]', '[data-mv="week"][data-n="Even"]']) await p.click(b);
+    assert.deepStrictEqual(p.puts().map(v => [v[0].rows, v[0].week]), [["class", ""]]);
+    p.put = c => ({ status: 200, data: { views: c.body.views } });
+    first.give(200, { views: [saved({ rows: "class" })] }); await p.settle();
+    assert.deepStrictEqual(p.puts().map(v => [v[0].rows, v[0].week]), [["class", ""], ["class", "Even"]]);
+    assert.strictEqual(p.find('[data-mv="week"][data-n="Even"]').getAttribute("aria-pressed"), "true", "an old answer does not undo the screen");
+  }],
+  ["a save that fails keeps the choices, says so, and goes again with the next change; a refusal shows its own sentence", async () => {
+    for (const bad of [{ status: 401, data: { error: "Please sign in again." } }, new Error("no network"), { status: 503, data: { error: "x" } }, { status: 200, data: "a sign-in page" }]) {
+      const p = await head({ views: [saved()] });
+      p.put = () => bad;
+      await p.click('[data-mv="rows"][data-n="class"]');
+      assert.deepStrictEqual([p.text(".mv-say"), p.names()[0], p.puts().length], [UNSAVED, "3A", 1]);
+      p.eval('show("free", null)'); p.eval('show("views", null)'); assert.deepStrictEqual([p.text(".mv-say"), p.names()[0]], [UNSAVED, "3A"], "and on coming back to the tab");
+      p.put = c => ({ status: 200, data: { views: c.body.views } });
+      await p.click('[data-mv="week"][data-n="Odd"]');
+      assert.deepStrictEqual([p.text(".mv-say"), last(p.puts())[0].rows, last(p.puts())[0].week], ["", "class", "Odd"]);
+      p.put = () => ({ status: 400, data: { error: "Give the view <a> name." } });
+      await p.click('[data-mv="week"][data-n=""]'); assert.strictEqual(p.text(".mv-say"), "Give the view <a> name.");
+    }
+  }],
+  ["views that cannot be read: a sentence and Try again, and nothing is ever saved over them", async () => {
+    for (const bad of [{ status: 401, data: { error: "Please sign in again." } }, new Error("no network"), { status: 503, data: { error: "x" } }, { status: 200, data: { error: "x" } }]) {
+      const p = await head({ get: () => bad });
+      assert.ok(p.text("#view").includes("Your views could not be read. Sign in again or try once more."));
+      assert.deepStrictEqual(p.all("#view button").map(b => p.text(b)), ["Try again"], "no control that could change a view");
+      p.get = () => ({ status: 200, data: { views: [saved()], depts: [] } });
+      await p.click("button", "Try again");
+      assert.deepStrictEqual([p.tabs(), p.puts().length], [["All Maths", "+ New view"], 0]);
+    }
+  }],
+  ["the views are read once, and only when the tab is opened; an answer that comes late does not draw over another tab", async () => {
+    const held = dom.later(), p = await head({ hash: "", get: () => held.answer }), gets = () => p.calls.filter(c => c.url === API).length;
+    assert.strictEqual(gets(), 0);
+    await p.click('[data-tab="views"]'); assert.deepStrictEqual([gets(), p.location.hash], [1, "#views"]);
+    await p.click('[data-tab="free"]'); held.give(200, { views: [saved()], depts: [] }); await p.settle();
+    assert.ok(p.text("#view").startsWith("Who's free"));
+    await p.click('[data-tab="views"]'); assert.deepStrictEqual([gets(), p.tabs()[0]], [1, "All Maths"]);
+  }],
+];
+
+(async () => {
+  let now = "";
+  process.on("exit", c => { if (now && !c) { console.error(`${now}: never ended`); process.exitCode = 1; } });
+  for (const [name, f] of TAB) { now = name; try { await f(); } catch (e) { console.error(name + ":"); throw e; } n++; }
+  now = "";
+  console.log(n + " tests passed");
+})().catch(e => { console.error(e); process.exit(1); });

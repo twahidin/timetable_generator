@@ -90,11 +90,15 @@ var MyViews = (function () {
     return grey.concat(staff, lit);
   }
 
-  // the indexes of the weeks to draw, from the first word of the day names; a one-week school has only week 0
-  function weeksOf(T, v) {
-    var words = uniq(T.days.map(function (d) { return String(d).split(" "); })
+  // the weeks' words, the first word of the day names; none in a one-week school
+  function weekWords(T) {
+    return uniq(T.days.map(function (d) { return String(d).split(" "); })
       .filter(function (p) { return p.length > 1; }).map(function (p) { return p[0]; }));
-    var chosen = words.indexOf(v.week);
+  }
+
+  // the indexes of the weeks to draw; a one-week school has only week 0
+  function weeksOf(T, v) {
+    var words = weekWords(T), chosen = words.indexOf(v.week);
     if (chosen >= 0) return [chosen];
     return words.length ? words.map(function (w, i) { return i; }) : [0];
   }
@@ -112,7 +116,8 @@ var MyViews = (function () {
     return { name: "View " + n, dept: mine || list[0] || "", rows: "teacher", week: "", teachers: [], added: [], levels: [], classes: [] };
   }
 
-  // the view with its department changed; a name that has left the timetable stays in the list it was in
+  /* the view with its department changed. A name that has left the timetable goes with the added ones: there it is
+     still listed as missing, while among the ticked it would empty the new department */
   function sortTicks(T, v, dept) {
     var here = new Set(names(T.teachers)), inside = new Set(deptTeachers(T, dept)), seen = new Set();
     var out = Object.assign({}, v, { dept: dept, teachers: [], added: [], levels: v.levels.slice(), classes: v.classes.slice() });
@@ -120,7 +125,7 @@ var MyViews = (function () {
       v[from].forEach(function (name) {
         if (seen.has(name)) return;
         seen.add(name);
-        out[!here.has(name) ? from : !dept || inside.has(name) ? "teachers" : "added"].push(name);
+        out[here.has(name) && (!dept || inside.has(name)) ? "teachers" : "added"].push(name);
       });
     });
     return out;
@@ -133,7 +138,395 @@ var MyViews = (function () {
     return out;
   }
 
-  return { depts: depts, deptTeachers: deptTeachers, fits: fits, rowsOf: rowsOf, blocksOf: blocksOf, weeksOf: weeksOf,
+  // ---- Drawing: the grid as HTML, from T, a view and the page's own functions. No page access. ----
+
+  var NAMES = 92, LEAST = 11.5;   // px: the names' column, and the narrowest period on the screen
+
+  // the days of each week as [week][weekday] -> index in T.days
+  function weekDays(T) {
+    var words = weekWords(T), all = T.days.map(function (d, i) { return i; });
+    if (!words.length) return [all];
+    return words.map(function (w) { return all.filter(function (i) { return String(T.days[i]).split(" ")[0] === w; }); });
+  }
+
+  /* what the whole view draws, both weeks: its rows, each row's blocks with their start and end in minutes, and how many
+     periods each weekday has, up to the last block on it in any week. Kept for the last choices, so that the week
+     switch, a resize and each printed sheet do not work it out again */
+  var kept = null;
+  function plan(T, v, page) {
+    var key = JSON.stringify([v.rows, v.dept, v.teachers, v.added, v.levels, v.classes]);
+    if (kept && kept.T === T && kept.key === key) return kept;
+    var rows = rowsOf(T, v), blocks = new Map(), lit = new Set(), weekday = new Map(), ends = [];
+    weekDays(T).forEach(function (days) { days.forEach(function (d, i) { weekday.set(d, i); ends[i] = 3; }); });   // an empty day keeps room for its name
+    rows.forEach(function (row) {
+      blocks.set(row, blocksOf(T, v, row).filter(function (b) { return b.p != null; }).map(function (b) {   // null: outside the day's periods
+        var at = b.a === undefined ? page.edge(b.p, b.n) : [b.a, b.b], end = Math.min(page.NP, b.p + b.n), i = weekday.get(b.d);
+        while (end < page.NP && page.edge(end - 1, 1)[1] < at[1]) end++;
+        ends[i] = Math.max(ends[i], end);
+        if (b.on) lit.add(b.id);
+        return Object.assign({}, b, { a: at[0], b: at[1] });
+      }));
+    });
+    kept = { T: T, key: key, rows: rows, blocks: blocks, ends: ends, lessons: lit.size, periods: ends.reduce(function (a, b) { return a + b; }, 0) };
+    return kept;
+  }
+
+  // the narrowest the grid may be on the screen
+  function leastWidth(T, v, page) { return Math.ceil(NAMES + plan(T, v, page).periods * LEAST); }
+
+  function periods(b) { return b.n > 1 ? "periods " + b.p + " to " + (b.p + b.n - 1) : "period " + b.p; }
+
+  // the full words of a block, for its title
+  function title(b, page) {
+    if (b.staff) return [b.main, page.clk(b.a) + "–" + page.clk(b.b), b.sub].filter(Boolean).join("\n");
+    return b.rows.map(function (x) { return [x.subject, x.classes.join(", "), x.teachers.join(", "), x.room, x.note].filter(Boolean).join(" · "); })
+      .concat(page.when(b.rows[0]) + " (" + periods(b) + ")").join("\n");
+  }
+
+  /* a block's words by its width in px: the main one always, the subject and the start time only when they fit whole. When
+     "3A +2" does not fit side by side the "+2" has a line of its own, and what does not fit across at all, as in a single
+     period, is written upwards. A teacher-only period's name may take several lines, in place of its room. one: there is
+     room for one line only */
+  function words(b, width, one, page) {
+    var esc = page.esc, main = b.main, tight = main.length * 6 > width, h = "<b>" + esc(main) + "</b>", time = page.clk(b.a);
+    if (one) return h;
+    var longest = Math.max.apply(null, main.split(" ").map(function (w) { return w.length; }));
+    var more = /^(.+)( \+\d+)$/.exec(main);
+    if (tight && b.staff && longest * 5.4 > width) return '<b class="up">' + esc(main) + "</b>";
+    if (tight && !b.staff && width < 17) return '<b class="up">' + esc(more ? more[1].slice(0, 8 - more[2].length) + more[2] : main) + "</b>";   // the name is cut, not how many more
+    var two = tight && !b.staff && /^(.+) (\+\d+|groups)$/.exec(main);
+    if (two) h = "<b>" + esc(two[1]) + "</b><small" + (two[2] === "groups" ? ' class="gr"' : "") + ">" + esc(two[2]) + "</small>";
+    if (b.sub && !(b.staff && tight) && b.sub.length * 5.8 <= width) h += "<small>" + esc(b.sub) + "</small>";
+    return time.length * 4.4 <= width ? h + '<small class="tm">' + time + "</small>" : h;
+  }
+
+  /* the grid at this width, a section for each week the view shows, with these rows of rowsOf(T, v): all of them on the
+     screen, some on a printed sheet. The days are as wide on every sheet. "" when there is no row */
+  function gridHTML(T, v, page, width, rows) {
+    if (!rows.length) return "";
+    var esc = page.esc, all = plan(T, v, page), fit = fits(T, v), weeks = weekDays(T), heads = weekWords(T), start = page.edge(0, 1)[0], codes = new Map();
+    var cols = all.ends.map(function (n) { return (width - NAMES) * n / all.periods; });
+    var last = all.ends.map(function (n) { return page.edge(n - 1, 1)[1]; });
+    function pc(i, m) { return +((Math.min(last[i], Math.max(start, m)) - start) / (last[i] - start) * 100).toFixed(2); }
+    function place(i, a, b) { return "left:" + pc(i, a) + "%;width:" + +(pc(i, b) - pc(i, a)).toFixed(2) + "%"; }
+    function perDay(f) { return all.ends.map(function (n, i) { return '<div class="mv-d">' + f(i, n) + "</div>"; }).join(""); }
+    var hours = perDay(function (i) {
+      var h = "", px = cols[i] / (last[i] - start);
+      for (var m = Math.ceil(start / 60) * 60; (last[i] - m) * px >= 14; m += 60) h += '<i style="left:' + pc(i, m) + '%">' + page.clk(m).split(".")[0] + "</i>";
+      return h;
+    });
+    var numbers = perDay(function (i, n) {
+      var h = "";
+      for (var p = 0; p < n; p++) h += '<i style="' + place(i, page.edge(p, 1)[0], page.edge(p, 1)[1]) + '">' + p + "</i>";
+      return h;
+    });
+    // the breaks as the page's own views find them: a class's from its own day, a teacher's from the levels they teach
+    function codesOf(row, blocks) {
+      if (v.rows === "class") return page.classView(row).codes;
+      var levels = uniq([].concat.apply([], blocks.map(function (b) { return b.rows.map(function (x) { return x.level; }); }))).sort(), key = levels.join("\n");
+      if (!codes.has(key)) codes.set(key, page.codesFor(levels));
+      return codes.get(key);
+    }
+    function block(b, i, lane) {
+      var one = lane && lane[1] > 1, w = cols[i] * (b.b - b.a) / (last[i] - start), say = ' title="' + esc(title(b, page)) + '"';
+      var css = "left:" + pc(i, b.a) + "%;width:calc(" + +(pc(i, b.b) - pc(i, b.a)).toFixed(2) + "% - 1px)";
+      if (one) css += ";top:calc(" + +(lane[0] / lane[1] * 100).toFixed(2) + "% + 1px);height:calc(" + +(100 / lane[1]).toFixed(2) + "% - 2px)";
+      if (b.staff) return '<div class="mv-x pale staff" style="' + css + '"' + say + ">" + words(b, w, one, page) + "</div>";
+      if (b.on) { var pal = page.pal(page.colorOf(b.rows.filter(fit)[0].subject)); css += ";--t:#" + pal[0] + ";--a:#" + pal[1]; }
+      return '<button type="button" class="mv-x' + (b.on ? "" : " pale") + '" data-mv="lesson" data-n="' + b.id + '" style="' + css + '"' + say + ">" + words(b, w, one, page) + "</button>";
+    }
+    var drawn = rows.map(function (row) {
+      var blocks = all.blocks.get(row) || [], lanes = page.lanes(blocks.filter(function (b) { return b.on; })), of = { codes: codesOf(row, blocks), cells: blocks };
+      var most = Math.max.apply(null, [1].concat(Array.from(lanes.values(), function (l) { return l[1]; })));
+      return function (days) {
+        return '<div class="mv-r"' + (most > 2 ? ' style="--mv-h:' + 20 * most + 'px"' : "") + '><div class="mv-nm" title="' + esc(row) + '"><span>' + esc(row) + "</span></div>" + perDay(function (i) {
+          if (days[i] === undefined) return "";
+          return page.bandsOf(of, days[i]).map(function (x) { return '<div class="mv-bk" style="' + place(i, x.a, x.b) + '"></div>'; }).join("") +
+            blocks.filter(function (b) { return b.d === days[i]; }).map(function (b) { return block(b, i, lanes.get(b)); }).join("");
+        }) + "</div>";
+      };
+    });
+    var size = ' style="width:' + width + "px;--mv-c:" + NAMES + "px " + cols.map(function (c) { return c.toFixed(2) + "px"; }).join(" ") + '"';
+    return weeksOf(T, v).map(function (w) {
+      var days = weeks[w], name = heads.length ? heads[w] + " week" : "Week";
+      return '<section class="mv-wk" aria-label="' + esc(name) + '"><div class="mv-top"><div' + size + '><div class="mv-r mv-hd"><div class="mv-nm">' + esc(name) + "</div>" +
+        all.ends.map(function (n, i) { return '<div class="mv-d">' + esc(days[i] === undefined ? "" : String(T.days[days[i]]).split(" ").pop()) + "</div>"; }).join("") +
+        '</div><div class="mv-r mv-time"><div class="mv-nm">Time</div>' + hours + '</div><div class="mv-r mv-per"><div class="mv-nm">Period</div>' + numbers + "</div></div></div>" +
+        '<div class="mv-rows"><div' + size + ">" + drawn.map(function (f) { return f(days); }).join("") + "</div></div></section>";
+    }).join("");
+  }
+
+  // ---- The tab. ----
+
+  var API = "/api/timetable/views", MOST = 4;
+  var UNSAVED = "Your change is not saved. Sign in again or try once more.";
+  /* the head's views, read once and kept while the page is open. Nothing is drawn that could change a view, and nothing is
+     saved, before views is a list: a list that was never read must not be saved over the one that is kept */
+  var st = { views: null, own: [], cur: 0, failed: false, asked: false, note: "", out: false, waiting: false, open: "", items: [], sure: false };
+  var root = null, page = null, T = null, width = 0;
+
+  function $(sel) { return root.querySelector(sel); }
+  function on() { return st.views[st.cur]; }
+
+  // -> the answer's views and all when it is one, else {why: the server's sentence for a refused view, or ""}
+  function ask(method, body) {
+    var o = { method: method, credentials: "same-origin", cache: "no-store" };
+    if (body) { o.headers = { "Content-Type": "application/json" }; o.body = JSON.stringify(body); }
+    return fetch(API, o).then(function (r) {
+      return r.json().then(function (j) {
+        if (r.status === 200 && j && Array.isArray(j.views)) return j;
+        return { why: r.status === 400 && j && j.error || "" };
+      });
+    }).catch(function () { return { why: "" }; });
+  }
+
+  function load() {
+    st.asked = true; st.failed = false;
+    draw();
+    ask("GET").then(function (j) {
+      if (j.views) { st.views = j.views; st.own = j.depts || []; } else st.failed = true;
+      if (document.body.contains(root)) draw();   // not when another tab is open by now
+    });
+  }
+
+  // one save at a time; a change made while one is out waits, and what is sent then is the views as they are by then
+  function save() {
+    if (st.out) { st.waiting = true; return; }
+    st.out = true; st.waiting = false;
+    ask("PUT", { views: st.views }).then(function (j) {
+      st.out = false; st.note = j.views ? "" : j.why || UNSAVED;
+      say();
+      if (st.waiting) save();
+    });
+  }
+  function say() { if ($(".mv-say")) $(".mv-say").textContent = st.note; }
+
+  function show(box, given) {
+    page = given; T = given.T; st.open = ""; st.sure = false;
+    box.innerHTML = '<div class="card mv"></div>';
+    root = box.querySelector(".mv");
+    root.addEventListener("click", clicked);
+    root.addEventListener("change", changed);
+    root.addEventListener("input", function (e) { if (e.target.matches(".mv-find")) find(e.target.value); });
+    root.addEventListener("scroll", scrolled, true);
+    listen();
+    if (st.asked) draw(); else load();
+  }
+
+  var listening = false;
+  function listen() {   // once, for as long as the page is open: root is always the last one drawn
+    if (listening) return;
+    listening = true;
+    document.addEventListener("click", function (e) { if (st.open && !$('[data-field="' + st.open + '"]').contains(e.target)) shut(); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      if (st.open) { var b = button(st.open); shut(); b.focus(); } else if (st.sure) keep();
+    });
+    var wait = 0;
+    window.addEventListener("resize", function () {
+      clearTimeout(wait);
+      wait = setTimeout(function () { if (st.views && $(".mv-grid")) { under(); if ($(".mv-grid").clientWidth !== width) drawGrid(); } }, 120);
+    });
+  }
+
+  // how far down the week's headings stop: under what the page keeps at the top, which is less on a narrow screen
+  function under() {
+    var head = document.querySelector("header.top");
+    root.style.setProperty("--mv-top", (getComputedStyle(head).position === "sticky" ? head.offsetHeight : 0) + "px");
+  }
+
+  function draw() {
+    var h = "<h1>My views</h1>";
+    if (!st.views) {
+      h += st.failed ? '<p class="badline">Your views could not be read. Sign in again or try once more.</p><button type="button" class="btn" data-mv="again">Try again</button>'
+        : '<p class="count">Loading your views…</p>';
+      root.innerHTML = h; return;
+    }
+    h += '<div class="mv-tabs"></div><p class="mv-say badline" role="status"></p>';
+    h += st.views.length ? '<div class="mv-bar"></div><div class="mv-grid"></div>' : '<p class="mv-first">Choose the teachers, classes or levels you want to see on one page.</p>';
+    root.innerHTML = h;
+    drawTabs(); say();
+    if (st.views.length) { under(); drawBar(); drawGrid(); }
+  }
+
+  function drawTabs() {
+    $(".mv-tabs").innerHTML = st.views.map(function (v, i) { return '<button type="button" data-mv="view" data-n="' + i + '" aria-pressed="' + (i === st.cur) + '">' + page.esc(v.name) + "</button>"; }).join("") +
+      (st.views.length < MOST ? '<button type="button" data-mv="new">+ New view</button>' : "");
+  }
+
+  function field(name, label, inner) { return '<div class="mv-f" data-field="' + name + '"><span id="mv-l-' + name + '">' + label + "</span>" + inner + "</div>"; }
+  function seg(name, label, choices, now) {
+    return field(name, label, '<div class="mv-seg" role="group" aria-labelledby="mv-l-' + name + '">' + choices.map(function (c) {
+      return '<button type="button" data-mv="' + name + '" data-n="' + page.esc(c[0]) + '" aria-pressed="' + (c[0] === now) + '">' + page.esc(c[1]) + "</button>";
+    }).join("") + "</div>");
+  }
+  function list(name, label) {
+    return field(name, label, '<button type="button" id="mv-b-' + name + '" data-mv="pop" data-n="' + name + '" aria-expanded="false" aria-labelledby="mv-l-' + name + " mv-b-" + name + '"></button>');
+  }
+
+  function drawBar() {
+    var v = on(), esc = page.esc, ds = depts(T), weeks = weekWords(T);
+    if (v.dept && ds.indexOf(v.dept) < 0) ds.push(v.dept);
+    $(".mv-bar").innerHTML = '<label class="mv-f">View name<input class="mv-name" maxlength="30" size="17" autocomplete="off" value="' + esc(v.name) + '"></label>' +
+      (ds.length ? '<label class="mv-f">Department<select class="mv-dept"><option value="">Whole school</option>' + ds.map(function (d) {
+        return '<option value="' + esc(d) + '"' + (d === v.dept ? " selected" : "") + ">" + esc(d) + (missing(T, v).dept && d === v.dept ? " (not on this timetable)" : "") + "</option>";
+      }).join("") + "</select></label>" : "") +
+      seg("rows", "One row for each", [["teacher", "Teacher"], ["class", "Class"]], v.rows) +
+      (weeks.length > 1 ? seg("week", "Week", [["", "Both"]].concat(weeks.map(function (w) { return [w, w]; })), weeks.indexOf(v.week) < 0 ? "" : v.week) : "") +
+      list("teachers", "Teachers") + list("levels", "Levels") + list("classes", "Classes") + '<div class="mv-f mv-del"></div>';
+    drawDelete(); sayLists();
+  }
+  function drawDelete() {
+    $(".mv-del").innerHTML = st.sure ? '<span>Delete this view?</span><button type="button" data-mv="yes">Delete</button><button type="button" data-mv="keep">Keep</button>'
+      : '<button type="button" data-mv="del">Delete view</button>';
+  }
+  function button(name) { return $("#mv-b-" + name); }
+
+  // what the three list buttons say
+  function sayLists() {
+    var v = on();
+    function some(list) { return list.length ? list.length < 3 ? list.join(", ") : list.length + " chosen" : "All"; }
+    var t = v.teachers.length ? v.teachers.length + " chosen" : v.dept ? "All of " + v.dept : "Everyone";
+    if (v.dept && v.added.length) t += " + " + v.added.length + " added";
+    [["teachers", t], ["levels", some(v.levels)], ["classes", some(v.classes)]].forEach(function (x) { button(x[0]).textContent = x[1] + " ▾"; });
+  }
+
+  function drawGrid() {
+    var v = on(), box = $(".mv-grid"), was = $(".mv-rows"), left = was ? was.scrollLeft : 0, all = plan(T, v, page), n = all.rows.length;
+    if (!n) { box.innerHTML = '<div class="empty">No lesson fits these choices.</div>'; width = box.clientWidth; return; }
+    function many(k, one, more) { return k + " " + (k === 1 ? one : more); }
+    var weeks = weekWords(T).length, line = (v.rows === "class" ? many(n, "class", "classes") : many(n, "teacher", "teachers")) + " · " + many(all.lessons, "lesson", "lessons") +
+      " over the " + (weeks < 2 ? "week" : weeks === 2 ? "two weeks" : weeks + " weeks") + ". Grey: a lesson outside your choices.";
+    for (var go = 0; go < 2; go++) {   // again when the grid itself brought a scroll bar that took some of the room
+      width = box.clientWidth;
+      box.innerHTML = '<p class="count mv-count">' + line + "</p>" + gridHTML(T, v, page, Math.max(width, leastWidth(T, v, page)), all.rows);
+      if (box.clientWidth === width) break;
+    }
+    if (left) lineUp(left);
+  }
+
+  // the headings and both weeks move sideways together
+  function lineUp(left) { root.querySelectorAll(".mv-top, .mv-rows").forEach(function (e) { if (e.scrollLeft !== left) e.scrollLeft = left; }); }
+  function scrolled(e) { if (e.target.matches && e.target.matches(".mv-top, .mv-rows")) lineUp(e.target.scrollLeft); }
+
+  // ---- the three lists ----
+
+  /* what a list offers, as headings with their names. to: the view's list a tick goes in. Each name is ticked, unticked and
+     found by its place in st.items, never by its text */
+  function sections(name) {
+    var v = on(), gone = missing(T, v), out = [];
+    function add(head, note, list, to) { if (list.length) out.push({ head: head, note: note, names: list, to: to }); }
+    if (name === "teachers") {
+      var inside = new Set(v.dept ? deptTeachers(T, v.dept) : []), groups = new Map();
+      if (v.dept) add(v.dept, "", Array.from(inside).sort(byName), "teachers");
+      T.teachers.forEach(function (t) {
+        if (inside.has(t.name)) return;
+        if (!groups.has(t.dept || "")) groups.set(t.dept || "", []);
+        groups.get(t.dept || "").push(t.name);
+      });
+      Array.from(groups.keys()).sort(function (a, b) { return !a - !b || byName(a, b); }).forEach(function (d) {
+        add(d || "Other", v.dept ? " (tick to add)" : "", groups.get(d).sort(byName), v.dept ? "added" : "teachers");
+      });
+      add("Not on this timetable", "", gone.teachers, "teachers");
+      add("Not on this timetable", "", gone.added, "added");
+      if (gone.teachers.length && gone.added.length) out[out.length - 1].head = "";
+      return out;
+    }
+    add("", "", name === "levels" ? T.levels : names(T.classes.filter(function (c) { return !v.levels.length || v.levels.indexOf(c.level) >= 0; })), name);
+    add("Not on this timetable", "", gone[name], name);
+    return out;
+  }
+  function byName(a, b) { return a.localeCompare(b); }
+
+  function openList(name) {
+    var v = on(), esc = page.esc, ticked = new Set(name === "teachers" ? v.teachers.concat(v.added) : v[name]);
+    shut();
+    st.open = name; st.items = [];
+    var h = name === "teachers" ? '<input type="search" class="mv-find" placeholder="Find a teacher" aria-label="Find a teacher" autocomplete="off">' : "";
+    sections(name).forEach(function (s) {
+      h += "<section>" + (s.head ? "<h4>" + esc(s.head) + (s.note ? "<small>" + s.note + "</small>" : "") + "</h4>" : "") + s.names.map(function (n) {
+        st.items.push({ name: n, to: s.to });
+        return '<label><input type="checkbox" data-n="' + (st.items.length - 1) + '"' + (ticked.has(n) ? " checked" : "") + ">" + esc(n) + "</label>";
+      }).join("") + "</section>";
+    });
+    var box = document.createElement("div");
+    box.className = "mv-pop"; box.innerHTML = h + (name === "teachers" ? '<p class="mv-none count" hidden>Nothing matches.</p>' : "");
+    $('[data-field="' + name + '"]').appendChild(box);
+    button(name).setAttribute("aria-expanded", "true");
+    var over = box.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);   // a list by the right edge moves in from it
+    if (over > 0) box.style.left = -over + "px";
+  }
+  function shut() {
+    if (!st.open) return;
+    button(st.open).setAttribute("aria-expanded", "false");
+    $(".mv-pop").remove();
+    st.open = "";
+  }
+  function find(text) {
+    var q = text.trim().toLowerCase(), any = false;
+    root.querySelectorAll(".mv-pop section").forEach(function (s) {
+      var shown = false;
+      s.querySelectorAll("label").forEach(function (l) {
+        l.hidden = st.items[+l.querySelector("input").dataset.n].name.toLowerCase().indexOf(q) < 0;
+        shown = shown || !l.hidden;
+      });
+      s.hidden = !shown; any = any || shown;
+    });
+    $(".mv-none").hidden = any;
+  }
+  function tick(item, checked) {
+    var v = on(), from = item.to === "teachers" || item.to === "added" ? ["teachers", "added"] : [item.to];
+    from.forEach(function (k) { v[k] = v[k].filter(function (n) { return n !== item.name; }); });
+    if (checked) v[item.to].push(item.name);
+    if (item.to === "levels" && v.levels.length) {   // a class of a level that is not chosen could only empty the view
+      var level = new Map(T.classes.map(function (c) { return [c.name, c.level]; }));
+      v.classes = v.classes.filter(function (c) { return !level.has(c) || v.levels.indexOf(level.get(c)) >= 0; });
+    }
+    choice();
+  }
+
+  // ---- what is pressed ----
+
+  function choice() { sayLists(); drawGrid(); save(); }   // a view's choices have changed
+  function press(name, now) { root.querySelectorAll('[data-mv="' + name + '"]').forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.n === now)); }); }
+  function keep() { st.sure = false; drawDelete(); $('[data-mv="del"]').focus(); }
+  function openView(i) { st.cur = i; st.open = ""; st.sure = false; draw(); var b = $('[data-mv="view"][aria-pressed="true"]') || $('[data-mv="new"]'); b.focus(); }
+
+  function clicked(e) {
+    var b = e.target.closest("[data-mv]");
+    if (!b) return;
+    var act = b.dataset.mv, n = b.dataset.n;
+    if (act === "lesson") {
+      var x = T.lessons.find(function (l) { return l.id === +n; });
+      page.lessonDialog(x.id, periods(x));
+    } else if (act === "pop") { if (st.open === n) shut(); else openList(n); }
+    else if (act === "view") openView(+n);
+    else if (act === "new") {
+      var used = names(st.views), k = 1;
+      while (used.indexOf("View " + k) >= 0) k++;
+      st.views.push(blank(T, st.own, k));
+      openView(st.views.length - 1); save();
+    }
+    else if (act === "rows") { on().rows = n; press(act, n); choice(); }
+    else if (act === "week") { on().week = n; press(act, n); choice(); }
+    else if (act === "del") { st.sure = true; drawDelete(); $('[data-mv="keep"]').focus(); }
+    else if (act === "keep") keep();
+    else if (act === "yes") { st.views.splice(st.cur, 1); openView(Math.max(0, Math.min(st.cur, st.views.length - 1))); save(); }
+    else if (act === "again") load();
+  }
+
+  function changed(e) {
+    var t = e.target, v = st.views && on();
+    if (t.matches(".mv-name")) {
+      var name = t.value.trim() || v.name;
+      t.value = name;
+      if (name === v.name) return;
+      v.name = name; $('[data-mv="view"][aria-pressed="true"]').textContent = name; save();
+    } else if (t.matches(".mv-dept")) { st.views[st.cur] = sortTicks(T, v, t.value); choice(); }
+    else if (t.closest(".mv-pop") && t.dataset.n !== undefined) tick(st.items[+t.dataset.n], t.checked);
+  }
+
+  return { show: show, gridHTML: gridHTML, depts: depts, deptTeachers: deptTeachers, fits: fits, rowsOf: rowsOf, blocksOf: blocksOf, weeksOf: weeksOf,
     missing: missing, blank: blank, sortTicks: sortTicks, sheets: sheets };
 })();
 if (typeof module !== "undefined") module.exports = MyViews;

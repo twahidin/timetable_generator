@@ -483,9 +483,9 @@ function pdfLink(v) {
 // ------------------------------------------------------------------ state, tabs, lists
 const APP_TABS = APP && APP.tabs ? APP.tabs : null;
 const TABS_ALL = [["classes", "Classes", CLS.filter(c => busyClasses.has(c.name)).length], ["teachers", MODE === "staff" ? "My timetable" : "Teachers", MODE === "staff" ? "" : busyTeachers.size], ["rooms", "Rooms", busyRooms.size],
-  ["students", MODE === "student" ? "Build my timetable" : "Students", MODE === "student" ? "" : STU.length], ["lessons", "Lessons", lessonRows.size], ["free", "Who's free", ""], ...(EXAMS ? [["exams", "Exams and events", ""]] : []), ["checks", "Checks", ""]];
+  ["students", MODE === "student" ? "Build my timetable" : "Students", MODE === "student" ? "" : STU.length], ["lessons", "Lessons", lessonRows.size], ["free", "Who's free", ""], ...(APP && APP.views === true ? [["views", "My views", ""]] : []), ...(EXAMS ? [["exams", "Exams and events", ""]] : []), ["checks", "Checks", ""]];
 const MINE = t => MODE === "staff" ? t.name === APP.me : busyTeachers.has(t.name);   /* staff mode: a teacher's own page, so of the teachers only APP.me is listed (the class timetables still name each lesson's teacher) */
-const TABS = (MODE === "staff" ? [...TABS_ALL.filter(t => t[0] === "teachers"), ...TABS_ALL.filter(t => t[0] !== "teachers")] : TABS_ALL).filter(t => !APP_TABS || APP_TABS.includes(t[0]));   /* staff mode: My timetable first, and opened first */
+const TABS = (MODE === "staff" ? [...TABS_ALL.filter(t => t[0] === "teachers"), ...TABS_ALL.filter(t => t[0] !== "teachers")] : TABS_ALL).filter(t => !APP_TABS || APP_TABS.includes(t[0]) || t[0] === "views");   /* staff mode: My timetable first, and opened first */
 const S = { tab: "classes", key: null, chip: {}, fq: "", current: null, lf: {}, sort: ["day", 1], showAll: false, lview: "grids", on: null, onWant: "", pd: 0, pdBy: false, whole: false };   // lview: how the Lessons tab shows what the filter finds; on: /api/day's answer for the chosen date (null: the usual timetable); pd: the day the phone's list shows, pdBy: a day or week button was pressed, whole: Whole week (the grid on a phone)
 const LVIEWS = [["grids", "Class grids"], ["page", "One page"], ["table", "Table"]];
 function listItems(tab) {
@@ -513,10 +513,11 @@ function show(tab, key, opts = {}) {
   clearTimeout(S.lt);   // a redraw of the Lessons tab that was waiting for typing to pause
   if (!TABS.some(t => t[0] === tab)) { tab = TABS[0][0]; key = null; }
   if (MODE === "staff" && tab === "teachers" && key !== APP.me) key = null;   /* a link to another teacher opens their own */
-  S.tab = tab; S.key = key; renderTabs(); const wide = ["lessons", "free", "checks", "exams"].includes(tab); $("#main").classList.toggle("wide", wide);
+  S.tab = tab; S.key = key; renderTabs(); const wide = ["lessons", "free", "views", "checks", "exams"].includes(tab); $("#main").classList.toggle("wide", wide);
   if (!wide) renderList();
   if (tab === "lessons") { if (opts.filters) { S.lf = opts.filters; S.showAll = false; } return renderLessons(); }
   if (tab === "free") return renderFree();
+  if (tab === "views") { setHash("#views"); return MyViews.show($("#view"), viewsPage()); }
   if (tab === "checks") return renderChecks();
   if (tab === "exams") return renderExams();
   if (tab === "students" && (key === "__build" || !STU.length)) return renderBuilder(opts.build);
@@ -527,6 +528,10 @@ function show(tab, key, opts = {}) {
   S.current = v; $("#view").innerHTML = viewHTML(v); setHash(`#${tab}/${encodeURIComponent(key)}`);
   const a = $(`#list a[data-key="${CSS.escape(key)}"]`); if (a) a.scrollIntoView({ block: "nearest" });
 }
+
+/* My views, a head's own tab, is drawn by a file of the app's, there before this script only with APP.views; this is what it takes from the page */
+const viewsPage = () => ({ T: { lessons: L, staff: STAFF, teachers: TCH, classes: CLS, levels: D.levels, days: DAYS, deptOf, short },
+  NP, clk, edge, bandsOf, codesFor, classView, lanes, pal, colorOf, when, esc, lessonDialog });
 
 // ------------------------------------------------------------------ student builder
 function builderView(v) { return viewHTML(v).replace(/^<div class="card[^"]*">/, "<div>"); }
@@ -767,10 +772,10 @@ function myExams() {
 }
 
 // ------------------------------------------------------------------ lesson details, search, events
-function lessonDialog(id) {
+function lessonDialog(id, more) {   /* more: words after the time (My views) */
   const xs = lessonRows.get(id); if (!xs) return; const x0 = xs[0];
   const has = k => TABS.some(t => t[0] === k), go = (tab, k, ok = true) => ok && has(tab) ? `<a data-go="${tab}" data-key="${esc(k)}">${esc(k)}</a>` : esc(k);   /* a name is a link only to a tab this page has; staff mode links only the viewer's own name */
-  $("#dlgT").innerHTML = `<b style="font-size:16px">${esc(x0.block || short(x0.subject))}</b><div style="color:var(--sub);font-size:13px">${esc(when(x0))}${COMMITTEE ? ` · ${x0.n} periods` : ""}</div>${xs.some(x => x.note) ? `<div class="nt">${esc(uniq(xs.map(x => x.note).filter(Boolean)).join(", "))}</div>` : ""}`;
+  $("#dlgT").innerHTML = `<b style="font-size:16px">${esc(x0.block || short(x0.subject))}</b><div style="color:var(--sub);font-size:13px">${esc(when(x0))}${COMMITTEE ? ` · ${x0.n} periods` : ""}${more ? ` · ${esc(more)}` : ""}</div>${xs.some(x => x.note) ? `<div class="nt">${esc(uniq(xs.map(x => x.note).filter(Boolean)).join(", "))}</div>` : ""}`;
   $("#dlgB").innerHTML = `<table>${xs.map(x => `<tr><td><b>${esc(x.subject)}</b><br><small style="color:var(--muted)">${esc(x.group)}</small></td><td>${x.classes.map(c => go("classes", c)).join(", ")}</td>
     <td>${x.teachers.map(t => go("teachers", t, MODE !== "staff" || t === APP.me)).join("<br>")}</td><td>${x.room ? go("rooms", x.room) : "-"}${x.rain ? `<br><small>rain: ${esc(x.rain)}</small>` : ""}</td>
     <td>${x.group !== ENTIRE && has("lessons") ? `<a data-go="lessons" data-group="${esc(x.group)}">all lessons</a>` : ""}</td></tr>`).join("")}</table>`;
@@ -854,7 +859,7 @@ function route() {
   if (MODE === "personal") return showPersonal();
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("lessons")) { const f = {}; S.lview = "grids"; /* a link with no view named opens on Class grids */ (location.hash.split("?")[1] || "").split("&").filter(Boolean).forEach(kv => { const [k, v] = kv.split("="); if (k === "view") { if (LVIEWS.some(x => x[0] === v)) S.lview = v; return; } if (k === "ext" && !COMMITTEE) return; f[k] = k === "ext" ? true : decodeURIComponent(v || ""); }); return show("lessons", null, { filters: f }); }
-  if (h === "free" || h === "checks" || h === "exams") return show(h, null);
+  if (h === "free" || h === "views" || h === "checks" || h === "exams") return show(h, null);
   if (h.startsWith("build/")) { const [, c, g] = location.hash.slice(1).split("/"); return show("students", "__build", { build: { cls: decodeURIComponent(c || ""), groups: (g || "").split(",").map(decodeURIComponent) } }); }
   const i = h.indexOf("/"); if (i > 0) { const t = h.slice(0, i), k = h.slice(i + 1); const ok = { classes: cIx, teachers: tIx, rooms: rIx, students: sIx }[t]; if (ok && ok.has(k)) return show(t, k); }
   show(TABS[0][0], null);
