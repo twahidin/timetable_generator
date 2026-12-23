@@ -177,9 +177,13 @@
     const k = rid(r), s = T.free.get(k) || {}, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
     if (s.loading) return `<div class="pl-list"><p class="small muted">Finding who is free…</p></div>`;
     if (s.err) return `<div class="pl-list"><p>${say(s.err)}</p><div class="bar"><button type="button" class="small" data-td="free">Try again</button>${close}</div></div>`;
+    return R.freeList(freeOpts(r, s));
+  }
+
+  function freeOpts(r, s) {
     const mark = r.state === "waiting" ? "Picked" : r.state === "change" ? "Asked to change" : "Chosen";
-    return R.freeList({ data: s.data, x: Object.assign({}, r, { date: T.date }), chosen: r.state === "open" ? "" : (r.pick && r.pick.who) || "",
-                        busy: !!s.busy || T.busy.has(k) || T.all, teaching: s.teaching, duty: s.duty, their: s.their, mark });
+    return { data: s.data, x: Object.assign({}, r, { date: T.date }), chosen: r.state === "open" ? "" : (r.pick && r.pick.who) || "",
+                        busy: !!s.busy || T.busy.has(rid(r)) || T.all, teaching: s.teaching, duty: s.duty, their: s.their, find: s.find, mark };
   }
 
   function row(r) {
@@ -269,7 +273,7 @@
     const a = document.activeElement, k = a && a !== document.body && T.pane.contains(a) ? keyOf(a) : null;
     if (!k || !a.dataset) return null;
     const sel = a.dataset.td ? `[data-td="${a.dataset.td}"]` : a.dataset.pl ? `[data-pl="${a.dataset.pl}"]` : "";
-    return sel ? { k, sel: a.closest(".day-full") ? `.day-full ${sel}` : sel, extra: a.dataset.name || a.dataset.at || "" } : null;
+    return sel ? { k, sel: a.closest(".day-full") ? `.day-full ${sel}` : sel, extra: a.dataset.name || a.dataset.at || "", at: a.tagName === "INPUT" ? [a.selectionStart, a.selectionEnd] : null } : null;
   }
 
   function refocus(f, any) {   /* the same button of the same row again; any: else the row's first button */
@@ -278,6 +282,7 @@
     let b = [...el.querySelectorAll(f.sel)].find(x => !f.extra || x.dataset.name === f.extra || x.dataset.at === f.extra);
     if ((!b || b.disabled) && any) b = [...el.querySelectorAll("button")].find(x => !x.disabled);
     if (b && !b.disabled) b.focus({ preventScroll: true });
+    if (b && f.at && b.setSelectionRange) b.setSelectionRange(f.at[0], f.at[1]);   /* typing goes on where it was */
   }
 
   function paintRows() {   /* the rows, keeping the focus on the same button of the same row when it is still there */
@@ -535,7 +540,16 @@
     if (b) b.focus({ preventScroll: true }); else if (line) line.focus({ preventScroll: true });
   }
 
-  function onInput(e) { if (e.target.dataset && e.target.dataset.td === "nn-why") T.nnWhy = e.target.value; }
+  function onInput(e) {
+    const el = e.target, d = el.dataset || {};
+    if (d.td === "nn-why") T.nnWhy = el.value;
+    if (d.pl === "find") findTyped(el);
+  }
+
+  function findTyped(el) {   /* the free list's search */
+    const k = keyOf(el), r = findRow(k), s = T.free.get(k);
+    if (r && s && s.data) { s.find = el.value; R.freeTyped(el, freeOpts(r, s)); }
+  }
 
   function onChange(e) {
     if (e.target.id !== "tdDate") return;
@@ -545,7 +559,7 @@
   }
 
   function onKey(e) {
-    if (e.key === "Escape" && T.open && e.target.closest && e.target.closest(".pl-list")) { e.preventDefault(); closeFree(T.open); return; }
+    if (e.key === "Escape" && T.open && e.target.closest && e.target.closest(".pl-list")) { e.preventDefault(); if (R.freeEscape(e.target)) findTyped(e.target); else closeFree(T.open); return; }
     if (!e.target.dataset || e.target.dataset.td !== "nn-why") return;
     const k = keyOf(e.target), r = k && findRow(k);
     if (!r) return;
