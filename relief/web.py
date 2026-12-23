@@ -427,7 +427,7 @@ def _periods(pub):
 @need("relief")
 def lessons():
     """a teacher's lessons on the dates (a,b) and periods (from, to), with every period of the day ({p, start, end}) for the
-    forms' "Some periods"; each lesson's others are its other teachers who are not away then (a shared lesson needs no relief
+    forms' "Some periods"; each lesson's others are its other teachers who are there then (absences.as_now: a shared lesson needs no relief
     only while one of them is there); relief for yourself, relief.plan for anyone else"""
     pub, me, err = _gate()
     if err: return err
@@ -440,12 +440,17 @@ def lessons():
         periods = _period_range(pub, request.args.get("from"), request.args.get("to"))
         records = _absences.all_records()
         links = _links_or_none(pub, settings["calendar"])
-        by_date = {d.isoformat(): [_iso(_absences.as_now(records, x, links)) for x in _lessons.on_date(pub, settings["calendar"], teacher, d, periods=periods)]
+        by_date = {d.isoformat(): [_iso(_absences.as_now(records, x, links, settings, pub)) for x in _lessons.on_date(pub, settings["calendar"], teacher, d, periods=periods)]
                    for d in dates}                                                          # as new() decides
         every = _periods(pub)
         duties = {d.isoformat(): links.duties(teacher, d, periods) if links is not None else [] for d in dates}
     except ValueError as e: return _refusal(e)
     return jsonify(lessons=[x for v in by_date.values() for x in v], by_date=by_date, periods=every, duties=duties)
+
+
+def _hours_unread(settings):
+    """the scheduled hours cannot be read: the page says so, and the app picks nobody by itself (relief.fill)"""
+    return bool(settings["in_hours"]["unread"])
 
 
 def _their_days(pub, settings, records, got, lesson, absent, links):
@@ -459,7 +464,8 @@ def _their_days(pub, settings, records, got, lesson, absent, links):
 @bp.get("/api/relief/free")
 @need("relief")
 def free():
-    """who is free for one lesson (its key) of the absent teacher, grouped and ranked; relief.plan"""
+    """who is free for one lesson (its key) of the absent teacher, grouped and ranked; hours_unread: the scheduled hours cannot be
+    read, so nobody is left out by them; relief.plan"""
     pub, me, err = _gate("relief.plan", CHOOSE_ONLY)
     if err: return err
     absent, key = request.args.get("absent") or "", request.args.get("key") or ""
@@ -473,7 +479,7 @@ def free():
         records, links = _absences.all_records(), _links_or_none(pub, settings["calendar"])
         got = _free.free_then(pub, settings, records, lesson, absent, links=links)
     except ValueError as e: return _refusal(e)
-    return jsonify(dict(got, day=_their_days(pub, settings, records, got, lesson, absent, links)))
+    return jsonify(dict(got, day=_their_days(pub, settings, records, got, lesson, absent, links), hours_unread=_hours_unread(settings)))
 
 
 @bp.get("/api/relief/people")
@@ -1169,7 +1175,7 @@ def today():
     dict(state "sent" | "unsure" (it may have been) | "queued" | "failed" | "dropped", at) of the last message of the relief
     approved, its reminders too, else None (tell.Said.of; a stopped lesson's is None), and linked, its relief teacher can be
     reached, and asked_after (_asked_after: "14:10" for an absence sent today, for today, after the cut-off, else None); telegram: the
-    bot is connected (the page shows neither while it is not); hours (_day_hours, with today_left: _today_left); relief.team"""
+    bot is connected (the page shows neither while it is not); hours (_day_hours, with today_left: _today_left); hours_unread (_hours_unread); relief.team"""
     pub, me, err = _gate(*TEAM)
     if err: return err
     settings, now = _settings.load(pub), _absences._now()
@@ -1191,7 +1197,7 @@ def today():
     rows.sort(key=lambda v: (v["p"], v["absent"], v["ckey"]))
     counts = _counts(rows)
     hrs = dict(hrs, today_left=_today_left(pub, records, links, hrs, date, now))
-    return jsonify(date=date, filling=filling, counts=counts, rows=rows, telegram=_connected(), hours=hrs)
+    return jsonify(date=date, filling=filling, counts=counts, rows=rows, telegram=_connected(), hours=hrs, hours_unread=_hours_unread(settings))
 
 
 @bp.get("/api/relief/ahead")
@@ -1320,7 +1326,7 @@ def change(id, ckey):
 @bp.get("/api/relief/absences/<id>/covers/<path:ckey>/free")
 @need("relief")
 def cover_free(id, ckey):
-    """who is free for the cover's own periods (free.free_then, the cover itself taking nobody's time), for Change; relief.team"""
+    """who is free for the cover's own periods (free.free_then, the cover itself taking nobody's time), for Change; hours_unread: as free; relief.team"""
     pub, me, err = _gate(*TEAM)
     if err: return err
     r, err = _record(id, me)
@@ -1335,7 +1341,7 @@ def cover_free(id, ckey):
         lesson = dict(x, key=ckey, p=int(c["p"]), n=int(c.get("n") or 1))
         got = _free.free_then(pub, settings, records, lesson, r["teacher"], links=links)
     except ValueError as e: return _refusal(e)
-    return jsonify(dict(got, day=_their_days(pub, settings, records, got, lesson, r["teacher"], links)))
+    return jsonify(dict(got, day=_their_days(pub, settings, records, got, lesson, r["teacher"], links), hours_unread=_hours_unread(settings)))
 
 
 @bp.post("/api/relief/absences/<id>/lessons/<path:key>/split")

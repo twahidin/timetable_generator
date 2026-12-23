@@ -308,11 +308,12 @@ def confirm(name, term_id, sent_at, by, at):
 
 
 def send_back(name, term_id, sent_at, note, by, at):
-    """the hours sent at sent_at go back with a note; the teacher's form keeps them, the confirmed hours stay in force"""
+    """the hours sent at sent_at go back with a note; the teacher's form keeps them, the confirmed hours stay in force, and a
+    request to change is answered by it: they can change them now"""
     note = _note(note, "Say what to change.")
     def act(entry):
         _shown(entry, sent_at)
-        entry["back"] = dict(note=note, by=by, at=at)
+        entry.update(back=dict(note=note, by=by, at=at), change=None)
     _on(name, term_id, act)
 
 

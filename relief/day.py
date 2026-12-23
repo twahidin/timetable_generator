@@ -22,7 +22,8 @@ def days(pub, settings, records, names, date, skip=None, links=None):
     p, n, start, end, title, classes, subject, group, room, who), in time order. kind: "lesson"; "relief" (another cover that
     books them, who: the absent teacher; skip = (absent teacher, cover key) leaves out the one being chosen for); "duty" (an
     exam duty or event, title: what, with its own times; p None and n 0 when it meets no period); "staff" (a teacher-only
-    period, title: its name); "off" (a Must block-out); "away". With links a lesson an approved exam or event stops is not there"""
+    period, title: its name); "off" (a Must block-out); "away"; "notin" (the periods their confirmed scheduled hours leave out any of,
+    where they have nothing else). With links a lesson an approved exam or event stops is not there"""
     cal = settings.get("calendar") or {}
     date = _free._date(date)
     iso, model = date.isoformat(), (_store.at(pub, date) or {}).get("model") or {}
@@ -77,5 +78,12 @@ def days(pub, settings, records, names, date, skip=None, links=None):
             if at: put(name, "duty", at[0], len(at), at=(x["start"], x["end"]), title=x["what"])
             else: people[name].append(dict(kind="duty", p=None, n=0, start=x["start"], end=x["end"], title=x["what"], classes=[], subject="", group="", room="", who=""))
     last = max([end] + [b["p"] + b["n"] for v in people.values() for b in v if b["p"] is not None])
+    for name, blocks in people.items():
+        held = {p for b in blocks if b["p"] is not None for p in range(b["p"], b["p"] + b["n"])}
+        out = [p for p in range(last) if p not in held and _free.not_in(settings, name, date, p, 1, bnds)]
+        for p in out:
+            if p - 1 in out: continue           # one block for each run of periods
+            n = next(i for i in range(1, last + 1) if p + i not in out)
+            put(name, "notin", p, n, title="Not in school")
     for v in people.values(): v.sort(key=lambda b: (b["start"], b["end"], b["kind"]))
     return dict(periods=[dict(p=i, start=hhmm(a), end=hhmm(b)) for i, (a, b) in enumerate(bnds[:last])], people=people)

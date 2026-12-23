@@ -2590,6 +2590,8 @@ def _relief_lists(pub):
                 added=[p["name"] for p in ps if p["staff_only"]])
 
 def _relief_settings_reply(pub, settings):
+    """the settings as the page has them: without in_hours, the teachers' scheduled hours, which have their own record"""
+    settings = {k: v for k, v in settings.items() if k != "in_hours"}
     m = pub["model"]; rights = _relief_rights(pub) or (False, False, None)
     lists = _relief_lists(pub)
     return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"))

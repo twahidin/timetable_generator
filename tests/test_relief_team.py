@@ -1735,7 +1735,7 @@ def today_lists_covers_in_time_order_with_counts_and_no_reason():
     AB.cancel(j, "Better", GRACE)
     got = ok(team.get("/api/relief/today?date=2026-10-13"))
     assert [r["state"] for r in got["rows"] if r["id"] == j] == ["cancelled", "cancelled"] and got["counts"]["need"] == 4, got["counts"]
-    assert ok(team.get("/api/relief/today")) == dict(date="2026-10-12", filling=False, rows=[], telegram=False,
+    assert ok(team.get("/api/relief/today")) == dict(date="2026-10-12", filling=False, rows=[], telegram=False, hours_unread=False,
                                                     hours=dict(morning="06:30", send_from="06:45", cut_off="14:00", today="2026-10-12", next_day="2026-10-13", past_cut_off=False, today_left=0),
                                                     counts=dict(need=0, waiting=0, approved=0, unsent=0, held=0, acknowledged=0, change=0, nobody=0, open=0))
     no(team.get("/api/relief/today?date=13/10/2026"), 400, "Choose the dates again.")
@@ -1804,7 +1804,7 @@ def the_team_approves_changes_splits_and_keeps_through_the_api():
     assert (st(j, KR6), st(i, K2)) == ("approved", "waiting")
     # Change: the free-then list for the cover, then chosen and approved in one
     free = ok(team.get(cover_url(i, K2, "free")))
-    assert BUSY not in names(free) and MAYA in names(free) and set(free) == {"groups", "teaching", "busy", "day"}, free
+    assert BUSY not in names(free) and MAYA in names(free) and set(free) == {"groups", "teaching", "busy", "day", "hours_unread"}, free
     assert set(free["day"]["people"]) == set(names(free)), free["day"]
     no(team.get(cover_url(i, "nokey", "free")), 400, AB.CHANGED)
     no(team.get(cover_url(i, K8, "free")), 400, AB.NO_NEED)

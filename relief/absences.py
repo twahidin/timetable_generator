@@ -131,11 +131,12 @@ def _no_overlap(records, teacher, lessons):
                     raise ValueError(f"{r['by']} has already sent an absence for {teacher} on {_say(datetime.date.fromisoformat(x['date']))}.")
 
 
-def as_now(records, x, links):
-    """lesson x of a teacher (from lessons.on_date) as it is then: others, its other teachers who are there (with one of them there it
+def as_now(records, x, links, settings=None, pub=None):
+    """lesson x of a teacher (from lessons.on_date) as it is then: others, its other teachers who are there (by settings and pub, in school
+    for all of it by their confirmed hours; with one of them there it
     needs no relief unless it is asked for); stopped, why an approved exam or event stops it, or "" (it is kept as any other, with
     nothing to cover while it is)"""
-    return dict(x, others=_free.there_then(records, x["others"], x["date"], x["p"], x["n"], links=links), stopped=_cover.stopped(links, x))
+    return dict(x, others=_free.there_then(records, x["others"], x["date"], x["p"], x["n"], links=links, settings=settings, pub=pub), stopped=_cover.stopped(links, x))
 
 
 def something_to_cover(teacher, dates, periods, needed_or_stopped, links):
@@ -193,7 +194,7 @@ def new(data, pub, by, how, may_choose=False, links=None) -> dict:
             # a shared lesson needs no relief unless the client says so, but only while one of its other teachers is there:
             # others keeps those not away then, and with none there it is an ordinary lesson (needed unless the client says not).
             # An absence sent earlier that said "{them} is there" is left as it is; this one covers the lesson.
-            x = as_now(records, x, links)
+            x = as_now(records, x, links, settings, pub)
             there, stopped = x["others"], x.pop("stopped")
             # A lesson an approved exam or event stops is kept as any other (needed, unless the client or a co-teacher says
             # not): the stop is worked out wherever it matters (cover.stopped) and never written, so a lesson that happens
@@ -339,25 +340,25 @@ def _take_over(moving, r):
     return changed
 
 
-def _backup_lesson(records, teacher, x, links):
+def _backup_lesson(records, teacher, x, links, settings=None, pub=None):
     """one lesson of a backup (x from lessons.on_date): needed unless one of its other teachers is there (there_then, as new
     decides), no relief, no work; None while the teacher is away in an absence of their own (that absence covers it)"""
     iso = _free._iso(x["date"])
     try: away = _free._absent_then([r for r in records if not r.get("exams")], teacher, iso, x["p"], x["n"], links=links)
     except (KeyError, TypeError, ValueError, IndexError): away = False      # a malformed absence never stops a backup
     if away: return None
-    there = _free.there_then(records, x.get("others") or [], iso, x["p"], x["n"], links=links)
+    there = _free.there_then(records, x.get("others") or [], iso, x["p"], x["n"], links=links, settings=settings, pub=pub)
     return dict(x, date=iso, others=there, needed=not there, not_needed=dict(by="app", why=f"{' and '.join(there)} is there") if there else None,
                 relief=None, relief_by=None, work=dict(text="", link="", files=[]))
 
 
-def from_exams(teacher, lessons, source, by, reason_text, records=None, links=None):
+def from_exams(teacher, lessons, source, by, reason_text, records=None, links=None, settings=None, pub=None):
     """a backup (P6): a planned absence of someone on an exam duty or at an event, holding exactly lessons (dicts from
     lessons.on_date, ISO dates; see _backup_lesson), source dict(id, kind) the schedule. -> the record, or None (nothing
-    saved) when no lesson is needed. records None: read here, under the lock"""
+    saved) when no lesson is needed. records None: read here, under the lock. settings (its calendar and in_hours) and pub: as as_now"""
     with _LOCK:
         records = all_records() if records is None else records
-        built = [y for y in (_backup_lesson(records, teacher, x, links) for x in lessons) if y]
+        built = [y for y in (_backup_lesson(records, teacher, x, links, settings, pub) for x in lessons) if y]
         if not any(y["needed"] for y in built): return None
         dates, periods = _dates_and_periods(built)
         r = dict(id=secrets.token_hex(6), teacher=teacher, dates=dates, periods=periods, reason="Other", reason_text=reason_text, remarks="",
@@ -367,10 +368,10 @@ def from_exams(teacher, lessons, source, by, reason_text, records=None, links=No
     return r
 
 
-def update_exams(id, keep_keys, add_lessons, by, reason_text, today, why="The duty changed.", links=None) -> dict:
+def update_exams(id, keep_keys, add_lessons, by, reason_text, today, why="The duty changed.", links=None, settings=None, pub=None) -> dict:
     """change a backup in place (never cancel and make again, so what relief did on it stays): every lesson dated today or
     later whose key is not in keep_keys goes (a lesson dated before today always stays: it is history and counts in relief's
-    periods), add_lessons come in (as from_exams decides; a key it holds already is left), by and reason_text are brought up
+    periods), add_lessons come in (as from_exams decides, with settings and pub; a key it holds already is left as it is), by and reason_text are brought up
     to date (None: as they are), acknowledged is cleared and changed_at stamped when a lesson came in (the person must look
     again; All Relief Requests shows it new), and dates and periods follow the lessons. A lesson that goes with a relief or a history has
     its cover ended first (relief.cover.clear, why) and is kept, without its work, in the record's gone list (gone: dict(at,
@@ -388,7 +389,7 @@ def update_exams(id, keep_keys, add_lessons, by, reason_text, today, why="The du
         records, added = all_records(), []
         for x in add_lessons or []:
             if x["key"] in have: continue
-            y = _backup_lesson(records, r["teacher"], x, links)
+            y = _backup_lesson(records, r["teacher"], x, links, settings, pub)
             if y:
                 added.append(y); have.add(y["key"])
         r["lessons"] = kept + added
@@ -435,7 +436,8 @@ def plan_change(r, data, pub, records, links, now) -> dict:
     if all(datetime.date.fromisoformat(d) < today for d in r.get("dates") or []): raise ValueError(PAST_ABSENCE)
     if not isinstance(data, dict): raise ValueError(WRONG)
     pub = _pub(pub)
-    cal = _settings.load(pub)["calendar"]
+    settings = _settings.load(pub)
+    cal = settings["calendar"]
     teacher = r["teacher"]
     dates = _iso_dates(data.get("dates"), today)
     for d in dates: _lessons.on_date(pub, cal, teacher, d)          # a date that is not a school day, or no calendar, raises its sentence
@@ -455,7 +457,7 @@ def plan_change(r, data, pub, records, links, now) -> dict:
     added = []
     for key, x in mine.items():
         if key in held: continue          # a lesson the record has already is never added
-        x = as_now(records, x, links)
+        x = as_now(records, x, links, settings, pub)
         there, stopped = x["others"], x.pop("stopped")
         needed = not there or key in ask          # a shared lesson: needed only when relief is asked for anyway (as new)
         not_needed = None if needed else dict(by="app", why=f"{' and '.join(there)} is there")

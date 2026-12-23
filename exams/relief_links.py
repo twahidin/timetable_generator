@@ -13,6 +13,7 @@ from exams import approval as _approval
 from exams import programme as _programme
 from exams import schedules as _schedules
 from relief import absences as _absences
+from relief import inschool as _inschool
 from relief import lessons as _lessons
 from relief.calendar import school_day
 from specials import files as _special_files
@@ -581,10 +582,10 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
     records = _absences.all_records()
     live = [r for r in _live_backups(records) if r["exams"].get("id") == sid]
     iso = _iso(today)
-    links = None
+    links = settings = None
 
     def update(r, keep, add, by, text, why):
-        got = _absences.update_exams(r["id"], keep, add, by, text, today, why=why, links=links)
+        got = _absences.update_exams(r["id"], keep, add, by, text, today, why=why, links=links, settings=settings, pub=pub)
         if got.get("cancelled"):
             out["cancelled"] += 1
         elif add and {x.get("key") for x in got.get("lessons") or [] if isinstance(x, dict)} & {x["key"] for x in add}:
@@ -603,6 +604,7 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
         return out
     others = [s for s in (_schedules.on_site() if copies is None else copies) if s.get("id") != sid]
     links = Links(pub, cal, others if special else others + [ap])
+    settings = dict(calendar=cal, in_hours=_inschool.confirmed())     # all that says whether a co-teacher is in school then
     want = backups(pub, cal, sched, links, records, today)
     # what stops then is not known: a date that could not be read, or one whose week the special timetables could not be laid on
     # (the site shows the main timetable that week, so a special's lessons look gone and made-way lessons look back): the
@@ -627,7 +629,7 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
         keys = {x["key"] for x in lessons}
         recs = sorted(mine.get(name, []), key=lambda r: (-len(_ahead(r, iso) & keys), r.get("at") or ""))
         if not recs:
-            if lessons and _absences.from_exams(name, lessons, source, by, text, None, links=links):
+            if lessons and _absences.from_exams(name, lessons, source, by, text, None, links=links, settings=settings, pub=pub):
                 out["sent"] += 1
             continue
         main = recs[0]

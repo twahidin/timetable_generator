@@ -1,6 +1,8 @@
 """Plain-assert tests for scheduled hours: .venv/bin/python tests/test_relief_inschool.py"""
-import copy, datetime, io, json, os, sys, tempfile, zipfile
-os.environ["DATA_DIR"] = tempfile.mkdtemp()      # before store is imported: the tests write the scheduled hours record
+import copy, datetime, io, json, os, secrets, shutil, sys, tempfile, urllib.parse, zipfile
+for k in ("HEADS_CODE", "SCHOOL_TZ", "RELIEF_JOBS"): os.environ.pop(k, None)
+os.environ.update(DATA_DIR=tempfile.mkdtemp(), SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="",      # before store is imported: the tests write there
+                  COMMITTEE_CODE=secrets.token_hex(4), TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from relief import calendar as C  # noqa: E402
@@ -333,6 +335,14 @@ def sent_back_with_a_note():
     assert entry()["back"] is None and S.waiting(entry())
 
 @t
+def sending_back_answers_a_request_to_change():
+    asked()
+    S.send("Ms A", TID, H1, "Ms A", AT(1))
+    S.ask_change("Ms A", TID, "Fridays off", "Ms A", AT(2))
+    S.send_back("Ms A", TID, AT(1), "Put Friday in", "Team", AT(3))
+    assert entry()["change"] is None and entry()["back"]["note"] == "Put Friday in" and S.may_send(entry())
+
+@t
 def only_someone_asked():
     asked()
     for name, term in (("Ms B", TID), ("Ms A", T2["id"])):
@@ -520,6 +530,281 @@ def not_a_csv():
     for raw in (book.getvalue(), b"", b"\xef\xbb\xbf", b"\r\n\r\n", b"Name,Class\r\nA,1", b"Mon,In,,\r\n", b"%PDF-1.4\n\x00", "é".encode("latin-1"),
                 (HEAD + "\r\n" + "x" * 200000).encode()):
         assert bad_rows(raw) == NOT_FORM, raw[:40]
+
+
+# ---------------------------------------------------------------- relief follows the confirmed hours
+
+import access, app as A, store  # noqa: E402
+from accounts import people as AP  # noqa: E402
+from relief import absences as AB, asking as AK, cover as CV, day as DY, fill as FL, free as FR, lessons as LS, people as P, pick as PK, settings as RS  # noqa: E402
+
+LS.today = lambda: D(2026, 10, 12)               # "today" is Mon 12 Oct 2026
+NOW = "2026-10-12T09:00:00+08:00"
+AB._now = lambda: NOW
+T4 = dict(CAL["terms"][0], id="dddd4444")
+CAL4 = dict(CAL, terms=[T4])
+EVE, SAM, MAYA, BUSY, GRACE, TEAMER = "Ms Evelyn Koh", "Mr Sam Tan", "Ms Maya Lee", "Mr Busy Chan", "Ms Grace Wong", "Mr Team Lee"
+TUE = TWO.index("Even Tue")
+D13 = D(2026, 10, 13)
+
+def L(p, n, cls, subject, *teachers): return dict(d=TUE, p=p, n=n, classes=[cls], subject=subject, group="", teachers=list(teachers), room="R1", level="Sec 1")
+
+def world(start="08:00", rules=()):
+    """periods of 30 minutes; Eve's Science is P6-P7, 10:30 to 11:30, and her Art with Busy P9, 12:00 to 12:30"""
+    pub = P.fake_pub([dict(name=EVE, dept="Science"), dict(name=SAM, dept="Science"), dict(name=MAYA, dept="Science"), dict(name=BUSY, dept="Mathematics"),
+                      dict(name=GRACE, dept="Mathematics"), dict(name=TEAMER, dept="Mathematics")],
+                     [L(5, 2, "1A", "Science", EVE), L(8, 1, "5A", "Art", EVE, BUSY), L(9, 1, "2B", "Science", SAM), L(0, 1, "2A", "Science", MAYA)])
+    pub["model"]["school"].update(start_time=start, period_minutes=30)
+    pub["model"]["NP"] = 12
+    pub["model"]["setup"]["rules"] = list(rules)
+    return pub
+
+PUB4 = world()
+os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
+store.write_json(RS.PATH, dict(calendar=CAL4, limits=dict(fat_per_day=3, other_per_day=None, never=[GRACE, TEAMER])))
+AP.update(lambda d: d["people"].update({GRACE: dict(group="leader"), TEAMER: dict(extras=dict(relief=True, exams=None, admin=False))}))
+SCI, ART = (next(x["key"] for x in LS.on_date(PUB4, CAL4, EVE, D13) if x["subject"] == s) for s in ("Science", "Art"))
+
+def confirm(name, slot, term=T4["id"]):
+    """name's confirmed hours: slot every weekday"""
+    S.ask([name], term, "Team", AT(0))
+    S.fill_in(name, term, hrs(week={d: slot for d in WD}), "Team", AT(1))
+    S.confirm(name, term, S.read()[0][name][term]["sent"]["at"], "Team", AT(2))
+
+def damage():
+    with open(S.PATH, "w") as f: f.write('{"people": {')
+
+def rt(f):
+    """a test on the published world: no records and no hours to start with, fill inline, the AI off"""
+    old, store.published = store.published, lambda: PUB4
+    FL.SYNC, FL.ON, PK.CALL = True, False, None
+    PK._seen.clear(); shutil.rmtree(AB.DIR, ignore_errors=True); fresh()
+    try: return t(f)
+    finally: store.published = old; FL.SYNC = False
+
+def absent(teacher=EVE, by=None, lessons=(), **kw):
+    d = dict(dict(teacher=teacher, dates=["2026-10-13"], periods=None, reason="Medical", reporting_officer=GRACE, lessons=list(lessons)), **kw)
+    return AB.new(d, PUB4, by or teacher, "planned" if by else "asked", may_choose=bool(by))
+
+def free(pub=PUB4, settings=None):
+    x = next(x for x in LS.on_date(pub, CAL4, EVE, D13) if x["subject"] == "Science")
+    return FR.free_then(pub, settings or RS.load(PUB4), AB.all_records(), x, EVE)
+def names(got): return [x["name"] for g in got["groups"] for x in g["people"]]
+def cov(i, key=SCI):
+    r = AB.load(i); x, c = CV.find(r, key)
+    return r, x, c
+def lesson(r, key): return next(x for x in r["lessons"] if x["key"] == key)
+def files(): return {f: open(os.path.join(AB.DIR, f)).read() for f in os.listdir(AB.DIR)}
+
+def client(name):
+    c = A.app.test_client()
+    assert c.post("/login", data={"code": access.staff_code(name)}).status_code == 302
+    return c
+def ok(r):
+    assert r.status_code == 200, (r.status_code, r.get_data(as_text=True)[:300])
+    return r.get_json()
+def url(i, what, key=SCI): return f"/api/relief/absences/{i}/covers/{urllib.parse.quote(key, safe='')}/{what}"
+
+@rt
+def someone_not_in_is_busy_with_why():
+    without = {k: v for k, v in RS.load(PUB4).items() if k != "in_hours"}
+    today = free(settings=without)
+    assert SAM in names(today) and today["busy"] == [] and free() == today
+    S.ask([SAM], T4["id"], "Team", AT(0))
+    S.fill_in(SAM, T4["id"], hrs(week={d: OUT for d in WD}), "Team", AT(1))
+    assert free() == today, "hours only sent count for nothing"
+    confirm(SAM, IN("", "11:30"))
+    assert free() == today, "in to the very end of the lesson"
+    confirm(SAM, IN("", "11:00"))
+    got = free()
+    assert names(got) == [n for n in names(today) if n != SAM] and got["busy"] == [dict(name=SAM, why="Not in school then (in until 11:00)")], got
+    confirm(SAM, IN("11:00", ""))
+    assert free()["busy"] == [dict(name=SAM, why="Not in school then (in from 11:00)")]
+    confirm(SAM, OUT)
+    assert free()["busy"] == [dict(name=SAM, why="Not in school that day")]
+    confirm(EVE, OUT); confirm(BUSY, IN("12:00", ""))
+    assert [x["name"] for x in free()["busy"]] == [BUSY, SAM], "the absent teacher is never listed"
+
+@rt
+def teaching_and_away_come_before_not_in():
+    confirm(MAYA, OUT); confirm(SAM, OUT)
+    absent(teacher=MAYA)
+    x = dict(next(x for x in LS.on_date(PUB4, CAL4, EVE, D13) if x["subject"] == "Science"), p=9, n=1)
+    got = FR.free_then(PUB4, RS.load(PUB4), AB.all_records(), x, EVE)
+    assert SAM in got["teaching"] and got["busy"] == [], got
+
+@rt
+def the_same_answer_everywhere():
+    i = absent()["id"]
+    CV.set_pick(i, SCI, dict(who=SAM, by="ai", reason="x"), PUB4, RS.load(PUB4))
+    confirm(SAM, IN("", "11:00"))
+    st = RS.load(PUB4)
+    short = PK.shortlist(PUB4, st, AB.all_records(), *cov(i))
+    assert short and SAM not in [p["name"] for p in short] and PK.app_order(short)[0]["name"] == MAYA, short
+    before, no, out = files(), CV.NOT_FREE.format(name=SAM), CV.NOT_FREE_OUT.format(name=SAM)
+    raises(ValueError, lambda: CV.approve(i, SCI, SAM, TEAMER, PUB4, st), no)
+    raises(ValueError, lambda: CV.change(i, SCI, SAM, TEAMER, PUB4, st), no)
+    assert CV.approve_all(D13, [dict(id=i, ckey=SCI, who=SAM)], TEAMER, PUB4, st)["skipped"][0]["why"] == no
+    not_free = f"{SAM} is not free for 1A Science then."
+    raises(ValueError, lambda: AB.choose(i, SCI, SAM, GRACE, PUB4), not_free)
+    assert files() == before
+    shutil.rmtree(AB.DIR); fresh()
+    i = absent()["id"]
+    CV.change(i, SCI, SAM, TEAMER, PUB4, RS.load(PUB4))
+    confirm(SAM, IN("", "11:00"))
+    raises(ValueError, lambda: CV.send_out(i, SCI, SAM, TEAMER, PUB4, RS.load(PUB4)), out)
+    shutil.rmtree(AB.DIR)
+    raises(ValueError, lambda: absent(by=GRACE, lessons=[dict(key=SCI, relief=SAM)]), not_free)
+    assert AB.all_records() == []
+
+@rt
+def a_waiting_pick_is_made_again_and_an_approved_one_stays():
+    i = absent()["id"]
+    CV.set_pick(i, SCI, dict(who=SAM, by="ai", reason="x"), PUB4, RS.load(PUB4))
+    confirm(SAM, IN("", "11:00"))
+    assert FL.run(now=NOW) == dict(picked=1, nobody=0)
+    r, x, c = cov(i)
+    assert c["relief"] == MAYA and CV.state(r, x, c) == "waiting", c
+    assert [(h["what"], h["who"]) for h in c["history"]] == [("pick", SAM), ("dropped", SAM), ("pick", MAYA)]
+    fresh()
+    CV.change(i, SCI, SAM, TEAMER, PUB4, RS.load(PUB4))
+    confirm(SAM, IN("", "11:00"))
+    before = files()
+    assert FL.run(now=NOW) == dict(picked=0, nobody=0) and files() == before, "an approved relief stays"
+    row = next(v for v in ok(client(TEAMER).get("/api/relief/today?date=2026-10-13"))["rows"] if v["key"] == SCI)
+    assert row["stale"] is True and row["pick"]["who"] == SAM and row["warn"] == f"{SAM} is no longer free then: change it", row
+
+@rt
+def a_new_pick_of_a_request_to_change_is_made_again():
+    i = absent()["id"]
+    CV.change(i, SCI, BUSY, TEAMER, PUB4, RS.load(PUB4)); CV.send_out(i, SCI, BUSY, TEAMER, PUB4, RS.load(PUB4))
+    CV.ask_change(i, SCI, "A meeting", BUSY)
+    CV.set_pick(i, SCI, dict(who=SAM, by="ai", reason="x"), PUB4, RS.load(PUB4), into="change")
+    confirm(SAM, OUT)
+    assert FL.run(now=NOW)["picked"] == 1
+    assert cov(i)[2]["relief"] == BUSY and CV.new_pick(cov(i)[2])["who"] == MAYA
+
+@rt
+def a_special_timetable_s_own_times():
+    later = world(start="09:00")                 # the lesson is 11:30 to 12:30 that week
+    tt = store.Timetables(PUB4, copies=["a special"], cal=CAL4)
+    tt._weeks["2026-10-12"] = later
+    assert store.at(tt, D13) is later
+    confirm(SAM, IN("", "11:30"))
+    assert SAM in names(free()) and SAM not in names(free(tt)), "by the times of the timetable in use that date"
+    assert dict(name=SAM, why="Not in school then (in until 11:30)") in free(tt)["busy"]
+    confirm(SAM, IN("", "12:30"))
+    assert SAM in names(free(tt))
+    confirm(BUSY, IN("", "13:00"))               # the Art is 12:00 to 12:30, that week 13:00 to 13:30
+    st = RS.load(PUB4)
+    assert FR.there_then([], [BUSY], D13, 8, 1, settings=st, pub=PUB4) == [BUSY] and FR.there_then([], [BUSY], "2026-10-13", 8, 1, settings=st, pub=tt) == []
+
+@rt
+def a_period_with_no_time_needs_the_whole_day():
+    confirm(SAM, IN("", "18:00"))
+    st = RS.load(PUB4)
+    there = lambda p, n: FR.there_then([], [SAM, MAYA], D13, p, n, settings=st, pub=PUB4)
+    assert there(11, 2) == [SAM, MAYA], "it ends with the last period, as the lesson is shown"
+    assert there(12, 1) == [MAYA] and FR.there_then([], [SAM], D13, 12, 1) == [SAM]
+
+@rt
+def the_strip_says_not_in():
+    def strip(pub=PUB4, name=SAM):
+        got = DY.days(pub, RS.load(PUB4), AB.all_records(), [name], D13)
+        return [(b["kind"], b["p"], b["n"], b["start"], b["end"], b["title"]) for b in got["people"][name]], len(got["periods"])
+    lesson_ = ("lesson", 9, 1, "12:30", "13:00", "")
+    plain, n = strip()
+    assert plain == [lesson_] and n == 12
+    confirm(SAM, IN("09:15", "11:30"))
+    out = lambda p, n, a, b: ("notin", p, n, a, b, "Not in school")
+    want = [out(0, 3, "08:00", "09:30"), out(7, 2, "11:30", "12:30"), lesson_, out(10, 2, "13:00", "14:00")]
+    assert strip() == (want, 12), "the period 09:15 cuts is not wholly inside; their own lesson is still a lesson"
+    rule = dict(rule="Not available", scope="Teacher", target=SAM, strength="Must", week="Even", day="Tue", **{"from": 7, "to": 7})
+    blocked = strip(world(rules=[rule]))[0]
+    assert ("off", 7, 1, "11:30", "12:00", "") in blocked, blocked
+    assert [b for b in blocked if b[0] == "notin"] == [out(0, 3, "08:00", "09:30"), out(8, 1, "12:00", "12:30"), out(10, 2, "13:00", "14:00")]
+    confirm(SAM, OUT)
+    assert [b[:3] for b in strip()[0]] == [("notin", 0, 9), ("lesson", 9, 1), ("notin", 10, 2)]
+    absent(teacher=SAM)
+    assert [b[0] for b in strip()[0]] == ["away"]
+    assert strip(name=MAYA)[0] == [("lesson", 0, 1, "08:00", "08:30", "")]
+
+@rt
+def a_co_teacher_not_in_is_not_there():
+    there = dict(by="app", why=f"{BUSY} is there")
+    form = lambda: lesson(ok(client(EVE).get("/api/relief/lessons?dates=2026-10-13")), ART)["others"]
+    def asked_on_telegram():
+        with A.app.test_request_context(): return [x["key"] for x in AK._Now(EVE).lessons(["2026-10-13"], None)]
+    def new():
+        shutil.rmtree(AB.DIR, ignore_errors=True)
+        x = lesson(absent(), ART); return x["needed"], x["not_needed"]
+    def added():
+        shutil.rmtree(AB.DIR, ignore_errors=True)
+        i = absent(periods=[5, 6])["id"]
+        r, plan = AB.change(i, dict(dates=["2026-10-13"], periods=None), EVE, PUB4)
+        assert [x["key"] for x in plan["added"]] == [ART]
+        x = lesson(AB.load(i), ART); return x["needed"], x["not_needed"]
+    for slot in (None, IN("12:00", "12:30")):
+        if slot: confirm(BUSY, slot)
+        assert form() == [BUSY] and asked_on_telegram() == [SCI] and new() == (False, there) and added() == (False, there), slot
+    for slot in (IN("", "12:15"), IN("12:10", ""), OUT):
+        confirm(BUSY, slot)
+        assert form() == [] and asked_on_telegram() == [SCI, ART] and new() == (True, None) and added() == (True, None), slot
+
+@rt
+def a_request_already_saved_is_not_changed_by_hours():
+    absent()
+    before = files()
+    confirm(BUSY, OUT)
+    FL.run(ids=["none of them"], now=NOW)
+    ok(client(EVE).get("/api/relief/lessons?dates=2026-10-13")); ok(client(TEAMER).get("/api/relief/today?date=2026-10-13"))
+    assert files() == before
+
+@rt
+def a_damaged_file_stops_the_app_s_own_picks():
+    i = absent()["id"]
+    team = client(TEAMER)
+    unread = lambda: [ok(team.get(u))["hours_unread"] for u in ("/api/relief/today?date=2026-10-13", url(i, "free"),
+                                                                f"/api/relief/free?absent={urllib.parse.quote(EVE)}&key={urllib.parse.quote(SCI, safe='')}")]
+    assert unread() == [False] * 3
+    CV.set_pick(i, SCI, dict(who=SAM, by="ai", reason="x"), PUB4, RS.load(PUB4))
+    j = absent(teacher=MAYA)["id"]                 # an open cover to pick for
+    absent(teacher=SAM)                           # the waiting pick is of someone away now: it would be dropped
+    damage()
+    before = files()
+    assert unread() == [True] * 3
+    assert SAM not in names(free()) and BUSY in names(free()), "as if nobody had hours"
+    for run in (lambda: FL.run(now=NOW), lambda: FL.run(ids=[j], now=NOW), lambda: FL.tick(now=NOW)): assert run() == dict(picked=0, nobody=0)
+    assert FL.soon(ids=[j], force=True) and files() == before
+    ok(team.put(url(i, "relief"), json=dict(relief=BUSY)))
+    assert cov(i)[2]["approved"] and cov(i)[2]["relief"] == BUSY, "a person still chooses"
+    fresh()
+    assert unread() == [False] * 3 and FL.run(now=NOW)["picked"] >= 1
+
+@rt
+def approving_by_hand_works_with_a_damaged_file():
+    i = absent()["id"]
+    CV.set_pick(i, SCI, dict(who=SAM, by="ai", reason="x"), PUB4, RS.load(PUB4))
+    damage()
+    team = client(TEAMER)
+    ok(team.post(url(i, "approve"), json=dict(who=SAM))); ok(team.post(url(i, "send-out"), json=dict(who=SAM)))
+    assert cov(i)[2]["sent_out"]["by"] == TEAMER
+
+@rt
+def the_settings_answer_has_no_hours():
+    confirm(SAM, OUT)
+    assert RS.load(PUB4)["in_hours"]["people"] == {SAM: {T4["id"]: hrs(week={d: OUT for d in WD})}}
+    team = client(TEAMER)
+    got = ok(team.get("/api/relief/settings"))["settings"]
+    assert "in_hours" not in got and got["calendar"]["terms"][0]["id"] == T4["id"]
+    kept = open(RS.PATH).read()
+    try:
+        saved = ok(team.put("/api/relief/settings", json=dict(got, in_hours=dict(people={}, unread=False))))["settings"]
+        with open(RS.PATH) as f: on_disk = json.load(f)
+        assert "in_hours" not in saved and "in_hours" not in on_disk
+        assert RS.load(PUB4)["in_hours"]["people"].keys() == {SAM}
+    finally:
+        with open(RS.PATH, "w") as f: f.write(kept)
 
 
 print(f"{COUNT} scheduled hours tests passed")

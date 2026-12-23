@@ -45,6 +45,7 @@ from relief import cover as _cover
 from relief import files as _files
 from relief import lessons as _lessons
 from relief import links, outbox, tell, tg, tgdb
+from relief import settings as _settings
 from relief import web as _web
 from relief import words
 from relief.calendar import school_day
@@ -98,8 +99,11 @@ class _Now:
         return pub
 
     @functools.cached_property
+    def settings(self): return _settings.load(self.pub)
+
+    @functools.cached_property
     def cal(self):
-        cal = _web._cal(self.pub)
+        cal = self.settings["calendar"]
         if not cal.get("terms"): raise ValueError(_lessons.NO_CALENDAR)
         return cal
 
@@ -127,7 +131,7 @@ class _Now:
         """their lessons in that time that need relief, in time order, as absences.new decides it; refused as it would refuse them"""
         dates, exams, records = _absences._iso_dates(dates, _lessons.today()), bot._exams(self.pub), _absences.all_records()
         span = tuple(periods) if periods else None
-        got = {x["key"]: _absences.as_now(records, x, exams) for d in dates for x in _lessons.on_date(self.pub, self.cal, self.me, d, periods=span)}
+        got = {x["key"]: _absences.as_now(records, x, exams, self.settings, self.pub) for d in dates for x in _lessons.on_date(self.pub, self.cal, self.me, d, periods=span)}
         _absences.something_to_cover(self.me, dates, periods, [not x["others"] or x["stopped"] for x in got.values()], exams)
         return [x for x in got.values() if not x["others"] and not x["stopped"]]
 

@@ -6,6 +6,7 @@ through a rename and new dates."""
 import datetime, os, re, secrets, threading
 
 import store
+from relief import inschool as _inschool
 from relief import people as _people
 from accounts import people as _accounts
 
@@ -64,6 +65,7 @@ KEPT_TIMES = ("fill_at",)                         # old times: kept in the file 
 
 
 def load(pub) -> dict:
+    """the settings in force; in_hours: the confirmed scheduled hours, from their own record (inschool.confirmed), never saved here"""
     d = _merged(pub, store.read_json(PATH, {}))
     for k in KEPT: d.pop(k, None)
     for k in KEPT_TIMES:
@@ -78,6 +80,7 @@ def load(pub) -> dict:
         return out
     d["limits"]["never"] = keep(d["limits"].get("never") or [])
     d["missing"] = missing
+    d["in_hours"] = _inschool.confirmed()
     return d
 
 
