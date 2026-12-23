@@ -270,6 +270,11 @@ const TAB = [
     assert.deepStrictEqual(p.blocks(), ["Bobbi +1", "Bobbington Ma 7.30", "Bobbington +1 Ma 7.30", "2 groups Ma 7.30"]);
     assert.deepStrictEqual(p.all(".mv-x").map(e => !!e.querySelector(".up")), [true, false, false, false]);
   }],
+  ["a long word of a teacher-only period written upwards is written smaller, not cut; a short one is not", async () => {
+    const p = await head({ views: [saved()], tweak: d => { d.staff[0].splice(3, 2, 2, "Department meeting"); d.staff.push([BOB, 0, 10, 1, "Zone class", "", "11.00", "11.20", false, false, 660, 680]); d.staff[0][11] = 700; } });
+    const up = p.all(".mv-x").filter(e => e.classes().includes("staff")).map(e => e.querySelector(".up"));
+    assert.deepStrictEqual(up.map(e => [p.text(e), e.getAttribute("style")]), [["Department meeting", "font-size:8px"], ["Zone class", null]]);
+  }],
   ["each weekday ends at its last block in either week, whatever rows are drawn", async () => {
     const p = await head({ views: [saved()] });
     const ends = i => p.all(".mv-per")[i].querySelectorAll(".mv-d").map(d => d.querySelectorAll("i").length);
@@ -463,6 +468,58 @@ const TAB = [
     assert.ok(once[0].keydown === before[0].keydown + 1 && once[1].resize === 1, "the first time does add them");
     for (let i = 0; i < 3; i++) { p.eval('show("free", null)'); p.eval('show("views", null)'); }
     assert.deepStrictEqual(count(), once);
+  }],
+  ["printing: a sheet for each week and 17 rows, the Odd ones first, each with its headings", async () => {
+    const all = Array.from({ length: 18 }, (_, i) => `Staff ${String(i).padStart(2, "0")} <i>`), eighteen = d => {
+      d.teachers = all.map(x => [x, x, "MA", ""]);
+      d.lessons = all.map((x, i) => [i + 1, i % 10, 1, 2, "Sec 3", "", ["3A"], "Mathematics", "Entire Class", [x], "R1", 0]); d.staff = [];
+    };
+    const draw = async (over, tweak) => {
+      const p = await head({ views: [saved(over)], tweak }), box = p.document.createElement("div");
+      box.innerHTML = p.eval(`MyViews.printHTML(viewsPage().T, ${JSON.stringify(saved(over))}, viewsPage(), new Date(2026, 11, 23, 9))`);
+      return box.querySelectorAll(".mv-sheet").map(e => ({ head: p.text(e.querySelector(".mv-ph")), count: p.text(e.querySelector(".mv-count")), week: p.text(e.querySelector(".mv-hd .mv-nm")), names: e.querySelectorAll(".mv-rows .mv-nm").map(x => p.text(x)),
+        strips: [e.querySelectorAll(".mv-hd").length, e.querySelectorAll(".mv-time").length, e.querySelectorAll(".mv-per").length], cols: /--mv-c:([^;"]+)/.exec(e.innerHTML)[1],
+        scale: +/scale\(([\d.]+)\)/.exec(e.innerHTML)[1] }));
+    };
+    const four = await draw({ name: "All <b>Maths</b>" }, eighteen);
+    assert.deepStrictEqual(four.map(s => s.head), ["Odd", "Odd", "Even", "Even"].map(w => `All <b>Maths</b> ${w} week Printed 23 Dec 2026`));
+    assert.deepStrictEqual(four.map(s => s.week), ["Odd week", "Odd week", "Even week", "Even week"]);
+    assert.deepStrictEqual(four.map(s => s.names), [all.slice(0, 17), all.slice(17), all.slice(0, 17), all.slice(17)]);
+    assert.ok(four.every(s => String(s.strips) === "1,1,1" && s.cols === four[0].cols && s.scale === four[0].scale), "the same columns and size on every sheet");
+    assert.ok(four.every(s => s.count === "18 teachers · 18 lessons over the two weeks. Grey: a lesson outside your choices."), four[0].count);
+    assert.deepStrictEqual((await draw({ week: "Odd" }, eighteen)).map(s => [s.week, s.names.length]), [["Odd week", 17], ["Odd week", 1]]);
+    assert.strictEqual((await draw({}, d => { eighteen(d); d.teachers.pop(); d.lessons.pop(); })).length, 2, "17 rows are one sheet a week");
+    assert.deepStrictEqual(await draw({ teachers: ["Gone"] }), [], "no row, no sheet");
+    const one = await draw({}, d => { d.days = d.days.slice(0, 5).map(x => x.split(" ")[1]); d.school.weeks = 1; d.lessons = d.lessons.filter(x => x[1] < 5); Object.keys(d.grid).forEach(k => { d.grid[k].length = 5; }); });
+    assert.deepStrictEqual(one.map(s => s.head), ["All Maths Printed 23 Dec 2026"], "a one-week school has no week's name");
+  }],
+  ["a sheet is the page's width whatever the days' length, and shorter when a row is taller", async () => {
+    const size = async tweak => {
+      const p = await head({ views: [saved()], tweak }), h = p.eval('MyViews.printHTML(viewsPage().T, ' + JSON.stringify(saved()) + ', viewsPage(), new Date())'), m = /width:(\d+)px;transform:scale\(([\d.]+)\)/.exec(h);
+      return { wide: +m[1], scale: +m[2], paper: m[1] * m[2] };
+    };
+    const day = [0, 1, 2, 3, 4], long = await size(d => { day.forEach(i => d.lessons.push([20 + i, i, 24, 2, "Sec 3", "", ["3A"], "Mathematics", "Entire Class", [ANN], "R1", 0])); });
+    const short = await size(), tall = await size(d => { for (let i = 0; i < 40; i++) d.lessons.push([20 + i, 0, 1, 2, "Sec 3", "", ["3A"], "Mathematics", "Entire Class", [ANN], "R1", 0]); });
+    assert.deepStrictEqual([short.scale, short.wide], [1, 1062], "a view that fits is not made larger or smaller");
+    assert.ok(long.wide >= 92 + 5 * 26 * 11.5 && long.scale < .7, "a period keeps its least width, and the whole is made smaller: " + JSON.stringify(long));
+    for (const s of [long, tall]) assert.ok(s.paper > 1058 && s.paper <= 1062, JSON.stringify(s));
+    assert.ok(tall.scale * (41 * 20 + 47) < 733, "41 lessons at once still fit the page's height: " + JSON.stringify(tall));
+  }],
+  ["Print or save as PDF: the button opens the print window once; the sheets are there from beforeprint to afterprint, for Ctrl+P too, on this tab alone", async () => {
+    const p = await head({ views: [saved({ week: "Odd" })] }), fire = k => p.window.on[k].forEach(f => f({ type: k })), sheets = () => p.all(".mv-print .mv-sheet").length;
+    let opened = 0; p.window.print = () => { opened++; fire("beforeprint"); assert.strictEqual(sheets(), 1); assert.ok(p.text(".mv-ph").endsWith("Printed 13 Oct 2026"), p.text(".mv-ph")); fire("afterprint"); };
+    assert.ok(!p.$(".mv-print"));
+    await p.click("button", "Print or save as PDF");
+    assert.deepStrictEqual([opened, p.all(".mv-print").length, p.puts().length], [1, 0, 0]);
+    fire("beforeprint"); fire("beforeprint"); assert.deepStrictEqual([sheets(), p.$(".mv-print").parent === p.document.body], [1, true]);
+    fire("afterprint"); assert.ok(!p.$(".mv-print") && p.names().length === 2, "the tab itself is as it was");
+    p.eval('show("classes", "3A")'); fire("beforeprint"); assert.ok(!p.$(".mv-print"), "another tab prints as it always did"); fire("afterprint");
+  }],
+  ["no row to draw: the button is off, and on again with a row; views not read or none kept fill nothing", async () => {
+    const p = await head({ views: [saved({ teachers: ["Gone"] })] }), off = () => p.find("button", "Print or save as PDF").disabled, fire = (q, k) => q.window.on[k].forEach(f => f({ type: k }));
+    assert.strictEqual(off(), true); fire(p, "beforeprint"); assert.ok(!p.$(".mv-print"));
+    await p.click('[data-mv="pop"][data-n="teachers"]'); await p.tick("Gone", false); assert.strictEqual(off(), false);
+    for (const q of [await head({ views: [] }), await head({ get: () => ({ status: 401, data: {} }) })]) { fire(q, "beforeprint"); assert.ok(!q.$(".mv-print") && !q.all("button").some(b => q.text(b).startsWith("Print or"))); fire(q, "afterprint"); }
   }],
 ];
 

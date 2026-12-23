@@ -140,7 +140,7 @@ var MyViews = (function () {
 
   // ---- Drawing: the grid as HTML, from T, a view and the page's own functions. No page access. ----
 
-  var NAMES = 92, LEAST = 11.5;   // px: the names' column, and the narrowest period on the screen
+  var NAMES = 92, LEAST = 11.5, ROW = 47;   // px: the names' column, the narrowest period, and a row's height (also in myviews.css)
 
   // the days of each week as [week][weekday] -> index in T.days
   function weekDays(T) {
@@ -174,6 +174,13 @@ var MyViews = (function () {
   // the narrowest the grid may be on the screen
   function leastWidth(T, v, page) { return Math.ceil(NAMES + plan(T, v, page).periods * LEAST); }
 
+  // a row's coloured blocks as [lane, lanes], and its height in px: more than two at once make it taller
+  function litLanes(blocks, page) { return page.lanes(blocks.filter(function (b) { return b.on; })); }
+  function rowHeight(lanes) {
+    var most = Math.max.apply(null, [1].concat(Array.from(lanes.values(), function (l) { return l[1]; })));
+    return most > 2 ? 20 * most : ROW;
+  }
+
   function periods(b) { return b.n > 1 ? "periods " + b.p + " to " + (b.p + b.n - 1) : "period " + b.p; }
 
   // the full words of a block, for its title
@@ -192,7 +199,7 @@ var MyViews = (function () {
     if (one) return h;
     var longest = Math.max.apply(null, main.split(" ").map(function (w) { return w.length; }));
     var more = /^(.+)( \+\d+)$/.exec(main);
-    if (tight && b.staff && longest * 5.4 > width) return '<b class="up">' + esc(main) + "</b>";
+    if (tight && b.staff && longest * 5.4 > width) return '<b class="up"' + (longest > 9 ? ' style="font-size:' + Math.max(6.5, 80 / longest).toFixed(1).replace(".0", "") + 'px"' : "") + ">" + esc(main) + "</b>";   // a long word is written smaller, to stay whole
     if (tight && !b.staff && width < 17) return '<b class="up">' + esc(more ? more[1].slice(0, 8 - more[2].length) + more[2] : main) + "</b>";   // the name is cut, not how many more
     var two = tight && !b.staff && /^(.+) (\+\d+|groups)$/.exec(main);
     if (two) h = "<b>" + esc(two[1]) + "</b><small" + (two[2] === "groups" ? ' class="gr"' : "") + ">" + esc(two[2]) + "</small>";
@@ -236,10 +243,9 @@ var MyViews = (function () {
       return '<button type="button" class="mv-x' + (b.on ? "" : " pale") + '" data-mv="lesson" data-n="' + b.id + '" style="' + css + '"' + say + ">" + words(b, w, one, page) + "</button>";
     }
     var drawn = rows.map(function (row) {
-      var blocks = all.blocks.get(row) || [], lanes = page.lanes(blocks.filter(function (b) { return b.on; })), of = { codes: codesOf(row, blocks), cells: blocks };
-      var most = Math.max.apply(null, [1].concat(Array.from(lanes.values(), function (l) { return l[1]; })));
+      var blocks = all.blocks.get(row) || [], lanes = litLanes(blocks, page), high = rowHeight(lanes), of = { codes: codesOf(row, blocks), cells: blocks };
       return function (days) {
-        return '<div class="mv-r"' + (most > 2 ? ' style="--mv-h:' + 20 * most + 'px"' : "") + '><div class="mv-nm" title="' + esc(row) + '"><span>' + esc(row) + "</span></div>" + perDay(function (i) {
+        return '<div class="mv-r"' + (high !== ROW ? ' style="--mv-h:' + high + 'px"' : "") + '><div class="mv-nm" title="' + esc(row) + '"><span>' + esc(row) + "</span></div>" + perDay(function (i) {
           if (days[i] === undefined) return "";
           return page.bandsOf(of, days[i]).map(function (x) { return '<div class="mv-bk" style="' + place(i, x.a, x.b) + '"></div>'; }).join("") +
             blocks.filter(function (b) { return b.d === days[i]; }).map(function (b) { return block(b, i, lanes.get(b)); }).join("");
@@ -253,6 +259,34 @@ var MyViews = (function () {
         all.ends.map(function (n, i) { return '<div class="mv-d">' + esc(days[i] === undefined ? "" : String(T.days[days[i]]).split(" ").pop()) + "</div>"; }).join("") +
         '</div><div class="mv-r mv-time"><div class="mv-nm">Time</div>' + hours + '</div><div class="mv-r mv-per"><div class="mv-nm">Period</div>' + numbers + "</div></div></div>" +
         '<div class="mv-rows"><div' + size + ">" + drawn.map(function (f) { return f(days); }).join("") + "</div></div></section>";
+    }).join("");
+  }
+
+  // what is drawn, in words
+  function countLine(T, v, page) {
+    var all = plan(T, v, page), weeks = weekWords(T).length;
+    function many(k, one, more) { return k + " " + (k === 1 ? one : more); }
+    return (v.rows === "class" ? many(all.rows.length, "class", "classes") : many(all.rows.length, "teacher", "teachers")) + " · " + many(all.lessons, "lesson", "lessons") +
+      " over the " + (weeks < 2 ? "week" : weeks === 2 ? "two weeks" : weeks + " weeks") + ". Grey: a lesson outside your choices.";
+  }
+
+  /* the view on paper: at most 17 rows and one week a sheet, "" when there is no row. A sheet is drawn as wide as the days need
+     and then made smaller as a whole, all of them by the same amount, to fit A4 landscape within its margins: a start time fits
+     its block as it does on the screen */
+  var PAPER = [1062, 730], HEADS = 108, MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");   // px: 281 mm by a little under 194, and all that is above a sheet's first row
+  function printHTML(T, v, page, today) {
+    var esc = page.esc, all = plan(T, v, page), parts = sheets(all.rows, 17), heads = weekWords(T);
+    var tallest = Math.max.apply(null, parts.map(function (rows) {
+      return rows.reduce(function (sum, row) { return sum + rowHeight(litLanes(all.blocks.get(row), page)) + 1; }, HEADS);
+    }));
+    var scale = Math.floor(Math.min(1, PAPER[0] / leastWidth(T, v, page), PAPER[1] / tallest) * 1e4) / 1e4, width = Math.floor(PAPER[0] / scale);
+    var day = "Printed " + today.getDate() + " " + MONTHS[today.getMonth()] + " " + today.getFullYear();
+    return weeksOf(T, v).map(function (w) {
+      var one = heads.length ? Object.assign({}, v, { week: heads[w] }) : v;
+      return parts.map(function (rows) {
+        return '<section class="mv-sheet"><div style="width:' + width + "px;transform:scale(" + scale + ')"><div class="mv-ph"><b>' + esc(v.name) + "</b> " + (heads.length ? "<b>" + esc(heads[w]) + " week</b> " : "") +
+          "<span>" + day + '</span></div><p class="count mv-count">' + countLine(T, v, page) + "</p>" + gridHTML(T, one, page, width, rows) + "</div></section>";
+      }).join("");
     }).join("");
   }
 
@@ -326,12 +360,30 @@ var MyViews = (function () {
       if (e.key !== "Escape") return;
       if (st.open) { var b = button(st.open); shut(); b.focus(); } else if (st.sure) keep();
     });
+    window.addEventListener("beforeprint", fillPaper);
+    window.addEventListener("afterprint", emptyPaper);
     var wait = 0;
     window.addEventListener("resize", function () {
       clearTimeout(wait);
       wait = setTimeout(function () { if (document.body.contains(root) && $(".mv-grid")) { under(); if ($(".mv-grid").clientWidth !== width) drawGrid(); } }, 120);
     });
   }
+
+  /* what is printed from this tab, by the button or by the browser's own Print: a box of the sheets at the end of the page, there only
+     while it prints. The page's size and what is hidden are a style inside the box, so they go with it and no other tab's printing
+     changes. A later @page takes the place of the page's own in every browser that knows @page; a named page needs a newer one. The
+     page's body is as high as the window, which Safari would print as one more, empty, page */
+  function fillPaper() {
+    emptyPaper();
+    if (!document.body.contains(root) || !st.views || !st.views.length) return;
+    var h = printHTML(T, on(), page, new Date());
+    if (!h) return;
+    var box = document.createElement("div");
+    box.className = "mv mv-print";
+    box.innerHTML = "<style>@media print{@page{size:A4 landscape;margin:8mm}body{min-height:0!important}body>:not(.mv-print){display:none!important}}</style>" + h;
+    document.body.appendChild(box);
+  }
+  function emptyPaper() { var box = document.querySelector(".mv-print"); if (box) box.remove(); }
 
   // how far down the week's headings stop: under what the page keeps at the top, which is less on a narrow screen
   function under() {
@@ -377,7 +429,8 @@ var MyViews = (function () {
       }).join("") + "</select></label>" : "") +
       seg("rows", "One row for each", [["teacher", "Teacher"], ["class", "Class"]], v.rows) +
       (weeks.length > 1 ? seg("week", "Week", [["", "Both"]].concat(weeks.map(function (w) { return [w, w]; })), weeks.indexOf(v.week) < 0 ? "" : v.week) : "") +
-      list("teachers", "Teachers") + list("levels", "Levels") + list("classes", "Classes") + '<div class="mv-f mv-del"></div>';
+      list("teachers", "Teachers") + list("levels", "Levels") + list("classes", "Classes") +
+      '<div class="mv-f"><button type="button" data-mv="print">Print or save as PDF</button></div><div class="mv-f mv-del"></div>';
     drawDelete(); sayLists();
   }
   function drawDelete() {
@@ -397,13 +450,11 @@ var MyViews = (function () {
 
   function drawGrid() {
     var v = on(), box = $(".mv-grid"), was = $(".mv-rows"), left = was ? was.scrollLeft : 0, all = plan(T, v, page), n = all.rows.length;
+    $('[data-mv="print"]').disabled = !n;
     if (!n) { box.innerHTML = '<div class="empty">No lesson fits these choices.</div>'; width = box.clientWidth; return; }
-    function many(k, one, more) { return k + " " + (k === 1 ? one : more); }
-    var weeks = weekWords(T).length, line = (v.rows === "class" ? many(n, "class", "classes") : many(n, "teacher", "teachers")) + " · " + many(all.lessons, "lesson", "lessons") +
-      " over the " + (weeks < 2 ? "week" : weeks === 2 ? "two weeks" : weeks + " weeks") + ". Grey: a lesson outside your choices.";
     for (var go = 0; go < 2; go++) {   // again when the grid itself brought a scroll bar that took some of the room
       width = box.clientWidth;
-      box.innerHTML = '<p class="count mv-count">' + line + "</p>" + gridHTML(T, v, page, Math.max(width, leastWidth(T, v, page)), all.rows);
+      box.innerHTML = '<p class="count mv-count">' + countLine(T, v, page) + "</p>" + gridHTML(T, v, page, Math.max(width, leastWidth(T, v, page)), all.rows);
       if (box.clientWidth === width) break;
     }
     if (left) lineUp(left);
@@ -513,6 +564,7 @@ var MyViews = (function () {
     }
     else if (act === "rows") { on().rows = n; press(act, n); choice(); }
     else if (act === "week") { on().week = n; press(act, n); choice(); }
+    else if (act === "print") window.print();
     else if (act === "del") { st.sure = true; drawDelete(); $('[data-mv="keep"]').focus(); }
     else if (act === "keep") keep();
     else if (act === "yes") { st.views.splice(st.cur, 1); openView(Math.max(0, Math.min(st.cur, st.views.length - 1))); save(); }
@@ -530,7 +582,7 @@ var MyViews = (function () {
     else if (t.closest(".mv-pop") && t.dataset.n !== undefined) tick(st.items[+t.dataset.n], t.checked);
   }
 
-  return { show: show, gridHTML: gridHTML, depts: depts, deptTeachers: deptTeachers, fits: fits, rowsOf: rowsOf, blocksOf: blocksOf, weeksOf: weeksOf,
+  return { show: show, gridHTML: gridHTML, printHTML: printHTML, depts: depts, deptTeachers: deptTeachers, fits: fits, rowsOf: rowsOf, blocksOf: blocksOf, weeksOf: weeksOf,
     missing: missing, blank: blank, sortTicks: sortTicks, sheets: sheets };
 })();
 if (typeof module !== "undefined") module.exports = MyViews;
