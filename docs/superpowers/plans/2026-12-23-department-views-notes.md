@@ -1,6 +1,7 @@
 # My views: build notes
 
-Built 2026-12-23 on branch `department-views` (from main 2e39084), subagent-driven: five build tasks, each built and reviewed.
+Built 2026-12-23 on branch `department-views` (from main 2e39084), subagent-driven: five build tasks, each built and reviewed,
+then a whole-branch review and one round of fixes (a2a4b65), reviewed again.
 Design: `docs/superpowers/specs/2026-12-23-department-views-design.md`. Plan: `2026-12-23-department-views.md`.
 
 ## Where things are
@@ -47,6 +48,10 @@ Design: `docs/superpowers/specs/2026-12-23-department-views-design.md`. Plan: `2
 - On class rows a long teacher's name is cut to its first letters; pointing at the lesson gives it whole. A word of 13 or more
   letters in a narrow teacher-only period can lose its end.
 - Start times print at about 5.3 pt, and at about 4.5 pt when a day runs to period 25.
+
+- Back to a page the browser kept reads the views again. A change that was not saved before the page was left is then gone
+  without a word; the screen shows what is stored. If a save was still on its way at that moment, the next change may be
+  refused once as changed somewhere else.
 
 ## Checked
 
