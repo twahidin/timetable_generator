@@ -1991,9 +1991,9 @@ def draft_publish():
     """publish the draft. Each renamed teacher with an account or a Telegram link (_rename_pairs) needs a choice in the body
     ({"renames": [{"old", "new", "choice": "same" | "different"}, ...]}, a choice for the pair as shown): without it, or
     without an admin for an account, nothing is published (409). After the publish the accounts and links follow
-    (_apply_renames) and saved views take every new name (_rename_in_views, account or none), then the exams-to-relief sync, as before. _PUBLISHING is held from working out the pairs until their
-    lines are kept, so two publishes at once never apply one pair twice; the sync runs after it is let go (it takes the
-    exams' own lock, and nothing here holds both). The answer carries `renamed` only when there are lines"""
+    (_apply_renames) and saved views take every new name (_rename_in_views, account or none), then the exams-to-relief sync,
+    as before. _PUBLISHING is held from working out the pairs until their lines are kept, so two publishes at once never
+    apply one pair twice; the sync runs after it is let go (it takes the exams' own lock, and nothing here holds both). The answer carries `renamed` only when there are lines"""
     body = request.get_json(force=True, silent=True)
     choices = renames.read_choices(body.get("renames") if isinstance(body, dict) else None)
     with _PUBLISHING:

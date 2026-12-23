@@ -284,8 +284,8 @@ def _people(d):
 
 def join(d, old, new):
     """inside an update: the same person renamed. new's record takes whatever old's has set (its sign-ins and `added` stay
-    new's; old's saved views go across when new has none, unlisted), n becomes one past the larger, and old's record goes with removed[old] = its n + 1, so no session made under the
-    old name is accepted again. -> the changes for the History (a password as "set" or None, never its hash). ValueError
+    new's; old's saved views go across when new has none, unlisted), n becomes one past the larger, and old's record goes with
+    removed[old] = its n + 1, so no session made under the old name is accepted again. -> the changes for the History (a password as "set" or None, never its hash). ValueError
     when new already has a username, a password, a Google sign-in or a hub link: the caller must not ask"""
     o, r = record(d, old), record(d, new)
     if r["username"] or r["pw"] or r["google"] or r["hub"]: raise ValueError(f"{new} has a sign-in of their own")
