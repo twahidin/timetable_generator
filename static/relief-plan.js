@@ -99,19 +99,25 @@
     const s = F.st.get(ctx) || {}, x = inf.x, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
     if (s.loading) return `<div class="pl-list"><p class="small muted">Finding who is free…</p></div>`;
     if (s.err) return `<div class="pl-list"><p>${say(s.err)}</p><div class="bar"><button type="button" class="small" data-pl="free">Try again</button>${close}</div></div>`;
-    return freeList({ data: s.data, x, chosen: inf.chosen, also: inf.r ? new Map() : alsoChosen(x), mine: inf.r ? null : mineThen(x), their: s.their, busy: s.busy, teaching: s.teaching, duty: s.duty });
+    return freeList(freeOpts(inf, s));
   }
+
+  const freeOpts = ({ x, chosen, r }, s) => ({ data: s.data, x, chosen, also: r ? new Map() : alsoChosen(x), mine: r ? null : mineThen(x), their: s.their, find: s.find, busy: s.busy, teaching: s.teaching, duty: s.duty });
 
   /* the "free then" list as HTML, from a free route's answer; Today's Relief Assignments' Change (relief-today.js) draws the same list through
      Relief.freeList. o: data ({groups, teaching}), x (the lesson, or a cover with its date: classes, subject, group, p, n,
      date), chosen (the name chosen now, or ""), also (Map: name -> the lesson they are chosen for here), busy (Choose
      disabled), teaching (the names teaching then shown), mark (the chosen person's chip, "Chosen" when left out),
      their (whose day is open), mine (Map: name -> lessons they are chosen for here, for the strip). data.day draws each
-     person's day (relief-day.js); without it the list is as it was. Its buttons carry data-pl: "choose" and "their-day"
+     person's day (relief-day.js); find: what is typed in the search box (its input: data-pl="find"), and as it is typed the
+     caller calls Relief.freeTyped(input, o), which draws only the people under the box again; without it the list is as it was. Its buttons carry data-pl: "choose" and "their-day"
      with data-name, "teaching", "duty" and "close". */
-  function freeList(o) {
-    const d = o.data || {}, x = o.x, groups = Array.isArray(d.groups) ? d.groups : [], teaching = Array.isArray(d.teaching) ? d.teaching : [], onDuty = Array.isArray(d.busy) ? d.busy : [];
-    const n = groups.reduce((a, g) => a + (g.people || []).length, 0), also = o.also || new Map(), D = R.day && d.day && n ? R.day : null, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
+  const listOf = v => (Array.isArray(v) ? v : []);
+  const countOf = d => listOf(d.groups).reduce((a, g) => a + (g.people || []).length, 0);
+
+  function freeFound(o) {   /* the people of the list whom the search fits (every word in their name, department or subjects); then those it fits who are not free, and why */
+    const d = o.data || {}, x = o.x, groups = listOf(d.groups), n = countOf(d), also = o.also || new Map(), D = R.day && d.day && n ? R.day : null;
+    const words = String(o.find || "").trim().toLowerCase().split(/\s+/).filter(Boolean), fits = (...t) => words.every(w => t.flat().join(" ").toLowerCase().includes(w));
     const lead = groups.length && (groups[0].people || []).length && !groups[0].people[0].over ? groups[0].people[0].name : "";
     const person = p => {
       const what = [(p.depts || []).join(", "), (p.subjects || []).join(", ")].filter(Boolean).join(": ");
@@ -123,14 +129,37 @@
       return `<div class="cand${D ? " has-day" : ""}${p.over ? " dim" : ""}${on ? " on" : ""}"><div class="cand-who"><b>${esc(p.name)}</b>${p.fat ? ` <span class="fat">Flexi Adjunct</span>` : ""}${what ? ` <span class="why">${esc(what)}</span>` : ""}${marks.map(t => ` <span class="mark">${esc(t)}</span>`).join("")}</div>${D ? D.strip(d.day, p.name, x, extra, open) || "<span></span>" : ""}
         <span class="small cand-n">week ${esc(p.week)}</span><span class="small muted cand-n">${esc(p.today)} relief today</span>${pick}${open ? D.full(d.day, p.name, x, extra, on ? "" : pick) : ""}</div>`;
     };
+    if (!n && !words.length) return `<p class="small muted">No one is free then.</p>`;
+    const found = groups.map(g => Object.assign({}, g, { people: (g.people || []).filter(p => fits(p.name, p.depts || [], p.subjects || [])) })).filter(g => g.people.length);
+    const shown = found.map(g => `<div class="tier">${esc(g.title)}</div>${g.people.map(person).join("")}`).join("");
+    if (!words.length) return shown;
+    const not = listOf(d.teaching).filter(t => fits(t)).map(t => `${t}: teaching then`).concat(listOf(d.busy).filter(b => fits(b.name)).map(b => `${b.name}: ${b.why}`));
+    return (shown || `<p class="small pl-none">No free teacher matches “${esc(String(o.find).trim())}”.${not.length ? "" : " A teacher you typed by name may be away, not available then, already on another relief, or never given relief. A department or subject finds only those who are free."}</p>`)
+      + (not.length ? `<div class="small pl-not"><b>Not free then:</b> ${not.map(esc).join(" · ")}</div>` : "");
+  }
+  function freeTyped(el, o) {   /* the box keeps its focus; how many are left is said, not the whole list */
+    const list = el.closest(".pl-list"), box = list.querySelector(".pl-found");
+    box.innerHTML = freeFound(o);
+    list.querySelector(".pl-said").textContent = String(o.find || "").trim() ? R.plural(box.querySelectorAll(".cand").length, "free teacher") + " found" : "";
+  }
+  R.freeTyped = freeTyped;
+
+  R.freeEscape = el => {   /* Escape with something typed in the search clears it; true when it did (else the caller closes the list) */
+    if (!el.dataset || el.dataset.pl !== "find" || !el.value) return false;
+    el.value = ""; return true;
+  };
+
+  function freeList(o) {
+    const d = o.data || {}, x = o.x, teaching = listOf(d.teaching), onDuty = listOf(d.busy), n = countOf(d), D = R.day && d.day && n ? R.day : null, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
     const fold = teaching.length ? ` · <button type="button" class="linkish" data-pl="teaching" aria-expanded="${o.teaching ? "true" : "false"}">${o.teaching ? "Hide" : "Show"} the ${teaching.length} teaching then</button>` : "";
     const dutyFold = onDuty.length ? ` · <button type="button" class="linkish" data-pl="duty" aria-expanded="${o.duty ? "true" : "false"}">${o.duty ? "Hide" : "Show"} the ${onDuty.length} busy then (an exam duty, an event or a teacher-only period)</button>` : "";
     return `<div class="pl-list" role="group" aria-label="${esc(`Who is free for ${RF.title(x)}`)}">
       <div class="small muted">Free at ${esc(RF.periods(x))} on ${esc(day(x.date))}: ${esc(R.plural(n, "teacher"))}${fold}${dutyFold}</div>
       ${o.teaching && teaching.length ? `<div class="small pl-teaching">${esc(teaching.join(", "))}</div>` : ""}
       ${o.duty && onDuty.length ? `<div class="small pl-teaching">${esc(onDuty.map(b => `${b.name} (${b.why})`).join(", "))}</div>` : ""}
+      ${n || teaching.length || onDuty.length ? `<input type="search" class="pl-find" data-pl="find" value="${esc(o.find || "")}" placeholder="Find a teacher: type a name, department or subject" autocomplete="off" aria-label="Find a teacher on this list">` : ""}
       ${D ? D.key(d.day, x, o.mine) + D.scale(d.day, x) : ""}
-      ${n ? groups.map(g => `<div class="tier">${esc(g.title)}</div>${(g.people || []).map(person).join("")}`).join("") : `<p class="small muted">No one is free then.</p>`}
+      <span class="vh pl-said" aria-live="polite"></span><div class="pl-found">${freeFound(o)}</div>
       <div class="small muted pl-foot">"week" = teaching periods plus relief periods so far this week, lightest first in each group. A dimmed teacher is over a limit and can still be chosen.</div>
       <div class="bar">${close}</div></div>`;
   }
@@ -485,8 +514,14 @@
     }
   }
 
+  function findTyped(el) {   /* the list's search: only the people under it are drawn again, so the box keeps its focus */
+    const c = ctxOf(el), s = c && F.st.get(c), inf = c && info(c);
+    if (s && inf && s.data) { s.find = el.value; freeTyped(el, freeOpts(inf, s)); }
+  }
+
   function onInput(e) {
     const id = e.target.id;
+    if (e.target.dataset && e.target.dataset.pl === "find") { findTyped(e.target); return; }
     if (id === "plWhy") { P.text = e.target.value; changed(); }
     else if (id === "plRemarks") { P.remarks = e.target.value; changed(); }
   }
@@ -501,7 +536,7 @@
   }
 
   function onKey(e) {
-    if (e.key === "Escape" && F.open && e.target.closest && e.target.closest(".pl-list")) { e.preventDefault(); closeFree(); }
+    if (e.key === "Escape" && F.open && e.target.closest && e.target.closest(".pl-list")) { e.preventDefault(); if (R.freeEscape(e.target)) findTyped(e.target); else closeFree(); }
   }
 
   R.tab("plan", {

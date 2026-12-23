@@ -466,6 +466,11 @@ t("Change: a press on a teacher's strip opens their day, a second press closes i
     const at = p.reads(); await p.tick(3000);
     assert.ok(p.reads() > at, "read again"); assert.strictEqual(p.focus(), p.row().querySelector(`.day-full [data-pl="${what}"]`), what);
   }
+  const find = '.td-row input[data-pl="find"]', names = () => p.row().querySelectorAll(".cand b").map(b => p.text(b)).filter(n => n === SAM || n === RUTH);
+  p.$(find).focus(); await p.type(find, "ruth"); assert.ok(!names().includes(SAM) && names().includes(RUTH), String(names()));
+  assert.strictEqual(p.text(p.row().querySelector(".pl-said")), "1 free teacher found"); assert.strictEqual(p.focus(), p.$(find));
+  p.day = day([row({ told: told("queued"), pick: { who: MAYA, by: "team", reason: "again" } })]); const read = p.reads(); await p.tick(3000);
+  assert.ok(p.reads() > read && p.$(find).getAttribute("value") === "ruth" && !names().includes(SAM), "kept when the day is read again"); assert.strictEqual(p.focus(), p.$(find));
   await p.click(p.row().querySelector('.day-full [data-pl="choose"]'));
   assert.deepStrictEqual(p.calls.filter(c => c.method === "PUT").map(c => c.body), [{ relief: RUTH }]);
 });
