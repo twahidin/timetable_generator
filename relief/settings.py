@@ -14,8 +14,10 @@ _LOCK = threading.Lock()
 DEFAULT_RULES = [
     "Use planned relief first.",
     "Then Flexi Adjunct Teachers: no more than 3 relief periods a day each; match the subject where possible; spread their relief over the week.",
-    "Then other teachers, lightest week first (teaching periods plus relief periods this week); if tied, whoever has had less relief this term; spread over the week.",
+    "Then other teachers, most periods left first (allowance less lessons, other duties and relief in the two weeks); if tied, whoever has had less relief this term; spread over the week.",
 ]
+# the app's own rule as it was before the periods left: a saved list that still has it word for word gets the new one
+OLD_RULE = "Then other teachers, lightest week first (teaching periods plus relief periods this week); if tied, whoever has had less relief this term; spread over the week."
 _TIME = re.compile(r"\A([01]\d|2[0-3]):[0-5]\d\Z")
 UNREAD = "The settings could not be read. Reload the page and try again."
 NAMELESS = "Give each term and holiday a name."
@@ -54,6 +56,7 @@ def _merged(pub, saved) -> dict:
     for k, v in saved.items():
         if k in ("limits", "times") and isinstance(v, dict): d[k].update(v)
         elif k in d: d[k] = v
+    if isinstance(d["rules"], list): d["rules"] = [DEFAULT_RULES[2] if r == OLD_RULE else r for r in d["rules"]]
     return d
 
 

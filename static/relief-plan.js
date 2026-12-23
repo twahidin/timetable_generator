@@ -115,6 +115,16 @@
   const listOf = v => (Array.isArray(v) ? v : []);
   const countOf = d => listOf(d.groups).reduce((a, g) => a + (g.people || []).length, 0);
 
+  /* a person's periods left for relief these two weeks (relief/left.py): the bar is full at FULL or more, so that the usual differences show */
+  const FULL = 30;
+  const leftWords = l => !l ? "no allowance set" : l.left < 0 ? `over by ${-l.left}` : `${l.left} left`;
+  function leftSum(l) {
+    if (!l) return "No allowance is set for them on step 4 of the setup, so the periods left are not known.";
+    const less = [[l.lessons, "lessons"], [l.other, "other duties"], [l.relief, "relief"], [l.exams, "exams and events"]].filter(([n], i) => n || i === 0 || i === 2);
+    return `${l.left < 0 ? `Over by ${R.plural(-l.left, "period")}` : `${R.plural(l.left, "period")} left`} these two weeks: allowance ${l.allowance}${less.map(([n, w]) => n < 0 ? ` + ${-n} ${w}` : ` − ${n} ${w}`).join("")}`;
+  }
+  const leftBar = l => `<span class="small cand-n cand-left${l && l.left <= 0 ? " none" : ""}" title="${esc(leftSum(l))}">${l ? `<i class="left-bar" aria-hidden="true"><i style="width:${Math.round(100 * Math.min(Math.max(l.left, 0), FULL) / FULL)}%"></i></i>` : ""}${esc(leftWords(l))}</span>`;
+
   function freeFound(o) {   /* the people of the list whom the search fits (every word in their name, department or subjects); then those it fits who are not free, and why */
     const d = o.data || {}, x = o.x, groups = listOf(d.groups), n = countOf(d), also = o.also || new Map(), D = R.day && d.day && n ? R.day : null;
     const words = String(o.find || "").trim().toLowerCase().split(/\s+/).filter(Boolean), fits = (...t) => words.every(w => t.flat().join(" ").toLowerCase().includes(w));
@@ -127,7 +137,7 @@
         : `<button type="button" class="small${p.name === lead ? " primary" : ""}" data-pl="choose" data-name="${esc(p.name)}" ${o.busy ? "disabled" : ""}>Choose</button>`;
       const extra = o.mine && o.mine.get(p.name), open = !!D && o.their === p.name && D.has(d.day, p.name);
       return `<div class="cand${D ? " has-day" : ""}${p.over ? " dim" : ""}${on ? " on" : ""}"><div class="cand-who"><b>${esc(p.name)}</b>${p.fat ? ` <span class="fat">Flexi Adjunct</span>` : ""}${what ? ` <span class="why">${esc(what)}</span>` : ""}${marks.map(t => ` <span class="mark">${esc(t)}</span>`).join("")}</div>${D ? D.strip(d.day, p.name, x, extra, open) || "<span></span>" : ""}
-        <span class="small cand-n">week ${esc(p.week)}</span><span class="small muted cand-n">${esc(p.today)} relief today</span>${pick}${open ? D.full(d.day, p.name, x, extra, on ? "" : pick) : ""}</div>`;
+        ${leftBar(p.load)}<span class="small muted cand-n">${esc(p.today)} relief today</span>${pick}${open ? D.full(d.day, p.name, x, extra, on ? "" : pick, leftSum(p.load)) : ""}</div>`;
     };
     if (!n && !words.length) return `<p class="small muted">No one is free then.</p>`;
     const found = groups.map(g => Object.assign({}, g, { people: (g.people || []).filter(p => fits(p.name, p.depts || [], p.subjects || [])) })).filter(g => g.people.length);
@@ -160,7 +170,7 @@
       ${n || teaching.length || onDuty.length ? `<input type="search" class="pl-find" data-pl="find" value="${esc(o.find || "")}" placeholder="Find a teacher: type a name, department or subject" autocomplete="off" aria-label="Find a teacher on this list">` : ""}
       ${D ? D.key(d.day, x, o.mine) + D.scale(d.day, x) : ""}
       <span class="vh pl-said" aria-live="polite"></span><div class="pl-found">${freeFound(o)}</div>
-      <div class="small muted pl-foot">"week" = teaching periods plus relief periods so far this week, lightest first in each group. A dimmed teacher is over a limit and can still be chosen.</div>
+      <div class="small muted pl-foot">The bar is how many periods of relief a teacher has left: their allowance less their lessons, other duties and relief in the two weeks (an Odd week and the Even week after it). Most left first in each group; a full bar is ${FULL} or more. A dimmed teacher is over a limit and can still be chosen.</div>
       <div class="bar">${close}</div></div>`;
   }
   R.freeList = freeList;

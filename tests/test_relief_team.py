@@ -691,7 +691,7 @@ def choose(i, ckey, call=None, st=None, pub=None, **kw):
 def by_label(data, lab): return next(x for x in data["teachers"] if x["label"] == lab)
 
 @pt
-def app_order_puts_flexi_adjunct_first_then_lightest_week():
+def app_order_puts_flexi_adjunct_first_then_most_left_then_lightest_week():
     def row(name, fat=False, g=2, marks=(), week=0, term=0, teaches=None):
         return dict(name=name, fat=fat, g=g, marks=list(marks), week=week, term=term, teaches=g == 0 if teaches is None else teaches)
     rows = [row("A", week=1), row("B", fat=True, week=5), row("C", fat=True, g=0, week=9), row("D", g=0, marks=["prefers not"]),
@@ -699,6 +699,9 @@ def app_order_puts_flexi_adjunct_first_then_lightest_week():
             row("I", fat=True, g=0, week=1, marks=["department meeting time"]), row("J", fat=True, week=8, teaches=True),
             row("K", week=0, teaches=True)]
     assert [x["name"] for x in PK.app_order(rows)] == ["J", "C", "I", "B", "E", "D", "F", "K", "A", "G", "H"], [x["name"] for x in PK.app_order(rows)]
+    left = dict(A=3, B=1, C=-2, E=0, G=9, H=9, J=5)
+    more = [dict(x, load=dict(left=left[x["name"]]) if x["name"] in left else None) for x in rows]
+    assert [x["name"] for x in PK.app_order(more)] == ["J", "C", "I", "B", "E", "D", "F", "G", "H", "A", "K"], [x["name"] for x in PK.app_order(more)]
     assert [x["name"] for x in rows][:2] == ["A", "B"], "the list given is not reordered"
     fresh()
     i = absent(by=GRACE, dates=["2026-10-13", "2026-10-16"])["id"]
@@ -762,11 +765,11 @@ def nothing_sent_carries_a_name_or_a_reason():
     assert data["limits"] == dict(flexi_adjunct_per_day=3, others_per_day=None)
     assert [x["label"] for x in data["teachers"]] == [f"Teacher {n}" for n in range(1, 6)]
     keys = {"label", "departments", "subjects", "teaches_this_subject", "flexi_adjunct", "teaching_this_week", "relief_this_week", "relief_today",
-            "relief_this_term", "relief_today_at", "relief_by_day", "marks"}
+            "relief_this_term", "relief_today_at", "relief_by_day", "periods_left_these_two_weeks", "marks"}
     assert all(set(x) == keys for x in data["teachers"]), data["teachers"]
     assert by_label(data, "Teacher 2") == dict(label="Teacher 2", departments=["Science"], subjects=["Science"], teaches_this_subject=True,
                                                flexi_adjunct=False, teaching_this_week=2, relief_this_week=0, relief_today=0, relief_this_term=0,
-                                               relief_today_at=[], relief_by_day=WEEK0, marks=[]), by_label(data, "Teacher 2")
+                                               relief_today_at=[], relief_by_day=WEEK0, periods_left_these_two_weeks=None, marks=[]), by_label(data, "Teacher 2")
     t1, t5 = by_label(data, "Teacher 1"), by_label(data, "Teacher 5")
     assert t1["flexi_adjunct"] is True and t1["departments"] == [] and t1["teaches_this_subject"] is False and t1["teaching_this_week"] == 0
     assert t5["departments"] == ["Mathematics"] and t5["subjects"] == ["Maths"] and t5["teaching_this_week"] == 2
