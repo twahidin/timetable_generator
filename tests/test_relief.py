@@ -316,6 +316,9 @@ def marks_are_not_written_into_a_missing_or_damaged_file():
     for tm in (1, dict(name="Term 1"), dict(T1, id=["x"], start=None)):     # odd saved terms are matched by nothing
         store.write_json(S.PATH, dict(calendar=dict(terms=[tm])))
         assert save_terms(T1)["Term 1"], tm
+    for tm in (dict(T1, id="aaaa0000", start=None, end=None), dict(T1, id="aaaa0000", start="soon")):    # dates nothing can read match nothing
+        store.write_json(S.PATH, dict(calendar=dict(terms=[tm])))
+        assert save_terms(T1)["Term 1"] != "aaaa0000", tm
     fresh()
 
 @t
