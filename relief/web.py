@@ -427,7 +427,7 @@ def _periods(pub):
 @need("relief")
 def lessons():
     """a teacher's lessons on the dates (a,b) and periods (from, to), with every period of the day ({p, start, end}) for the
-    forms' "Some periods"; each lesson's others are its other teachers who are there then (absences.as_now: a shared lesson needs no relief
+    forms' "Some periods"; each lesson's others are its other teachers who are there then (absences.as_now; none while the scheduled hours cannot be read: a shared lesson needs no relief
     only while one of them is there); relief for yourself, relief.plan for anyone else"""
     pub, me, err = _gate()
     if err: return err

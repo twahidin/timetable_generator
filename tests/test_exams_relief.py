@@ -819,6 +819,34 @@ def a_backup_counts_a_co_teacher_by_their_hours():
         pe["teachers"] = [HAFIZ]; _hours(BEN, None); _fresh()
 
 @t
+def a_backup_while_the_hours_cannot_be_read():
+    pe = next(x for x in M["lessons"] if x["d"] == 0 and x["teachers"] == [HAFIZ] and x["subject"] == "PE")
+    pe["teachers"] = [HAFIZ, BEN]
+    sync = lambda id: RL.sync(SC.load(id), PUB, CAL_ID, SOON)
+    def subjects(id): return {x["subject"]: x["needed"] for r in _backups(id) for x in r["lessons"]}
+    def damage():
+        os.makedirs(os.path.dirname(IS.PATH), exist_ok=True)
+        with open(IS.PATH, "w") as f: f.write('{"people": {')
+    old, seen = RL.logger.warning, []
+    RL.logger.warning = lambda msg, *a: seen.append(msg % a if a else msg)
+    try:
+        _fresh(); _hours(BEN, dict(kind="out", start="", end="")); damage()
+        id = _made_exam([_duty([HAFIZ])])["id"]; _approve(SC.load(id)); sync(id)
+        assert subjects(id) == {"PE": True}, "the duty still gets its backup, and nobody is said to be there"
+        assert seen == ["exams: the scheduled hours could not be read: relief sync of %s counts no co-teacher as there" % id], seen
+        _fresh(); _hours(BEN, None); del seen[:]
+        id = _made_exam(_two_duties())["id"]; _approve(SC.load(id)); sync(id)
+        assert subjects(id) == {"PE": False, "Assembly": True} and seen == [], "no file is nobody's hours"
+        before = _backups(id); damage()
+        assert sync(id) == dict(sent=0, cancelled=0) and _backups(id) == before, "saved before the damage: as it was"
+        _fresh()                                 # a lesson that comes into a saved backup during the damage
+        id = _made_exam(_two_duties()[1:])["id"]; _approve(SC.load(id)); sync(id)
+        s = SC.load(id); s["made"]["duties"] = _two_duties(); _approve(s); sync(id)
+        assert subjects(id) == {"PE": True, "Assembly": True}
+    finally:
+        RL.logger.warning = old; pe["teachers"] = [HAFIZ]; _hours(BEN, None); _fresh()
+
+@t
 def relief_team_not_needed_survives_sync():
     _fresh()
     with published(PUB):

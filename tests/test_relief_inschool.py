@@ -1,5 +1,5 @@
 """Plain-assert tests for scheduled hours: .venv/bin/python tests/test_relief_inschool.py"""
-import copy, datetime, io, json, os, secrets, shutil, sys, tempfile, urllib.parse, zipfile
+import copy, datetime, io, json, logging, os, secrets, shutil, sys, tempfile, urllib.parse, zipfile
 for k in ("HEADS_CODE", "SCHOOL_TZ", "RELIEF_JOBS"): os.environ.pop(k, None)
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="",      # before store is imported: the tests write there
                   COMMITTEE_CODE=secrets.token_hex(4), TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
@@ -574,12 +574,23 @@ def confirm(name, slot, term=T4["id"]):
 def damage():
     with open(S.PATH, "w") as f: f.write('{"people": {')
 
+LOGGED = []                                     # what relief.fill and relief.pick logged in the test going on
+FELL_BACK, FILL_UNREAD = "pick fell back to the app's own order: off", "the scheduled hours could not be read: nothing is picked or dropped"
+class _Keep(logging.Handler):
+    def emit(self, rec): LOGGED.append(rec.getMessage())
+for k in ("relief.fill", "relief.pick"): logging.getLogger(k).addHandler(_Keep()); logging.getLogger(k).propagate = False
+
 def rt(f):
-    """a test on the published world: no records and no hours to start with, fill inline, the AI off"""
+    """a test on the published world: no records and no hours to start with, fill inline, the AI off; only the two expected
+    warnings may be logged"""
+    del LOGGED[:]
     old, store.published = store.published, lambda: PUB4
     FL.SYNC, FL.ON, PK.CALL = True, False, None
     PK._seen.clear(); shutil.rmtree(AB.DIR, ignore_errors=True); fresh()
-    try: return t(f)
+    try:
+        t(f)
+        assert set(LOGGED) <= {FELL_BACK, FILL_UNREAD}, LOGGED
+        return f
     finally: store.published = old; FL.SYNC = False
 
 def absent(teacher=EVE, by=None, lessons=(), **kw):
@@ -751,6 +762,39 @@ def a_co_teacher_not_in_is_not_there():
         confirm(BUSY, slot)
         assert form() == [] and asked_on_telegram() == [SCI, ART] and new() == (True, None) and added() == (True, None), slot
 
+def shared_lesson():
+    """what the Art, shared with Busy, becomes: (the form's others, asked for on Telegram, a new request's needed and not_needed,
+    the same of one added by a change)"""
+    form = lesson(ok(client(EVE).get("/api/relief/lessons?dates=2026-10-13")), ART)["others"]
+    with A.app.test_request_context(): on_telegram = ART in [x["key"] for x in AK._Now(EVE).lessons(["2026-10-13"], None)]
+    shutil.rmtree(AB.DIR, ignore_errors=True)
+    new = lesson(absent(), ART)
+    shutil.rmtree(AB.DIR)
+    i = absent(periods=[5, 6])["id"]
+    AB.change(i, dict(dates=["2026-10-13"], periods=None), EVE, PUB4)
+    added = lesson(AB.load(i), ART)
+    return form, on_telegram, (new["needed"], new["not_needed"]), (added["needed"], added["not_needed"])
+
+AS_TODAY = ([BUSY], False, *[(False, dict(by="app", why=f"{BUSY} is there"))] * 2)
+
+@rt
+def nobody_is_said_to_be_there_while_the_file_is_damaged():
+    assert not os.path.exists(S.PATH) and shared_lesson() == AS_TODAY, "no file yet is nobody's hours"
+    confirm(BUSY, OUT); damage()
+    form, on_telegram, new, added = shared_lesson()
+    assert form == [], form
+    assert on_telegram and new == (True, None), new
+    assert added == (True, None), added
+    fresh()
+    assert shared_lesson() == AS_TODAY
+
+@rt
+def a_request_saved_before_the_damage_is_not_changed():
+    absent()
+    before = files(); damage()
+    FL.run(now=NOW); ok(client(TEAMER).get("/api/relief/today?date=2026-10-13"))
+    assert files() == before and lesson(AB.all_records()[0], ART)["needed"] is False
+
 @rt
 def a_request_already_saved_is_not_changed_by_hours():
     absent()
@@ -776,6 +820,7 @@ def a_damaged_file_stops_the_app_s_own_picks():
     assert SAM not in names(free()) and BUSY in names(free()), "as if nobody had hours"
     for run in (lambda: FL.run(now=NOW), lambda: FL.run(ids=[j], now=NOW), lambda: FL.tick(now=NOW)): assert run() == dict(picked=0, nobody=0)
     assert FL.soon(ids=[j], force=True) and files() == before
+    assert LOGGED == [FILL_UNREAD] * 4, "one line a run, and nothing picked"
     ok(team.put(url(i, "relief"), json=dict(relief=BUSY)))
     assert cov(i)[2]["approved"] and cov(i)[2]["relief"] == BUSY, "a person still chooses"
     fresh()

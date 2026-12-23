@@ -133,7 +133,7 @@ def _no_overlap(records, teacher, lessons):
 
 def as_now(records, x, links, settings=None, pub=None):
     """lesson x of a teacher (from lessons.on_date) as it is then: others, its other teachers who are there (by settings and pub, in school
-    for all of it by their confirmed hours; with one of them there it
+    for all of it by their confirmed hours, and nobody while those cannot be read: free.there_then; with one of them there it
     needs no relief unless it is asked for); stopped, why an approved exam or event stops it, or "" (it is kept as any other, with
     nothing to cover while it is)"""
     return dict(x, others=_free.there_then(records, x["others"], x["date"], x["p"], x["n"], links=links, settings=settings, pub=pub), stopped=_cover.stopped(links, x))
@@ -342,7 +342,7 @@ def _take_over(moving, r):
 
 def _backup_lesson(records, teacher, x, links, settings=None, pub=None):
     """one lesson of a backup (x from lessons.on_date): needed unless one of its other teachers is there (there_then, as new
-    decides), no relief, no work; None while the teacher is away in an absence of their own (that absence covers it)"""
+    decides: nobody is while the scheduled hours cannot be read), no relief, no work; None while the teacher is away in an absence of their own (that absence covers it)"""
     iso = _free._iso(x["date"])
     try: away = _free._absent_then([r for r in records if not r.get("exams")], teacher, iso, x["p"], x["n"], links=links)
     except (KeyError, TypeError, ValueError, IndexError): away = False      # a malformed absence never stops a backup

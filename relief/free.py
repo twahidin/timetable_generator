@@ -86,9 +86,11 @@ def not_in(settings, name, date, p, n, bnds):
 def there_then(records, names, date, p, n, links=None, settings=None, pub=None):
     """the names (a lesson's other teachers) not away on date (a date or an ISO string) at any of the periods p..p+n-1,
     (with links) not on an exam duty or at an event then, and (with settings and pub) in school for all of them by their
-    confirmed scheduled hours"""
+    confirmed scheduled hours. While those cannot be read (in_hours' unread) nobody is said to be there: the lesson asks for
+    relief, and people can mark it not needed"""
     iso = _iso(date)
     if settings is not None:
+        if (settings.get("in_hours") or {}).get("unread"): return []
         bnds = bounds((_store.at(pub, _date(date)) or {}).get("model") or {})
         names = [x for x in names if not not_in(settings, x, _date(date), int(p), int(n or 1), bnds)]
     return [x for x in names if not _absent_then(records, x, iso, int(p), int(n or 1), links=links)

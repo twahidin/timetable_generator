@@ -570,7 +570,8 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
     left went because it is now "Handled ourselves", else "The duty changed."); no backup yet: a new one (from_exams). A
     schedule without an approved copy (withdrawn): every lesson dated today or later goes, and a backup left with none is
     cancelled "The schedule was withdrawn." (P12 as amended); a special timetable's say "The special timetable changed." and
-    "The special timetable was withdrawn.". A timetable with no periods or a calendar with no terms changes nothing. copies: the
+    "The special timetable was withdrawn.". A timetable with no periods or a calendar with no terms changes nothing.
+    While the scheduled hours cannot be read a lesson coming in counts no co-teacher as there (free.there_then), with a warning logged. copies: the
     approved copies (schedules.on_site()), read here when None. A special timetable (kind "special") is read by
     specials.rules: its Links are over the exam schedules only (a special is not an exam window), its backups are by the
     teacher in charge, "At {name}", source dict(id, kind="special"), and it has no "Handled ourselves". Runs inside
@@ -605,6 +606,8 @@ def sync(sched, pub, cal, today, copies=None) -> dict:
     others = [s for s in (_schedules.on_site() if copies is None else copies) if s.get("id") != sid]
     links = Links(pub, cal, others if special else others + [ap])
     settings = dict(calendar=cal, in_hours=_inschool.confirmed())     # all that says whether a co-teacher is in school then
+    if settings["in_hours"]["unread"]:          # not held: a new duty still gets its backup, a shared lesson in it asking for relief
+        logger.warning("exams: the scheduled hours could not be read: relief sync of %s counts no co-teacher as there", sid)
     want = backups(pub, cal, sched, links, records, today)
     # what stops then is not known: a date that could not be read, or one whose week the special timetables could not be laid on
     # (the site shows the main timetable that week, so a special's lessons look gone and made-way lessons look back): the
