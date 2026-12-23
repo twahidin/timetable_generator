@@ -35,7 +35,7 @@ def rights(person, via, shared=None, today=None):
             r |= {"committee", "setup", "history", "codes", "options", "options.manage"}
             if ex.get("admin"): r.add("admin")
         if ex.get("options"): r.add("options")   # the Timetable options tick: look and compare only, and only signed in by name
-        if g in ("hod", "sh"): r |= {"setup", "history.dept", "staff.reset"}
+        if g in ("hod", "sh"): r |= {"setup", "history.dept", "staff.reset", "views"}   # views: a head's own saved timetable views
     r.add("codes.look")   # a student's forgotten code, looked up by anyone signed in by name (each look-up is recorded)
     r.add("history.own")   # anyone signed in by name can change something (ask for relief, start an event), so sees their own history
     return frozenset(r)
@@ -76,6 +76,7 @@ def gives(person, depts, today=None):
     if "history" in r: add("History: sees everyone's changes.", True)
     elif "history.dept" in r: add("History: sees their departments' changes.", True)
     if "staff.reset" in r: add("Passwords: gives staff in their departments a new temporary password.", True)
+    if "views" in r: add("My views: keeps up to 4 views of the timetable.", True)
     if "options" in r and "committee" not in r: add("Timetable options: looks at and compares timetables that are not published, beside the published one.", True)
     if "admin" in r: add("People and access: this page.", True)
     return out

@@ -185,4 +185,166 @@ try:
 finally:
     A.draft.publish, VW.rename = REAL_PUBLISH, REAL_RENAME
 
+# ---- the right, the two calls and the page's flag
+from accounts import rights as R  # noqa: E402
+import access, history as H  # noqa: E402
+from ttgen import export as E, reader  # noqa: E402
+
+ONE, TWO = "Adeline Tan", "Benjamin Teo"             # heads who are teachers on the sample timetable
+LEADER, PLAIN, MEMBER, BOTH = "Mr Leader", "Mr Plain", "Mr Member", "Mdm Both"
+LINE = "My views: keeps up to 4 views of the timetable."
+TAGS = '<link rel="stylesheet" href="/static/myviews.css"><script src="/static/myviews.js"></script>'
+API = "/api/timetable/views"
+NOBODY = {"error": "Please sign in again."}
+SECRET = secrets.token_hex(8); HASHED = passwords.hash_pw(SECRET)
+
+def school():
+    """publish a made-up timetable whose page really renders (two lessons, placed by hand: no solver)"""
+    sp = copy.deepcopy(secondary()); reader.derive(sp); days = list(sp["day_structure"][sp["school"]["levels"][0]].keys())
+    L = [dict(id=i + 1, d=0, p=1, n=2, level="", block="", classes=[c], subject="Mathematics G3", group=E.ENTIRE, teachers=[n], room="A1-01", ext=False, rain="")
+         for i, (c, n) in enumerate((("1A", ONE), ("1B", TWO)))]
+    m = E._model(sp, days, L); m.setdefault("checked_setup", sp)
+    os.makedirs(store.PUB, exist_ok=True)
+    with open(os.path.join(store.PUB, "model.pkl"), "wb") as f: pickle.dump(m, f)
+    store.write_json(os.path.join(store.PUB, "meta.json"), dict(published_at="1 Nov 2026, 09:00", ok=True))
+    store._cache.update(stamp=None, value=None)
+    return m
+
+def cast(**views):
+    """one of each kind of person, each with a password; views: ONE=[...], TWO=[...]"""
+    def one(n, group, **more): return dict(group=group, username=n.split()[-1].lower(), pw=HASHED, added=True, **more)
+    put({ONE: one(ONE, "hod", depts=["Mathematics"], views=views.get("one", [])), TWO: one(TWO, "sh", views=views.get("two", [])),
+         LEADER: one(LEADER, "leader"), PLAIN: one(PLAIN, "teacher"), MEMBER: one(MEMBER, "teacher", extras=dict(timetable=True)),
+         BOTH: one(BOTH, "hod", depts=["Science"], extras=dict(timetable=True))})
+
+def signed(name):
+    c = A.app.test_client(); A.limiter.fails.clear()
+    assert c.post("/login/password", data=dict(username=name.split()[-1].lower(), password=SECRET)).status_code == 302, name
+    return c
+
+def by_code(code):
+    c = A.app.test_client(); A.limiter.fails.clear()
+    assert c.post("/login", data=dict(code=code)).status_code == 302
+    return c
+
+def personal(sid):
+    c = A.app.test_client()
+    with c.session_transaction() as s: s.update(role="personal", sid=sid)
+    return c
+
+def text(c, url="/timetable"):
+    r = c.get(url); assert r.status_code == 200, (url, r.status_code); return r.get_data(as_text=True)
+
+def flagged(page):
+    """-> whether the page carries the flag; the flag and the two files only ever come together"""
+    flag = '"views":true' in page
+    assert flag == (TAGS in page) == ("myviews." in page), (flag, TAGS in page)
+    return flag
+
+os.remove(P.PATH)                                    # the last test above left it unreadable
+MODEL = school()
+
+@t
+def only_a_head_signed_in_by_name_has_the_right():
+    rec = lambda g, **ex: dict(group=g, extras=ex)
+    for via in ("password", "google", "hub"):
+        for g in ("hod", "sh"): assert "views" in R.rights(rec(g), via) and "views" in R.rights(rec(g, timetable=True), via), (g, via)
+        for g in ("teacher", "leader", "executive"): assert "views" not in R.rights(rec(g, timetable=True, admin=True), via), (g, via)
+    assert "views" not in R.rights(rec("hod"), "code") and "views" not in R.rights(dict(rec("hod"), off=True), "password")
+    assert not any("views" in R.rights(None, "shared", s) for s in P.SHARED) and "views" not in R.rights(None, "personal")
+    assert {"text": LINE, "strong": True} in R.gives(rec("hod"), []) and {"text": LINE, "strong": True} in R.gives(rec("sh", timetable=True), [])
+    assert not any(x["text"] == LINE for g in ("teacher", "leader") for x in R.gives(rec(g, timetable=True), []))
+
+@t
+def heads_read_their_own_views_and_departments():
+    mine, theirs = [dict(V, name="Mine")], [dict(V, name="Theirs")]
+    cast(one=mine, two=theirs)
+    assert signed(ONE).get(API).get_json() == dict(views=mine, depts=["Mathematics"])
+    assert signed(TWO).get(API).get_json() == dict(views=theirs, depts=[])
+    assert signed(BOTH).get(API).get_json() == dict(views=[], depts=["Science"])      # a head on the committee too
+
+@t
+def everyone_else_is_refused():
+    cast()
+    others = [signed(n) for n in (PLAIN, LEADER, MEMBER)] + [by_code(CODES[k]) for k in CODES] + [personal(MODEL["students"][0]["id"]), by_code(access.staff_code(ONE)), A.app.test_client()]
+    before = raw_accounts()                                        # after the sign-ins, which are noted on the records
+    for i, c in enumerate(others):
+        for r in (c.get(API), c.put(API, json=dict(views=[V]))): assert (r.status_code, r.get_json()) == (401, NOBODY), (i, r.status_code)
+    assert raw_accounts() == before
+
+@t
+def a_head_saves_only_their_own():
+    theirs = [dict(V, name="Theirs")]; cast(two=theirs)
+    c = signed(ONE); was = len(H.read(limit=1000))
+    r = c.put(API, json=dict(views=[dict(V, name=" Mine ", extra=1)], name=TWO, person=TWO))
+    assert r.status_code == 200 and r.get_json() == dict(views=[dict(V, name="Mine")]), r.get_json()
+    assert views_of(ONE) == [dict(V, name="Mine")] and views_of(TWO) == theirs
+    assert c.get(API).get_json()["views"] == [dict(V, name="Mine")] and P.record(P.load(), ONE)["depts"] == ["Mathematics"]
+    assert c.put(API, json=dict(views=[])).get_json() == dict(views=[]) and views_of(ONE) == []
+    assert len(H.read(limit=1000)) == was and was                                       # a save is not written to the History
+
+@t
+def what_cannot_be_kept_changes_nothing():
+    cast(one=[V]); c = signed(ONE); before = raw_accounts()
+    for body, why in ((dict(views=[V] * 5), FOUR), (dict(views=[dict(V, name="")]), NAME), (dict(views="x"), UNREAD), ({}, UNREAD), ([V], UNREAD), (7, UNREAD)):
+        r = c.put(API, json=body); assert (r.status_code, r.get_json()) == (400, dict(error=why)), (body, r.status_code, r.get_json())
+    r = c.put(API, data="{", content_type="application/json"); assert (r.status_code, r.get_json()) == (400, dict(error=UNREAD))
+    r = c.put(API, json=dict(views=[]), headers={"Origin": "https://elsewhere.example"}); assert r.status_code == 403, r.status_code
+    assert raw_accounts() == before
+
+@t
+def an_unreadable_accounts_file_is_not_written_over():
+    cast(one=[V]); c = signed(ONE); before = raw_accounts()
+    def spoil():
+        with open(P.PATH, "w") as f: f.write("{")
+    spoil()                                                        # unreadable already: no one is let in by name
+    for r in (c.get(API), c.put(API, json=dict(views=[]))): assert r.status_code == 401, r.status_code
+    assert raw_accounts() == b"{"
+    real = A.who
+    def then_spoil():                                              # it breaks after the sign-in was checked, before the call reads it
+        p = real(); spoil(); return p
+    for send in (lambda: c.get(API), lambda: c.put(API, json=dict(views=[]))):
+        with open(P.PATH, "wb") as f: f.write(before)
+        c = signed(ONE); before = raw_accounts()
+        A.who = then_spoil
+        try: r = send()
+        finally: A.who = real
+        assert (r.status_code, r.get_json()) == (503, dict(error=P.UNREADABLE)), (r.status_code, r.get_json())
+        assert raw_accounts() == b"{"
+    with open(P.PATH, "wb") as f: f.write(before)
+
+@t
+def only_a_head_s_page_carries_the_flag():
+    cast(); school()
+    for c in (signed(ONE), signed(TWO), signed(BOTH)):
+        page = text(c); assert flagged(page) and page.index("<body>" + TAGS) < page.index('id="topbar"') < page.rindex("<script>")
+    assert not flagged(text(signed(ONE), "/timetable/mine")) and flagged(text(signed(ONE)))
+    for c in [signed(n) for n in (PLAIN, LEADER, MEMBER)] + [by_code(CODES[k]) for k in CODES] + [by_code(access.staff_code(ONE))]: assert not flagged(text(c))
+    assert not flagged(text(personal(MODEL["students"][0]["id"]), "/me"))
+    sheet = os.path.join(tempfile.mkdtemp(), "timetable.xlsx"); E.write_excel(MODEL, sheet, log=lambda *a: None)
+    store.replace_setup(copy.deepcopy(MODEL["checked_setup"]), "Saved")
+    A.draft.save(None, sheet, "timetable.xlsx", store.setup_record()["spec"])      # a real draft, so draft.preview_page draws it
+    preview = text(signed(BOTH), "/draft/preview")
+    assert "Preview: this is the draft" in preview and not flagged(preview)
+    assert not flagged(E.render_html(MODEL)) and not flagged(E.render_html(MODEL, app=dict(mode="teacher", views="yes")))
+
+@t
+def a_page_of_another_week_carries_it_too():
+    cast(); school(); real = A._own_on
+    A._own_on = lambda *a: "2027-01-04"
+    try:
+        assert flagged(text(signed(ONE), "/timetable?on=2027-01-06")) and not flagged(text(signed(LEADER), "/timetable?on=2027-01-06"))
+    finally: A._own_on = real
+
+@t
+def no_one_s_views_are_in_the_kept_page():
+    a, b = "Zyxw-" + secrets.token_hex(4), "Qrst-" + secrets.token_hex(4)
+    cast(one=[dict(V, name=a, added=[a])], two=[dict(V, name=b, added=[b])]); school()
+    first = text(signed(ONE))
+    kept = store.published()["views"]; assert kept
+    kept.clear()                                                   # so the second head's page is made afresh, not served from the first's
+    second = text(signed(TWO))
+    assert second == first and flagged(first)
+    assert not any(x in page for x in (a, b) for page in (first, second, *kept.values()))
+
 print(f"{COUNT} tests passed")

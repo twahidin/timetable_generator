@@ -51,6 +51,7 @@ def publish():
     views = store.published()["views"]   # the pages already made, so no page is rendered from the fake model
     for mode, home in itertools.product(("committee", "teacher", "student"), (None, "/", "/home", "/relief")):
         views[("view", mode, home)] = f"the {mode} page {home}"
+    views[("view", "teacher", "/home", "myviews")] = "the head's page /home"   # a head's is a page of its own (My views)
 
 publish()
 P.update(lambda d: [d["people"].setdefault(n, {}).update(r) for n, r in RECORDS.items()])
@@ -71,7 +72,7 @@ KINDS = {
     "personal student": (dict(role="personal", sid="S001"), {"own"}),
     "committee by password": (person(CORA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}),
     "committee by code": (person(CORA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
-    "hod by password": (person(HAL, "password"), BASE | {"codes.look", "staff.reset", "relief.plan", "relief.settings", "setup", "history.dept", "history.own"}),
+    "hod by password": (person(HAL, "password"), BASE | {"codes.look", "staff.reset", "relief.plan", "relief.settings", "setup", "history.dept", "history.own", "views"}),
     "hod by code": (person(HAL, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "history.own"}),
     "leader by password": (person(LEE, "password"), BASE | {"codes.look", "relief.plan", "relief.settings", "history.own"}),
     "teacher by code": (person(TINA, "code"), BASE | {"codes.look", "history.own"}),
@@ -410,7 +411,9 @@ GUARDS = {
     "students_update": ('committee',),
     "students_skeleton": ('committee',),
     "timetable": ('timetable',),
-    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'events', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
+    "timetable_views": ('views',),
+    "timetable_views_save": ('views',),
+    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'events', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable', 'views',),
 }
 
 @t
@@ -643,7 +646,7 @@ def a_name_on_home_is_escaped():
 @t
 def the_timetable_page_each_kind_sees():
     for kind, want in (("shared committee", "the committee page /"), ("committee by password", "the committee page /"),
-                       ("committee by code", "the teacher page /home"), ("hod by password", "the teacher page /home"),
+                       ("committee by code", "the teacher page /home"), ("hod by password", "the head's page /home"),
                        ("teacher by code", "the teacher page /home"), ("shared teacher", "the teacher page None"), ("shared head", "the teacher page None"),
                        ("shared student", "the student page None"), ("relief stage 1 session", "the teacher page /relief")):
         r = client(KINDS[kind][0]).get("/timetable"); assert r.data.decode() == want, (kind, r.data[:80])

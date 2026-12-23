@@ -149,7 +149,7 @@ def _must_change_first():
 
 # every right a session can hold (accounts/rights.py gives them); need() refuses any other name when the app starts
 RIGHTS = frozenset({"committee", "setup", "timetable", "files", "history", "history.dept", "history.own", "codes", "admin", "own", "exams", "events",
-                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage"})
+                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage", "views"})
 
 def need(*names):
     """the route needs one of these rights: the server decides, from the records, on every request. Without one, the
@@ -2415,6 +2415,8 @@ def timetable(mine=False):
     own = _own_on(book, pub, on)
     key = ("view", "mine") if mine else ("view", r, home, me is not None) if r == "staff" else ("view", r, home)
     if own: key += ("on", own)
+    mv = not mine and has("views")   # a head's page carries My views: a kept page of its own, with the flag alone (no one's name or views)
+    if mv: key += ("myviews",)
     if key not in pub["views"]:
         view = {"student": "student", "staff": "staff"}.get(r, "full")
         app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=files_for(r), dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
@@ -2422,6 +2424,7 @@ def timetable(mine=False):
         if r == "staff": app_cfg["me"] = _ME if me is not None else None
         if mine: app_cfg.update(mine=True, files=[], placeholder=None)
         if own: app_cfg["on"] = own
+        if mv: app_cfg["views"] = True
         if _laid_stamp(book, pub) is not None: app_cfg["laid"] = _laid_stamp(book, pub)   # only for a laid week: a page left open over the week's edge reloads
         text = render_html(pub["model"], view, app=app_cfg)
         if len(pub["views"]) < 64: pub["views"][key] = text   # a made-up date cannot fill the memory
@@ -4401,6 +4404,30 @@ def timetable_my_periods():
     m = _shown(pub)[0]["model"]; me = rights[1]
     return jsonify(staff=[[c["teacher"], c["d"], c["p"], c["n"], c["name"], c["place"], c["t0"], c["t1"], c["before"], c["after"], c["m0"], c["m1"]] for c in export.staff_cells(m, me)],
                    lines=export.staff_lines(m, me))
+
+@app.get("/api/timetable/views")
+@need("views")
+def timetable_views():
+    """a head's own saved views and their own ticked departments: the person is the sign-in's, never the request's"""
+    name = who()["name"]
+    if not people.readable(): return {"error": people.UNREADABLE}, 503
+    r = people.record(people.load(), name)
+    return jsonify(views=r["views"], depts=r["depts"])
+
+@app.put("/api/timetable/views")
+@need("views")
+def timetable_views_save():
+    """keep the whole list as the head's views -> the list as kept. Not written to the History: it changes nothing for anyone else"""
+    name, got = who()["name"], request.get_json(silent=True)
+    got = got.get("views") if isinstance(got, dict) else None
+    why = saved_views.check(got)
+    if why: return {"error": why}, 400
+    kept = saved_views.clean(got)
+    def save(d):
+        r = people.record(d, name); r["views"] = kept; d["people"][name] = r
+    try: people.update(save)
+    except people.Unreadable: return {"error": people.UNREADABLE}, 503
+    return jsonify(views=kept)
 
 @app.get("/api/me/exams")
 @need("own")
