@@ -153,6 +153,15 @@ def defaults_pick_the_adjunct_role_and_the_schools_rules():
     assert S.load(PUB)["saved_at"] is None
 
 @t
+def the_old_lightest_week_rule_reads_as_the_new_one():
+    fresh()
+    mine = ["My own rule, lightest week first.", S.OLD_RULE]
+    S.save(base(rules=mine), PUB, "x")
+    raw = store.read_json(S.PATH, {}); raw["rules"] = mine; store.write_json(S.PATH, raw)      # as a file saved before the change holds it
+    assert S.load(PUB)["rules"] == [mine[0], S.DEFAULT_RULES[2]] and "most periods left first" in S.DEFAULT_RULES[2], S.load(PUB)["rules"]
+    fresh()
+
+@t
 def save_and_load_round_trip():
     fresh()
     out = S.save(base(limits=dict(never=["Ms Grace Wong"])), PUB, "Timetable committee")
