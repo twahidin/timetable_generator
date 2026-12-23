@@ -73,14 +73,17 @@ def _absent_then(records, name, iso, p, n, links=None):
     return False
 
 
+def span(p, n, bnds):
+    """(start, end) in minutes of the periods p..p+n-1 by bnds, the end as lessons.on_date gives it; the whole day when p has no time"""
+    return (bnds[p][0], bnds[min(p + n, len(bnds)) - 1][1]) if p < len(bnds) else (0, 24 * 60)
+
+
 def not_in(settings, name, date, p, n, bnds):
     """why name's confirmed scheduled hours leave out any of the periods p..p+n-1 of date (inschool.why_out), by bnds, the period
-    times (exams.days.bounds) of the timetable in use that date; "" when they do not, and for anyone with none confirmed. The
-    end is as lessons.on_date gives it; when p has no time, they must be in all day"""
+    times (exams.days.bounds) of the timetable in use that date; "" when they do not, and for anyone with none confirmed. When
+    p has no time, they must be in all day (span)"""
     slot = _inschool.of(settings, name, date)
-    if slot is None: return ""
-    start, end = (bnds[p][0], bnds[min(p + n, len(bnds)) - 1][1]) if p < len(bnds) else (0, 24 * 60)
-    return _inschool.why_out(slot, start, end)
+    return _inschool.why_out(slot, *span(p, n, bnds)) if slot is not None else ""
 
 
 def there_then(records, names, date, p, n, links=None, settings=None, pub=None):

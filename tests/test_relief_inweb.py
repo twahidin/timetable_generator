@@ -1,0 +1,435 @@
+"""Plain-assert tests for the scheduled hours routes: .venv/bin/python tests/test_relief_inweb.py"""
+import contextlib, datetime, io, json, os, secrets, shutil, sys, tempfile, urllib.parse
+for k in ("HEADS_CODE", "SCHOOL_TZ", "RELIEF_JOBS", "TELEGRAM_BOT_TOKEN"): os.environ.pop(k, None)
+os.environ.update(DATA_DIR=tempfile.mkdtemp(), SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="",      # before store is imported: the tests write there
+                  COMMITTEE_CODE=secrets.token_hex(4), TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import access, app as A, history as H, store  # noqa: E402
+from accounts import people as AP  # noqa: E402
+from relief import absences as AB, cover as CV, inschool as S, lessons as LS, people as P, settings as RS  # noqa: E402
+from ttgen.spec import day_names  # noqa: E402
+
+D = datetime.date
+MONDAY = D(2026, 10, 12)                         # "today", in an Even week
+LS.today = lambda: MONDAY
+CLOCK = [datetime.datetime.fromisoformat("2026-10-12T09:00:00+08:00")]
+def now():
+    """a second later at every call"""
+    CLOCK[0] += datetime.timedelta(seconds=1)
+    return CLOCK[0].isoformat(timespec="seconds")
+AB._now = now
+
+T3 = dict(name="Term 3", start="2026-06-29", end="2026-09-04", starts_as="Odd", open=True, id="cccc3333")
+T4 = dict(name="Term 4", start="2026-09-07", end="2026-11-20", starts_as="Odd", open=True, id="dddd4444")
+T1 = dict(name="Term 1", start="2027-01-04", end="2027-03-12", starts_as="Odd", open=True, id="aaaa1111")
+CAL = dict(terms=[T3, T4, T1], holidays=[dict(start="2026-10-23", end="2026-10-23", name="Deepavali")])
+FLEX, IRENE, EVE, HEAD, TEAMER = "Mr Flex Ng", "Ms Irene Chua", "Ms Evelyn Koh", "Ms Grace Wong", "Mr Team Lee"
+ADDED = "Mdm Added Goh"                          # on the staff list, not on the timetable
+FAT = "Flexi Adjunct Teacher"
+TWO, WD = day_names(2), ("Mon", "Tue", "Wed", "Thu", "Fri")
+IN = lambda a="", b="": dict(kind="in", start=a, end=b)
+OUT, SCHOOL = dict(kind="out", start="", end=""), dict(kind="school", start="", end="")
+SIGN_IN, TEAM_ONLY = "Please sign in again.", "Only the relief team can open this."
+BASE = "/api/relief/school-hours"
+
+def hrs(week=None, dates=None, two=False):
+    keys = [f"{w} {d}" for w in ("Odd", "Even") for d in WD] if two else list(WD)
+    return dict(two=two, week={k: dict((week or {}).get(k, SCHOOL)) for k in keys}, dates=dates or {})
+
+def L(day, p, n, cls, subject, *teachers): return dict(d=TWO.index(day), p=p, n=n, classes=[cls], subject=subject, group="", teachers=list(teachers), room="R1", level="Sec 1")
+
+def world(start="08:00"):
+    """periods of 30 minutes from start; Eve's Science is on Even Tue P6-P7, 10:30 to 11:30, and her Art with Flex P9, 12:00 to 12:30"""
+    pub = P.fake_pub([dict(name=EVE, dept="Science"), dict(name=FLEX, dept="English", role=FAT), dict(name=IRENE, dept="Mathematics", role=FAT),
+                      dict(name=HEAD, dept="Mathematics"), dict(name=TEAMER, dept="Mathematics")],
+                     [L("Even Tue", 5, 2, "1A", "Science", EVE), L("Even Tue", 8, 1, "5A", "Art", EVE, FLEX), L("Even Mon", 0, 1, "1B", "Science", EVE),
+                      L("Odd Wed", 6, 2, "3B", "English", FLEX), L("Even Wed", 6, 2, "3B", "English", FLEX), L("Odd Thu", 0, 1, "2A", "English", FLEX)])
+    pub["model"]["school"].update(start_time=start, period_minutes=30)
+    pub["model"]["NP"] = 12
+    return pub
+
+PUB = world()
+store.published = lambda: PUB
+AP.update(lambda d: d["people"].update({HEAD: dict(group="leader"), TEAMER: dict(extras=dict(relief=True, exams=None, admin=False)), ADDED: dict(group="teacher", added=True)}))
+
+def fresh(terms=None):
+    shutil.rmtree(AB.DIR, ignore_errors=True)
+    if os.path.exists(S.PATH): os.remove(S.PATH)
+    os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
+    store.write_json(RS.PATH, dict(fat_role=FAT, calendar=dict(CAL, terms=CAL["terms"] if terms is None else terms)))
+
+COUNT = 0
+def t(f):
+    global COUNT
+    fresh(); f(); COUNT += 1
+    return f
+
+def client(name=None):
+    c = A.app.test_client()
+    if name: assert c.post("/login", data={"code": access.staff_code(name)}).status_code == 302
+    return c
+flex, irene, head, team = client(FLEX), client(IRENE), client(HEAD), client(TEAMER)
+
+def ok(r):
+    assert r.status_code == 200, (r.status_code, r.get_data(as_text=True)[:300])
+    return r.get_json()
+def no(r, status, text=None):
+    assert r.status_code == status and set(r.get_json()) == {"error"}, (r.status_code, r.get_data(as_text=True)[:300])
+    if text is not None: assert r.get_json()["error"] == text, r.get_json()
+def post(c, what, term=T4["id"], **body): return c.post(f"{BASE}/{what}", json=dict(body, term=term))
+def get(c, term=None): return ok(c.get(BASE + (f"?term={term}" if term else "")))
+def upload(c, raw, term=T4["id"], **form): return c.post(f"{BASE}/read-csv", data=dict(form, term=term, file=(io.BytesIO(raw), "hours.csv")))
+def entry(name=FLEX, term=T4["id"]): return S.read()[0].get(name, {}).get(term)
+def in_force(name=FLEX, term=T4["id"]): return S.confirmed()["people"].get(name, {}).get(term)
+def ask(*names, term=T4["id"]): return ok(post(team, "ask", term, names=list(names or [FLEX])))
+def confirm(hours, name=FLEX, term=T4["id"]):
+    """asked, filled in by the team and confirmed"""
+    ask(name, term=term)
+    ok(post(team, "send", term, name=name, hours=hours))
+    return ok(post(team, "confirm", term, name=name, sent_at=entry(name, term)["sent"]["at"]))
+def disk():
+    try:
+        with open(S.PATH, "rb") as f: return f.read()
+    except FileNotFoundError: return None
+def history(): return [e for e in H.read(kinds=["relief"], limit=200) if e["what"].startswith("hours ")][::-1]
+@contextlib.contextmanager
+def nothing_saved():
+    was = disk(), len(history())
+    yield
+    assert (disk(), len(history())) == was, "it saved something"
+def absent(date="2026-10-13", by=None, periods=None, lessons=()):
+    return AB.new(dict(teacher=EVE, dates=[date], periods=periods, reason="Medical", reporting_officer=HEAD, lessons=list(lessons)), PUB, by or EVE,
+                  "planned" if by else "asked", may_choose=bool(by))
+def key(r, subject): return next(x["key"] for x in r["lessons"] if x["subject"] == subject)
+def lesson_key(subject, date): return next(x["key"] for x in LS.on_date(PUB, CAL, EVE, D.fromisoformat(date)) if x["subject"] == subject)
+def give(r, subject, who=FLEX): CV.change(r["id"], key(r, subject), who, TEAMER, PUB, RS.load(PUB))
+
+TEACHER_KEYS = {"terms", "term", "two", "mine", "unread"}
+TEAM_KEYS = TEACHER_KEYS | {"list", "people", "fat", "fat_role"}
+EARLY = hrs(week=dict(Tue=IN("", "11:00")))
+TEAM_CALLS = (("ask", dict(names=[IRENE])), ("open", dict(name=FLEX)), ("keep", dict(name=FLEX)), ("confirm", dict(name=FLEX, sent_at="x")),
+              ("send-back", dict(name=FLEX, sent_at="x", note="Check Tuesday")), ("remove", dict(name=FLEX)))
+OWN_CALLS = (("send", dict(hours=EARLY)), ("ask-change", dict(note="Fridays off")), ("look", dict(hours=EARLY)), ("form.csv", dict(hours=EARLY)))
+
+@t
+def who_may():
+    ask(FLEX, TEAMER)
+    out = client()
+    with nothing_saved():
+        assert out.get(BASE).status_code == 401 and out.get(BASE).get_json() == {"error": SIGN_IN}
+        for what, body in TEAM_CALLS + OWN_CALLS: no(post(out, what, **body), 401, SIGN_IN)
+        no(upload(out, b"x"), 401, SIGN_IN)
+        for c in (flex, irene, head):                            # asked, not asked, a head who only plans: none is the team
+            for what, body in TEAM_CALLS: no(post(c, what, **body), 403, TEAM_ONLY)
+            for what, body in OWN_CALLS: assert post(c, what, name=TEAMER, **body).status_code == 403, what
+            assert upload(c, b"x", name=TEAMER).status_code == 403
+        for c in (irene, head):                                  # not asked
+            for what, body in OWN_CALLS: no(post(c, what, **body), 403, S.NOT_ASKED)
+            no(upload(c, b"x"), 403, S.NOT_ASKED)
+            got = get(c)
+            assert set(got) == TEACHER_KEYS and got["mine"] is None, got
+        assert post(team, "ask-change", name=FLEX, note="Fridays off").status_code == 403, "asking to change is for your own"
+        for what, body in OWN_CALLS:
+            if what != "ask-change": no(post(team, what, name=IRENE, **body), 400, S.NOT_ASKED)
+    ok(post(flex, "send", name=FLEX, hours=EARLY))               # your own name is you
+    r = absent(); give(r, "Science")
+    got = get(flex)
+    assert set(got) == TEACHER_KEYS and got["mine"]["sent"]["hours"] == EARLY, got
+    assert TEAMER not in json.dumps(dict(got, mine=dict(got["mine"], asked=None))), "nobody else on the list"
+    assert set(ok(post(flex, "look"))) == {"lessons"} and set(ok(post(flex, "look", hours=EARLY))) == {"lessons"}
+    assert set(ok(post(team, "look", name=FLEX))) == {"lessons", "reliefs", "shared", "changes"}
+    assert post(flex, "form.csv", hours=EARLY).status_code == 200 and upload(flex, b"x").status_code == 400
+    got = get(team)
+    assert set(got) == TEAM_KEYS and [x["name"] for x in got["list"]] == [FLEX, TEAMER] and set(got["list"][0]) == {"name", "entry", "gone"}
+    assert got["fat"] == [FLEX, IRENE] and got["fat_role"] == FAT
+    assert sorted(p["name"] for p in got["people"]) == sorted([EVE, FLEX, IRENE, HEAD, TEAMER]) and dict(name=EVE, depts=["Science"]) in got["people"]
+
+@t
+def the_numbers_on_the_tabs():
+    me = lambda c: {k: v for k, v in ok(c.get("/api/relief/me")).items() if k.startswith("hours")}
+    assert me(flex) == dict(hours_asked=False) and me(team) == dict(hours_asked=False, hours_waiting=0) and me(head) == dict(hours_asked=False)
+    S.ask([IRENE], T3["id"], TEAMER, now())
+    S.fill_in(IRENE, T3["id"], EARLY, TEAMER, now())
+    assert me(irene) == dict(hours_asked=False) and me(team)["hours_waiting"] == 0, "a term that is over"
+    ask(FLEX); ask(IRENE, term=T1["id"])
+    assert me(flex) == me(irene) == dict(hours_asked=True) and me(team)["hours_waiting"] == 0
+    ok(post(flex, "send", hours=EARLY)); ok(post(irene, "send", T1["id"], hours=EARLY))
+    assert me(team)["hours_waiting"] == 2
+    ok(post(team, "confirm", name=FLEX, sent_at=entry()["sent"]["at"]))
+    assert me(team)["hours_waiting"] == 1
+    ok(post(flex, "ask-change", note="Fridays off"))
+    assert me(team)["hours_waiting"] == 2 and me(flex) == dict(hours_asked=True)
+
+@t
+def ask_send_confirm_end_to_end():
+    start = len(history())
+    i = lesson_key("Science", "2026-10-13")
+    def free():
+        got = ok(head.get(f"/api/relief/free?absent={urllib.parse.quote(EVE)}&key={urllib.parse.quote(i, safe='')}"))
+        return FLEX in [p["name"] for g in got["groups"] for p in g["people"]], [b for b in got["busy"] if b["name"] == FLEX]
+    got = ask(FLEX, IRENE, FLEX)
+    assert [x["name"] for x in got["list"]] == [FLEX, IRENE] and entry()["asked"]["by"] == TEAMER
+    ask(FLEX)                                                    # asked already: nothing new, no line
+    assert get(flex)["mine"] == dict(entry(), lessons=[], idle=[])
+    got = ok(post(flex, "send", hours=EARLY))
+    assert got["mine"]["sent"]["hours"] == EARLY and got["mine"]["sent"]["by"] == FLEX and got["term"] == T4["id"]
+    assert free() == (True, []), "only confirmed hours count"
+    no(post(flex, "send", hours=EARLY), 400, S.LOCKED)
+    at = entry()["sent"]["at"]
+    got = ok(post(team, "send-back", name=FLEX, sent_at=at, note="  Check Tuesday "))
+    assert got["list"][0]["entry"]["back"]["note"] == "Check Tuesday" and get(flex)["mine"]["back"]["note"] == "Check Tuesday"
+    no(post(team, "confirm", name=FLEX, sent_at=at), 400, S.NOT_WAITING)
+    ok(post(flex, "send", hours=EARLY))
+    no(post(team, "confirm", name=FLEX, sent_at=at), 400, S.MOVED)
+    got = ok(post(team, "confirm", name=FLEX, sent_at=entry()["sent"]["at"]))
+    assert got["list"][0]["entry"]["confirmed"]["hours"] == EARLY and in_force() == EARLY
+    assert free() == (False, [dict(name=FLEX, why="Not in school then (in until 11:00)")])
+    ok(post(team, "remove", name=FLEX))
+    assert entry() is None and free() == (True, [])
+    lines = history()[start:]
+    assert [(e["what"], e["who"]) for e in lines] == [("hours asked", TEAMER), ("hours sent", FLEX), ("hours sent back", TEAMER), ("hours sent", FLEX),
+                                                    ("hours confirmed", TEAMER), ("hours removed", TEAMER)], lines
+    assert IRENE in lines[0]["text"] and all(FLEX in e["text"] and "Term 4" in e["text"] for e in lines), lines
+    assert not any(w in json.dumps(lines) for w in ("11:00", "Check Tuesday")), "no times and no notes"
+
+@t
+def changing_during_the_term():
+    later = hrs(week=dict(Tue=IN("", "14:00")))
+    confirm(EARLY)
+    start = len(history())
+    no(post(flex, "send", hours=later), 400, S.LOCKED)
+    no(post(flex, "ask-change", note="  "), 400, "Say what will change.")
+    got = ok(post(flex, "ask-change", note="Fridays off"))
+    assert got["mine"]["change"]["note"] == "Fridays off" and in_force() == EARLY
+    ok(post(team, "keep", name=FLEX))
+    assert entry()["kept"] and not entry()["change"]
+    no(post(team, "keep", name=FLEX), 400)
+    no(post(flex, "send", hours=later), 400, S.LOCKED)
+    ok(post(flex, "ask-change", note="Fridays off"))
+    ok(post(team, "open", name=FLEX))
+    ok(post(flex, "send", hours=later))
+    assert in_force() == EARLY, "still the confirmed ones"
+    shown = entry()["sent"]["at"]
+    ok(post(team, "send", name=FLEX, hours=hrs()))               # filled in again while the team looks
+    no(post(team, "confirm", name=FLEX, sent_at=shown), 400, S.MOVED)
+    shown = entry()["sent"]["at"]
+    ok(post(team, "open", name=FLEX))                            # opened while the team looks
+    no(post(team, "confirm", name=FLEX, sent_at=shown), 400, S.NOT_WAITING)
+    for bad in (None, 5, [shown]): assert post(team, "confirm", name=FLEX, sent_at=bad).status_code == 400
+    ok(post(flex, "send", hours=later)); ok(post(team, "confirm", name=FLEX, sent_at=entry()["sent"]["at"]))
+    assert in_force() == later
+    lines = history()[start:]
+    assert [(e["what"], e["who"]) for e in lines] == [("hours change asked", FLEX), ("hours kept", TEAMER), ("hours change asked", FLEX), ("hours opened", TEAMER), ("hours sent", FLEX),
+                                                    ("hours filled in", TEAMER), ("hours opened", TEAMER), ("hours sent", FLEX), ("hours confirmed", TEAMER)], lines
+    assert "Fridays" not in json.dumps(lines) and all(FLEX in e["text"] for e in lines)
+
+@t
+def the_team_s_own_hours_wait_too():
+    ask(TEAMER)
+    for name in ({}, dict(name=TEAMER)):
+        ok(post(team, "send", hours=EARLY, **name))
+        assert S.waiting(entry(TEAMER)) and in_force(TEAMER) is None
+        no(post(team, "send", hours=EARLY, **name), 400, S.LOCKED)
+        ok(post(team, "send-back", name=TEAMER, sent_at=entry(TEAMER)["sent"]["at"], note="Again"))
+    ok(post(team, "send", hours=EARLY))
+    got = ok(post(team, "confirm", name=TEAMER, sent_at=entry(TEAMER)["sent"]["at"]))
+    assert in_force(TEAMER) == EARLY and got["mine"]["confirmed"]["by"] == TEAMER
+
+@t
+def confirm_lists_what_it_rules_out():
+    global MONDAY
+    today, MONDAY = MONDAY, D(2026, 9, 28)
+    try: give(absent("2026-09-29"), "Science")                   # past by the time the team looks
+    finally: MONDAY = today
+    r = absent(); give(r, "Science")                             # approved; its Art says Flex is there
+    absent("2026-10-27", by=HEAD, periods=[5, 6], lessons=[dict(key=lesson_key("Science", "2026-10-27"), relief=FLEX)])
+    give(absent("2026-10-26"), "Science")                        # 08:00 to 08:30 on a Monday: inside the hours
+    give(absent("2027-01-12", periods=[5, 6]), "Science")        # in the next term
+    gone = absent("2026-11-10"); give(gone, "Science"); AB.cancel(gone["id"], "Back", EVE)    # its Art said Flex is there, too
+    confirm(hrs(week={d: OUT for d in WD}), term=T1["id"])       # confirmed for that term: no part of this one
+    ask()
+    new = hrs(week=dict(Tue=IN("", "11:00")))
+    ok(post(flex, "send", hours=new))
+    with nothing_saved(): got = ok(post(team, "look", name=FLEX))
+    sci = dict(periods="P6–P7", time="10:30–11:30", classes=["1A"], subject="Science", absent=EVE, state="approved")
+    assert [{k: v for k, v in x.items() if k != "id"} for x in got["reliefs"]] == [dict(sci, date="2026-10-13"), dict(sci, date="2026-10-27")], got["reliefs"]
+    assert got["reliefs"][0]["id"] == r["id"]
+    assert got["shared"] == [dict(date="2026-10-13", periods="P9", classes=["5A"], subject="Art", absent=EVE, id=r["id"])], got["shared"]
+    assert got["changes"] == [dict(day="Tue", was="School hours", now="In until 11:00")], got["changes"]
+    assert got["lessons"] == [f"{FLEX} teaches 5A Art on Even Tue, 12:00 to 12:30, when they are not in"], got["lessons"]
+    other = ok(post(team, "look", name=FLEX, hours=hrs()))       # other hours than those sent
+    assert other == dict(lessons=[], reliefs=[], shared=[], changes=[]) and entry()["sent"]["hours"] == new
+    AB.not_needed(r["id"], key(r, "Science"), "Merged", TEAMER, team=True, pub=PUB)
+    assert [x["date"] for x in ok(post(team, "look", name=FLEX))["reliefs"]] == ["2026-10-27"]
+
+@t
+def a_split_lesson_and_a_new_pick_are_looked_at_each_by_itself():
+    r = absent(periods=[5, 6]); k = key(r, "Science")
+    CV.split(r["id"], k, 6, TEAMER)
+    for i, who in ((0, FLEX), (1, FLEX)): CV.change(r["id"], f"{k}#{i}", who, TEAMER, PUB, RS.load(PUB))
+    ask()
+    got = ok(post(team, "look", name=FLEX, hours=EARLY))["reliefs"]
+    assert [(x["periods"], x["time"]) for x in got] == [("P7", "11:00–11:30")], got
+    fresh()
+    r = absent(periods=[5, 6]); k = key(r, "Science"); st = RS.load(PUB)
+    CV.change(r["id"], k, IRENE, TEAMER, PUB, st); CV.send_out(r["id"], k, IRENE, TEAMER, PUB, st); CV.ask_change(r["id"], k, "A meeting", IRENE)
+    CV.set_pick(r["id"], k, dict(who=FLEX, by="ai", reason="x"), PUB, st, into="change")
+    ask()
+    assert [(x["periods"], x["state"]) for x in ok(post(team, "look", name=FLEX, hours=EARLY))["reliefs"]] == [("P6–P7", "change")]
+
+@t
+def the_times_are_those_in_use_on_the_date():
+    r = absent(periods=[5, 6]); give(r, "Science")
+    ask()
+    until = hrs(week=dict(Tue=IN("", "11:30")))
+    assert ok(post(team, "look", name=FLEX, hours=until))["reliefs"] == []
+    tt = store.Timetables(PUB, copies=["a special"], cal=CAL)
+    tt._weeks["2026-10-12"] = world(start="09:00")
+    old, store.published = store.published, lambda: tt
+    try: got = ok(post(team, "look", name=FLEX, hours=until))["reliefs"]
+    finally: store.published = old
+    assert [x["date"] for x in got] == ["2026-10-13"], got
+
+@t
+def the_lessons_left_out():
+    ask()
+    say = lambda h: ok(post(flex, "look", hours=h))["lessons"]
+    english = "You teach 3B English on {}, 11:00 to 12:00, when you are not in"
+    assert say(hrs()) == [] and say(hrs(week=dict(Wed=IN("11:00", "12:00")))) == [], "in for the whole lesson"
+    assert say(hrs(week=dict(Wed=OUT))) == [english.format("Wed")]
+    assert say(hrs(week=dict(Thu=IN("08:15", "")))) == ["You teach 2A English on Odd Thu, 08:00 to 08:30, when you are not in"], "the lesson is one week's"
+    assert say(hrs(week={"Even Wed": IN("", "11:30")}, two=True)) == [english.format("Even Wed")], "the hours are one week's"
+    assert say(hrs(week={"Odd Wed": OUT, "Even Wed": IN("11:30", "")}, two=True)) == [english.format("Wed")]
+    got = ok(post(flex, "send", hours=hrs(week=dict(Tue=OUT, Wed=OUT))))
+    assert got["mine"]["lessons"] == ["You teach 5A Art on Even Tue, 12:00 to 12:30, when you are not in", english.format("Wed")], got["mine"]
+
+@t
+def what_changes():
+    was = hrs(week=dict(Mon=OUT, Tue=IN("10:00", "13:00")), dates={"2026-10-20": OUT, "2026-10-21": OUT})
+    confirm(was)
+    look = lambda h: ok(post(team, "look", name=FLEX, hours=h))["changes"]
+    assert look(was) == []
+    assert look(hrs(week=dict(Tue=IN("10:00", "")), dates={"2026-10-21": OUT, "2026-10-14": IN("", "12:00")})) == [
+        dict(day="Mon", was="Not in", now="School hours"), dict(day="Tue", was="In 10:00 to 13:00", now="In from 10:00"),
+        dict(day="Wed 14 Oct", was="School hours", now="In until 12:00"), dict(day="Tue 20 Oct", was="Not in", now="In from 10:00")]
+    two = hrs(week={"Odd Mon": OUT, "Even Tue": IN("10:00", "13:00")}, dates=was["dates"], two=True)
+    assert look(two) == [dict(day="Even Mon", was="Not in", now="School hours"), dict(day="Odd Tue", was="In 10:00 to 13:00", now="School hours")]
+
+@t
+def dates_that_do_nothing_any_more():
+    ask()
+    h = hrs(dates={"2026-10-20": OUT, "2026-11-19": OUT, "2026-10-21": OUT})
+    ok(post(flex, "send", hours=h))
+    assert get(flex)["mine"]["idle"] == []
+    store.write_json(RS.PATH, dict(fat_role=FAT, calendar=dict(terms=[dict(T4, end="2026-11-13")], holidays=[dict(start="2026-10-21", end="2026-10-21", name="Closed")])))
+    assert get(flex)["mine"]["idle"] == ["2026-10-21", "2026-11-19"]
+    ok(post(team, "send", name=FLEX, hours=h))                   # kept dates never stop a save
+    form = post(flex, "form.csv", hours=h).data
+    assert ok(upload(flex, form)) == dict(hours=h)
+    no(post(flex, "look", hours=hrs(dates={"2026-11-18": OUT})), 400, "Wed 18 Nov is not in Term 4.")
+
+@t
+def which_term():
+    got = get(team)
+    assert got["terms"] == [{k: x[k] for k in ("id", "name", "start", "end")} for x in (T4, T1)] and got["term"] == T4["id"] and got["two"] is True
+    ask(IRENE, term=T1["id"])
+    assert get(team)["list"] == [] and [x["name"] for x in get(team, T1["id"])["list"]] == [IRENE] and get(irene)["mine"] is None and get(irene, T1["id"])["mine"]
+    fresh([T3, T1])
+    assert get(team)["term"] == T1["id"], "between terms: the next"
+    fresh([{k: v for k, v in x.items() if k != "id"} for x in (T4, T1)])       # settings from before terms had marks
+    first = get(team)["term"]
+    ask(term=first)
+    assert first and first == get(team)["term"] and list(S.read()[0][FLEX]) == [first] == [store.read_json(RS.PATH)["calendar"]["terms"][0]["id"]]
+
+@t
+def a_term_that_is_over():
+    S.ask([FLEX], T3["id"], TEAMER, now())
+    with nothing_saved():
+        no(post(team, "ask", T3["id"], names=[IRENE]), 400, "Term 3 is over.")
+        no(post(flex, "send", T3["id"], hours=EARLY), 400, "Term 3 is over.")
+        no(post(team, "send", T3["id"], name=FLEX, hours=EARLY), 400, "Term 3 is over.")
+
+@t
+def no_term_yet():
+    for terms in ([], [T3]):
+        fresh(terms)
+        got = get(team)
+        assert (got["terms"], got["term"], got["mine"], got["list"], got["unread"]) == ([], None, None, [], False), got
+        assert get(flex)["terms"] == []
+        with nothing_saved():
+            for term in (None, "x"): no(post(team, "ask", term, names=[FLEX]), 400, "Add the term in Relief settings first.")
+
+@t
+def only_published_teachers_are_asked():
+    with nothing_saved():
+        no(post(team, "ask", names=[FLEX, "Mr Nobody"]), 400, "Mr Nobody is not on the published timetable.")
+        no(post(team, "ask", names=[ADDED]), 400, f"{ADDED} is not on the published timetable.")
+    assert ADDED not in [p["name"] for p in get(team)["people"]]
+
+@t
+def gone_from_the_timetable():
+    S.ask(["Ms Left Lim", FLEX], T4["id"], TEAMER, now())
+    assert [(x["name"], x["gone"]) for x in get(team)["list"]] == [(FLEX, False), ("Ms Left Lim", True)]
+    no(post(team, "ask", names=["Ms Left Lim"]), 400)
+    assert [x["name"] for x in ok(post(team, "remove", name="Ms Left Lim"))["list"]] == [FLEX]
+    no(post(team, "remove", name="Ms Left Lim"), 400, S.NOT_ASKED)
+
+@t
+def csv_over_the_wire():
+    ask()
+    with nothing_saved():
+        r = post(flex, "form.csv", hours=hrs(week=dict(Tue=IN("", "13:00")), dates={"2026-10-20": OUT}))
+        assert r.status_code == 200 and r.mimetype == "text/csv" and "Term 4.csv" in r.headers["Content-Disposition"], r.headers
+        assert r.data.startswith(b"\xef\xbb\xbfDay or date,") and r.data.count(b"\xef\xbb\xbf") == 1
+        edited = r.data.replace(b"Tue,In,,13:00", b"Tue,In,07.30,1.30").replace(b"2026-10-20", b"21/10/2026")
+        assert ok(upload(flex, edited)) == dict(hours=hrs(week=dict(Tue=IN("07:30", "13:30")), dates={"2026-10-21": OUT}))
+        assert ok(upload(team, edited, name=FLEX))["hours"]["dates"] == {"2026-10-21": OUT}
+        r = upload(flex, b"Day or date,In or not,From,To\r\nMon,In,,\r\nTue,Maybe,,\r\n23/10/2026,Not in,,\r\n21/12/2026,Not in,,\r\n")
+        assert r.status_code == 400 and set(r.get_json()) == {"error", "rows"}, r.get_json()
+        assert r.get_json()["rows"] == [dict(row=3, text="Write In or Not in in the second column."), dict(row=4, text="Fri 23 Oct is not a school day in the calendar."),
+                                        dict(row=5, text="Mon 21 Dec is not in Term 4.")]
+        assert upload(flex, b"%PDF").get_json()["rows"][0]["row"] == 1
+        good = r"Day or date,In or not,From,To".encode() + b"\r\nMon,In,,\r\n"
+        assert upload(flex, good + b"," * (64 * 1024 - len(good))).status_code == 200, "64 KB is not too large"
+        no(upload(flex, good + b"," * (64 * 1024 - len(good) + 1)), 400, "This file is too large. The form is a small file.")
+        no(upload(flex, b"," * (200 * 1024)), 400, "This file is too large. The form is a small file.")
+        no(flex.post(f"{BASE}/read-csv", data=dict(term=T4["id"])), 400, "Choose a file.")
+        no(flex.post(f"{BASE}/read-csv", json=dict(term=T4["id"])), 400)
+    odd = "Term “4”/\nÉ\""
+    fresh([dict(T4, name=odd)]); ask()
+    assert post(flex, "form.csv", hours=hrs()).status_code == 200, "any name a term can have"
+
+@t
+def an_unread_record():
+    confirm(EARLY)
+    with open(S.PATH, "w") as f: f.write('{"people": {')
+    with nothing_saved():
+        got = get(team); assert got["unread"] is True and got["list"] == [] and got["mine"] is None and got["people"], got
+        got = get(flex); assert got["unread"] is True and got["mine"] is None and set(got) == TEACHER_KEYS
+        assert ok(team.get("/api/relief/me"))["hours_waiting"] == 0
+        for what, body in TEAM_CALLS: no(post(team, what, **body), 400, S.DAMAGED)
+        for what, body in OWN_CALLS: no(post(flex, what, **body), 400, S.DAMAGED)
+
+@t
+def malformed_bodies_are_400():
+    ask()
+    with nothing_saved():
+        calls = TEAM_CALLS + OWN_CALLS
+        for what, _ in calls:
+            for raw in ("[]", "null", "5", '"x"', "{", ""): no(team.post(f"{BASE}/{what}", data=raw, content_type="application/json"), 400)
+        for what, body in calls:
+            for term in (None, 5, "nope", [T4["id"]], {}): assert post(team, what, term, **body).status_code in (400, 403), (what, term)
+            if what == "ask": continue
+            for name in (5, "", [FLEX], {}, True): no(post(team, what, **dict(body, name=name)), 400)
+        for names in (None, "Mr Flex Ng", [], [5], [None], [[FLEX]], {}): no(post(team, "ask", names=names), 400)
+        for bad in (None, [], 5, "x", dict(week=[]), dict(dates=[]), dict(two=1), hrs(week=dict(Mon=IN("7am"))), hrs(week=dict(Mon=dict(kind="away"))), hrs(dates={"x": OUT})):
+            for what in ("send", "form.csv"): no(post(flex, what, hours=bad), 400)
+            if bad is not None: no(post(flex, "look", hours=bad), 400)
+        no(post(flex, "look"), 400, "No hours have been sent yet.")
+        for note in (None, 5, "", "x" * 301): no(post(team, "send-back", name=FLEX, sent_at="x", note=note), 400)
+        assert team.get(f"{BASE}?term=nope").status_code == 400
+        old, store.published = store.published, lambda: None
+        try: assert A.app.test_client().get(BASE).status_code == 401 and team.get(BASE).status_code == 409 and team.get("/api/relief/me").status_code == 200
+        finally: store.published = old
+
+print(f"{COUNT} scheduled hours route tests passed")
