@@ -14,7 +14,7 @@ from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
 import access, checks, compare, draft, history, hubrooms, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
-from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips
+from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
 from relief import calendar as relief_calendar
@@ -1991,7 +1991,7 @@ def draft_publish():
     """publish the draft. Each renamed teacher with an account or a Telegram link (_rename_pairs) needs a choice in the body
     ({"renames": [{"old", "new", "choice": "same" | "different"}, ...]}, a choice for the pair as shown): without it, or
     without an admin for an account, nothing is published (409). After the publish the accounts and links follow
-    (_apply_renames), then the exams-to-relief sync, as before. _PUBLISHING is held from working out the pairs until their
+    (_apply_renames) and saved views take every new name (_rename_in_views, account or none), then the exams-to-relief sync, as before. _PUBLISHING is held from working out the pairs until their
     lines are kept, so two publishes at once never apply one pair twice; the sync runs after it is let go (it takes the
     exams' own lock, and nothing here holds both). The answer carries `renamed` only when there are lines"""
     body = request.get_json(force=True, silent=True)
@@ -2000,6 +2000,7 @@ def draft_publish():
         pairs = _rename_pairs()
         why = renames.refusal(pairs, choices, has("admin"))
         if why: return {"error": why, "renames": _renames_shown(pairs)}, 409
+        was = _pub_names(store.published())   # read before the publish replaces them
         try:
             got = draft.publish(by=by()["as"])
             _draft_entry("publish", "Published the timetable", "Step 9 · Publish")
@@ -2014,6 +2015,7 @@ def draft_publish():
             app.logger.exception("publishing the draft"); return {"error": f"Could not publish the timetable: {e}"}, 500
         pub = store.published()
         lines = _apply_renames(pairs, choices, pub) if pairs and pub else []
+        if pub: _rename_in_views(was, pub, choices)   # after the accounts: a joined one has its views by now
         try: store.published_note("renamed", lines)   # an empty list too, so an older list never lingers
         except Exception as e: print(f"WARNING: what followed the renamed teachers could not be kept ({type(e).__name__})", file=sys.stderr, flush=True)
     if lines and isinstance(got, dict): got = dict(got, renamed=lines)   # no lines: the publish's own answer, as before renames
@@ -3379,6 +3381,15 @@ def _pub_names(pub):
     """the names of the teacher rows of a published timetable, stripped (as relief/people.py reads them)"""
     rows = (((pub or {}).get("model") or {}).get("setup") or {}).get("teachers") or []
     return {str(t.get("name") or "").strip() for t in rows if isinstance(t, dict)} - {""}
+
+def _rename_in_views(was, pub, choices):
+    """after a publish: each renamed teacher (renames.moves; was: the names published before) takes the new name in everyone's
+    saved views. The accounts file is written only when a view holds an old name. Never a failed publish"""
+    try:
+        moves = renames.moves(was, pub["model"].get("setup"), choices)
+        if not moves or (people.readable() and not saved_views.rename(people.load(), moves)): return   # tried on a copy read for this
+        people.update(lambda d: saved_views.rename(d, moves))
+    except Exception as e: print(f"WARNING: the new names could not be put into saved views after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
 
 def _rename_pairs():
     """renames.pairs for the setup as it is now against the timetable published now, for the person signed in; [] when
