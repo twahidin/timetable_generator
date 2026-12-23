@@ -25,7 +25,7 @@ def form(hours) -> str:
     rows = csv.writer(out, lineterminator="\r\n")
     rows.writerow(HEAD)
     for key, slot in [(k, hours["week"].get(k)) for k in _inschool._keys(hours["two"])] + sorted(hours["dates"].items()):
-        slot = slot or _inschool._slot()
+        slot = _inschool._sound(slot or _inschool._slot())
         rows.writerow([key, "Not in" if slot["kind"] == "out" else "In", slot["start"], slot["end"]])
     return "\ufeff" + out.getvalue()
 
@@ -33,12 +33,12 @@ def form(hours) -> str:
 def _rows(raw) -> list:
     """the file's rows of stripped cells, the header first, the separator found from it: comma, semicolon or tab"""
     try:
-        text = raw.decode("utf-8-sig")
+        text = raw.decode("utf-8-sig", errors="replace")     # Excel's plain "CSV" is not UTF-8: an odd letter spoils its row, not the file
         for sep in (",", ";", "\t"):
             rows = [[c.strip() for c in row] for row in csv.reader(io.StringIO(text, newline=""), delimiter=sep)]
             head = rows[0] if rows else []
             if [c.lower() for c in head[:4]] == [h.lower() for h in HEAD] and not any(head[4:]): return rows
-    except (UnicodeDecodeError, csv.Error): pass
+    except csv.Error: pass
     raise Unreadable([(1, NOT_FORM)])
 
 
@@ -95,6 +95,7 @@ def read(raw: bytes, two: bool, date_ok=None) -> dict:
                 key = shown = f"{which.title()} {name}" if which else name
                 into = week
             else:
+                if not first: raise ValueError("Write a weekday or a date in the first column.")
                 date = _date(first)
                 if date is None: raise ValueError(f"{first} is not a weekday or a date like 16/2/2027.")
                 key, into, shown = date.isoformat(), dates, _inschool._nice(date)

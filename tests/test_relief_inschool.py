@@ -450,6 +450,8 @@ def the_form_reads_back():
     assert V.form(one).splitlines()[1:4] == ["Mon,In,07:30,13:00", "Tue,In,,", "Wed,Not in,,"]
     assert V.form(two).splitlines()[1] == "Odd Mon,In,,"
     assert [x.split(",")[0] for x in V.form(dated).splitlines()[6:]] == ["2027-02-16", "2027-02-17", "2027-02-24"]
+    bare = dict(two=False, week=dict(Tue=dict(kind="out"), Wed=dict(kind="in", end="13:00")), dates={})      # as a stored slot may be
+    assert V.form(bare).splitlines()[1:4] == ["Mon,In,,", "Tue,Not in,,", "Wed,In,,13:00"]
     assert V.read(V.form(one).encode("utf-8"), True) == one      # plain days on a two-week timetable: the weeks do not differ
 
 @t
@@ -493,6 +495,8 @@ def each_bad_row_is_named():
         assert bad_rows(csv_bytes(f"Mon,In,{bad},")) == [(2, f"{bad} is not a time like 15:00.")], bad
     assert bad_rows(csv_bytes("Mon,In,07,30,13,00")) == [(2, "There is something after the To column.")]
     assert bad_rows(csv_bytes("Mon,,,")) == [(2, "Write In or Not in in the second column.")]
+    assert bad_rows(csv_bytes(",In,,")) == [(2, "Write a weekday or a date in the first column.")]
+    assert [n for n, _ in bad_rows((HEAD + "\r\nMon,In,,\r\nTue,In,1\u00bd,\r\n").encode("cp1252"))] == [3]      # as Excel saves it
 
 @t
 def odd_and_even_rows():
