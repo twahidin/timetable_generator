@@ -63,6 +63,20 @@ run([
     assert.ok(!html.includes(OLD), html);
     assert.ok(html.includes(`${SAM} (Invigilating: Maths), ${MAYA} (Teacher-only period: Staff meeting)`), html);
   }],
+  ["the search keeps those whose name, department or subject has every word, and says who is not free", () => {
+    const p = open("relief.html", { server: () => ({ status: 200, data: {} }), hash: "" });
+    p.run("relief-form.js", "relief.js", "relief-day.js", "relief-plan.js");
+    const who = (name, depts, subjects) => ({ name, depts, subjects, fat: false, week: 1, today: 0, term: 0, marks: [], over: false });
+    const data = { groups: [{ title: "Science", people: [who(SAM, ["SC"], ["Physics"])] }, { title: "Others", people: [who(RUTH, ["AR"], ["Art"])] }], teaching: [MAYA], busy: [{ name: "Mr <b>Lee", why: "Staff meeting" }] };
+    const see = (find, d = data) => { const box = p.$("#pane-today"); box.innerHTML = p.window.Relief.freeList({ data: d, x: LESSON, chosen: "", also: new Map(), busy: false, find }); return { box, names: [...box.querySelectorAll(".cand b")].map(b => p.text(b)), tiers: [...box.querySelectorAll(".tier")].map(t => p.text(t)), all: p.text(box.querySelector(".pl-found")) }; };
+    assert.deepStrictEqual(see("").names, [SAM, RUTH]); assert.deepStrictEqual(see("  ").names, [SAM, RUTH]);
+    assert.deepStrictEqual(see(SAM.toUpperCase()).names, [SAM]); assert.deepStrictEqual(see(SAM).tiers, ["Science"], "an empty group is not drawn");
+    assert.deepStrictEqual(see("ar art").names, [RUTH]); assert.deepStrictEqual(see("sc art").names, []);
+    assert.ok(see(MAYA).all.includes("No free teacher matches") && see(MAYA).all.includes(`Not free then: ${MAYA}: teaching then`), see(MAYA).all);
+    assert.ok(see("lee").all.includes("Mr <b>Lee: Staff meeting")); assert.ok(see("zzz").all.includes("They may be away"));
+    assert.ok(see('"<img>').box.querySelector("img") === null && see('"<img>').box.querySelector(".pl-find").getAttribute("value") === '"<img>');
+    assert.ok(see("", { groups: [] }).all.includes("No one is free then.") && !see("", { groups: [] }).box.querySelector(".pl-find"));
+  }],
   ["no one busy shows no fold", () => {
     assert.ok(!list([]).includes("busy then"));
   }],

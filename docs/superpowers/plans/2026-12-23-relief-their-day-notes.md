@@ -20,3 +20,11 @@ Built 2026-12-23 on branch `relief-their-day` from main 2e39084. Design and plan
 - An exam's own times are shown in the opened day; on the strip it fills whole periods.
 - Exam duties, events and teacher-only periods were checked by tests, not looked at in the browser. Not tried: a real phone, a screen reader.
 - Not built (piece 3 of the 27 Nov design): the long-run mark, Ask AI again, Notify all, "Their day" on a filled row.
+
+## The search box (added 2026-12-23, branch `relief-free-search`)
+
+The lead asked for a quick way to find one teacher on the list. The box is above the strips on both tabs.
+- Every word typed must be in the name, department or subjects. Order and groups stay as they were; an empty group is not drawn.
+- Someone it fits who is teaching or busy then is named under "Not free then", with why. For anyone else the page says only that
+  they may be away, not available, on another relief or never given relief: the server does not send which.
+- The words stay through a background reload and an opened day; closing the list forgets them. Escape clears them, then closes the list.
