@@ -2669,7 +2669,7 @@ def _relief_entry(what, text, absence=None, who=None, via=None):
 relief_web.init(has=has, me=who, need=need, note=_relief_entry)
 app.register_blueprint(relief_web.bp)
 # teachers' scheduled hours (relief/inweb.py), the same way
-relief_inweb.init(has=has, me=who, need=need, note=_relief_entry)
+relief_inweb.init(has=has, me=who, need=need, note=_relief_entry, school=school_name)
 app.register_blueprint(relief_inweb.bp)
 # Telegram: linking, connecting the bot, and the hook it posts to (relief/tgweb.py: the hook alone has no guard, it needs Telegram's secret header)
 relief_tgweb.init(has=has, me=who, need=need, note=_relief_entry)

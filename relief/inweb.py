@@ -41,7 +41,7 @@ NO_FILE = "Choose a file."
 TOO_BIG = "This file is too large. The form is a small file."
 BAD_FILE = "The file could not be read, so nothing was filled in."
 MAX_CSV = 64 * 1024
-_has = _need = _note = None
+_has = _need = _note = _school = None
 _GUARDS = set()        # every right list a route here names, checked by app.py's need() in init
 
 
@@ -49,10 +49,11 @@ class NotYours(Exception):
     """refused with a 403: the sentence"""
 
 
-def init(has, me, need, note=None):
-    """as relief/web.py's init; who is signed in (me) is asked through that module's _gate, which has it already"""
-    global _has, _need, _note
-    _has, _need, _note = has, need, note
+def init(has, me, need, note=None, school=None):
+    """as relief/web.py's init; who is signed in (me) is asked through that module's _gate, which has it already. school():
+    the school's name as the app shows it, for the report's head"""
+    global _has, _need, _note, _school
+    _has, _need, _note, _school = has, need, note, school
     for names in _GUARDS: need(*names)
 
 
@@ -381,9 +382,8 @@ def report_pdf():
         if dept is not None:
             rows = [dict(row, depts=[dept]) for row in rows if dept in row["depts"]]
             if not rows: raise ValueError(NO_SUCH_DEPT)
-        school = (c.pub.get("meta") or {}).get("school") or (c.pub["model"].get("school") or {}).get("name") or ""
         out = io.BytesIO()
-        _inpdf.report(school, term, rows, _absences._now(), out)
+        _inpdf.report(_school() if _school else "", term, rows, _absences._now(), out)
         out.seek(0)
         _line(term, "hours reported", f"{len(rows)} teacher{'' if len(rows) == 1 else 's'}", "report made for the heads of department")
         return send_file(out, mimetype="application/pdf", as_attachment=True, download_name=_file(f"scheduled hours {term['name']} {dept or 'all'}", "pdf"))

@@ -5,6 +5,7 @@ os.environ.update(DATA_DIR=tempfile.mkdtemp(), SECRET_KEY=secrets.token_hex(16),
                   COMMITTEE_CODE=secrets.token_hex(4), TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import access, app as A, history as H, store  # noqa: E402
+from reportlab.pdfgen import canvas  # noqa: E402
 from accounts import people as AP  # noqa: E402
 from relief import absences as AB, cover as CV, inpdf as PDF, inschool as S, lessons as LS, people as P, settings as RS  # noqa: E402
 from ttgen.spec import day_names  # noqa: E402
@@ -672,5 +673,101 @@ def the_report_is_the_team_s():
     assert disk() == was, "nothing is saved"
     with open(S.PATH, "w") as f: f.write('{"people": {')
     with nothing_saved(): no(report()[0], 400, S.DAMAGED)
+
+# ---- the report's pages: what is drawn and where (these need no pdftotext)
+def a_row(name, depts=("English",), dates=0, changes=None, lessons=0, two=False):
+    """a made-up row: dates different dates, that many changes and lessons, each told apart by its number"""
+    days = [D(2027, 1, 4) + datetime.timedelta(n) for n in range(dates)]
+    hours = hrs(two=two, week={"Odd Mon": OUT} if two else {}, dates={d.isoformat(): OUT for d in days})
+    return dict(name=name, depts=list(depts), role="", sent_at="2026-10-12T09:00:00+08:00", sent_by=name, hours=hours, waiting=True, idle={},
+                lessons=[f"lesson {n:02d}" for n in range(lessons)],
+                changes=None if changes is None else [dict(day=f"C{n:02d}", was=f"was {n:02d}", now=f"now {n:02d}") for n in range(changes)])
+
+def pages_of(rows):
+    """each page's (texts: [(words, x, y)] from the top, the y of each rule between two teachers)"""
+    pages = [([], [])]
+    class Recorder(canvas.Canvas):
+        def drawString(self, x, y, text, *a, **k): pages[-1][0].append((text, x, y)); super().drawString(x, y, text, *a, **k)
+        def line(self, x1, y1, x2, y2):
+            if self._lineWidth == 1 and x1 == PDF.MARGIN: pages[-1][1].append(y1)
+            super().line(x1, y1, x2, y2)
+        def showPage(self): pages.append(([], [])); super().showPage()
+    real, canvas.Canvas = canvas.Canvas, Recorder
+    try: PDF.report("CTSS", T4, rows, "2026-10-12T09:00:00+08:00", io.BytesIO())
+    finally: canvas.Canvas = real
+    return pages[:-1]
+
+def above(texts, start, y):
+    """whether words beginning with start are on the page above y"""
+    return any(t.startswith(start) and at > y for t, _, at in texts)
+
+@t
+def a_table_that_runs_on_keeps_its_headings():
+    seen = set()
+    for n in range(0, 70):
+        for texts, _ in pages_of([a_row("Ms A Teo", dates=n, lessons=n, changes=n)]):
+            for said, x, y in texts:
+                if re.match(r"was \d\d$", said): kind, need = "changes", ("What changes from", "Confirmed now", "These hours")
+                elif re.match(r"lesson \d\d$", said): kind, need = "lessons", ("Lessons these hours",)
+                elif said == "Not in": kind, need = "dates", ("Different dates",)
+                else: continue
+                for start in need: assert above(texts, start, y), (n, kind, said, start, [t for t, _, _ in texts])
+                if any(t.startswith(need[0]) and t.endswith("(continued)") for t, _, _ in texts): seen.add(kind)
+    assert seen == {"changes", "lessons", "dates"}, seen
+    split = 0                                                    # a week table, in a block longer than a page that starts low down
+    for n in range(0, 40):
+        for texts, _ in pages_of([a_row("Ms A Teo", dates=n), a_row("Ms B Teo", dates=60, two=True)]):
+            mine = [y for t, _, y in texts if t.startswith("Ms B")]        # where the two-week teacher's lines begin on this page
+            for said, x, y in texts:
+                if said in WD and x == PDF.MARGIN and mine and y < mine[0]:
+                    assert above(texts, "Odd week", y) and above(texts, "The week", y), (n, [t for t, _, _ in texts])
+            split += any(t == "The week (continued)" for t, _, _ in texts)
+    assert split, "no week table was split"
+
+@t
+def the_signature_is_never_alone():
+    def alone(last, **kw):
+        """the numbers of different dates at which the signature's page lacks the line before it"""
+        return [n for n in range(0, 75) if any(any(t == "Verified by" for t, _, _ in texts) and not any(re.match(last, t) for t, _, _ in texts)
+                                               for texts, _ in pages_of([a_row("Ms A Teo", dates=n, **kw)]))]
+    assert alone(r"None\.$") == []
+    assert alone(r"Nothing changes\.$", changes=0) == []
+    assert alone(r"was 02$", changes=3) == []
+
+@t
+def pages_are_numbered_for_each_department():
+    pages = pages_of([a_row("Ms A Teo", dates=60), a_row("Mr B Ng", depts=("Science",)), a_row("Mr C Ng", depts=("Art",))])
+    heads = [(next(t for t, _, _ in texts if t.startswith("Department:")), next(t for t, _, _ in texts if t.startswith("Made ")).split(" · ")[1]) for texts, _ in pages]
+    assert heads == [("Department: Art", "Page 1 of 1"), ("Department: English", "Page 1 of 2"), ("Department: English", "Page 2 of 2"),
+                     ("Department: Science", "Page 1 of 1")], heads
+
+@t
+def no_rule_with_nothing_under_it():
+    drawn = 0
+    for n in range(0, 40):
+        for texts, rules in pages_of([a_row("Ms A Teo", dates=n), a_row("Ms B Teo", dates=60), a_row("Ms C Teo")]):
+            for rule in rules:
+                drawn += 1
+                assert any(y < rule for _, _, y in texts), (n, rule)
+    assert drawn, "no rule was seen"
+
+@t
+def teachers_go_by_name_within_a_department():
+    texts = [x for page, _ in pages_of([a_row(n) for n in ("Ms Cara Ho", "mr bala Ho", "Mr Abel Ho")]) for x in page]
+    assert [t for t, _, _ in texts if t.endswith(" Ho")] == ["Mr Abel Ho", "mr bala Ho", "Ms Cara Ho"], texts
+
+@t
+def the_school_s_name_is_the_app_s():
+    filled(FLEX, EARLY)
+    pub = world()
+    pub["meta"], pub["model"]["school"]["name"] = {}, "Not This One"
+    seen, real = [], PDF.report
+    def spy(school, *a): seen.append(school); return real(school, *a)
+    PDF.report, os.environ["SCHOOL_NAME"] = spy, "Fallback School"
+    try:
+        with published(pub): made(post(team, "report.pdf", names=[FLEX]))
+        made(post(team, "report.pdf", names=[FLEX]))
+    finally: PDF.report = real; del os.environ["SCHOOL_NAME"]
+    assert seen == ["Fallback School", "Sample School"], seen
 
 print(f"{COUNT} scheduled hours route tests passed")
