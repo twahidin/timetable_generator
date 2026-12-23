@@ -217,12 +217,23 @@ def _ruled_out(c, name, term, hours):
 
 
 # ---- the answers
-def _view(c, term):
-    """what the GET answers for term (None when no term is now or to come)"""
+def _waiting(people, id) -> int:
+    """how many entries of the term wait to be confirmed or ask to change"""
+    return sum(1 for held in people.values() if id in held and (_inschool.waiting(held[id]) or held[id]["change"]))
+
+
+def _view(c, term=None):
+    """what the GET answers for term. None: the term now, else the next; for a teacher who was asked, not on the relief team, the
+    first term they were asked for. Each of terms says whether me was asked for it and, to the relief team, how many wait in it"""
     people, unread = _inschool.read()
+    own, terms = people.get(c.me, {}), _open_terms(c.every)
+    if term is None: term = next((tm for tm in terms if tm["id"] in own and not c.team), terms[0] if terms else None)
     id = term["id"] if term else None
-    entry = people.get(c.me, {}).get(id)
-    out = dict(terms=[{k: tm[k] for k in ("id", "name", "start", "end")} for tm in _open_terms(c.every)], term=id, two=_two(c.pub),
+    entry = own.get(id)
+    listed = [dict({k: tm[k] for k in ("id", "name", "start", "end")}, asked=tm["id"] in own) for tm in terms]
+    if c.team:
+        for tm in listed: tm["waiting"] = _waiting(people, tm["id"])
+    out = dict(terms=listed, term=id, two=_two(c.pub),
                mine=_mine(c, entry, term) if entry else None, unread=unread)
     if c.team:
         staff, fat_role = _people(c.pub, []), c.settings.get("fat_role") or ""
@@ -235,14 +246,15 @@ def _view(c, term):
 
 def counts(name, team, pub) -> dict:
     """for /api/relief/me: hours_asked, whether name was asked for the hours of a term not over; for the relief team also
-    hours_waiting, how many wait to be confirmed or ask to change, in all those terms"""
-    terms = {tm.get("id") for tm in _open_terms(_settings.calendar(pub).get("terms") or [])}
-    people, _ = _inschool.read()
-    out = dict(hours_asked=any(id in terms for id in people.get(name, {})))
-    if team:
-        entries = [e for held in people.values() for id, e in held.items() if id in terms]
-        out["hours_waiting"] = sum(1 for e in entries if _inschool.waiting(e) or e["change"])
-    return out
+    hours_waiting, how many wait to be confirmed or ask to change in all those terms. The whole Relief page opens on it: a calendar
+    that cannot be read is logged, and nobody is asked and nothing waits"""
+    asked, waits = False, 0
+    try:
+        terms = {tm["id"] for tm in _open_terms(_settings.calendar(pub).get("terms") or []) if tm.get("id")}
+        people, _ = _inschool.read()
+        asked, waits = any(id in terms for id in people.get(name, {})), sum(_waiting(people, id) for id in terms)
+    except Exception as e: current_app.logger.error("relief: the scheduled hours asked for could not be counted (%s)", type(e).__name__)
+    return dict(hours_asked=asked, **(dict(hours_waiting=waits) if team else {}))
 
 
 def _saved(c, term, what, who, words):
@@ -257,10 +269,10 @@ def _saved(c, term, what, who, words):
 @bp.get(URL)
 @need("relief")
 def school_hours():
-    """the hours for ?term= (left out: the term now, else the next): one's own, and for the relief team everyone's"""
+    """the hours for ?term= (left out: as _view chooses): one's own, and for the relief team everyone's"""
     def do(c):
-        id, terms = request.args.get("term"), _open_terms(c.every)
-        return _view(c, _term(c, id) if id else terms[0] if terms else None)
+        id = request.args.get("term")
+        return _view(c, _term(c, id) if id else None)
     return _route(("relief",), do)
 
 

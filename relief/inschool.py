@@ -235,6 +235,8 @@ def _note(note, empty) -> str:
     note = note.strip() if isinstance(note, str) else ""
     if not note: raise ValueError(empty)
     if len(note) > MAX_NOTE: raise ValueError(f"Keep it under {MAX_NOTE} characters.")
+    try: note.encode("utf-8")                    # half of a pair, "\ud800": the file could not be written
+    except UnicodeEncodeError: raise ValueError("The note has a character that cannot be saved. Type it again.")
     return note
 
 

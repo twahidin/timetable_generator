@@ -1,5 +1,5 @@
 """Plain-assert tests for the scheduled hours routes: .venv/bin/python tests/test_relief_inweb.py"""
-import contextlib, datetime, io, json, os, secrets, shutil, sys, tempfile, urllib.parse
+import contextlib, datetime, io, json, logging, os, secrets, shutil, sys, tempfile, urllib.parse
 for k in ("HEADS_CODE", "SCHOOL_TZ", "RELIEF_JOBS", "TELEGRAM_BOT_TOKEN"): os.environ.pop(k, None)
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="anthropic", AI_API_KEY="",      # before store is imported: the tests write there
                   COMMITTEE_CODE=secrets.token_hex(4), TEACHER_CODE=secrets.token_hex(4), STUDENT_CODE=secrets.token_hex(4))
@@ -97,6 +97,15 @@ def nothing_saved():
     was = disk(), len(history())
     yield
     assert (disk(), len(history())) == was, "it saved something"
+@contextlib.contextmanager
+def logged():
+    """the error lines the app logs meanwhile, kept out of the output"""
+    lines, h = [], logging.Handler(logging.ERROR)
+    h.emit = lambda rec: lines.append(rec.getMessage())
+    was = A.app.logger.handlers[:], A.app.logger.propagate
+    A.app.logger.handlers, A.app.logger.propagate = [h], False
+    try: yield lines
+    finally: A.app.logger.handlers, A.app.logger.propagate = was
 def absent(date="2026-10-13", by=None, periods=None, lessons=()):
     return AB.new(dict(teacher=EVE, dates=[date], periods=periods, reason="Medical", reporting_officer=HEAD, lessons=list(lessons)), PUB, by or EVE,
                   "planned" if by else "asked", may_choose=bool(by))
@@ -333,15 +342,59 @@ def dates_that_do_nothing_any_more():
 @t
 def which_term():
     got = get(team)
-    assert got["terms"] == [{k: x[k] for k in ("id", "name", "start", "end")} for x in (T4, T1)] and got["term"] == T4["id"] and got["two"] is True
+    assert got["terms"] == [dict({k: x[k] for k in ("id", "name", "start", "end")}, asked=False, waiting=0) for x in (T4, T1)] and got["term"] == T4["id"] and got["two"] is True
     ask(IRENE, term=T1["id"])
-    assert get(team)["list"] == [] and [x["name"] for x in get(team, T1["id"])["list"]] == [IRENE] and get(irene)["mine"] is None and get(irene, T1["id"])["mine"]
+    assert get(team)["list"] == [] and [x["name"] for x in get(team, T1["id"])["list"]] == [IRENE]
     fresh([T3, T1])
     assert get(team)["term"] == T1["id"], "between terms: the next"
     fresh([{k: v for k, v in x.items() if k != "id"} for x in (T4, T1)])       # settings from before terms had marks
     first = get(team)["term"]
     ask(term=first)
     assert first and first == get(team)["term"] and list(S.read()[0][FLEX]) == [first] == [store.read_json(RS.PATH)["calendar"]["terms"][0]["id"]]
+
+@t
+def the_term_a_teacher_was_asked_for():
+    asked = lambda got: [x["asked"] for x in got["terms"]]
+    waits = lambda: [x["waiting"] for x in get(team)["terms"]]
+    S.ask([IRENE], T3["id"], TEAMER, now())                      # over: it counts for nothing
+    ask(FLEX, TEAMER, term=T1["id"])                             # the next term only
+    got = get(flex)
+    assert got["term"] == T1["id"] and got["mine"] and asked(got) == [False, True], got
+    assert get(flex, T4["id"])["mine"] is None and get(flex, T4["id"])["term"] == T4["id"], "a term named is the one answered"
+    got = get(team)
+    assert got["term"] == T4["id"] and got["mine"] is None and asked(got) == [False, True], "the team: the term now, asked or not"
+    for c in (irene, head): assert get(c)["term"] == T4["id"] and asked(get(c)) == [False, False], "not asked: the term now"
+    ask(FLEX)                                                    # both
+    assert get(flex)["term"] == T4["id"] and asked(get(flex)) == [True, True]
+    for term in (T4["id"], T1["id"]): ok(post(flex, "send", term, hours=EARLY))
+    ok(post(team, "send", T1["id"], hours=EARLY))
+    assert waits() == [1, 2] and ok(team.get("/api/relief/me"))["hours_waiting"] == 3
+    ok(post(team, "confirm", name=FLEX, sent_at=entry()["sent"]["at"]))
+    assert waits() == [0, 2]
+    ok(post(flex, "ask-change", note="Fridays off"))
+    assert waits() == [1, 2]
+    for c in (flex, irene, head): assert all(set(x) == {"id", "name", "start", "end", "asked"} for x in get(c)["terms"]), "no count reaches a teacher"
+    assert "waiting" not in json.dumps(get(flex))
+
+@t
+def a_note_that_cannot_be_written():
+    confirm(EARLY)
+    bad = "Fridays \ud800"
+    with nothing_saved(): no(post(flex, "ask-change", note=bad), 400, "The note has a character that cannot be saved. Type it again.")
+    ok(post(team, "open", name=FLEX)); ok(post(flex, "send", hours=EARLY))
+    with nothing_saved(): no(post(team, "send-back", name=FLEX, sent_at=entry()["sent"]["at"], note=bad), 400, "The note has a character that cannot be saved. Type it again.")
+    assert not os.path.exists(S.PATH + ".tmp")
+    ok(post(flex, "ask-change", note="Fridays off 🙂 é"))
+
+@t
+def a_damaged_calendar_leaves_the_relief_page_open():
+    ask()
+    for cal in (None, [], dict(terms=[dict(id=T4["id"], name="Term 4", start="2026-09-07")]), dict(terms=[None]), dict(terms=5)):
+        store.write_json(RS.PATH, dict(fat_role=FAT, calendar=cal))
+        with logged() as lines:
+            assert ok(flex.get("/api/relief/me"))["hours_asked"] is False, cal
+            got = ok(team.get("/api/relief/me")); assert (got["hours_asked"], got["hours_waiting"]) == (False, 0), cal
+        assert len(lines) == 2 and all("scheduled hours" in x for x in lines), lines
 
 @t
 def a_term_that_is_over():
@@ -411,6 +464,9 @@ def an_unread_record():
         assert ok(team.get("/api/relief/me"))["hours_waiting"] == 0
         for what, body in TEAM_CALLS: no(post(team, what, **body), 400, S.DAMAGED)
         for what, body in OWN_CALLS: no(post(flex, what, **body), 400, S.DAMAGED)
+        for c, form in ((flex, {}), (team, dict(name=FLEX))): no(upload(c, b"Day or date,In or not,From,To\r\nMon,In,,\r\n", **form), 400, S.DAMAGED)
+        assert [(x["asked"], x["waiting"]) for x in get(team)["terms"]] == [(False, 0)] * 2 and get(flex)["term"] == T4["id"]
+        assert [x["asked"] for x in get(flex)["terms"]] == [False] * 2
 
 @t
 def malformed_bodies_are_400():
