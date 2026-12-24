@@ -51,7 +51,8 @@ def publish():
     views = store.published()["views"]   # the pages already made, so no page is rendered from the fake model
     for mode, home in itertools.product(("committee", "teacher", "student"), (None, "/", "/home", "/relief")):
         views[("view", mode, home)] = f"the {mode} page {home}"
-    views[("view", "teacher", "/home", "myviews")] = "the head's page /home"   # a head's is a page of its own (My views)
+    views[("view", "teacher", "/home", "myviews", "load")] = "the head's page /home"   # a head's is a page of its own (My views, and the teachers' load)
+    for home in ("/home", None): views[("view", "teacher", home, "load")] = f"the load page {home}"   # management and the committee: the teachers' load
 
 publish()
 P.update(lambda d: [d["people"].setdefault(n, {}).update(r) for n, r in RECORDS.items()])
@@ -174,6 +175,7 @@ GUARDS = {
     "admin_staff_codes": ('admin',),
     "admin_staff_slips": ('admin',),
     "admin_students": ('admin',),
+    "admin_teachers_whole": ('admin',),
     "admin_ways": ('admin',),
     "api_blank": ('committee',),
     "api_compare": ('committee',),
@@ -529,7 +531,7 @@ PLAN_ENDPOINTS = ("plan_web.page", "plan_web.start", "plan_web.talks", "plan_web
 
 # every admin API route: the Admin extra (a committee member signed in with their password); the first admin: the committee; the
 # admin page: an admin, or the committee (sent to the first admin while there is none, else told it is an admin's)
-ADMIN_ENDPOINTS = ("admin_people", "admin_person", "admin_bulk", "admin_reset", "admin_remove", "admin_ways", "admin_shared_off", "admin_students", "admin_staff_codes", "admin_staff_slips", "admin_hub", "admin_hub_change")
+ADMIN_ENDPOINTS = ("admin_people", "admin_person", "admin_bulk", "admin_reset", "admin_remove", "admin_ways", "admin_shared_off", "admin_students", "admin_staff_codes", "admin_teachers_whole", "admin_staff_slips", "admin_hub", "admin_hub_change")
 
 @t
 def the_guards_are_the_brief_s_table():
@@ -660,8 +662,8 @@ def a_name_on_home_is_escaped():
 @t
 def the_timetable_page_each_kind_sees():
     for kind, want in (("shared committee", "the committee page /"), ("committee by password", "the committee page /"),
-                       ("committee by code", "the teacher page /home"), ("hod by password", "the head's page /home"),
-                       ("teacher by code", "the teacher page /home"), ("shared teacher", "the teacher page None"), ("shared head", "the teacher page None"),
+                       ("committee by code", "the load page /home"), ("hod by password", "the head's page /home"),
+                       ("teacher by code", "the teacher page /home"), ("shared teacher", "the teacher page None"), ("shared head", "the load page None"),
                        ("shared student", "the student page None"), ("relief stage 1 session", "the teacher page /relief")):
         r = client(KINDS[kind][0]).get("/timetable"); assert r.data.decode() == want, (kind, r.data[:80])
     r = client(dict(role="staff", who=EVE)).get("/timetable")        # no relief of her own: no way back to Relief

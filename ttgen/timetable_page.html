@@ -119,6 +119,9 @@ table.lt .sw{display:inline-block;margin-right:6px}.count{color:var(--muted);fon
 .cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}.cols h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .pill{display:inline-block;padding:3px 8px;margin:0 5px 5px 0;border-radius:99px;background:var(--soft);font-size:12.5px}
 .pill small{color:var(--muted)}
+.fplist{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px}.fplist label{display:flex;gap:7px;align-items:baseline;padding:3px 0;font-size:13px;cursor:pointer}.fplist .empty{padding:10px 0}
+.fall,.fx{border:0;background:none;cursor:pointer;color:var(--link);font-size:12px;padding:2px 4px}.fall{text-transform:none;letter-spacing:0;margin-left:4px}.fx{color:var(--sub);font-size:15px;line-height:1;padding:3px 5px;margin-right:-5px}.fpick{margin-bottom:12px}
+table.lt.ft td,table.lt.ft th{vertical-align:top;cursor:default}.fslot{padding:1px 0}.fslot small{color:var(--muted)}
 .builder{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px 16px;margin:10px 0 16px}.builder label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:4px}
 .builder select{padding:7px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
 dialog{border:1px solid var(--line);border-radius:12px;padding:0;max-width:640px;width:calc(100% - 32px);background:var(--panel);color:var(--ink);box-shadow:0 10px 40px rgba(0,0,0,.25)}
@@ -170,6 +173,7 @@ html:has(#topbar){scroll-padding-top:var(--tb-h,52px)}   /* a box brought into v
 const D = DATA, $ = (s, el = document) => el.querySelector(s);
 const APP = D.app || null, MODE = APP ? APP.mode : "full";
 const COMMITTEE = !APP || APP.mode === "committee";   /* planning figures, period counts and after-school words are the committee's only; a saved copy with no APP is theirs */
+const LOAD = COMMITTEE || !!(APP && APP.load === true);   /* the teachers' load (periods a cycle, allowance, most in a day, periods taught): the committee's and management's */
 if (APP) document.documentElement.classList.add("inapp");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const NP = D.NP, DAYS = D.days, ND = DAYS.length, WEEKS = D.school.weeks || 1, PER_WEEK = Math.max(1, Math.floor(ND / WEEKS));
@@ -461,8 +465,8 @@ function dayChanged() {
   askedOn = dateKey(); S.pdBy = false; S.pd = startDay(null, deviceDay()); todayAsked = false; ++askNo; redraw(true); loadToday(true);
 }
 function viewHTML(v, extra = "") {
-  const stats = COMMITTEE && v.stats.length ? `<div class="stats">${v.stats.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join("")}</div>` : "";
-  const leg = v.legend.map(e => { if (e.staff) return `<div><i class="sw staff"></i><span>${esc(e.text)}</span></div>`; const [t, a] = pal(e.color); return `<div><i class="sw" style="--t:#${t};--a:#${a}"></i><span><b>${esc(e.label)}</b> ${esc(e.text)}${COMMITTEE && e.count ? esc(" · " + e.count) : ""}</span></div>`; }).join("");
+  const nums = COMMITTEE || (LOAD && v.kind === "teacher"), stats = nums && v.stats.length ? `<div class="stats">${v.stats.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join("")}</div>` : "";
+  const leg = v.legend.map(e => { if (e.staff) return `<div><i class="sw staff"></i><span>${esc(e.text)}</span></div>`; const [t, a] = pal(e.color); return `<div><i class="sw" style="--t:#${t};--a:#${a}"></i><span><b>${esc(e.label)}</b> ${esc(e.text)}${nums && e.count ? esc(" · " + e.count) : ""}</span></div>`; }).join("");
   return `<div class="card${S.whole && v.only == null ? " whole" : ""}"><div class="vhead"><div><h1><span class="kicker">${esc(v.kicker)}</span>${esc(v.title)}</h1><div class="sub">${esc(v.sub || "")}</div></div>${stats}</div>
     <div class="tools">${pdfLink(v)}<button data-act="print">Print</button><button data-act="csv">Download CSV</button>${MODE === "personal" ? "" : `<button data-act="link">Copy link</button>`}${extra}</div>
     ${v.onLine ? `<p class="onday">${esc(v.onLine)}</p>` : ""}
@@ -486,7 +490,7 @@ const TABS_ALL = [["classes", "Classes", CLS.filter(c => busyClasses.has(c.name)
   ["students", MODE === "student" ? "Build my timetable" : "Students", MODE === "student" ? "" : STU.length], ["lessons", "Lessons", lessonRows.size], ["free", "Who's free", ""], ...(APP && APP.views === true ? [["views", "My views", ""]] : []), ...(EXAMS ? [["exams", "Exams and events", ""]] : []), ["checks", "Checks", ""]];
 const MINE = t => MODE === "staff" ? t.name === APP.me : busyTeachers.has(t.name);   /* staff mode: a teacher's own page, so of the teachers only APP.me is listed (the class timetables still name each lesson's teacher) */
 const TABS = (MODE === "staff" ? [...TABS_ALL.filter(t => t[0] === "teachers"), ...TABS_ALL.filter(t => t[0] !== "teachers")] : TABS_ALL).filter(t => !APP_TABS || APP_TABS.includes(t[0]) || t[0] === "views");   /* staff mode: My timetable first, and opened first */
-const S = { tab: "classes", key: null, chip: {}, fq: "", current: null, lf: {}, sort: ["day", 1], showAll: false, lview: "grids", on: null, onWant: "", pd: 0, pdBy: false, whole: false };   // lview: how the Lessons tab shows what the filter finds; on: /api/day's answer for the chosen date (null: the usual timetable); pd: the day the phone's list shows, pdBy: a day or week button was pressed, whole: Whole week (the grid on a phone)
+const S = { tab: "classes", key: null, chip: {}, fq: "", current: null, lf: {}, sort: ["day", 1], showAll: false, lview: "grids", on: null, onWant: "", pd: 0, pdBy: false, whole: false, fmode: "time", ft: { names: [], q: "", n: Math.max(1, Math.ceil(60 / (+(D.school || {}).period_minutes || 20))) } };   /* fmode: Who's free by time or by teachers; ft: the teachers chosen, the typed filter and the fewest periods */   // lview: how the Lessons tab shows what the filter finds; on: /api/day's answer for the chosen date (null: the usual timetable); pd: the day the phone's list shows, pdBy: a day or week button was pressed, whole: Whole week (the grid on a phone)
 const LVIEWS = [["grids", "Class grids"], ["page", "One page"], ["table", "Table"]];
 function listItems(tab) {
   if (tab === "classes") return CLS.filter(c => busyClasses.has(c.name)).map(c => ({ key: c.name, label: c.name, small: c.home, group: c.level }));
@@ -646,24 +650,92 @@ function drawLessonTable() {
 }
 
 // ------------------------------------------------------------------ who's free
+/* on a chosen date, the periods of a lesson that still run: none of one that does not happen, a shortened one's only where it does (a period where any part of it runs is busy) */
+function ranOn(ex) {
+  const stop = new Set(ex.stopped || []), runs = new Map();
+  (ex.shortened || []).forEach(([i, a, b]) => { if (!runs.has(i)) runs.set(i, []); runs.get(i).push([mins(a), mins(b)]); });
+  return x => { const ps = []; for (let q = x.p; q < x.p + x.n; q++) if (!stop.has(x.i) || (runs.get(x.i) || []).some(([a, b]) => PB[q] && a < PB[q][1] && b > PB[q][0])) ps.push(q); return ps; };
+}
+/* teacher -> the periods of day d they are busy: lessons, teacher-only periods and, on a chosen date, duties and events. Who's free and Find a time both read it */
+function dayBusy(d) {
+  const ex = S.on && S.on.day ? S.on.exams || {} : {}, ran = ranOn(ex), m = new Map(), add = (t, q) => { if (!m.has(t)) m.set(t, new Set()); m.get(t).add(q); };
+  const span = (t, p, n) => { for (let q = Math.max(0, Math.floor(p)); q < Math.min(NP, p + n); q++) add(t, q); };   /* an exam item's p and n are period positions: period q is q to q + 1 */
+  L.forEach(x => { if (x.d === d) ran(x).forEach(q => x.teachers.forEach(t => add(t, q))); });
+  STAFF.forEach(r => { if (r[1] === d && r[2] != null) span(r[0], r[2], r[3]); });
+  Object.entries(ex.teachers || {}).forEach(([t, its]) => its.forEach(it => span(t, +it.p, +it.n)));
+  return m;
+}
+const FMODES = [["time", "Who is free at a time"], ["find", "Find a time for these teachers"]];
+const freeModes = () => `<div class="chips">${FMODES.map(([v, t]) => `<button class="chip ${S.fmode === v ? "on" : ""}" aria-pressed="${S.fmode === v}" data-act="fmode" data-v="${v}">${t}</button>`).join("")}</div>`;
+const FPM = +(D.school || {}).period_minutes || 20, FTCH = TCH.filter(t => busyTeachers.has(t.name));   /* teachers with lessons, as Who's free lists them */
+const spell = m => [Math.floor(m / 60) ? `${Math.floor(m / 60)} hour${m >= 120 ? "s" : ""}` : "", m % 60 ? `${m % 60} minutes` : ""].filter(Boolean).join(" ");
+/* day d's curriculum hours: from the first lesson period to the last of any level (after-school periods are left out), and which levels are in a break in each period */
+function schoolDay(d) {
+  const rows = Object.entries(D.grid).map(([lv, g]) => [lv, (g || [])[d] || ""]).filter(([, r]) => /[LWC]/.test(r));
+  if (!rows.length) return null;
+  const at = r => [...r].map((c, p) => /[LWC]/.test(c) ? p : -1).filter(p => p >= 0), ps = rows.flatMap(([, r]) => at(r));
+  return { a: Math.min(...ps), b: Math.max(...ps), rows };
+}
+const breakNote = (day, a, b) => Object.entries(BREAK).map(([ch, name]) => { const lv = day.rows.filter(([, r]) => r.slice(a, b + 1).includes(ch)).map(x => x[0]); return !lv.length ? "" : name.toLowerCase() + (lv.length === day.rows.length ? "" : ` for ${lv.join(", ")}`); }).filter(Boolean).join(", ");
+/* the times on day d when every chosen teacher is free for at least the chosen number of periods */
+function sharedFree(d) {
+  const day = schoolDay(d), out = []; if (!day) return out;
+  const m = dayBusy(d), sets = S.ft.names.map(n => m.get(n)).filter(Boolean), free = q => !sets.some(s => s.has(q));
+  for (let p = day.a; p <= day.b; p++) { if (!free(p)) continue; let q = p; while (q < day.b && free(q + 1)) q++;
+    if (q - p + 1 >= S.ft.n) out.push({ from: time(p)[0], to: time(q)[1], note: breakNote(day, p, q) }); p = q; }
+  return out;
+}
+function drawPicked() {
+  const f = S.ft;
+  $("#fpick").innerHTML = f.names.length ? f.names.map(n => `<span class="pill">${esc(n)} <button class="fx" data-act="fdrop" data-v="${esc(n)}" aria-label="Take out ${esc(n)}">×</button></span>`).join("") + `<button class="btn" data-act="fclear">Clear all</button>` : "";
+}
+const deptSize = g => FTCH.filter(t => (t.dept || "Other") === g).length;   /* Add all takes the whole department, also when a typed name shows only some of it: the button says how many */
+function drawPickList() {
+  const f = S.ft, q = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean), m = new Map(), box = $("#fplist"), top = box.scrollTop;
+  FTCH.filter(t => q.every(w => `${t.name} ${t.short} ${t.dept}`.toLowerCase().includes(w))).forEach(t => { const g = t.dept || "Other"; if (!m.has(g)) m.set(g, []); m.get(g).push(t.name); });
+  box.innerHTML = [...m].sort((a, b) => a[0].localeCompare(b[0])).map(([g, ns]) => `<div><h4>${esc(g)} <button class="fall" data-act="fdept" data-v="${esc(g)}" aria-label="Add all ${deptSize(g)} in ${esc(g)}">Add all ${deptSize(g)}</button></h4>${ns.map(n => `<label><input type="checkbox" data-fp="${esc(n)}" ${f.names.includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>`).join("") || `<div class="empty">No teacher found.</div>`;
+  box.scrollTop = top;
+}
+function drawShared() {
+  const f = S.ft, on = S.on && S.on.day ? S.on : null, box = $("#ftout");
+  if (!f.names.length) { box.innerHTML = `<p class="count">Choose the teachers above. The times they are all free show here.</p>`; return; }
+  const who = f.names.length === 1 ? `${f.names[0]} is` : `all ${f.names.length} teachers are`, len = spell(f.n * FPM);
+  const cell = d => { const day = schoolDay(d), xs = sharedFree(d); return `<td>${!day ? `<span class="count">No school</span>` : xs.map(x => `<div class="fslot"><b>${esc(x.from)}–${esc(x.to)}</b>${x.note ? ` <small>includes ${esc(x.note)}</small>` : ""}</div>`).join("") || `<span class="count">None</span>`}</td>`; };
+  const ds = on ? [DAYS.indexOf(on.day)] : DAYS.map((_, d) => d), any = ds.some(d => sharedFree(d).length);
+  const two = !on && WEEKS > 1 && ND === WEEKS * PER_WEEK, wk = [...Array(two ? WEEKS : 1).keys()];
+  const rows = two ? [...Array(PER_WEEK).keys()].map(i => `<tr><th>${esc(weekDay(DAYS[i])[1])}</th>${wk.map(w => cell(w * PER_WEEK + i)).join("")}</tr>`) : ds.map(d => `<tr><th>${esc(on ? niceDate(on.date) : DAYS[d])}</th>${cell(d)}</tr>`);
+  box.innerHTML = `<p class="count">${any ? `Times when ${esc(who)} free for ${len} or longer.` : `There is no time when ${f.names.length === 1 ? "this teacher is" : "they are all"} free for ${len}. Try a shorter time${f.names.length === 1 ? "" : " or fewer teachers"}.`}</p>
+    <div class="tablebox"><table class="lt ft"><thead><tr><th>Day</th>${wk.map(w => `<th>${two ? esc(weekDay(DAYS[w * PER_WEEK])[0] || `Week ${w + 1}`) : "All free"}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>
+    <p class="note">Curriculum hours only: from the first lesson period to the end of the last level's lessons that day. Lessons and teacher-only periods (meetings, Personal Time) count as busy.${on ? " So do duties and events on this date; lessons that don't happen do not." : DATES ? " To count exam duties and events, choose a date at the top of the page." : ""}</p>`;
+}
+function renderFind(on) {
+  const f = S.ft, most = Math.max(1, Math.min(NP, Math.ceil(180 / FPM)));
+  $("#view").innerHTML = `<div class="card"><h1 style="margin:0 0 10px;font-size:20px">Who's free</h1>${freeModes()}${on ? `<p class="onday">On ${esc(niceDate(on.date))} (${esc(on.day)}): ${esc((on.exams || {}).banner || "no exams, tests or events")}.</p>` : ""}
+    <div class="filters"><label>Find a teacher or department<input type="search" data-ft="q" value="${esc(f.q)}" placeholder="Type a name" autocomplete="off"></label>
+    <label>Free for at least<select data-ft="n">${[...Array(most).keys()].map(i => `<option value="${i + 1}" ${f.n === i + 1 ? "selected" : ""}>${spell((i + 1) * FPM)}</option>`).join("")}</select></label></div>
+    <div class="cols fplist" id="fplist"></div><div class="fpick" id="fpick"></div><div id="ftout" aria-live="polite"></div></div>`;
+  drawPickList(); drawPicked(); drawShared(); setHash("#free");
+}
+/* add (or take out) teachers, keeping the list's own order of choosing; list: the tick boxes need drawing again (a tick has already changed itself) */
+function pickTeachers(names, add, list) {
+  S.ft.names = add ? uniq([...S.ft.names, ...names]) : S.ft.names.filter(n => !names.includes(n));
+  if (list) drawPickList(); drawPicked(); drawShared();
+}
 function renderFree() {
   const f = S.ff || (S.ff = { d: 0, from: 1, to: Math.min(NP - 1, 3) }), per = D.times.map((t, p) => [p, `${p} · ${t[0]}`]);
   if (S.on && !S.on.day) {   /* a date with no school: nothing to look up */
     $("#view").innerHTML = `<div class="card"><h1 style="margin:0 0 10px;font-size:20px">Who's free</h1><div class="empty"><b>Not a school day.</b><br>${esc(niceDate(S.on.date))} is outside the terms or a holiday in the school calendar.</div></div>`;
     return setHash("#free");
   }
+  if (S.fmode === "find") return renderFind(S.on);
   /* on a date: that day, a lesson that does not happen leaves its teacher, room and class free (a shortened one only where it still runs), and exam duties, exam rooms, sittings, the people at an event and the rooms it takes are busy */
   const on = S.on && S.on.day ? S.on : null, ex = on ? on.exams || {} : {}, day = on ? DAYS.indexOf(on.day) : +f.d;
-  const stop = new Set(ex.stopped || []), runs = new Map();
-  (ex.shortened || []).forEach(([i, a, b]) => { if (!runs.has(i)) runs.set(i, []); runs.get(i).push([mins(a), mins(b)]); });
-  const ran = x => { const ps = []; for (let q = x.p; q < x.p + x.n; q++) if (!stop.has(x.i) || (runs.get(x.i) || []).some(([a, b]) => PB[q] && a < PB[q][1] && b > PB[q][0])) ps.push(q); return ps; };   /* a period where any part of the lesson still runs is busy */
-  const tb = new Set(), rb = new Set(), cb = new Set(), load = {};
+  const ran = ranOn(ex);
+  const tb = new Set([...dayBusy(day)].filter(([, ps]) => [...ps].some(q => q >= +f.from && q <= +f.to)).map(x => x[0])), rb = new Set(), cb = new Set(), load = {};
   const seenTL = new Set();
   L.forEach(x => { if (x.d !== day) return; const ps = ran(x); if (!ps.length) return; x.teachers.forEach(t => { const k = t + "|" + x.id; if (!seenTL.has(k)) { seenTL.add(k); load[t] = (load[t] || 0) + ps.length; } });
-    if (ps.some(q => q >= +f.from && q <= +f.to)) { x.teachers.forEach(t => tb.add(t)); if (x.room) singles(x.room).concat(x.room).forEach(r => rb.add(r)); if (x.rain) x.rain.split(", ").forEach(r => singles(r).concat(r).forEach(q => rb.add(q))); x.classes.forEach(c => cb.add(c)); } });
+    if (ps.some(q => q >= +f.from && q <= +f.to)) { if (x.room) singles(x.room).concat(x.room).forEach(r => rb.add(r)); if (x.rain) x.rain.split(", ").forEach(r => singles(r).concat(r).forEach(q => rb.add(q))); x.classes.forEach(c => cb.add(c)); } });
   const hit = it => +it.p < +f.to + 1 && +it.p + +it.n > +f.from;   /* an exam item's p and n are period positions: period q is q to q + 1 */
-  STAFF.forEach(r => { if (r[1] === day && r[2] != null && hit({ p: r[2], n: r[3] })) tb.add(r[0]); });   /* a teacher in a teacher-only period then is busy */
-  Object.entries(ex.teachers || {}).forEach(([t, its]) => { if (its.some(hit)) tb.add(t); });
   Object.entries(ex.rooms || {}).forEach(([r, its]) => { if (its.some(hit)) singles(r).concat(r).forEach(q => rb.add(q)); });
   Object.entries(ex.classes || {}).forEach(([c, its]) => { if (its.some(hit)) cb.add(c); });
   const freeT = TCH.filter(t => busyTeachers.has(t.name) && !tb.has(t.name)), freeR = ROOMS.filter(r => !rb.has(r.name) && !r.parts.some(q => rb.has(q)) && r.name !== "TBC");
@@ -671,12 +743,12 @@ function renderFree() {
   const inSchool = CLS.filter(c => busyClasses.has(c.name)).filter(c => { const g = D.grid[c.level]; if (!g || !g[day]) return false; for (let p = +f.from; p <= +f.to; p++) if (g[day][p] === "L" || (g[day][p] === "U" && ((D.cgrid || {})[c.name] || [])[day] && D.cgrid[c.name][day][p] === "L")) return true; return false; });
   const dayPick = on ? `<label>Date<b class="count" style="margin:0;padding:6px 0">${esc(niceDate(on.date))} (${esc(on.day)})</b></label>` : `<label>Day<select data-ff="d">${DAYS.map((d, i) => `<option value="${i}" ${+f.d === i ? "selected" : ""}>${esc(d)}</option>`).join("")}</select></label>`;
   const dayName = on ? `${niceDate(on.date)} (${on.day})` : DAYS[f.d];
-  $("#view").innerHTML = `<div class="card"><h1 style="margin:0 0 10px;font-size:20px">Who's free</h1>${on ? `<p class="onday">On ${esc(niceDate(on.date))} (${esc(on.day)}): ${esc(ex.banner || "no exams, tests or events")}.</p>` : ""}<div class="filters">
+  $("#view").innerHTML = `<div class="card"><h1 style="margin:0 0 10px;font-size:20px">Who's free</h1>${freeModes()}${on ? `<p class="onday">On ${esc(niceDate(on.date))} (${esc(on.day)}): ${esc(ex.banner || "no exams, tests or events")}.</p>` : ""}<div class="filters">
     ${dayPick}
     <label>From<select data-ff="from">${per.map(([v, t]) => `<option value="${v}" ${+f.from === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
     <label>To<select data-ff="to">${per.map(([v, t]) => `<option value="${v}" ${+f.to === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
-    <p class="count">${esc(dayName)}, ${esc(time(+f.from)[0])}–${esc(time(+f.to)[1])}: ${freeT.length} teachers and ${freeR.length} rooms free. Teachers show how many periods they teach that day.${on ? " Duties, events and the rooms they take count as busy; lessons that don't happen do not." : ""}</p>
-    <h3 style="font-size:14px;margin:14px 0 8px">Teachers free</h3><div class="cols">${grp(freeT, t => t.dept).map(([g, ts]) => `<div><h4>${esc(g)}</h4>${ts.map(t => `<span class="pill"><a data-go="teachers" data-key="${esc(t.name)}">${esc(t.name)}</a> <small>${load[t.name] || 0}</small></span>`).join("")}</div>`).join("") || "<div class='empty'>None</div>"}</div>
+    <p class="count">${esc(dayName)}, ${esc(time(+f.from)[0])}–${esc(time(+f.to)[1])}: ${freeT.length} teachers and ${freeR.length} rooms free.${LOAD ? " Teachers show how many periods they teach that day." : ""}${on ? " Duties, events and the rooms they take count as busy; lessons that don't happen do not." : ""}</p>
+    <h3 style="font-size:14px;margin:14px 0 8px">Teachers free</h3><div class="cols">${grp(freeT, t => t.dept).map(([g, ts]) => `<div><h4>${esc(g)}</h4>${ts.map(t => `<span class="pill"><a data-go="teachers" data-key="${esc(t.name)}">${esc(t.name)}</a>${LOAD ? ` <small>${load[t.name] || 0}</small>` : ""}</span>`).join("")}</div>`).join("") || "<div class='empty'>None</div>"}</div>
     <h3 style="font-size:14px;margin:18px 0 8px">Rooms free</h3><div class="cols">${grp(freeR, r => r.kind).map(([g, rs]) => `<div><h4>${esc(g)}</h4>${rs.map(r => `<span class="pill"><a data-go="rooms" data-key="${esc(r.name)}">${esc(r.name)}</a></span>`).join("")}</div>`).join("") || "<div class='empty'>None</div>"}</div>
     <h3 style="font-size:14px;margin:18px 0 8px">Classes with no lesson then</h3><div>${inSchool.filter(c => !cb.has(c.name)).map(c => `<span class="pill"><a data-go="classes" data-key="${esc(c.name)}">${esc(c.name)}</a></span>`).join("") || "<span class='count'>Every class in school then has a lesson.</span>"}</div></div>`;
   setHash("#free");
@@ -829,6 +901,10 @@ document.addEventListener("click", e => {
   if (act === "print") window.print();
   if (act === "csv" && S.current) csvDownload(S.current.rows.slice().sort((a, b) => a.d - b.d || a.p - b.p), `${D.school.name} ${S.current.title}`);
   if (act === "link") { navigator.clipboard && navigator.clipboard.writeText(location.href).then(() => { t.textContent = "Link copied"; setTimeout(() => t.textContent = "Copy link", 1500); }); }
+  if (act === "fmode") { S.fmode = t.dataset.v; return renderFree(); }
+  if (act === "fdrop") return pickTeachers([t.dataset.v], false, true);
+  if (act === "fclear") return pickTeachers(S.ft.names, false, true);
+  if (act === "fdept") return pickTeachers(FTCH.filter(x => (x.dept || "Other") === t.dataset.v).map(x => x.name), true, true);
   if (act === "clear") { S.lf = {}; renderLessons(); }
   if (act === "lcsv") csvDownload(filteredLessons(), `${D.school.name} lessons`);
   if (act === "all") { S.showAll = true; drawLessons(); }
@@ -842,6 +918,9 @@ document.addEventListener("input", e => {
   if (t.dataset.f) { S.lf[t.dataset.f] = t.type === "checkbox" ? t.checked : t.value; S.showAll = false;
     if (t.dataset.f === "dept" && t.value && S.lf.subject && deptOf(S.lf.subject) !== t.value) delete S.lf.subject;   // a subject of another department is no longer chosen
     if (t.dataset.f === "q") { clearTimeout(S.lt); S.lt = setTimeout(drawLessons, S.lview === "table" ? 0 : 160); lessonsHash(); } else renderLessons(); }   // typing: the grids are drawn again after a short pause
+  if (t.dataset.fp) return pickTeachers([t.dataset.fp], t.checked, false);
+  if (t.dataset.ft === "q") { S.ft.q = t.value; return drawPickList(); }
+  if (t.dataset.ft === "n") { S.ft.n = +t.value; return drawShared(); }
   if (t.dataset.ff) { S.ff[t.dataset.ff] = +t.value; if (S.ff.to < S.ff.from) S.ff.to = S.ff.from; renderFree(); }
 });
 $("#q").addEventListener("keydown", e => {

@@ -49,7 +49,7 @@ def publish(teachers=TEACHERS):
     store._cache.update(stamp=None, value=None)
     views = store.published()["views"]
     for key, text in ((("view", "committee", "/"), "the committee page"), (("view", "teacher", None), "the teacher page"),
-                      (("view", "teacher", "/home"), "the person page"), (("view", "teacher", "/relief"), "the staff page"),
+                      (("view", "teacher", "/home"), "the person page"), (("view", "teacher", "/home", "load"), "the person page"), (("view", "teacher", "/relief"), "the staff page"),
                       (("view", "student", None), "the student page")):
         views[key] = text   # by mode and the way back: a person to their tiles, a relief stage 1 session to Relief
 

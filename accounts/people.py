@@ -15,7 +15,7 @@ SHARED = ("committee", "head", "teacher", "student")
 _lock = threading.RLock()
 
 def blank():
-    return {"people": {}, "ways": {"off": {r: None for r in SHARED}, "recovery_used": [], "staff_off": None}, "moved": None, "migrated": False,
+    return {"people": {}, "ways": {"off": {r: None for r in SHARED}, "recovery_used": [], "staff_off": None, "teachers_whole": None}, "moved": None, "migrated": False,
             "migrated_exams": False, "removed": {}, "hub_waiting": {}}
 
 def _defaults():
@@ -94,7 +94,8 @@ def _fill(d):
         w = d["ways"]
         if isinstance(w.get("off"), dict): b["ways"]["off"].update(w["off"])
         if isinstance(w.get("recovery_used"), list): b["ways"]["recovery_used"] = w["recovery_used"]
-        if isinstance(w.get("staff_off"), (int, float)) and not isinstance(w.get("staff_off"), bool): b["ways"]["staff_off"] = w["staff_off"]
+        for k in ("staff_off", "teachers_whole"):
+            if isinstance(w.get(k), (int, float)) and not isinstance(w.get(k), bool): b["ways"][k] = w[k]
     b["moved"] = d.get("moved")
     b["migrated"] = d.get("migrated") is True
     b["migrated_exams"] = d.get("migrated_exams") is True
@@ -139,6 +140,10 @@ def listing(pub, data=None):
 def staff_codes_off(data):
     """True once an admin has turned the staff's personal codes off (staff then sign in with a username and password)"""
     return data["ways"]["staff_off"] is not None
+
+def teachers_whole(data):
+    """True once an admin has given every teacher the whole published timetable (it matters once staff codes are off: until then they have it)"""
+    return data["ways"]["teachers_whole"] is not None
 
 def staff(pub, data=None):
     """the people with their account fields, for the admin page and the server's own checks only"""
