@@ -49,11 +49,20 @@
 .line:last-child{margin-bottom:0}
 .line input[type=number]{width:72px}
 .cal{max-height:none}
-.cal td input,.cal td select{width:100%;min-width:120px}
-.cal td input[type=date]{min-width:140px}
+.cal td input:not([type=checkbox]),.cal td select{width:100%;min-width:0}
+.cal td.d{width:142px}
+.cal td.w{width:92px}
+.cal td.b{width:70px}
+.cal td.b input{width:auto;margin:0}
 .cal td.empty{color:var(--muted);padding:8px}
 .add{margin-top:8px}
-.codes{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#publish{scroll-margin-top:84px}
+#publish p{margin:0 0 6px}
+#publish .row{margin-top:8px}
+.pubpanel{margin-top:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:4px 14px 14px;overflow-wrap:anywhere}
+.pubpanel>p:first-child{margin-top:10px}
+.pubask{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:12px}
+div.codes{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 /* the Telegram card */
 .tg-state{margin:0 0 8px;line-height:1.5;overflow-wrap:anywhere}
 .tg-state:empty{margin:0}
@@ -71,13 +80,14 @@
 .tg-yes li{display:flex;gap:4px 10px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)}
 .tg-yes .who{min-width:0;overflow-wrap:anywhere}
 .tg-yes .ask{width:100%;margin:2px 0 4px}
+@media (max-width:900px){.cal table,.cal tbody,.cal tr{display:block}.cal thead{display:none}.cal tr{padding:8px;border-bottom:1px solid var(--line)}.cal tr:last-child{border-bottom:0}.cal td,.cal td.d,.cal td.w,.cal td.b,.cal td.x{display:flex;align-items:center;gap:10px;width:auto;border:0;padding:3px 0}.cal td.x{justify-content:flex-end}.cal td[data-label]::before{content:attr(data-label);flex:0 0 100px;font-size:12.5px;color:var(--muted)}}
 @media (max-width:760px){.setting{grid-template-columns:minmax(0,1fr);gap:6px}.rs{padding:12px}}
 </style>
 </head>
 <body>
 <header id="topbar" class="tb" data-area="relief" data-page="rsettings"></header>
 <div class="tb-row">
-  <div class="tb-head"><h1 class="tb-title">Relief settings</h1><p class="tb-sub">The rules relief follows, the limits, the times and the school calendar.</p></div>
+  <div class="tb-head"><h1 class="tb-title">Relief settings</h1><p class="tb-sub">The rules relief follows, the limits, the times, the school calendar and publishing the timetable.</p></div>
   <nav id="tbswitch" class="tb-switch" hidden></nav>
 </div>
 <main class="rs">
@@ -85,6 +95,10 @@
   <section id="telegram" aria-label="Telegram" hidden></section>
 </main>
 <script src="/static/topbar.js"></script>
+<script src="/static/draft.js"></script>
+<script src="/static/renames.js"></script>
+<script src="/static/publishview.js"></script>
+<script src="/static/publish-box.js"></script>
 <script src="/static/relief-settings.js"></script>
 </body>
 </html>

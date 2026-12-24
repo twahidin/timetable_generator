@@ -76,8 +76,8 @@ var Draft = (function () {
     return [h.teacher, h.cls, h.day, h.period === null || h.period === undefined || h.period === "" ? "" : "period " + h.period].filter(function (x) { return x !== null && x !== undefined && x !== ""; }).map(String);
   }
   /* the class or teacher a warning is about -> {view, name, day, sel} or null when there is none: the teacher, else the class
-     (with the warning's day and its lesson); a warning with one is one the helper's "Ways to settle this" works on, and step 9
-     says "Show on step 8" for it */
+     (with the warning's day and its lesson); a warning with one is one the helper's "Ways to settle this" works on, and the
+     School calendar's Publish says "Show on step 8" for it */
   function fixTarget(w) {
     var h = w && w.where;
     if (!h) return null;

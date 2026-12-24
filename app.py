@@ -1352,8 +1352,8 @@ def _checked(build, sentences=False):
         app.logger.exception("checking the draft")
         return {"error": f"Could not check the timetable against the setup: {e}"}, 400
 
-def _draft_entry(what, text, where="Step 8 · Upload and edit", kind="draft", link="/"):
-    """one history entry for step 8 or 9 (call after the action worked). A failure to write it never fails the action"""
+def _draft_entry(what, text, where="Step 8 · Edit and Publish", kind="draft", link="/"):
+    """one history entry for step 8 or a publish (call after the action worked). A failure to write it never fails the action"""
     e = {"kind": kind, "what": what, "where": where, "text": text, "link": link, **by()}
     try: history.add(e)
     except Exception as x: print(f"WARNING: a timetable change could not be recorded in the history ({type(x).__name__})", file=sys.stderr, flush=True)
@@ -2008,7 +2008,7 @@ def draft_publish():
         was = _pub_names(store.published())   # read before the publish replaces them
         try:
             got = draft.publish(by=by()["as"])
-            _draft_entry("publish", "Published the timetable", "Step 9 · Publish")
+            _draft_entry("publish", "Published the timetable", "School calendar · Publish", link="/relief/settings#publish")
         except FileNotFoundError: return {"error": "There is no draft to publish."}, 404
         except draft.Critical as e: return {"error": str(e), "critical": e.count}, 409
         except draft.NamesTwice as e: return {"error": str(e)}, 409
@@ -2118,12 +2118,13 @@ def pub_info(renamed=True):
     asked for: the committee's, not a head's"""
     pub = store.published()
     if not pub: return None
-    m = pub["meta"]
+    m = pub["meta"]; spec = store.load_setup()[0] or {}
     out = dict(at=m["published_at"], ok=m["ok"], after=len(m.get("after_school", [])), students=m.get("students", 0), classes=m.get("classes", 0),
                 files=m.get("files", {}), problems=m.get("problems", []), personal=access.personal_codes_on(), source=m.get("source"), rule_report=m.get("rule_report", []),
                 choices_used=m.get("choices_used", []), choice_problems=m.get("choice_problems", []), config_id=m.get("config_id", ""),
                 compared_v=m.get("compared_v", ""), open=m.get("open", 0), left=m.get("left", []), fixes=m.get("fixes", []),
-                files_behind=bool(m.get("files_behind")), renamed=m.get("renamed", []))
+                files_behind=bool(m.get("files_behind")), renamed=m.get("renamed", []),
+                typed=len(typed_rules(spec)), choices=len(spec.get("choices") or []) - len({i for i, _ in choices.problems(spec)}))   # counted as draft.info counts them
     if not renamed: out.pop("renamed")
     return out
 
@@ -2451,7 +2452,7 @@ def timetable(mine=False):
 @app.get("/draft/preview")
 @need("committee")
 def draft_preview_page():
-    """the draft as the published page would show it, before it is published (step 8's and step 9's Preview)"""
+    """the draft as the published page would show it, before it is published (step 8's Preview, and the School calendar's)"""
     try: return Response(draft.preview_page(), mimetype="text/html")
     except draft.NoDraft:
         return page("Preview", "<main class='login'><h1>Nothing to preview</h1><p class='muted'>There is no draft. Upload the timetable on step 8 first.</p><p><a href='/'>Back to the committee page</a></p></main>"), 404
@@ -2619,7 +2620,8 @@ def _relief_settings_reply(pub, settings):
     settings = {k: v for k, v in settings.items() if k != "in_hours"}
     m = pub["model"]; rights = _relief_rights(pub) or (False, False, None)
     lists = _relief_lists(pub)
-    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"))
+    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
+                   published=dict(at=pub["meta"].get("published_at"), source=pub["meta"].get("source")), today=relief_lessons.today().isoformat())
 
 @app.get("/api/relief/settings")
 @need("relief.settings")

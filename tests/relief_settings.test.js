@@ -24,7 +24,7 @@ async function opened(api, settings = ok(SETTINGS)) {
     return typeof a === "function" ? a(call) : a;
   } });
   p.api = api;
-  p.run("relief-settings.js");
+  p.run("draft.js", "renames.js", "publishview.js", "publish-box.js", "relief-settings.js");
   await p.settle();
   p.card = () => p.text("#telegram");
   p.top = () => p.text("#tgTop");

@@ -7,8 +7,8 @@
   const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const AGAIN = "Please sign in again.";
   const WHERES = ["Step 1 · Venues", "Step 2 · Classes", "Step 3 · Subjects", "Step 4 · Teachers", "Step 5 · Teacher Deployment Editor",
-    "Step 5 · Banding & TG Group Editor", "Step 6 · Configuration & constraints", "Students", "School & day", "Setup", "Step 8 · Upload and edit",
-    "Step 9 · Publish", "Relief", "Relief settings", "Exams and events", "Admin", "Sign-in", "Student codes", "Reset a password"];
+    "Step 5 · Banding & TG Group Editor", "Step 6 · Configuration & constraints", "Students", "School & day", "Setup", "Step 8 · Edit and Publish", "Step 8 · Upload and edit",
+    "School calendar · Publish", "Step 9 · Publish", "Relief", "Relief settings", "Exams and events", "Admin", "Sign-in", "Student codes", "Reset a password"];
   const VIA = { password: "password", code: "code", shared: "shared code", personal: "personal code", app: "by itself", google: "Google", telegram: "Telegram", hub: "the hub" };
   const CUT = 120;
   const S = { who: "", where: "", dept: "", from: "", to: "", signins: false, entries: [], more: false, admin: false, depts: [], token: 0, busy: false,
@@ -164,7 +164,7 @@
   function link(e) {
     const where = String(e.where || "");
     if (where.startsWith("Step 8")) return ["/", "Undo it on step 8"];
-    if (where.startsWith("Step 9")) return ["/", "Open step 9"];
+    if (where === "School calendar · Publish" || where === "Step 9 · Publish") return ["/relief/settings#publish", "Open the School calendar"];   // step 9: where publishing was
     if (e.kind === "setup-replaced") return ["/", "Use a saved copy on the committee page"];
     if (typeof e.link === "string" && /^\/(?![\/\\\s])/.test(e.link)) return [e.link, "Open " + where.replace(/^Exams and events$/, "exams and events")];
     if (e.kind === "exams") return ["/exams", "Open exams and events"];

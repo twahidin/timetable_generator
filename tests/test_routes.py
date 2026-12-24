@@ -931,4 +931,15 @@ def the_kept_staff_page_holds_no_teacher_only_period():
         P.update(lambda d: [d["people"].pop(n, None) for n in (TA, TB)])
         publish(); store.published()["views"].clear(); publish()      # the fake school again, no page kept from either
 
+@t
+def status_counts_typed_rules_and_choices():
+    c = A.app.test_client(); assert c.post("/login", data={"code": CODES["COMMITTEE_CODE"]}).status_code == 302
+    was = store.load_setup
+    try:
+        store.load_setup = lambda: (dict(rules=[dict(rule="In words", detail="x"), dict(rule="Never on")], choices=[]), "1 Nov 2026")
+        p = c.get("/api/status").get_json()["published"]; assert (p["typed"], p["choices"]) == (1, 0), p
+        store.load_setup = lambda: (None, None)
+        p = c.get("/api/status").get_json()["published"]; assert (p["typed"], p["choices"]) == (0, 0), p
+    finally: store.load_setup = was
+
 print(f"{COUNT} route tests passed")
