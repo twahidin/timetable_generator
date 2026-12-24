@@ -1110,7 +1110,7 @@ function render() {
   document.querySelector(".layout").classList.toggle("wide", id === "edit");   // the setup's "Things to fix" column is not shown on step 8: the timetable takes its width
   G.shown = id; bdEnsure(id, true); const bpos = same ? [...main.querySelectorAll(".bdmain:not(.bdold) .bdwrap")].map(w => [w.scrollLeft, w.scrollTop]) : [];   // the board's scroll boxes (one, or a class panel's each)
   main.innerHTML = (S.practice && !S.asking ? `<div class="practice"><span>Practice copy: nothing here is saved for the school.</span><button id="practiceBack">Back to the school's setup</button></div>` : "") + (VIEWS[id] || (() => ""))();
-  headLocks(main, id); if (S.board) { bdFit(); bdPaint(); }   // the class panels' rows fitted; the board's colours and outlines for the card selected
+  pubFollow(); headLocks(main, id); if (S.board) { bdFit(); bdPaint(); }   // the class panels' rows fitted; the board's colours and outlines for the card selected
   main.querySelectorAll(".tablewrap, .keep").forEach((t, i) => { if (boxes[i]) [t.scrollTop, t.scrollLeft] = boxes[i]; });
   bars.forEach(([bid, v]) => { const e = document.getElementById(bid); if (e && e.value !== v && (e.tagName !== "SELECT" || [...e.options].some(o => o.value === v))) e.value = v; });
   hwHint(); fitAreas(main);
@@ -1641,7 +1641,7 @@ function tkSecond(ti, dept) {
 }
 const VIEWS = {
   start() {
-    const how = `<div class="card"><h2>How it works</h2><ol class="howto"><li>Fill the steps on the left. The panel on the right lists anything that does not add up (a teacher twice in a band, a lesson with no periods, a teacher over their allowance).</li><li>On <b>Download</b>, get the setup workbook and the timetable skill, and give both to an AI agent: it makes the timetable.</li><li>On <b>Edit and Publish</b>, upload the timetable it hands back, check it and fix what it finds, then press <b>Publish on the School calendar</b> at its foot. Teachers and students then sign in with their codes.</li></ol></div>`;
+    const how = `<div class="card"><h2>How it works</h2><ol class="howto"><li>Fill the steps on the left. The panel on the right lists anything that does not add up (a teacher twice in a band, a lesson with no periods, a teacher over their allowance).</li><li>On <b>Download</b>, get the setup workbook and the timetable skill, and give both to an AI agent: it makes the timetable.</li><li>On <b>Edit and Publish</b>, upload the timetable it hands back, check it and fix what it finds, then press <b>Publish here</b> at its foot. Teachers and students then sign in with their codes.</li></ol></div>`;
     const samples = `<button data-begin="secondary|sample"><b>Secondary school · sample</b><span class="muted">A fictional 16-class secondary school with G1/G2/G3 banding, option bands and rules. Opens as a practice copy: nothing is saved for the school.</span></button>
         <button data-begin="primary|sample"><b>Primary school · sample</b><span class="muted">A fictional 18-class primary school, weekly timetable, Standard/Foundation banding at P5–P6. Opens as a practice copy: nothing is saved for the school.</span></button>`;
     const blanks = `<button data-begin="secondary|blank"><b>Secondary school · blank</b><span class="muted">Typical subjects and a day shape filled in; you add rooms, classes, teachers and lessons.</span></button>
@@ -1953,8 +1953,8 @@ const VIEWS = {
   },
   edit() {
     if (S.practice) return `<div class="card"><h1>Step 8 · Edit and Publish</h1><p class="lead">Uploading a timetable is off in a practice copy.</p></div>`;
-    return `<div class="card"><h1>Step 8 · Edit and Publish</h1><p class="lead">Bring back the timetable the AI agent made and check it. Change it here until it is right, then publish it on the <a href="/relief/settings#publish">School calendar</a>. Nothing is visible to teachers or students until you publish.</p></div>
-      ${exportCard()}${S.board ? `<div class="${bdBoxClass()}" id="bdBox">${bdHTML()}</div>` : ""}<div id="pbOut" data-n="${outKey()}">${S.draft ? printoutsCard() : ""}</div>`;
+    return `<div class="card"><h1>Step 8 · Edit and Publish</h1><p class="lead">Bring back the timetable the AI agent made and check it. Change it here until it is right, then publish it at the foot of the timetable, or on the <a href="/relief/settings#publish">School calendar</a>. Nothing is visible to teachers or students until you publish.</p></div>
+      ${exportCard()}${S.board ? `<div class="${bdBoxClass()}" id="bdBox">${bdHTML()}</div>` : ""}<div id="pubHere"></div><div id="pbOut" data-n="${outKey()}">${S.draft ? printoutsCard() : ""}</div>`;
   },
 };
 
@@ -2093,6 +2093,8 @@ document.addEventListener("click", async e => {
   if (b.id === "imCheck") { uploadDraft(); return; }
   if (b.dataset.upclear) { const inp = $("#" + b.dataset.upclear); if (inp) { inp.value = ""; upPaint(); } return; }
   if (b.id === "goPublish") { goPublish(); return; }
+  if (b.id === "pubOpen") { pubOpen(); return; }
+  if (b.dataset.pubwarn) { showWarn(b.dataset.pubwarn); return; }
   if (bdClick(b)) return;
   if (fxClick(b)) return;
   if (b.dataset.decide) { const i = b.dataset.decide.indexOf("|"); decide(b.dataset.decide.slice(0, i), b.dataset.decide.slice(i + 1)); return; }
@@ -3650,7 +3652,7 @@ async function downloadDraft() {   // step 8: the draft as a database; a refusal
 function drawDraft() {   // the upload card's head and the timetable card again (the typed box keeps its focus: fxKeep in bdDraw and bdSideDraw)
   const box = $("#imResult"); if (!box) return;
   box.innerHTML = S.draft ? draftHTML(S.draft).head : ""; rfPaintBtn();
-  bdMount(); bdDraftDraw(); outPaint();
+  bdMount(); bdDraftDraw(); outPaint(); pubFollow();
 }
 async function uploadDraft() {
   const fd = timetableForm(); if (!fd) return;
@@ -4039,7 +4041,7 @@ function draftWatch() {   // after each status: a draft that is not the one last
 }
 const loadingDraft = () => !S.draft && !S.draftFailed && !!(G.st && G.st.draft);   // the server has a draft this page has not got yet
 const LOADING = `<p class="muted" style="margin-top:10px">Loading the draft…</p>`;
-function draftHTML(j) {   // {head: the school, the counts, the configuration line (in the upload card); warns: the Warnings tab of the board's side panel; changes: its Changes tab; foot: the notes of the upload and the way to the School calendar, at the foot of the timetable card}
+function draftHTML(j) {   // {head: the school, the counts, the configuration line (in the upload card); warns: the Warnings tab of the board's side panel; changes: its Changes tab; foot: the notes of the upload and the two ways to publish, at the foot of the timetable card}
   const list = (xs, more) => `<ul>${xs.map(x => `<li>${esc(x)}</li>`).join("")}${more ? `<li>…and ${more} more</li>` : ""}</ul>`;
   const head = draftHead(j);
   const ws = j.warnings || [], c = Draft.counts(ws), f = S.dfilter === "all" ? "all" : "open", n = j.open ?? c.open, nc0 = j.critical ?? c.critical, n5 = j.step5 ?? c.step5;   // the server counts the step 5 decisions whose warning has gone
@@ -4062,29 +4064,60 @@ function draftHTML(j) {   // {head: the school, the counts, the configuration li
     + (j.notes && j.notes.length ? `<details><summary>Notes</summary>${list(j.notes)}</details>` : "")
     + ruleReportHTML(j.rule_report || [], j.typed || 0) + choicesUsedHTML(j.choices_used || [], j.choice_problems || [], j.choices || 0)
     + `<p class="muted small" style="margin-top:8px">${esc(Draft.gateText(nc0, ws))}</p>
-    <div class="row"><a href="/draft/preview" target="_blank" rel="noopener" title="Opens in a new tab: the timetable as teachers and students would see it, from the draft as it is now. Nothing is published."><button>Preview as it will be published</button></a><button class="primary" id="goPublish">Publish on the School calendar</button></div>`;
+    <div class="row"><a href="/draft/preview" target="_blank" rel="noopener" title="Opens in a new tab: the timetable as teachers and students would see it, from the draft as it is now. Nothing is published."><button>Preview as it will be published</button></a><button class="primary" id="pubOpen">Publish here</button><button id="goPublish">Publish on the School calendar</button></div>`;
   return { head: head + otherSchool(j) + configLine(j, true), warns, changes: fixesHTML(j), foot };
 }
 function toCalendar(e) {   // a link to the School calendar in a sentence of this page goes the button's way; one opened in a new tab is left alone
   if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="/relief/settings#publish"]')) return false;
   e.preventDefault(); goPublish(); return true;
 }
-async function goPublish() {   // step 8's button: what this page has not sent yet goes first, then the School calendar, where the draft is published
-  if (!rlLeaveOk()) return;
-  const btn = $("#goPublish"), until = Date.now() + 10000; let tried = false;
+async function sendWaiting(btn) {   // before a publish: what this page has not sent yet goes first, btn off meanwhile; false, and said, when it could not go
+  const until = Date.now() + 10000; let tried = false;
   const waits = () => !S.practice && (SYNC.busy || FX.busy || Sync.diff(SYNC.base, working()).length > 0);   // a practice copy is never sent
   if (btn) btn.disabled = true;
   while (waits()) {
     if (Date.now() > until || (tried && !SYNC.busy && SYNC.state === "offline")) {
       if (btn) btn.disabled = false;
-      toast("Some changes have not reached the server yet. Try again in a moment."); return;
+      toast("Some changes have not reached the server yet. Try again in a moment."); return false;
     }
     if (!SYNC.busy && !FX.busy) { tried = true; syncNow(); }
     await new Promise(f => setTimeout(f, 200));
   }
   if (btn) btn.disabled = false;   // the Back button may bring this very page back
+  return true;
+}
+async function goPublish() {   // step 8's button to the School calendar, where the draft can be published too
+  if (!rlLeaveOk() || !await sendWaiting($("#goPublish"))) return;
   if (rlUnloadOn) { window.removeEventListener("beforeunload", rlUnload); rlUnloadOn = false; }   // the question has been answered
   location.href = "/relief/settings#publish";
+}
+/* publishing on step 8 itself: the School calendar's own part (static/publish-box.js) in a card under the board. Its element is made once and
+   put back after each redraw, so a publish under way, the choices made and what was said stay; seen: the draft it last followed */
+const PB = { el: null, seen: null, o: { here: true, dirty: false, published: null, terms: null, today: "", onBusy() { }, onPublished: async () => { await pubDates(); poll(); },
+  before: async () => pubReady() && await sendWaiting($("#pubOpen")),
+  stepBtn: w => { const s = Draft.stepOf(w); return s ? `<button data-step="${stepAt(s.step)}">${esc(s.label)}</button>` : `<button data-pubwarn="${esc(w.key)}">Show me</button>`; } } };
+const pubNow = () => { const p = G.st && G.st.published; return p ? { at: p.at, source: p.source || "" } : null; };
+function pubReady() {   // room changes that wait in the Rooms list are not in the draft: they are saved or dropped first
+  const wait = !!(S.board && S.board.list && S.board.list.wait.length);
+  if (wait) toast("Save or drop the room changes in the Rooms list first.");
+  return !wait;
+}
+function pubFollow() {   // after each redraw of step 8: the panel in its place, reading the draft again when it is another one
+  const at = $("#pubHere"); if (!at) return;
+  if (!PB.el) { PB.el = document.createElement("div"); PB.el.id = "pubCard"; PB.el.className = "card"; PublishBox.mount(PB.el, PB.o); }
+  if (PB.el.parentNode !== at) at.append(PB.el);
+  if (PB.seen !== S.draft) { PB.seen = S.draft; PublishBox.refresh(); }
+}
+async function pubDates() {   // what is published and the school's terms, as Relief settings has them; refused with nothing published yet: no dates to speak of
+  let cal = null;
+  try { const r = await fetch("/api/relief/settings"); if (r.ok) cal = await r.json(); } catch (e) { }
+  Object.assign(PB.o, { published: cal ? cal.published : pubNow(), terms: cal ? cal.settings.calendar.terms : null, today: cal ? cal.today : "" });
+}
+async function pubOpen() {   // Publish here: what waits is sent, the dates are read, and the panel opens
+  if (!pubReady() || !await sendWaiting($("#pubOpen"))) return;
+  await pubDates();
+  pubFollow(); PB.seen = S.draft; const read = PublishBox.open();
+  PB.el.scrollIntoView({ block: "start" }); await read;
 }
 function showWarn(key) {   // step 8 with the warning in the side panel's Warnings, marked and in view, and its card selected when the board has it; a lesson not placed is selected in the Not placed tab instead
   const w = ((S.draft && S.draft.warnings) || []).find(x => x.key === key); if (!w) return;   // settled meanwhile: step 8 is open, nothing to point at

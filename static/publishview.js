@@ -46,7 +46,8 @@ var PublishView = (function (Draft, Renames) {
   /* what will be published, read-only: every critical mistake with a way to where it is mended, every other open warning, the fixes, and the
      Publish button (off while a critical mistake remains; the server refuses as well). o = {published: what is published now or null,
      pairs, picks: the renamed teachers and the person's choices, stepBtn(w): a critical line's button, hold: a sentence that keeps Publish
-     off too, said when nothing critical or renamed is, after: HTML in place of the buttons} */
+     off too, said when nothing critical or renamed is, now: what is published, as HTML just before the buttons (it takes the place of the
+     sentence that says so), after: HTML in place of the buttons} */
   function draftHTML(j, o) {
     const ws = j.warnings || [], crit = Draft.critical(ws), nc = j.critical ?? crit.length, fl = j.fixes || [], pub = o.published, gate = Draft.gateText(nc, ws);
     const rg = Renames.gate(o.pairs, o.picks), why = nc ? gate : rg || o.hold;   // the renamed teachers' gate, after the critical one
@@ -61,10 +62,10 @@ var PublishView = (function (Draft, Renames) {
       + `<h3 class="sev">Warnings · ${nw}</h3>` + (kinds || `<p class="muted small">No open warnings.</p>`)
       + `<h3 class="sev">Changes made in the app · ${fl.length}</h3>` + (fl.length ? fixList(fl) : `<p class="muted small">No fixes have been made in the app.</p>`)
       + (nc ? `<p class="issue crit" style="margin-top:12px">${esc(gate)}</p>`
-          : `<p class="muted small" style="margin-top:12px">${pub ? `Publishing replaces the timetable published ${esc(pub.at)}${pub.source ? ` (from ${esc(pub.source)})` : ""}.` : "Nothing is published yet."}</p>`)
+          : o.now ? "" : `<p class="muted small" style="margin-top:12px">${pub ? `Publishing replaces the timetable published ${esc(pub.at)}${pub.source ? ` (from ${esc(pub.source)})` : ""}.` : "Nothing is published yet."}</p>`)
       + Renames.card(o.pairs, o.picks, esc) + (rg ? `<p class="issue crit" style="margin-top:12px" id="pbRenames">${esc(rg)}</p>` : "")
       + (!why || nc || rg ? "" : `<p class="issue" style="margin-top:12px" id="pbHold">${esc(why)}</p>`)
-      + (o.after || `<div class="row"><button class="primary" id="pbPublish"${why ? ` disabled title="${esc(why)}"` : ""}>Publish this timetable</button><a href="/draft/preview" target="_blank" rel="noopener" title="Opens in a new tab: the timetable as teachers and students would see it, from the draft as it is now. Nothing is published."><button>Preview as it will be published</button></a></div>`);
+      + (o.now || "") + (o.after || `<div class="row"><button class="primary" id="pbPublish"${why ? ` disabled title="${esc(why)}"` : ""}>Publish this timetable</button><a href="/draft/preview" target="_blank" rel="noopener" title="Opens in a new tab: the timetable as teachers and students would see it, from the draft as it is now. Nothing is published."><button>Preview as it will be published</button></a></div>`);
   }
 
   /* what teachers and students see now, the downloads and the codes. p: /api/status's published, or null; o = {status, filesBehind: the files

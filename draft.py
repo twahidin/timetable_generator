@@ -49,6 +49,9 @@ def started_for_some_dates(meta):
     """whether the draft's meta.json says it was started for some dates: purpose {"kind": "temporary", ...}"""
     p = (meta or {}).get("purpose"); return isinstance(p, dict) and p.get("kind") == "temporary"
 MOVED = "The timetable changed. Ask again."
+class Changed(Exception):
+    """the draft to be published is not the one the person was shown"""
+    def __init__(self): super().__init__("The draft has changed since it was shown. Look through it as it is now, then publish.")
 def stamp(meta=None, rec=None):
     """12 hex characters that name the draft as it is now: its upload, its fixes (when made and what they said) and the setup version it is checked against.
     Worked out from what is on disk (meta: the draft's meta.json, rec: a setup record), so an answer made for a timetable that has moved on is told apart from one made for this."""
@@ -334,9 +337,10 @@ def decide(key, answer, by=None, upload_id=None):
         except LookupError: raise ValueError("Save the school's setup first: the timetable is checked against it.")
         return _finish(_build(), (key, dict(answer="step5", at=store.now())))
 
-def publish(by=None, today=None):
+def publish(by=None, today=None, stamp=None):
     """make the draft the published timetable, with its fixes applied, checked against the setup as it is now; TempDraft,
-    before anything is written, for a draft that was started for some dates. Afterwards the draft as published is kept as a
+    before anything is written, for a draft that was started for some dates, and Changed when stamp (the draft's, as the person was shown it)
+    is given and is not its stamp now. Afterwards the draft as published is kept as a
     version (kind "published", by, named "Main timetable, published {today}"; today: the school's date, an ISO string,
     relief.lessons.today() when None), which never fails the publish"""
     import timetables, versions
@@ -346,6 +350,7 @@ def publish(by=None, today=None):
     with _lock:
         rec = store.setup_record(); j = info(rec=rec)   # one read of the setup: the one checked against is the one published with
         if j is None: raise FileNotFoundError("no draft")
+        if stamp is not None and stamp != j["stamp"]: raise Changed()
         meta = store.read_json(_p("meta.json"), {}); decisions = store.read_json(_p("decisions.json"), {}) or {}
         if started_for_some_dates(meta): raise TempDraft(TEMP_DRAFT)   # read from the draft on disk, before anything is written
         if j["critical"]: raise Critical(j["critical"], names_refusal(rec["spec"]) or None)   # judged and written under this one lock: none can arrive in between
