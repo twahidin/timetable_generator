@@ -106,6 +106,18 @@ var AdminView = (function () {
     return rows;
   }
 
+  /* under the table: whether teachers see the whole published timetable -> {name, state, cls, note, button} */
+  function wholeRow(w) {
+    var on = w.teachers_whole != null, codes = (w.staff_codes || {}).off == null;
+    return { name: "Teachers see the whole timetable", state: on ? "On" : "Off", cls: on ? "on" : "",
+      note: (codes ? "Staff codes are still on, so every teacher sees the whole timetable now. This switch counts once you turn staff codes off. " : "")
+        + (on ? "Teachers can open every class, teacher, room and student, Who's free, and all exam duties. "
+          : codes ? "While it is off, teachers will then see only their own timetable, the classes, and their own exam duties. "
+            : "Teachers see only their own timetable, the classes, and their own exam duties. ")
+        + "The load (periods a cycle, allowance, most in a day) shows only to school leaders, HODs, SHs and the timetable committee.",
+      button: { act: "whole", text: on ? "Turn off" : "Turn on", cls: "small", off: on } };
+  }
+
   // the slip buttons of the dark bar: relief code slips only while staff codes are on (the server refuses them once off)
   function barSlips(staffOff) {
     return staffOff ? [USERNAME_SLIPS] : [{ act: "slips", text: "Print their code slips" }, USERNAME_SLIPS];
@@ -116,6 +128,6 @@ var AdminView = (function () {
   }
 
   return { day: day, wholeDay: wholeDay, committees: committees, shown: shown, canRemove: canRemove, noPassword: noPassword,
-           SHARED_NAMES: SHARED_NAMES, offSince: offSince, staffOffAsk: staffOffAsk, waysRows: waysRows, barSlips: barSlips, slipsSaved: slipsSaved };
+           SHARED_NAMES: SHARED_NAMES, offSince: offSince, staffOffAsk: staffOffAsk, waysRows: waysRows, wholeRow: wholeRow, barSlips: barSlips, slipsSaved: slipsSaved };
 })();
 if (typeof module !== "undefined") module.exports = AdminView;

@@ -558,7 +558,13 @@
       <div class="tw ways"><table><thead><tr><th style="width:34%">Way to sign in</th><th>State</th><th></th></tr></thead><tbody>
       ${rows}</tbody></table></div>
       <div id="wbox" style="margin-top:10px">${waysBox()}</div>
-      <div class="w" style="margin-top:8px">"Used … times" counts sign-ins with the shared code in the last week, so you can see when it is safe to turn off.</div>`;
+      <div class="w" style="margin-top:8px">"Used … times" counts sign-ins with the shared code in the last week, so you can see when it is safe to turn off.</div>${wholeBox(w)}`;
+  }
+  function wholeBox(w) {
+    const r = AdminView.wholeRow(w);
+    return `<div class="tw ways" style="margin-top:18px"><table><thead><tr><th style="width:34%">What teachers see</th><th style="width:33%">State</th><th></th></tr></thead><tbody>
+      <tr><td><b>${esc(r.name)}</b></td><td>${r.cls ? `<span class="${esc(r.cls)}">${esc(r.state)}</span>` : esc(r.state)}</td><td>${wayButton(r.button)}</td></tr></tbody></table></div>
+      <div class="w" style="margin-top:8px">${esc(r.note)}</div>`;
   }
   const onWays = () => S.tab === "ways";
   function drawWaysFocus(sel) {   /* redraw, and put focus on sel when the pressed button has gone */
@@ -578,6 +584,12 @@
     try { setWays(await api("/api/admin/staff-codes", { off })); note(off ? "Staff codes are off: staff sign in with a username and password." : "Staff codes are on.", false); }
     catch (e) { if (!S.out) note(e.message, true); }
     drawWaysFocus('[data-act="staffask"],[data-act="staffcodes"]');
+  }
+
+  async function turnWhole(on) {
+    try { setWays(await api("/api/admin/teachers-whole", { on })); note(on ? "Teachers see the whole timetable, without the load." : "Teachers see their own timetable and the classes once staff codes are off.", false); }
+    catch (e) { if (!S.out) note(e.message, true); }
+    drawWaysFocus('[data-act="whole"]');
   }
 
   /* Make accounts and print slips: a preview of everyone who gets a slip, then Print makes them and saves the two files */
@@ -678,6 +690,7 @@
     else if (a === "shared") turnShared(t.dataset.code, t.dataset.off === "1");
     else if (a === "staffask") { S.staffAsk = true; S.wslip = null; drawWays(); const c = $('[data-act="staffno"]'); if (c) c.focus(); }
     else if (a === "staffno") { S.staffAsk = false; drawWays(); const b = $('[data-act="staffask"]'); if (b) b.focus(); }
+    else if (a === "whole") turnWhole(t.dataset.off !== "1");
     else if (a === "staffcodes") turnStaff(t.dataset.off === "1");
     else if (a === "mkslips") previewWays();
     else if (a === "wslipgo") printWays();

@@ -1197,7 +1197,7 @@ def html_data(m, view="full", student_id=None, app=None):
         d["teachers"] = [t for t in d["teachers"] if t[0] in names]
         d["students"] = [[s["id"], s["name"], s["cls"], s["groups"]]]
     if not (app is None or app.get("mode") == "committee"):   # planning data (allowances, class sizes, after-school marks and lists, notes) stays with the committee
-        d["teachers"] = [t[:3] + [""] + t[4:] for t in d["teachers"]]
+        if app.get("load") is not True: d["teachers"] = [t[:3] + [""] + t[4:] for t in d["teachers"]]   # management's page (load) keeps the teachers' allowances
         d["classes"] = [c[:2] + [""] + c[3:] for c in d["classes"]]
         d["lessons"] = [x[:11] + [0] + x[12:] for x in d["lessons"]]
         d["checks"] = dict(d["checks"], after=[], notes=[])

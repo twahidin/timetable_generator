@@ -91,7 +91,7 @@ def strikes(): return len(A.limiter.fails["127.0.0.1"])
 COUNT = 0
 def t(f):
     global COUNT
-    A.limiter.fails.clear(); A.lockout.fails.clear(); publish(); P.update(lambda d: d["ways"].update(staff_off=None))
+    A.limiter.fails.clear(); A.lockout.fails.clear(); publish(); P.update(lambda d: d["ways"].update(staff_off=None, teachers_whole=None))
     f(); COUNT += 1
     return f
 
@@ -562,6 +562,71 @@ def the_shared_teacher_code_is_narrow_when_staff_codes_are_off():
     assert c.get("/files/book/teachers").status_code == 404
     P.update(lambda d: d["ways"].update(staff_off=None))
     a = page_data(c)["app"]; assert a["mode"] == "teacher" and a["tabs"] == A.TABS["teacher"], a   # staff codes on: as today
+
+def whole(c, on=True): return c.post("/api/admin/teachers-whole", json={"on": on})
+
+def loads(d): return {t[0]: t[3] for t in d["teachers"]}
+
+@t
+def sees_load_rules():
+    assert RT.sees_load(None) is False
+    for g in ("leader", "hod", "sh"): assert RT.sees_load(dict(group=g, extras={})) is True, g
+    for g in ("teacher", "executive"): assert RT.sees_load(dict(group=g, extras={"relief": True, "exams": "2099-01-01", "events": "2099-01-01"})) is False, g
+    assert RT.sees_load(dict(group="teacher", extras={"timetable": True})) is True
+
+@t
+def the_switch_gives_teachers_the_whole_timetable_without_the_load():
+    ad = admin(); staff_off(ad); publish_real(); c, hod = signed_in(ALICE), signed_in(ERIC, group="hod")
+    from urllib.parse import quote
+    assert page_data(c)["app"]["mode"] == "staff" and A.app.test_client().get("/timetable").status_code != 200
+    r = whole(ad); assert r.status_code == 200 and isinstance(r.get_json()["teachers_whole"], (int, float)), r.data
+    for _ in range(2):   # one after the other: a teacher never gets the page kept for a head, nor a head a teacher's
+        d = page_data(c); a = d["app"]
+        assert a["mode"] == "teacher" and a["tabs"] == A.TABS["teacher"] and "load" not in a and "me" not in a, a
+        assert d["students"] and d["rooms"] and set(loads(d).values()) == {""}, loads(d)
+        d = page_data(hod); assert d["app"]["load"] is True and loads(d)[ALICE] == 20 and loads(d)[BEN] == 20, loads(d)
+        assert all(x[2] == "" for x in d["classes"]) and d["checks"]["after"] == [] and d["checks"]["notes"] == [], "the rest of the planning data stays with the committee"
+    for url in (f"/pdf/teachers/{quote(BEN)}", "/pdf/students/S001", "/pdf/classes/1A", "/files/book/teachers"): assert c.get(url).status_code == 200, url
+    assert c.get("/files/excel").status_code == 403   # the workbook has the Teacher load sheet
+    whole(ad, False); assert page_data(c)["app"]["mode"] == "staff" and c.get(f"/pdf/teachers/{quote(BEN)}").status_code == 403
+
+@t
+def the_switch_is_for_teachers_signed_in_by_name():
+    ad = admin(); staff_off(ad); publish_real(); whole(ad)
+    assert page_data(signed_in("Mr Ivan Ng", group="executive"))["app"]["mode"] == "staff"
+    P.update(lambda d: d["ways"]["off"].update(teacher=None, student=None))
+    c, _ = code_in(CODES["TEACHER_CODE"]); assert page_data(c)["app"]["mode"] == "staff"
+    c, _ = code_in(CODES["STUDENT_CODE"]); d = page_data(c); assert d["app"]["mode"] == "student" and set(loads(d).values()) == {""}
+
+@t
+def a_relief_tick_sees_all_but_no_load():
+    staff_off(admin()); publish_real(); d = page_data(signed_in(CARA, extras={"relief": True}))
+    assert d["app"]["mode"] == "teacher" and "load" not in d["app"] and set(loads(d).values()) == {""}
+
+@t
+def the_whole_timetable_switch_is_kept_recorded_and_the_admins():
+    ad = admin(); whole(ad); at = P.load()["ways"]["teachers_whole"]; assert at is not None
+    whole(ad); assert P.load()["ways"]["teachers_whole"] == at, "pressed twice: the first time stands"
+    P.update(lambda d: None); assert P.load()["ways"]["teachers_whole"] == at, "another save keeps it"
+    whole(ad, False); assert P.load()["ways"]["teachers_whole"] is None
+    es = [e["text"] for e in H.read(kinds=["account"], limit=50) if e.get("what") == "teachers-whole"]
+    assert es[:2] == ["Teachers see the whole timetable: turned off", "Teachers see the whole timetable: turned on"], es
+    assert ad.post("/api/admin/teachers-whole", json={"on": "yes"}).status_code == 400
+    assert whole(signed_in(ALICE)).status_code in (401, 403) and P.teachers_whole(P.load()) is False
+
+@t
+def exams_with_the_switch_on_are_the_whole_schools():
+    ad = admin(); staff_off(ad); publish_real(); c = signed_in(BEN)
+    seen = {}
+    def ask():
+        r = c.get("/api/published/exams"); return r.status_code
+    real = A._published_reader
+    def spy(): seen["r"] = real(); return seen["r"]
+    A._published_reader = spy
+    try:
+        ask(); assert seen["r"] == "staff"
+        whole(ad); ask(); assert seen["r"] == "full"   # so Who's free on a date counts everyone's duties, not only their own
+    finally: A._published_reader = real
 
 @t
 def exams_for_a_plain_teacher_are_their_own_duties_and_the_classes():

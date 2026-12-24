@@ -119,6 +119,16 @@ t("waysRows: student codes, staff codes and username and password come first, th
     ["Shared heads' code", "Still on · used 1 time this week", "stillon", ["Turn off"]],
     ["Shared teacher code", "Not set", "w", []]]);
 });
+t("wholeRow: on or off, what it means now, and that it waits for staff codes to go off", () => {
+  let r = AdminView.wholeRow(WAYS());
+  assert.deepStrictEqual([r.state, r.button.text, r.button.off], ["Off", "Turn on", false]);
+  assert(r.note.startsWith("Staff codes are still on, so every teacher sees the whole timetable now.") && r.note.includes("will then see only their own"), r.note);
+  r = AdminView.wholeRow(WAYS({ staff_codes: { off: NOON, waiting: 0 } }));
+  assert(r.note.startsWith("Teachers see only their own timetable, the classes, and their own exam duties."), r.note);
+  r = AdminView.wholeRow(WAYS({ staff_codes: { off: NOON, waiting: 0 }, teachers_whole: NOON }));
+  assert.deepStrictEqual([r.state, r.cls, r.button.text, r.button.off], ["On", "on", "Turn off", true]);
+  assert(r.note.startsWith("Teachers can open every class") && r.note.includes("The load (periods a cycle, allowance, most in a day) shows only to"), r.note);
+});
 t("waysRows: the buttons say what they do", () => {
   const [stu, staff, pw, , shared] = AdminView.waysRows(WAYS());
   assert.deepStrictEqual(stu.buttons.map(b => b.act), ["slipsstu"]);

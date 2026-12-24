@@ -50,6 +50,11 @@ def sees_all(person, today=None):
     on = (today or school_today()).isoformat()
     return any(ex.get(k) and ex[k] >= on for k in ("exams", "events"))
 
+def sees_load(person):
+    """the teachers' load on the published timetable (periods a cycle, allowance, most in a day, periods taught on Who's free):
+    management and the timetable committee; a teacher who sees the whole timetable does not"""
+    return bool(person) and (person.get("group") in ("leader", "hod", "sh") or bool((person.get("extras") or {}).get("timetable")))
+
 def _day(iso):
     d = datetime.date.fromisoformat(iso)
     return f"{d.day} {d.strftime('%b %Y')}"

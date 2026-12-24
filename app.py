@@ -258,6 +258,11 @@ def _staff_codes_off():
     try: return people.staff_codes_off(people.load())
     except Exception: return False
 
+def _teachers_whole():
+    """every teacher sees the whole published timetable (accounts that cannot be read count as no)"""
+    try: return people.teachers_whole(people.load())
+    except Exception: return False
+
 def _code_label(roles=None):
     """the code box's words: the plain ones people already know while any shared code is set and not turned off (a teacher
     with the shared teacher code is not told they need a personal one); "personal code" once every shared code is off.
@@ -2290,11 +2295,16 @@ def files_for(r):
 
 def _narrow():
     """the narrow published timetable (their own and the classes): only once staff codes are off, never for the committee;
-    for a person signed in by name whom rights.sees_all leaves out, and for the shared teacher code (it cannot be anyone's own)"""
+    for a person signed in by name whom rights.sees_all leaves out (a teacher only while "Teachers see the whole timetable" is
+    off), and for the shared teacher code (it cannot be anyone's own)"""
     if has("committee") or not _staff_codes_off(): return False
     p = who()
-    if p is not None: return not rights_table.sees_all(p)
+    if p is not None: return not (rights_table.sees_all(p) or p["group"] == "teacher" and _teachers_whole())
     return shared() == "teacher"
+
+def _load():
+    """the page shows the teachers' load: the committee, management and the shared heads' code"""
+    return has("committee") or shared() == "head" or rights_table.sees_load(who())
 
 _ME = "__the viewer's own name__"   # in the cached staff page, in place of the teacher's name
 
@@ -2417,6 +2427,8 @@ def timetable(mine=False):
     if own: key += ("on", own)
     mv = not mine and has("views")   # a head's page carries My views: a kept page of its own, with the flag alone (no one's name or views)
     if mv: key += ("myviews",)
+    load = r == "teacher" and _load()   # management's page shows the teachers' load: a kept page of its own, never a teacher's
+    if load: key += ("load",)
     if key not in pub["views"]:
         view = {"student": "student", "staff": "staff"}.get(r, "full")
         app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=files_for(r), dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
@@ -2425,6 +2437,7 @@ def timetable(mine=False):
         if mine: app_cfg.update(mine=True, files=[], placeholder=None)
         if own: app_cfg["on"] = own
         if mv: app_cfg["views"] = True
+        if load: app_cfg["load"] = True
         if _laid_stamp(book, pub) is not None: app_cfg["laid"] = _laid_stamp(book, pub)   # only for a laid week: a page left open over the week's edge reloads
         text = render_html(pub["model"], view, app=app_cfg)
         if len(pub["views"]) < 64: pub["views"][key] = text   # a made-up date cannot fill the memory
@@ -2972,7 +2985,7 @@ def _ways():
     on = [people.record(data, p["name"]) for p in people.staff(pub, data) if not p["off"]]   # the staff not switched off
     chosen = sum(1 for r in on if r["pw"] and not r["must_change"])   # on a password of their own choosing
     return dict(secret_key=accounts_on(), personal_codes=access.personal_codes_on(), password_accounts=sum(1 for r in recs if r["username"] and r["pw"]),
-                staff_codes=dict(off=data["ways"]["staff_off"], waiting=len(on) - chosen),
+                staff_codes=dict(off=data["ways"]["staff_off"], waiting=len(on) - chosen), teachers_whole=data["ways"]["teachers_whole"],
                 students=len(((pub or {}).get("model") or {}).get("students") or []), staff=len(on), staff_chosen=chosen,
                 shared=[dict(code=x, set=bool(have.get(x)), off=data["ways"]["off"].get(x), used_week=history.uses(kind="signin", via="shared", shared=x, ok=True))
                         for x in people.SHARED],
@@ -3692,6 +3705,29 @@ def admin_staff_codes():
     if (was is None) != (now is None):
         _account_entry("staff-codes", [], [dict(name="Staff codes", field="off", was=was, now=now)],
                        "Staff codes turned off" if off else "Staff codes turned on", by_=by_)
+    return jsonify(_ways())
+
+@app.post("/api/admin/teachers-whole")
+@need("admin")
+def admin_teachers_whole():
+    """give every teacher the whole published timetable once staff codes are off, or take it back -> the ways in"""
+    stop = _admin_off()
+    if stop: return stop
+    by_ = by()
+    try:
+        on = _body().get("on")
+        if not isinstance(on, bool): raise Refused(UNREAD_CHANGE)
+        at = time.time()
+        def change(d):
+            was = d["ways"]["teachers_whole"]
+            d["ways"]["teachers_whole"] = now = (was if was is not None else at) if on else None
+            return was, now
+        was, now = people.update(change)
+    except Refused as e: return {"error": str(e)}, 400
+    except people.Unreadable: return {"error": people.UNREADABLE}, 503
+    if (was is None) != (now is None):
+        _account_entry("teachers-whole", [], [dict(name="Teachers see the whole timetable", field="on", was=was, now=now)],
+                       f"Teachers see the whole timetable: turned {'on' if on else 'off'}", by_=by_)
     return jsonify(_ways())
 
 @app.get("/api/admin/students")
