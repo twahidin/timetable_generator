@@ -8,7 +8,7 @@
    At the top of My absences is the Link Telegram card: relief-telegram.js calls Relief.linkCard({init(box), shown()}).
    For those files, Relief also gives api, json, people, say, absences (the absence cards of My absences, for
    Planned by me), attach (a form's files, after the absence is saved), span, reason and plural; relief-plan.js adds
-   freeList (the "free then" list, for Today's Change); hoursCount writes the number on the Scheduled hours tab, and HOURS_UNREAD is what
+   freeList (the "free then" list, for Today's Change); hoursCount writes the number on the Scheduled hours tab, coverCount the red one on Reliefs I'm covering (reliefs still to acknowledge), and HOURS_UNREAD is what
    Today and that list say when the scheduled hours could not be read. */
 (function () {
   const RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent;
@@ -19,7 +19,7 @@
   const HOURS_UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early.";
   const mods = {};
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays, hoursCount, HOURS_UNREAD };
+  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays, hoursCount, coverCount, HOURS_UNREAD };
 
   /* The relief line of a lesson to cover, read cover by cover (x.covers, in time order, never x.parts[i]): the relief teacher
      once approved (approved, acknowledged or asked to change) and the name is sent ("Being arranged" while it is not: the absent
@@ -83,6 +83,9 @@
       b.classList.toggle("on", k === R.cur);
       b.setAttribute("aria-selected", k === R.cur ? "true" : "false");
     }
+    const groups = [...document.querySelectorAll("#tabs .rgroup")];
+    for (const g of groups) g.hidden = ![...g.querySelectorAll("button")].some(b => !b.hidden);
+    $("#tabs").classList.toggle("one", groups.filter(g => !g.hidden).length < 2);
     $("#tabs").hidden = false;
   }
 
@@ -104,6 +107,8 @@
   }
 
   function hoursCount(n) { tabCount("hours", n, "Scheduled hours waiting for you"); }
+
+  function coverCount(n) { tabCount("covering", n, "Reliefs for you to acknowledge"); }
 
   function dirtyAny() { return Object.values(mods).some(m => m.started && m.dirty && m.dirty()); }
 
@@ -713,6 +718,7 @@
     const w = $("#who"); w.textContent = about; w.hidden = !about;
     if (note) w.insertAdjacentHTML("afterend", note);
     if (me.can_team) hoursCount(Number(me.hours_waiting) || 0);   /* before its tab is opened; then relief-hours.js keeps it */
+    coverCount(Number(me.covering) || 0);   /* then relief-covering.js keeps it */
     $("#loading").remove();
     const want = (location.hash || "").slice(1);
     go(allowed(want) ? want : "mine");

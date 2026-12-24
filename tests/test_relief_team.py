@@ -66,7 +66,7 @@ def world(extra=()):
 
 PUB = world()
 os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
-store.write_json(RS.PATH, dict(calendar=CAL, limits=dict(fat_per_day=3, other_per_day=None, never=[NEVER]), fat_role=FAT))   # who plans and who is on the team: the accounts
+store.write_json(RS.PATH, dict(calendar=CAL, limits=dict(fat_per_day=3, other_per_day=None, never=[NEVER]), fat_role=FAT, ask_change=True))   # who plans and who is on the team: the accounts
 ST = RS.load(PUB)
 ADIR = os.path.join(DATA, "relief", "absences")
 
@@ -1738,7 +1738,7 @@ def today_lists_covers_in_time_order_with_counts_and_no_reason():
     AB.cancel(j, "Better", GRACE)
     got = ok(team.get("/api/relief/today?date=2026-10-13"))
     assert [r["state"] for r in got["rows"] if r["id"] == j] == ["cancelled", "cancelled"] and got["counts"]["need"] == 4, got["counts"]
-    assert ok(team.get("/api/relief/today")) == dict(date="2026-10-12", filling=False, rows=[], telegram=False, hours_unread=False,
+    assert ok(team.get("/api/relief/today")) == dict(date="2026-10-12", filling=False, rows=[], telegram=False, hours_unread=False, whatsapp=RS.WHATSAPP,
                                                     hours=dict(morning="06:30", send_from="06:45", cut_off="14:00", today="2026-10-12", next_day="2026-10-13", past_cut_off=False, today_left=0),
                                                     counts=dict(need=0, waiting=0, approved=0, unsent=0, held=0, acknowledged=0, change=0, nobody=0, open=0))
     no(team.get("/api/relief/today?date=13/10/2026"), 400, "Choose the dates again.")
@@ -1883,6 +1883,46 @@ def covering_lists_only_approved_and_never_the_reason():
     assert ok(sam.get("/api/relief/covering"))["covers"] == []
 
 NOT_YOURS_COVER = "This relief is not yours."
+
+@rt
+def the_red_number_counts_what_still_waits_to_be_acknowledged():
+    fresh(); sam = staff(SAM)
+    n = lambda: ok(sam.get("/api/relief/me"))["covering"]
+    with at("2026-10-13T07:00:00+08:00"):
+        assert n() == 0
+        i = absent_waiting(by=GRACE, dates=["2026-10-13", "2026-10-16"], lessons=[dict(key=K5, relief=SAM), dict(key=K2, relief=MAYA), dict(key=KF, relief=SAM)])["id"]
+        CV.approve(i, K5, SAM, TEAMER, PUB, ST); assert n() == 0, "approved, not sent out: not his yet"
+        sent(i, K5); assert n() == 1
+        CV.approve(i, KF, SAM, TEAMER, PUB, ST); sent(i, KF); assert n() == 2, "a day to come too"
+        shown = lambda: len([c for c in ok(sam.get("/api/relief/covering"))["covers"] if c["state"] == "approved" and not c["stopped"] and c["date"] >= "2026-10-13"])
+        assert shown() == 2, "the page's own count is the same"
+        real = CV.stopped; CV.stopped = lambda links, x: "Exam" if x["date"] == "2026-10-16" else ""
+        try: assert n() == 1, "a lesson an exam stops waits for nobody"
+        finally: CV.stopped = real
+        ok(sam.post(cover_url(i, K5, "acknowledge"))); assert n() == shown() == 1
+        CV.ask_change(i, KF, "A talk", SAM); assert n() == shown() == 0, "asked to change: the team's to settle"
+        CV.keep(i, KF, TEAMER); assert n() == shown()
+    with at("2026-10-17T08:00:00+08:00"): assert n() == 0, "past: nothing to acknowledge"
+    with at("2026-10-13T07:00:00+08:00"):
+        AB.cancel(i, "Better", GRACE); assert n() == 0
+        r = AB.load(i); r.update(cancelled=None, lessons=5); AB._save(r); assert n() == 0, "a record that cannot be read never stops the page"
+
+@rt
+def asking_to_change_is_refused_while_the_setting_is_off():
+    fresh(); sam = staff(SAM)
+    i = absent_waiting(by=GRACE, lessons=[dict(key=K5, relief=SAM)])["id"]
+    CV.approve(i, K5, SAM, TEAMER, PUB, ST); sent(i, K5)
+    assert ok(sam.get("/api/relief/covering"))["ask_change"] is True
+    old = store.read_json(RS.PATH)
+    try:
+        store.write_json(RS.PATH, {k: v for k, v in old.items() if k != "ask_change"})             # as every school's file is before it is ever ticked
+        assert ok(sam.get("/api/relief/covering"))["ask_change"] is False
+        before = snap()
+        no(sam.post(cover_url(i, K5, "ask-change"), json=dict(why="A meeting")), 400, "If you cannot take this relief, contact the relief team directly.")
+        no(staff(RUTH).post(cover_url(i, K5, "ask-change"), json=dict(why="A meeting")), 403, NOT_YOURS_COVER)
+        assert snap() == before and CV.state(*cov(i, K5)) == "approved"
+        ok(sam.post(cover_url(i, K5, "acknowledge")))
+    finally: store.write_json(RS.PATH, old)
 
 @rt
 def acknowledge_and_ask_change_are_the_relief_teachers_alone():

@@ -20,6 +20,20 @@ DEFAULT_RULES = [
 ]
 # the app's own rule as it was before the periods left: a saved list that still has it word for word gets the new one
 OLD_RULE = "Then other teachers, lightest week first (teaching periods plus relief periods this week); if tied, whoever has had less relief this term; spread over the week."
+# the message the relief team pastes in WhatsApp: {date} (the day shown) and {name} (who is on duty) are filled in by the page
+WHATSAPP = """Dear colleagues,
+Relief notifications for today ({date}) have been sent out.
+
+Please check your telegram/ICON to find out if you have been deployed for today.
+
+If you are deployed, please acknowledge by pressing the acknowledgement button at the bottom of the notification before 7.30 am.
+
+Kindly note that timely acknowledgement is important to ensure smooth deployment of relief arrangements.
+
+Should you encounter any issues, please inform the Relief Comm on duty ({name}) before 7.30 am.
+
+Thank you."""
+WHATSAPP_MOST = 2000
 _TIME = re.compile(r"\A([01]\d|2[0-3]):[0-5]\d\Z")
 _MARK = re.compile(r"\A[0-9a-f]{8}\Z")     # a term's mark, as they are made
 UNREAD = "The settings could not be read. Reload the page and try again."
@@ -50,6 +64,7 @@ def defaults(pub) -> dict:
                 limits=dict(fat_per_day=3, other_per_day=None, never=[]),
                 times=dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00",
                            morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00"),
+                ask_change=False, whatsapp=WHATSAPP,
                 calendar=dict(terms=[], holidays=[]), saved_at=None, saved_by=None)
 
 
@@ -63,6 +78,7 @@ def _merged(pub, saved) -> dict:
     return d
 
 
+SINCE = ("ask_change", "whatsapp")                # a page open since before these were settings does not send them: save keeps what is saved
 KEPT = ("management", "team", "extra_staff")      # the old lists: stored untouched, never read
 KEPT_TIMES = ("fill_at",)                         # old times: kept in the file by save, never read
 
@@ -142,6 +158,9 @@ def _check(new, pub):
     if not times["morning_at"] <= times["send_from"] < times["cut_off"]: raise ValueError(ORDER)
     if not _int_in(times["report_every"], 5, 60): raise ValueError("Report every 5 to 60 minutes.")
     if times["weekly_day"] not in ("Mon", "Tue", "Wed", "Thu", "Fri"): raise ValueError("The weekly summary goes out on a weekday.")
+    ask = _of(new, "ask_change", bool, base["ask_change"])
+    whatsapp = _text(new.get("whatsapp")).replace("\r\n", "\n") or WHATSAPP          # emptied: the first wording again
+    if len(whatsapp) > WHATSAPP_MOST: raise ValueError(f"Keep the WhatsApp message under {WHATSAPP_MOST} characters.")
     cal = _of(new, "calendar", dict, {})
     two = int((((pub or {}).get("model") or {}).get("school") or {}).get("weeks") or 1) == 2
     terms = []
@@ -170,7 +189,7 @@ def _check(new, pub):
         holidays.append(dict(start=a.isoformat(), end=b.isoformat(), name=name))
     return dict(fat_role=role, rules=rules,
                 limits=dict(fat_per_day=lim["fat_per_day"], other_per_day=lim["other_per_day"], never=never),
-                times={k: times[k] for k in base["times"]},
+                times={k: times[k] for k in base["times"]}, ask_change=ask, whatsapp=whatsapp,
                 calendar=dict(terms=clean_terms, holidays=holidays))
 
 
@@ -244,7 +263,7 @@ def save(new, pub, by):
         old = store.read_json(PATH, {})
         _mark(clean["calendar"]["terms"], _saved_terms(old))
         if isinstance(old, dict):
-            for k in KEPT:
+            for k in KEPT + tuple(k for k in SINCE if k not in new):
                 if k in old: clean[k] = old[k]
             was = old.get("times") if isinstance(old.get("times"), dict) else {}
             clean["times"].update({k: was[k] for k in KEPT_TIMES if k in was})

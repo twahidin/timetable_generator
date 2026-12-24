@@ -8,7 +8,8 @@
    person last looked, counted over the absences the views show, and each view says how many of its own are new. The
    list is read with a GET, which never writes; once it is shown, the page posts the list's as_of to
    /api/relief/absences/seen. A request still to come (not cancelled, a date today or later, not a backup for an exam or event)
-   has Edit in its last column: the editor (ReliefChange, with its lessons and cancel parts) opens under the table, the whole
+   has Edit in its last column. A click on a request, or on one of its dates, opens that day on Today's Relief Assignments
+   (Relief.showDay). Edit: the editor (ReliefChange, with its lessons and cancel parts) opens under the table, the whole
    width of the card (never in the table's own scroller: on a phone every control is in reach), named by the request's teacher
    and dates, its row marked; one at a time, kept while the list is drawn again with its row, the focus where it was (a view
    without its row closes it, so nothing hidden counts as unsaved: when it holds unsaved choices the view button asks first). A
@@ -30,6 +31,7 @@
     ["earlier", "Earlier", r => !r.cancelled && lastDate(r) < RF.today(), "Nothing earlier."],
     ["cancelled", "Cancelled", r => !!r.cancelled, "Nothing cancelled."],
   ];
+  const FEW = 3;   /* more dates than this fold away */
   const hasWork = x => { const w = x.work || {}; return !!(w.text || w.link || (w.files || []).length); };
   const editable = r => !r.cancelled && lastDate(r) >= RF.today() && !r.exams && !!window.ReliefChange;   /* a backup follows its exam or event: change the duty instead */
   const find = id => (I.list || []).find(r => r.id === id);
@@ -53,6 +55,19 @@
     return `<span class="${c.approved === c.total ? "chip st-ok" : c.open ? "chip st-amber" : "chip"}">${esc(bits.join(" · "))}</span>`;
   }
 
+  const dayBtn = (r, d) => `<button type="button" class="small" data-in="day" data-id="${esc(r.id + "\n" + d)}" data-d="${esc(d)}" aria-label="${esc(`Open ${r.teacher}'s relief on ${day(d)}`)}">${esc(d === RF.today() ? "Today" : day(d))}</button>`;
+  function openDay(r) {   /* the day a click on the row opens: today, else the next of its dates to come, else its last */
+    const ds = (r.dates || []).slice().sort();
+    return ds.find(d => d >= RF.today()) || ds.pop() || "";
+  }
+
+  let unfolded = new Set();   /* the requests whose days are folded out, kept when the list is drawn again */
+  function days(r, when) {   /* when the request is for: each date a button that opens it on Today's Relief Assignments; many of them fold away */
+    const ds = (r.dates || []).slice().sort();
+    const all = `<div class="in-days">${ds.map(d => dayBtn(r, d)).join("")}</div>`;
+    return ds.length <= FEW ? all : `${esc(when)}<details class="in-more" data-of="${esc(r.id)}"${unfolded.has(r.id) ? " open" : ""}><summary>Open one of ${ds.length} days</summary>${all}</details>`;
+  }
+
   function row(r) {
     const all = r.lessons || [], cover = all.filter(x => x.needed && !x.stopped), n = cover.length;
     const work = cover.filter(hasWork).length;
@@ -74,11 +89,11 @@
       tail = `<td>${ack}</td><td>${w}</td><td>${rel}</td><td class="act">${edit}</td>`;
     }
     const ch = lastChange(r);
-    return `<tr class="${[r.new ? "new" : "", r.cancelled ? "off" : "", I.edit && I.edit.id === r.id && editable(r) ? "editing" : ""].filter(Boolean).join(" ")}">
+    return `<tr data-row="${esc(r.id)}" class="${[r.new ? "new" : "", r.cancelled ? "off" : "", I.edit && I.edit.id === r.id && editable(r) ? "editing" : ""].filter(Boolean).join(" ")}">
       <td>${r.new ? `<span class="chip new">new</span><br>` : ""}${esc(stamp(r.at))}${ch ? `<div class="small muted">${esc(ch)}</div>` : ""}</td>
       <td>${esc(r.by)}<div class="small muted">${esc(how)}</div></td>
       <td>${esc(r.teacher)}</td>
-      <td>${esc(when)}<div class="small muted">${esc(`${R.span(r)} · ${R.plural(n, "lesson")}`)}</div>${changed ? `<div class="small pl-changed">The lesson has changed since this was planned</div>` : ""}</td>
+      <td>${days(r, when)}<div class="small muted">${esc(`${R.span(r)} · ${R.plural(n, "lesson")}`)}</div>${changed ? `<div class="small pl-changed">The lesson has changed since this was planned</div>` : ""}</td>
       <td>${esc(R.reason(r))}</td>${tail}</tr>`;
   }
 
@@ -94,6 +109,7 @@
     if (!box) return;
     const a = document.activeElement, had = a && box.contains(a) && a.dataset && a.dataset.in ? [a.dataset.in, a.dataset.id || a.dataset.v || ""] : null;
     const eb = $(".in-box", box), inEd = a && eb && eb.contains(a) && a !== eb && a.dataset ? [a.dataset.rc, a.dataset.per, a.dataset.v] : null;   /* the focus in the open Edit */
+    unfolded = new Set([...box.querySelectorAll(".in-more")].filter(d => d.open).map(d => d.dataset.of));
     checkEdit();
     if (!I.list) {
       box.innerHTML = I.err ? `<div class="card"><p>${R.say(I.err)}</p><p><button type="button" data-in="reload">Try again</button></p></div>` : `<div class="card"><p class="muted">Loading…</p></div>`;
@@ -105,7 +121,7 @@
     const seg = VIEWS.map(([k, label, f]) => `<button type="button" data-in="view" data-v="${k}" class="${k === v[0] ? "on" : ""}" aria-pressed="${k === v[0] ? "true" : "false"}">${esc(label)} (${esc(count(f))})</button>`).join("");
     const about = [I.asOf ? `As of ${stamp(I.asOf, true)}` : "", fresh ? `${fresh} new since you last looked` : ""].filter(Boolean).join(" · ");
     box.innerHTML = `<div class="card">
-      <div class="ab-top"><div><h2>All Relief Requests</h2><div class="small muted">${esc(about)}</div></div>
+      <div class="ab-top"><div><h2>All Relief Requests</h2><div class="small muted">${esc(about)}</div><div class="small muted">Click a request to open its day.</div></div>
         <div class="row"><div class="seg" role="group" aria-label="Which absences">${seg}</div><button type="button" class="small" data-in="reload" ${I.loading ? "disabled" : ""}>${I.loading ? "Reading…" : "Refresh"}</button></div></div>
       ${I.err ? `<p>${R.say(I.err)}</p>` : ""}
       ${I.said ? `<p class="in-said">${R.say(I.said)}</p>` : ""}
@@ -217,9 +233,21 @@
     if (again) again.focus();
   }
 
+  function toDay(d) {   /* Today's Relief Assignments on that date; this pane is hidden then, so the focus goes to its tab */
+    R.showDay(d);
+    const t = document.querySelector("#tab-today");
+    if (t) t.focus();
+  }
+
   function onClick(e) {
     const b = e.target.closest("button[data-in]");
-    if (!b || b.disabled) return;
+    if (!b) {   /* anywhere else on a request: its day (not while its text is being selected) */
+      const tr = e.target.closest("tr[data-row]"), r = tr && !e.target.closest("a,button,details") && find(tr.dataset.row);
+      if (r && openDay(r) && !(window.getSelection && String(window.getSelection()))) toDay(openDay(r));
+      return;
+    }
+    if (b.disabled) return;
+    if (b.dataset.in === "day") { toDay(b.dataset.d); return; }
     if (b.dataset.in === "view") { view(b.dataset.v); return; }
     if (b.dataset.in === "reload") { load(); return; }
     if (b.dataset.in === "edit") { openEdit(b.dataset.id); return; }

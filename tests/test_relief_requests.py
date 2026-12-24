@@ -1064,7 +1064,7 @@ def me_has_can_plan_and_can_team():
             me = ok(staff(name).get("/api/relief/me"))
             assert (me["can_plan"], me["can_team"]) == (plan, team), (name, me)
         me = ok(staff(EVE).get("/api/relief/me"))
-        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_team", "today", "hours_asked"}, me
+        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_team", "today", "covering", "hours_asked"}, me
         assert me["today"] == "2026-10-12", "the school's date, from relief.lessons.today()"
         with A.app.test_request_context():
             _session["role"], _session["who"] = "staff", GRACE

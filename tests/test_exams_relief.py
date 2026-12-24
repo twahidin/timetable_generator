@@ -182,7 +182,7 @@ from accounts import people as ACC  # noqa: E402    (AP is exams.approval here)
 
 DANIEL, GRACE = "Mr Daniel Koh", "Ms Grace Yeo"
 os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
-store.write_json(RS.PATH, dict(calendar=CAL, limits=dict(fat_per_day=3, other_per_day=None, never=[]), fat_role=""))
+store.write_json(RS.PATH, dict(calendar=CAL, limits=dict(fat_per_day=3, other_per_day=None, never=[]), fat_role="", ask_change=True))
 # management comes from the accounts (as tests/test_relief_requests.py): Grace a school leader, who plans relief (relief.plan)
 ACC.update(lambda d: d["people"].update({GRACE: dict(group="leader")}))
 SETTINGS = dict(fat_role="", limits=dict(fat_per_day=3, other_per_day=None, never=[]), calendar=CAL)
@@ -495,7 +495,7 @@ import copy, shutil  # noqa: E402
 from exams import make as MK  # noqa: E402
 
 CHLOE, HAFIZ = "Ms Chloe Tan", "Mr Hafiz Rahman"
-store.write_json(RS.PATH, dict(calendar=CAL, limits=dict(fat_per_day=3, other_per_day=None, never=[]), fat_role=""))
+store.write_json(RS.PATH, dict(calendar=CAL, limits=dict(fat_per_day=3, other_per_day=None, never=[]), fat_role="", ask_change=True))
 # and now on the relief team too: the Relief team extra (relief.team, for All Relief Requests)
 ACC.update(lambda d: d["people"][GRACE].update(extras=dict(relief=True, exams=None, admin=False)))
 DKEY = RL.key_of(M, 2, MON, "Odd Mon")      # Daniel's 4A Mathematics, periods 2-3 (08:00-08:40): 4A is not on a Sec 3 exam

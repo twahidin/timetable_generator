@@ -171,9 +171,9 @@ _log = logging.getLogger("relief.telegram")
 
 
 # ---- the texts (the plan's messages)
-def relief_text(day, lesson, periods, time, room, absent, work):
+def relief_text(day, lesson, periods, time, room, absent, work, ask=True):
     """work: the lesson's dict(text, link, files); with a link or files and no text, it is not said that none is set. Files are not
-    sent on Telegram: they are downloaded in Reliefs I'm covering"""
+    sent on Telegram: they are downloaded in Reliefs I'm covering. ask: its teacher may ask to change (else whom to contact is said)"""
     text, link, files = work.get("text"), work.get("link"), work.get("files")
     lines = [f"🔔 Relief for you · {day}", " · ".join(v for v in (lesson, periods, time) if v)]
     if room: lines.append(f"Room {room}")
@@ -182,6 +182,7 @@ def relief_text(day, lesson, periods, time, room, absent, work):
     elif not (link or files): lines.append(NO_WORK)
     if link: lines.append(f"Link: {link}")
     if files: lines.append(f"Files: {len(files)}. Open the app to download them.")
+    if not ask: lines.append(_cover.ASK_TEAM)
     return "\n".join(lines)
 
 
@@ -307,8 +308,8 @@ def stopped_text(lesson, periods, start, day, why):
     return f"❌ Not happening: {lesson} {periods}{_from(start)} on {day}: {why}. You're free then."
 
 
-def again_text(lesson, periods, start, day):
-    return f"✔ On again: {lesson} {periods}{_from(start)} on {day}. The relief is yours as before."
+def again_text(lesson, periods, start, day, ask=True):
+    return f"✔ On again: {lesson} {periods}{_from(start)} on {day}. The relief is yours as before." + ("" if ask else "\n" + _cover.ASK_TEAM)
 
 
 def kept_text(lesson, periods, day):
@@ -506,7 +507,7 @@ def _stops(w, key, ref, r, x, c):
     if why:
         if not n or _said_on(w, key, n - 1): yield _item(f"stopped:{key}:{n}", ref["who"], "stopped", stopped_text(*what, why), ref=ref_)
     elif n and _on_again(w.pub, w.settings.get("calendar") or {}, ref, r, x, c):
-        yield _item(f"again:{key}:{n - 1}", ref["who"], "again", again_text(*what), _answers(r, x, ref["ckey"], ref["who"], w.base), ref=ref_)
+        yield _item(f"again:{key}:{n - 1}", ref["who"], "again", again_text(*what, _may_ask(w)), _answers(r, x, ref["ckey"], ref["who"], w.base, _may_ask(w)), ref=ref_)
 
 
 def _absence(w, r):
@@ -740,11 +741,14 @@ def _of_cover(w, r, x, c, ckey):
     yield from _kept(w, r, x, c, ckey)
 
 
-def _answers(r, x, ckey, who, base):
-    """the buttons of a relief: its two answers, and Open in the app to Reliefs I'm covering (its work, its files) at base, the app's
+def _may_ask(w): return w.settings.get("ask_change") is True
+
+
+def _answers(r, x, ckey, who, base, ask):
+    """the buttons of a relief: Acknowledge, Request to change (ask: relief settings let its teacher ask), and Open in the app to Reliefs I'm covering (its work, its files) at base, the app's
     address (outbox leaves it out unless that is https)"""
     press = dict(id=r["id"], ckey=ckey, who=who, extra=dict(absent=r["teacher"], date=x["date"]))
-    return [[dict(press, text=ACK, what="ack"), dict(press, text=CHANGE, what="change")], [dict(text=OPEN, url=base + "/relief#covering")]]
+    return [[dict(press, text=ACK, what="ack")] + ([dict(press, text=CHANGE, what="change")] if ask else []), [dict(text=OPEN, url=base + "/relief#covering")]]
 
 
 def _relief(w, r, x, c, ckey):
@@ -755,8 +759,8 @@ def _relief(w, r, x, c, ckey):
     ref = dict(id=r["id"], absent=r["teacher"], ckey=ckey, approved_at=at, who=who, lesson=lesson, periods=periods, start=start, day=day,
                date=x["date"], ends=_ends(x, c, w.bnds).isoformat())
     yield _item(_relief_key_for(w.told, ref), who, "relief",
-                relief_text(day, lesson, periods, f"{start}–{end}" if start and end else "", x.get("room"), r["teacher"], x.get("work") or {}),
-                _answers(r, x, ckey, who, w.base), [], ref)
+                relief_text(day, lesson, periods, f"{start}–{end}" if start and end else "", x.get("room"), r["teacher"], x.get("work") or {}, _may_ask(w)),
+                _answers(r, x, ckey, who, w.base, _may_ask(w)), [], ref)
 
 
 def _covered(w, r, x, c, ckey):
@@ -795,10 +799,10 @@ def _repeats(w, r, x, c, ckey):
         yield _item(f"{item['key']}:{name}", item["name"], "repeat", text, buttons, files, dict(ref, repeat=name, acked=acked))
 
 
-def relief_item(pub, reach, told, r, x, c, ckey, base=""):
+def relief_item(pub, settings, reach, told, r, x, c, ckey, base=""):
     """the relief message of an approved cover, as outbox.queue takes it, or None (its teacher cannot be reached); base: the app's
     address, as the sweep has it"""
-    w = types.SimpleNamespace(pub=pub, reach=reach, told=told, bnds=bounds((pub or {}).get("model") or {}), base=base or "")
+    w = types.SimpleNamespace(pub=pub, settings=settings, reach=reach, told=told, bnds=bounds((pub or {}).get("model") or {}), base=base or "")
     return next(_relief(w, r, x, c, ckey), None)
 
 

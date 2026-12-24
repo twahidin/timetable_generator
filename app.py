@@ -2573,7 +2573,7 @@ def relief_me():
     pub_ = store.published(); pub = bool(pub_)   # nothing published: a publish may be swapping folders, so no departments, but the person still answers
     return jsonify(name=p["name"], depts=_relief_depts(pub_, p) if pub else [], published=pub, on_team=bool(p["extras"].get("relief")), on_management=p["group"] in people.MANAGEMENT,
                    can_settings=has("relief.save"), can_plan=has("relief.plan"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
-                   **relief_inweb.counts(p["name"], has("relief.team"), pub_))
+                   covering=relief_web.to_acknowledge(p["name"], pub_), **relief_inweb.counts(p["name"], has("relief.team"), pub_))
 
 @app.get("/relief/settings")
 @need("relief.settings")

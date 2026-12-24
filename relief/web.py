@@ -1175,7 +1175,8 @@ def today():
     dict(state "sent" | "unsure" (it may have been) | "queued" | "failed" | "dropped", at) of the last message of the relief
     approved, its reminders too, else None (tell.Said.of; a stopped lesson's is None), and linked, its relief teacher can be
     reached, and asked_after (_asked_after: "14:10" for an absence sent today, for today, after the cut-off, else None); telegram: the
-    bot is connected (the page shows neither while it is not); hours (_day_hours, with today_left: _today_left); hours_unread (_hours_unread); relief.team"""
+    bot is connected (the page shows neither while it is not); hours (_day_hours, with today_left: _today_left); hours_unread (_hours_unread); whatsapp:
+    the message for WhatsApp as relief settings have it, {date} and {name} not filled in; relief.team"""
     pub, me, err = _gate(*TEAM)
     if err: return err
     settings, now = _settings.load(pub), _absences._now()
@@ -1197,7 +1198,8 @@ def today():
     rows.sort(key=lambda v: (v["p"], v["absent"], v["ckey"]))
     counts = _counts(rows)
     hrs = dict(hrs, today_left=_today_left(pub, records, links, hrs, date, now))
-    return jsonify(date=date, filling=filling, counts=counts, rows=rows, telegram=_connected(), hours=hrs, hours_unread=_hours_unread(settings))
+    return jsonify(date=date, filling=filling, counts=counts, rows=rows, telegram=_connected(), hours=hrs, hours_unread=_hours_unread(settings),
+                   whatsapp=settings["whatsapp"])
 
 
 @bp.get("/api/relief/ahead")
@@ -1411,7 +1413,24 @@ def covering():
             for i, c in enumerate(_cover.covers(x)):
                 if c.get("relief") == me and _cover.state(r, x, c) in APPROVED and reached(r, x, c): out.append(_covering_item(pub, r, _cover.cover_key(x, i)))
     out.sort(key=lambda v: (v["date"], v["p"], v["absent"], v["ckey"]))
-    return jsonify(covers=out)
+    return jsonify(covers=out, ask_change=_settings.load(pub).get("ask_change") is True)
+
+
+def to_acknowledge(name, pub):
+    """for /api/relief/me, the red number on Reliefs I'm covering: how many of the reliefs that have reached name, today or later
+    and not stopped, still wait to be acknowledged. The whole Relief page opens on it: what cannot be read is logged, and 0"""
+    if not pub: return 0
+    try:
+        today, n = _lessons.today().isoformat(), 0
+        mine = [(r, x, c) for r in _absences.all_records() if not r.get("cancelled") for x in r.get("lessons") or []
+                if (x.get("date") or "") >= today and x.get("needed") for c in _cover.covers(x) if c.get("relief") == name and _cover.state(r, x, c) == "approved"]
+        if not mine: return 0
+        reached, links = _reached(pub), _links_or_none(pub, _cal(pub))
+        for r, x, c in mine: n += bool(reached(r, x, c) and not _cover.stopped(links, x))
+        return n
+    except Exception as e:
+        current_app.logger.error("relief: the reliefs to acknowledge could not be counted (%s)", type(e).__name__)
+        return 0
 
 
 def _yours(id, ckey, do, step):
@@ -1449,9 +1468,12 @@ def cover_acknowledge(id, ckey):
 @need("relief")
 def ask_change(id, ckey):
     """{why}: a line; the relief stays theirs until the team acts, and a new pick is made at once (fill.soon for this
-    absence alone, with force, after the save); the history entry never holds the why"""
-    return _yours(id, ckey, lambda r, x, c, me, b, pub, reached: _cover.ask_change(r["id"], ckey, b.get("why"), me, links=_links_or_none(pub, _cal(pub)), reached=reached),
-                  "change")
+    absence alone, with force, after the save); the history entry never holds the why; refused with cover.ASK_TEAM while relief
+    settings do not let them ask"""
+    def do(r, x, c, me, b, pub, reached):
+        _cover.may_ask(_settings.load(pub))
+        return _cover.ask_change(r["id"], ckey, b.get("why"), me, links=_links_or_none(pub, _cal(pub)), reached=reached)
+    return _yours(id, ckey, do, "change")
 
 
 # ---- the load tracker (relief.team)

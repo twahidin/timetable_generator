@@ -2,16 +2,18 @@
 /* Reliefs I'm covering (/relief#covering), for everyone: the reliefs a member of the relief team has approved to me, from
    the Monday of this week on, from /api/relief/covering, grouped by date: the lesson, its periods and times, the room,
    whose class it is (the absent teacher), the work set with its link (opened in a new tab) and its files (downloads), and
-   Acknowledge / Request to change (a line saying why, which the relief team reads; until they act the relief stays mine).
+   Acknowledge / Request to change (a line saying why, which the relief team reads; until they act the relief stays mine). Request to
+   change is there only while relief settings let relief teachers ask (ask_change); else whom to contact is said.
    A past lesson is shown without its buttons, and so is one an approved exam or event stops ("Not happening", with why).
    Nothing waiting for the relief team is here, and never an absence's reason
    (the server sends none). After each step the list is read again; a refusal shows the server's sentence beside it. */
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent, say = R.say;
   const $ = (s, el = document) => el.querySelector(s);
+  const CONTACT = "If you cannot take a relief, contact the relief team directly.";
   const CHANGE_WHY = "Say in a line why you cannot take it.";
   /* ask: the cover whose "why" box is open, why: what is typed in it; msg: a line beside a cover; busy: covers with a step on its way */
-  const C = { pane: null, list: null, err: null, seq: 0, loading: false, ask: null, why: "", msg: new Map(), busy: new Set() };
+  const C = { pane: null, list: null, err: null, may: false, seq: 0, loading: false, ask: null, why: "", msg: new Map(), busy: new Set() };
   const cid = c => c.id + "\n" + c.ckey;
   const keyOf = el => { const it = el && el.closest(".cv"); return it ? it.dataset.id + "\n" + it.dataset.ckey : null; };
   const find = k => (C.list || []).find(c => cid(c) === k) || null;
@@ -49,7 +51,7 @@
     }
     const b = [];
     if (c.state === "approved" || c.state === "change") b.push(`<button type="button" class="small primary" data-cv="ack"${off}>Acknowledge</button>`);
-    if (c.state === "approved" || c.state === "acknowledged") b.push(`<button type="button" class="small" data-cv="ask"${off}>Request to change</button>`);
+    if (C.may && (c.state === "approved" || c.state === "acknowledged")) b.push(`<button type="button" class="small" data-cv="ask"${off}>Request to change</button>`);
     const asked = c.state === "change" && c.change
       ? `<div class="small cv-asked">You asked to change${c.change.why ? `: “${esc(c.change.why)}”` : "."}<br>Until the relief team replies, this relief is still yours.</div>` : "";
     return `${asked}${b.length ? `<div class="bar">${b.join("")}</div>` : ""}${line}`;
@@ -78,7 +80,7 @@
         return head + item(c);
       }).join("");
     }
-    box.innerHTML = `<div class="card">${top}<p class="small muted ab-sub">The reliefs the relief team has given you, from this Monday on. Acknowledge each, or ask to change one, saying why.</p>${body}</div>`;
+    box.innerHTML = `<div class="card">${top}<p class="small muted ab-sub">The reliefs the relief team has given you, from this Monday on. ${C.may || !C.list ? "Acknowledge each, or ask to change one, saying why." : `Acknowledge each. <b>${esc(CONTACT)}</b>`}</p>${body}</div>`;
     if (f) refocus(f);
   }
 
@@ -102,7 +104,9 @@
     if (seq !== C.seq) return;
     C.loading = false;
     if (!r.ok) { C.err = { text: r.error, bad: true, status: r.status }; paint(); return; }
-    C.err = null; C.list = Array.isArray(r.data.covers) ? r.data.covers : [];
+    C.err = null; C.list = Array.isArray(r.data.covers) ? r.data.covers : []; C.may = r.data.ask_change === true;
+    R.coverCount(C.list.filter(c => c.state === "approved" && !c.stopped && c.date >= RF.today()).length);
+    if (!C.may) { C.ask = null; C.why = ""; }   /* turned off meanwhile: the box closes */
     for (const [k, m] of [...C.msg]) if (!find(k)) C.msg.delete(k);
     if (C.ask && !find(C.ask)) { C.ask = null; C.why = ""; }
     paint();

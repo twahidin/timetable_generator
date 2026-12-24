@@ -229,4 +229,14 @@ t("saving sends each term's mark back; a term added on the page sends a null one
   assert.ok("id" in sent.calendar.terms[2], "the key is there: it says the term is new");
 });
 
+t("whether relief teachers can ask to change, and the message for WhatsApp, are saved with the rest", async () => {
+  const set = Object.assign({}, SETTINGS, { settings: Object.assign({}, SETTINGS.settings, { ask_change: false, whatsapp: "For {date}, <{name}>" }) });
+  const p = await opened({ "GET admin": no(403, "No.") }, ok(set)), box = p.find("[data-ask]");
+  assert.ok(!box.checked); assert.strictEqual(p.find("[data-wa]").value, "For {date}, <{name}>");
+  box.checked = true; await p.type("[data-ask]", "on"); await p.type("[data-wa]", "New {date}");
+  await p.click(p.all('[data-act="save"]')[0]);
+  const sent = p.calls.find(c => c.method === "PUT").body; assert.deepStrictEqual([sent.ask_change, sent.whatsapp], [true, "New {date}"]);
+  set.settings.ask_change = true; assert.ok((await opened({ "GET admin": no(403, "No.") }, ok(set))).find("[data-ask]").checked, "the saved tick shows");
+});
+
 run(all);

@@ -437,7 +437,7 @@ def a_staff_code_signs_in_as_that_person():
         with c.session_transaction() as s: assert s["who"] == "Mr Darren Lim" and s["via"] == "code" and "role" not in s
         me = c.get("/api/relief/me").get_json()
         assert me == dict(name="Mr Darren Lim", depts=["Science"], published=True, on_team=False, on_management=False, can_settings=False,
-                          can_plan=False, can_team=False, today=A.relief_lessons.today().isoformat(), hours_asked=False), me
+                          can_plan=False, can_team=False, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False), me
         r = c.get("/"); assert r.status_code == 302 and r.headers["Location"].endswith("/home")   # a person's front door: their tiles
         with A.app.test_request_context():
             A.session["role"], A.session["who"] = "staff", "Mr Darren Lim"
@@ -612,9 +612,9 @@ def a_relief_team_extra_alone_may_save_and_a_leader_only_read():
             assert lead.get("/api/relief/settings").status_code == 200
             assert lead.put("/api/relief/settings", json=base()).status_code == 401
             assert team.get("/api/relief/me").get_json() == dict(name="Ms Evelyn Koh", depts=["Science"], published=True, on_team=True, on_management=False, can_settings=True,
-                                                                     can_plan=True, can_team=True, today=A.relief_lessons.today().isoformat(), hours_asked=False, hours_waiting=0)   # R16: the Relief team extra plans too
+                                                                     can_plan=True, can_team=True, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False, hours_waiting=0)   # R16: the Relief team extra plans too
             assert lead.get("/api/relief/me").get_json() == dict(name="Mr Darren Lim", depts=["Science"], published=True, on_team=False, on_management=True, can_settings=False,
-                                                                     can_plan=True, can_team=False, today=A.relief_lessons.today().isoformat(), hours_asked=False)
+                                                                     can_plan=True, can_team=False, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False)
     finally: AP.update(lambda d: (d["people"].pop("Ms Evelyn Koh"), d["people"].pop("Mr Darren Lim")))
     fresh()
 
@@ -800,6 +800,18 @@ def settings_edge_cases():
     fresh()
     rows = list(csv.reader(io.StringIO(RC.codes_csv([dict(name="\tMs Tab", depts=["\rSci"])])[1:])))
     assert rows[1][0] == "'\tMs Tab" and rows[1][1] == "'\rSci", rows[1][:2]
+
+@t
+def asking_to_change_starts_off_and_the_whatsapp_message_is_the_teams_own():
+    fresh()
+    d = S.load(PUB); assert d["ask_change"] is False and d["whatsapp"] == S.WHATSAPP and "today ({date})" in S.WHATSAPP and "on duty ({name})" in S.WHATSAPP
+    d = S.save(base(ask_change=True, whatsapp="  Hello\r\n{date}  "), PUB, "x"); assert (d["ask_change"], d["whatsapp"]) == (True, "Hello\n{date}")
+    d = S.save(base(), PUB, "x"); assert (d["ask_change"], d["whatsapp"]) == (True, "Hello\n{date}"), "a page open since before does not send them: kept"
+    d = S.save(base(ask_change=False, whatsapp=" \n "), PUB, "x"); assert (d["ask_change"], d["whatsapp"]) == (False, S.WHATSAPP), "emptied: the first wording"
+    for bad in ("yes", 1, None): raises(ValueError, lambda: S.save(base(ask_change=bad), PUB, "x"), S.UNREAD)
+    for bad in (5, ["x"]): raises(ValueError, lambda: S.save(base(whatsapp=bad), PUB, "x"), S.UNREAD)
+    raises(ValueError, lambda: S.save(base(whatsapp="x" * 2001), PUB, "x"), "Keep the WhatsApp message under 2000 characters.")
+    fresh()
 
 # ---- Send-out, Task 1: the times and school hours ----
 @t
