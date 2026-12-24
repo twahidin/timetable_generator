@@ -140,7 +140,8 @@ Telegram the reporting officer is told its kind alone (Medical, Child sick, Cour
 relief save is one line in the **History**, never with the reason. Relief reads the teachers from the published timetable, so publish first. **Relief settings**
 (the committee page's header link, or the Relief home for the relief team) hold the Flexi Adjunct Teachers' role, the
 relief rules in words, the limits the app checks, the times and the school calendar (terms, which week each term
-starts as, holidays); they connect the Telegram bot, list who is linked and who is not, and show the relief team the messages
+starts as, holidays; **Add MOE's 2027 terms** and **Add MOE's 2027 holidays** fill in the dates kept in `static/sgcalendar.js`, where each new year is added
+by hand from MOE's and MOM's releases, and nothing is saved until Save); they connect the Telegram bot, list who is linked and who is not, and show the relief team the messages
 that could not be sent, or may not have been, since Monday (not reliefs, reports or all clears); they show management, the
 relief team and the other staff who teach no lessons, which are set
 on the admin page (roles, the **Relief team** tick, and the staff added there). The committee downloads the
@@ -308,8 +309,8 @@ is not on step 3, and a named subject the class has only in groups.
    minutes. If the words cannot be read, the box says so; without the key the box is not there. Every change made on
    step 8 is kept with its sentence under **Changes**, and **Undo the last timetable change** takes the last one back.
    There is no other editor: everything is done on the board and in its panel. At the foot of the timetable card,
-   under the upload's notes, **Publish on the School calendar** goes on (what the page has not sent yet goes first), and under the card
-   is **Printouts**. Step 8 does not show the setup's "Things to fix" column, so the
+   under the upload's notes, are the two ways to publish: **Publish here** opens the School calendar's own Publish in a card under the board, and **Publish on the
+   School calendar** goes there (either way, what the page has not sent yet goes first). Below is **Printouts**. Step 8 does not show the setup's "Things to fix" column, so the
    timetable has the page's width.
 
    **Four panels and full screen.** On the one-day board and on a whole cycle, whatever is shown (from Teachers, Rooms or Teaching
@@ -424,7 +425,9 @@ is not on step 3, and a named subject the class has only in groups.
    each such step says **check T{n} again**, and Apply sets those rules back to be checked. **Preview on the board** draws the changed classes with the
    moved lessons outlined. Nothing changes until **Apply all N changes**: the draft is kept first as a version "Before re-fit …", and the changes are
    made as one batch, so one **Undo** takes the whole re-fit back. A list for a draft that has changed since is refused, with **Run Re-fit again**. A teacher renamed on step 4 needs no Re-fit: the draft is read with the new name.
-6. **Publish** (Relief settings, **School calendar**, **Published timetable**). The part says what is published now and the terms it
+6. **Publish**, on step 8 with **Publish here** or in Relief settings (**School calendar**, **Published timetable**): the same panel, checks and result. On step 8 it
+   follows the board while it is open, and room changes still waiting in the Rooms list have to be saved or dropped first. What is published now, the terms it
+   covers and a warning when no term follows stand just before **Publish this timetable**. A draft changed by anyone after it was shown is refused. The Relief settings part says what is published now and the terms it
    covers, and warns when no term follows. **Publish the step 8 draft** shows the timetable as it will be published, read-only: the critical mistakes (each with
    **Show on step 8**, which opens step 8 with the warning marked in the panel's Warnings tab and its lesson selected on
    the board, or a lesson that is not placed selected in the Not placed tab; a name used on two rows has **Go to step 1**,
@@ -735,6 +738,7 @@ node tests/teacherview.test.js          # step 4's teacher cards and the second 
 node tests/relief_telegram.test.js      # relief: the Link Telegram card
 node tests/relief_today.test.js         # relief: Today's Relief Assignments, what was sent and Remind
 node tests/publish_box.test.js          # publishing from the School calendar
+node tests/sgcalendar.test.js           # Singapore's school terms and holidays, a year at a time
 node tests/publishview.test.js          # what publishing shows, and the terms it covers
 node tests/publish_moved.test.js        # the committee page: old links, step 8's button
 node tests/relief_settings.test.js      # relief: the Telegram card in Relief settings

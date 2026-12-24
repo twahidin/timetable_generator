@@ -105,6 +105,19 @@
       <div class="small muted">Copied with one button on Today's Relief Assignments. {date} becomes the day of the relief, {name} who is on duty. Leave it empty and save to have the first wording back.</div>`;
   }
 
+  /* a button for each year whose dates are known, and what it did: part is "Terms" or "Holidays" */
+  const sgButtons = part => SgCalendar.years(S.data.today).map(y => `<button type="button" class="small add" data-act="sg${part}" data-year="${y}">+ Add MOE's ${y} ${part.toLowerCase()}</button>`).join(" ");
+  const sgSaid = part => `<div class="muted small" id="sg${part}Said" role="status">${esc((S.sg || {})[part] || "")}</div>`;
+  function sgFill(part, year) {   /* MOE's and MOM's dates for the year, beside the rows there; nothing is saved until Save */
+    const C = S.f.calendar, r = SgCalendar.fill(C, year, S.data.primary === true), n = r["added" + part], key = part.toLowerCase(), out = SgCalendar.YEARS[year].terms.length - r.addedTerms;
+    C[key] = r[key];
+    const said = !n ? part === "Terms" ? `Nothing added: the terms here already cover MOE's ${year} terms or overlap them.` : `MOE's ${year} holidays are already here.`
+      : part === "Terms" ? `${n} term${n === 1 ? "" : "s"} of ${year} added. ${out ? `${out} left out: ${out === 1 ? "its" : "their"} dates overlap a term here. ` : ""}${S.data.weeks === 2 ? "Choose Odd or Even for each, then save." : "Look through them, then save."} A school used for the SEC written examinations ends its last term on ${SgCalendar.YEARS[year].venue_end}.`
+      : `${n} holiday${n === 1 ? "" : "s"} of ${year} added. Look through them, then save. School vacations need no row: they fall outside the terms.`;
+    S.sg = Object.assign({}, S.sg, { [part]: said });
+    if (n) redraw(`[data-act="sg${part}"]`); else { render(); $(`[data-act="sg${part}"]`).focus(); }
+  }
+
   function calendar() {
     const C = S.f.calendar, two = S.data.weeks === 2;
     const terms = C.terms.map((tm, i) => `<tr><td data-label="Name"><input data-term="name" data-i="${i}" value="${esc(tm.name)}" placeholder="Term ${i + 1}" aria-label="Term name"></td>
@@ -121,10 +134,10 @@
     return `<div id="publish"></div><h3 class="next">Terms</h3><div class="tablewrap cal"><table><thead><tr><th>Name</th><th>First day</th><th>Last day</th>${two ? `<th title="The week of the term's first day">Starts as</th>` : ""}<th>Room booking</th><th></th></tr></thead>
       <tbody>${terms || `<tr><td class="empty" colspan="${cols}">No terms yet.</td></tr>`}</tbody></table></div>
       <div class="muted small">Teachers can book rooms on the hub only in a term that is ticked. Tick a term once its timetable is published.</div>
-      <button type="button" class="small add" data-act="addTerm">+ Add a term</button>
+      <button type="button" class="small add" data-act="addTerm">+ Add a term</button> ${sgButtons("Terms")}${sgSaid("Terms")}
       <h3 class="next">Holidays and no-school days</h3><div class="tablewrap cal"><table><thead><tr><th>Name</th><th>First day</th><th>Last day</th><th></th></tr></thead>
       <tbody>${hols || `<tr><td class="empty" colspan="4">No holidays yet.</td></tr>`}</tbody></table></div>
-      <button type="button" class="small add" data-act="addHoliday">+ Add a holiday</button><span class="muted small"> A holiday of one day needs only its first day.</span>`;
+      <button type="button" class="small add" data-act="addHoliday">+ Add a holiday</button> ${sgButtons("Holidays")}<span class="muted small"> A holiday of one day needs only its first day.</span>${sgSaid("Holidays")}`;
   }
 
   function codes() {
@@ -232,6 +245,7 @@
     if (ds.act === "addTerm") { f.calendar.terms.push({ name: "", start: "", end: "", starts_as: null, open: false, id: null }); redraw(`[data-term="name"][data-i="${f.calendar.terms.length - 1}"]`); return; }
     if (ds.unterm !== undefined) { f.calendar.terms.splice(Number(ds.unterm), 1); redraw(); return; }
     if (ds.act === "addHoliday") { f.calendar.holidays.push({ name: "", start: "", end: "" }); redraw(`[data-hol="name"][data-i="${f.calendar.holidays.length - 1}"]`); return; }
+    if (ds.act === "sgTerms" || ds.act === "sgHolidays") { sgFill(ds.act.slice(2), Number(ds.year)); return; }
     if (ds.unhol !== undefined) { f.calendar.holidays.splice(Number(ds.unhol), 1); redraw(); return; }
   }
 
@@ -274,7 +288,7 @@
     S.busy = false;
     if (r.status === 401) { location.href = "/login"; return; }
     if (!r.ok) { S.bad = true; S.msg = j.error || "Nothing was saved. Try again."; paintBars(); return; }
-    S.data = j; S.f = clone(j.settings); S.dirty = false; S.bad = false; S.msg = "Saved."; S.open = null; S.q = "";
+    S.data = j; S.f = clone(j.settings); S.dirty = false; S.bad = false; S.msg = "Saved."; S.sg = null; S.open = null; S.q = "";
     render();
   }
 

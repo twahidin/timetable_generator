@@ -37,3 +37,12 @@ Built 2026-12-24 on branch `publish-by-term` from main d28c553. Design and plan 
 - Step 8 is called "Edit and Publish", as the lead asked. The publishing itself stays on the School calendar. New history lines carry the new name;
   lines already written keep "Upload and edit", and the history page's Where list offers both.
 - Checked in a browser: the saved page opened with only its own file to load, and all eight downloads answered.
+
+**Publish on step 8 too, and Singapore's dates (24 Dec 2026)**
+- The lead asked for both ways. Step 8's **Publish here** opens the same panel under the board. It follows the board while it is open. What is published now
+  and the terms it covers stand just before Publish, as the lead asked.
+- The page sends the stamp of the draft it showed, and the server refuses to publish any other. Before, a lesson moved in the second after Publish could go out unseen.
+- The history line still says "School calendar · Publish" whichever page it came from, so one filter finds every publish.
+- **Add MOE's 2027 terms** and **Add MOE's 2027 holidays** fill in the School calendar. The dates are typed into `static/sgcalendar.js` from MOE's release of 14 Jul 2026
+  and MOM's of 18 Jun 2026, never fetched. Rows already there stay, and what they cover is left out. Odd or Even is the school's to choose. 2028 has to be added by hand.
+- A school used for the SEC written examinations ends Term 4 on 29 Oct 2027, not 19 Nov. The page says so and leaves the date to the school.

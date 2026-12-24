@@ -557,7 +557,7 @@ def settings_rights_by_the_accounts():
         r = com.put("/api/relief/settings", json=base(team=["Ms Evelyn Koh"], management=["Ms Evelyn Koh"], extra_staff=[dict(name="Mr Sent Anyway")]))
         assert r.status_code == 200, r.get_json()
         j = com.get("/api/relief/settings").get_json()
-        assert set(j) == {"settings", "lists", "can_admin", "people", "roles", "weeks", "can_save", "can_codes", "published", "today"}, list(j)
+        assert set(j) == {"settings", "lists", "can_admin", "people", "roles", "weeks", "can_save", "can_codes", "published", "today", "primary"}, list(j)
         assert j["lists"] == dict(management=["Ms Grace Wong"], team=["Mr Darren Lim"], added=[]) and j["can_admin"] is False, j["lists"]
         assert not {"management", "team", "extra_staff"} & set(j["settings"]) and "Mr Sent Anyway" not in str(j["people"])
         assert j["can_save"] is True and j["can_codes"] is True and j["roles"] == ["FAJT"] and j["weeks"] == 2

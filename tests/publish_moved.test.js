@@ -35,7 +35,7 @@ async function pressed(w, send, leave = true) {
   const btn = { disabled: false }, win = { off: 0, removeEventListener: () => { win.off++; } };
   const env = { S: { practice: !!w.practice }, rlUnload: null, window: win, SYNC, FX: { busy: false }, Sync: { diff: () => Array(w.waiting || 0).fill(1) }, working: () => ({}), rlLeaveOk: () => leave, toast: t => said.push(t), $: () => btn, location: loc, Date: { now: () => now },
     setTimeout: f => { now += 200; if (w.tick) w.tick(SYNC, w, now); setImmediate(f); }, syncNow: () => { w.sends = (w.sends || 0) + 1; send(SYNC, w); } };
-  const on = await new Function(...Object.keys(env), `let rlUnloadOn = ${!!w.guard}; ` + lift("goPublish") + "; return goPublish().then(() => rlUnloadOn);")(...Object.values(env));
+  const on = await new Function(...Object.keys(env), `let rlUnloadOn = ${!!w.guard}; ` + lift("sendWaiting") + lift("goPublish") + "; return goPublish().then(() => rlUnloadOn);")(...Object.values(env));
   assert.strictEqual(btn.disabled, false, "the button works again: after a refusal, and on a page the Back button brings back");
   w.guardLeft = on; w.off = win.off;
   return { href: loc.href, said, sends: w.sends || 0 };
@@ -60,6 +60,22 @@ const NEW = "/relief/settings#publish", LATE = ["Some changes have not reached t
   for (const [hit, more] of [[null, {}], [{}, { metaKey: true }], [{}, { ctrlKey: true }], [{}, { shiftKey: true }], [{}, { button: 1 }]]) assert.strictEqual(click(hit, more), false);
   assert.deepStrictEqual([went, stopped], [1, 1]);
   assert.ok(/if \(toCalendar\(e\)\) return;/.test(src), "the page's click handler asks it");
+  /* publishing on step 8 itself: what waits is sent first, room changes not saved keep it back, and the panel opens over the draft */
+  const here = async (rooms, sent, settings) => {
+    const did = [], PB = { o: {}, el: { scrollIntoView: () => did.push("seen") }, seen: 0 };
+    const env = { $: () => ({}), S: { draft: { a: 1 }, board: { list: { wait: Array(rooms).fill(1) } } }, PB, toast: t => did.push(t), sendWaiting: async () => (did.push("send"), sent), pubFollow: () => did.push("follow"), pubNow: () => "now",
+      fetch: async u => (did.push(u), settings), PublishBox: { open: async () => { did.push("open"); } } };
+    const f = new Function(...Object.keys(env), lift("pubReady") + lift("pubDates") + lift("pubOpen") + "; return pubOpen();"); await f(...Object.values(env));
+    return { did, o: PB.o };
+  };
+  const cal = { ok: true, json: async () => ({ published: "then", today: "2026-12-24", settings: { calendar: { terms: [1] } } }) };
+  assert.deepStrictEqual(await here(0, true, cal), { did: ["send", "/api/relief/settings", "follow", "open", "seen"], o: { published: "then", terms: [1], today: "2026-12-24" } });
+  assert.deepStrictEqual((await here(0, true, { ok: false, json: async () => ({ error: "x" }) })).o, { published: "now", terms: null, today: "" }, "no settings yet, or not to be read: the dates are left out");
+  assert.deepStrictEqual((await here(0, false, cal)).did, ["send"], "not sent: it does not open");
+  assert.deepStrictEqual((await here(2, true, cal)).did, ["Save or drop the room changes in the Rooms list first."]);
+  const foot = lift("draftHTML"); assert.ok(foot.includes('id="pubOpen">Publish here</button>') && foot.includes('id="goPublish">Publish on the School calendar</button>'), "both ways at the foot of step 8");
+  assert.ok(/<div id="pubHere"><\/div>/.test(src) && lift("render").includes("pubFollow()") && lift("drawDraft").includes("pubFollow()"), "the panel is there after every redraw");
+  assert.ok(/publishview\.js"><\/script>\s*<script src="\/static\/publish-box\.js"/.test(fs.readFileSync(path.join(__dirname, "../static/index.html"), "utf8")));
   assert.ok(!/step 9|steps 1 to 9/i.test(fs.readFileSync(path.join(__dirname, "../static/options.html"), "utf8")), "Timetable options speaks of 8 steps");
   console.log("publish moved: passed");
 })().catch(e => { console.error(e); process.exit(1); });

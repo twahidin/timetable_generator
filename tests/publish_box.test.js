@@ -20,7 +20,7 @@ async function opened(more = {}, hash = "") {
   const api = Object.assign({ "GET /api/relief/settings": ok(settings()), "GET /api/status": ok(STATUS), "GET /api/draft": ok(DRAFT), "GET /api/draft/renames": ok({ renames: [] }), "POST /api/draft/publish": ok(Object.assign({ published: true }, DRAFT)) }, more);
   const p = open("relief-settings.html", { hash, server: call => { const a = api[`${call.method} ${call.url}`]; return a === undefined ? no(403, "No.") : typeof a === "function" ? a(call) : a; } });
   p.api = api;
-  p.run("draft.js", "renames.js", "publishview.js", "publish-box.js", "relief-settings.js");
+  p.run("draft.js", "renames.js", "publishview.js", "publish-box.js", "sgcalendar.js", "relief-settings.js");
   await p.settle();
   p.box = () => p.text("#publish");
   p.sent = () => p.calls.filter(c => !c.url.includes("telegram")).map(c => `${c.method} ${c.url}`);
@@ -155,5 +155,55 @@ t("nothing published: anyone else sees the server's sentence", async () => {
 t("#publish in the address is scrolled to once", async () => {
   const p = await opened({}, "#publish"); assert.ok(p.$("#publish").seen); await p.click("button", "+ Add a term"); assert.ok(!p.$("#publish").seen);
   const q = await opened(); assert.ok(!q.$("#publish").seen);
+});
+
+/* the same part on step 8 (o.here): only the panel, shut until it is opened, over the draft step 8 holds. before(): what step 8 does first */
+async function onStep8(more = {}, o = {}) {
+  const p = await opened(more); p.eval("document.querySelector('#main').innerHTML = '<div id=\"publish\"></div>'; PublishBox.mount(document.querySelector('#publish'), globalThis.O = " + JSON.stringify(Object.assign({ here: true, published: { at: "1 Dec 2026, 9:00", source: "" }, terms: [TERM], today: "2026-12-24", dirty: false }, o)) + ")");
+  p.eval("O.log = []; O.onBusy = on => O.log.push(on); O.onPublished = async () => { O.log.push('published'); }; O.stepBtn = w => '<button data-pubwarn=\"' + w.key + '\">Show me</button>'; O.ready = true; O.before = async () => O.ready");
+  p.open8 = async () => { p.eval("PublishBox.open()"); await p.settle(); }; p.refresh = async () => { p.eval("PublishBox.refresh()"); await p.settle(); };
+  p.log = () => JSON.parse(p.eval("JSON.stringify(O.log)"));
+  return p;
+}
+t("step 8: shut until opened, then the panel with the terms, and Close shuts it", async () => {
+  const p = await onStep8(); assert.strictEqual(p.box(), ""); assert.ok(p.$("#publish").hidden);
+  await p.open8(); assert.ok(!p.$("#publish").hidden);
+  assert.ok(p.box().startsWith("Publish Close Test School"), p.box());
+  assert.ok(p.box().includes("Published timetable Published 1 Dec 2026, 9:00 Covers: Test Term, 26 Nov to 30 Dec 2026 No term after 30 Dec 2026. Later dates are not school days until you add one. Publish this timetable"), "what is published, just before Publish: " + p.box());
+  assert.ok(!p.box().includes("Publishing replaces") && !p.box().includes("Downloads and codes") && !p.button("Publish the step 8 draft"));
+  await p.press("Close"); assert.strictEqual(p.box(), "");
+});
+t("step 8: terms that could not be read are not spoken of", async () => {
+  const p = await onStep8({}, { terms: null }); await p.open8();
+  assert.ok(!p.box().includes("Covers") && !p.box().includes("No terms")); await p.press("Publish this timetable"); assert.ok(!p.box().includes("It covers"));
+});
+t("step 8: asks, publishes, tells the page, and says what is not in it", async () => {
+  const wait = later(), p = await onStep8({ "POST /api/draft/publish": wait.answer }); await p.open8();
+  await p.press("Publish this timetable"); assert.ok(p.box().includes(ASK)); await p.press("Publish");
+  assert.ok(p.box().includes("A change made on step 8 meanwhile waits until this is done, and is not in it.")); assert.ok(p.button("Close").disabled);
+  wait.give(200, Object.assign({ published: true }, DRAFT)); await p.settle();
+  assert.ok(p.box().includes(DONE)); assert.deepStrictEqual(p.log(), [true, "published", false]);
+});
+t("the stamp of the draft that was shown goes with the publish, and the focus stays through a redraw", async () => {
+  const p = await opened({ "GET /api/draft": ok(Object.assign({ stamp: "abc" }, DRAFT)) }); await p.show(); await p.press("Publish this timetable"); await p.press("Publish");
+  assert.strictEqual(p.calls.find(c => c.method === "POST").body.stamp, "abc");
+  const q = await onStep8(); await q.open8(); await q.press("Publish this timetable"); assert.strictEqual(q.eval("document.activeElement.dataset.pub"), "yes"); await q.refresh(); assert.strictEqual(q.eval("document.activeElement.dataset.pub"), "yes");
+});
+t("step 8: what could not be sent first stops the publish", async () => {
+  const p = await onStep8(); await p.open8(); p.eval("O.ready = false"); await p.press("Publish this timetable"); await p.press("Publish");
+  assert.ok(!p.sent().includes("POST /api/draft/publish")); assert.ok(!p.button("Publish this timetable").disabled); assert.deepStrictEqual(p.log(), [true, false]);
+});
+t("step 8: a critical mistake keeps Publish off and its button is the page's own", async () => {
+  const p = await onStep8({ "GET /api/draft": ok(BAD) }); await p.open8();
+  assert.ok(p.button("Publish this timetable").disabled); assert.strictEqual(p.find("#publish button", "Show me").attrs["data-pubwarn"], "a|1");
+});
+t("step 8: the open panel follows the board, and a question about another draft is taken back", async () => {
+  const p = await onStep8(); await p.refresh(); assert.strictEqual(p.box(), "", "shut, nothing is read");
+  await p.open8(); await p.press("Publish this timetable"); await p.refresh(); assert.ok(p.box().includes(ASK), "the same draft: the question stays");
+  p.api["GET /api/draft"] = ok(BAD); await p.refresh();
+  assert.ok(!p.box().includes(ASK) && p.box().includes("Room twice") && p.button("Publish this timetable").disabled);
+  p.api["GET /api/draft"] = ok(DRAFT); await p.refresh(); await p.press("Publish this timetable"); await p.press("Publish"); assert.ok(p.box().includes(DONE));
+  await p.refresh(); assert.ok(p.box().includes(DONE) && p.box().includes("The draft has changed since then."), "a change after the publish: what was said stays");
+  await p.open8(); assert.ok(!p.box().includes(DONE) && !p.box().includes("since then"));
 });
 run(all);

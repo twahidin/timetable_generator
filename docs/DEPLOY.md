@@ -116,7 +116,7 @@ about a minute for a 600-student school and uses one vCPU.
 6. On step 7, **Download**, get the configuration workbook and the timetable skill, and give both to an AI agent that
    can run code. It hands back the timetable file.
 7. On step 8, **Edit and Publish**, upload that file, press **Upload and check** and read what it found; fix what it lists there.
-   Then press **Publish on the School calendar** at the foot of step 8, and **Publish the step 8 draft** there (Relief settings), read the critical mistakes and warnings and press **Publish this timetable**: it is
+   Then press **Publish here** at the foot of step 8 (or **Publish on the School calendar**, and **Publish the step 8 draft** there), read the critical mistakes and warnings and press **Publish this timetable**: it is
    off while a critical mistake remains. Give teachers the teacher code and students the student code.
 8. Once the timetable is out, add students class by class on the Students step (optional; with them, no student gets two lessons at once and, with `SECRET_KEY` set, each
    gets a personal code). Once published, **Downloads and codes** in the same place has the slips to print, one page per

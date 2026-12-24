@@ -634,6 +634,9 @@ button.bdlab{cursor:pointer}button.bdlab:hover{background:var(--chip)}
 .upname{margin:6px 4px 0;min-height:22px;font-size:13px}
 .upok{color:#1d5b33;font-weight:600;word-break:break-all}
 /* step 8's Versions pop-out */
+/* publishing: the question (the School calendar and step 8), and step 8's own card */
+.pubask{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:12px}
+#pubCard{margin-top:16px;scroll-margin-top:calc(var(--tb-h) + var(--tb-row-h) + 12px);overflow-wrap:anywhere}#pubCard p{margin:0 0 6px}#pubCard .row{margin-top:8px}#pubCard .msg{font-size:13px;margin-top:8px}#pubCard .msg.bad{color:var(--warn);font-weight:600}
 .vshead2{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.vshead2 h2{margin:0}
 body.vslock{overflow:hidden}
 .vsov{position:fixed;inset:0;z-index:25;background:rgba(20,30,48,.5);display:flex;justify-content:center;align-items:flex-start;overflow-y:auto;padding:4vh 16px;box-sizing:border-box}

@@ -2007,9 +2007,10 @@ def draft_publish():
         if why: return {"error": why, "renames": _renames_shown(pairs)}, 409
         was = _pub_names(store.published())   # read before the publish replaces them
         try:
-            got = draft.publish(by=by()["as"])
+            shown = _stamp_of(body); got = draft.publish(by=by()["as"], **({} if shown is None else {"stamp": shown}))   # shown: the draft the person looked through
             _draft_entry("publish", "Published the timetable", "School calendar · Publish", link="/relief/settings#publish")
         except FileNotFoundError: return {"error": "There is no draft to publish."}, 404
+        except draft.Changed as e: return {"error": str(e)}, 409
         except draft.Critical as e: return {"error": str(e), "critical": e.count}, 409
         except draft.NamesTwice as e: return {"error": str(e)}, 409
         except draft.NotPlaced as e: return {"error": str(e), "unplaced": e.count}, 409
@@ -2621,7 +2622,8 @@ def _relief_settings_reply(pub, settings):
     m = pub["model"]; rights = _relief_rights(pub) or (False, False, None)
     lists = _relief_lists(pub)
     return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
-                   published=dict(at=pub["meta"].get("published_at"), source=pub["meta"].get("source")), today=relief_lessons.today().isoformat())
+                   published=dict(at=pub["meta"].get("published_at"), source=pub["meta"].get("source")), today=relief_lessons.today().isoformat(),
+                   primary=((store.setup_record().get("spec") or {}).get("school") or {}).get("type") == "primary")   # Children's Day is a holiday for primary schools only
 
 @app.get("/api/relief/settings")
 @need("relief.settings")
