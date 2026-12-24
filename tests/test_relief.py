@@ -556,7 +556,7 @@ def settings_rights_by_the_accounts():
         r = com.put("/api/relief/settings", json=base(team=["Ms Evelyn Koh"], management=["Ms Evelyn Koh"], extra_staff=[dict(name="Mr Sent Anyway")]))
         assert r.status_code == 200, r.get_json()
         j = com.get("/api/relief/settings").get_json()
-        assert set(j) == {"settings", "lists", "can_admin", "people", "roles", "weeks", "can_save", "can_codes"}, list(j)
+        assert set(j) == {"settings", "lists", "can_admin", "people", "roles", "weeks", "can_save", "can_codes", "published", "today"}, list(j)
         assert j["lists"] == dict(management=["Ms Grace Wong"], team=["Mr Darren Lim"], added=[]) and j["can_admin"] is False, j["lists"]
         assert not {"management", "team", "extra_staff"} & set(j["settings"]) and "Mr Sent Anyway" not in str(j["people"])
         assert j["can_save"] is True and j["can_codes"] is True and j["roles"] == ["FAJT"] and j["weeks"] == 2
@@ -697,6 +697,32 @@ def the_relief_home_moves_the_lists_too():
         assert (j["can_team"], j["can_plan"], j["on_team"]) == (True, True, True), j     # the All Relief Requests tab, on the first open
         assert AP.load()["migrated"] is True and AP.record(AP.load(), "Mr Darren Lim")["extras"]["relief"] is True
         assert A.move_relief_lists() is None and c.get("/api/relief/me").get_json()["can_team"] is True   # once only
+    _reset(); fresh()
+
+@t
+def the_settings_say_what_is_published():
+    fresh(); _reset()
+    AP.update(lambda d: d["people"].setdefault("Mr Darren Lim", {}).update(extras=dict(relief=True)))
+    pub = dict(PUB, meta=dict(PUB["meta"], published_at="24 Dec 2026, 10:15", source="made-up.sqlite", files=dict(excel="x"), students=3, problems=["x"]))
+    with published(pub):
+        for c in (committee(), staff("Mr Darren Lim")):
+            j = c.get("/api/relief/settings").get_json()
+            assert j["published"] == dict(at="24 Dec 2026, 10:15", source="made-up.sqlite") and j["today"] == LS.today().isoformat(), j.get("published")
+        j = committee().put("/api/relief/settings", json=base()).get_json()
+        assert j["published"]["at"] == "24 Dec 2026, 10:15" and j["today"]
+        pub["meta"].pop("source")
+        assert committee().get("/api/relief/settings").get_json()["published"]["source"] is None
+    _reset(); fresh()
+
+@t
+def the_relief_team_cannot_publish_or_take_codes():
+    fresh(); _reset()
+    AP.update(lambda d: d["people"].setdefault("Mr Darren Lim", {}).update(extras=dict(relief=True)))
+    with published(PUB):
+        c = staff("Mr Darren Lim"); assert c.get("/api/relief/settings").status_code == 200
+        assert c.post("/api/draft/publish", json={}).status_code == 403
+        for url in ("/api/draft", "/api/draft/renames", "/files/excel", "/api/codes.csv", "/api/code-slips.pdf"):
+            assert c.get(url).status_code == 403, (url, c.get(url).status_code)
     _reset(); fresh()
 
 @t

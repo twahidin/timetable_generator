@@ -2118,12 +2118,13 @@ def pub_info(renamed=True):
     asked for: the committee's, not a head's"""
     pub = store.published()
     if not pub: return None
-    m = pub["meta"]
+    m = pub["meta"]; spec = store.load_setup()[0] or {}
     out = dict(at=m["published_at"], ok=m["ok"], after=len(m.get("after_school", [])), students=m.get("students", 0), classes=m.get("classes", 0),
                 files=m.get("files", {}), problems=m.get("problems", []), personal=access.personal_codes_on(), source=m.get("source"), rule_report=m.get("rule_report", []),
                 choices_used=m.get("choices_used", []), choice_problems=m.get("choice_problems", []), config_id=m.get("config_id", ""),
                 compared_v=m.get("compared_v", ""), open=m.get("open", 0), left=m.get("left", []), fixes=m.get("fixes", []),
-                files_behind=bool(m.get("files_behind")), renamed=m.get("renamed", []))
+                files_behind=bool(m.get("files_behind")), renamed=m.get("renamed", []),
+                typed=len(typed_rules(spec)), choices=len(spec.get("choices") or []) - len({i for i, _ in choices.problems(spec)}))   # counted as draft.info counts them
     if not renamed: out.pop("renamed")
     return out
 
@@ -2619,7 +2620,8 @@ def _relief_settings_reply(pub, settings):
     settings = {k: v for k, v in settings.items() if k != "in_hours"}
     m = pub["model"]; rights = _relief_rights(pub) or (False, False, None)
     lists = _relief_lists(pub)
-    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"))
+    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
+                   published=dict(at=pub["meta"].get("published_at"), source=pub["meta"].get("source")), today=relief_lessons.today().isoformat())
 
 @app.get("/api/relief/settings")
 @need("relief.settings")
