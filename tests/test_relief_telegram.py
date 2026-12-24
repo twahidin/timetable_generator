@@ -9937,4 +9937,18 @@ def while_asking_to_change_is_off_there_is_no_such_button_and_an_old_one_says_wh
         store.write_json(RS.PATH, dict(RS.load(SCHOOL), ask_change=False)); told_relief(); at("09:10"); e = exam(); swept(); at("09:20"); withdraw(e); swept()
         r, = outs("again"); assert r["text"] == AGAIN_K5 + "\n" + CONTACT and whats(r) == ["ack", None], buttons_of(r)
 
+@t
+def with_the_hubs_address_set_every_button_that_opens_relief_goes_by_the_open_address():
+    links_of = lambda p: [b["url"] for row in p["reply_markup"]["inline_keyboard"] for b in row if "url" in b]
+    os.environ.update(HUB_API_URL="https://hub.example", HUB_URL="https://thehub.example")
+    try:
+        with school(SAM, TEAM):
+            told_relief(); at("09:46:30")
+            assert [links_of(p) for p in calls("sendMessage") if p["chat_id"] == CHATS[SAM]] == [[BASE + "/relief/open/covering"]], "the relief message"
+            press(SAM, "ack"); p, = calls("editMessageText"); assert links_of(p) == [BASE + "/relief/open/covering"], "and once acknowledged"
+            assert AK._app() == [[dict(text="Open in the app", url=BASE + "/relief/open/mine")]], "after asking on Telegram"
+            assert OB._keyboard(OPEN_TODAY) == [[dict(text="Open Today's Relief Assignments", url=BASE + "/relief/open/today")]]
+    finally:
+        for k in ("HUB_API_URL", "HUB_URL"): os.environ.pop(k, None)
+
 print(f"{COUNT} relief telegram tests passed")

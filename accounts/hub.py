@@ -18,8 +18,10 @@ import datetime
 import hmac
 import json
 import os
+import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 TARGET = "timetable-app"      # the token's `target`: the hub makes it for this app only (a token for another tool is refused)
@@ -73,6 +75,30 @@ def local_path(nxt):
     n = nxt if isinstance(nxt, str) else ""
     if not n.startswith("/") or n.startswith("//") or "\\" in n or any(ord(c) < 32 for c in n) or len(n) > 300: return "/home"
     return "/home" if n.startswith("/login") else n
+
+
+TABS = ("mine", "ask", "covering", "hours", "today", "inbox", "ahead", "plan", "load", "summary")    # of the relief page (static/relief.html)
+_RELIEF = re.compile(r"(https?://[^/?#]+)/relief(?:\?week=(\d{4}-\d{2}-\d{2}))?#(%s)" % "|".join(TABS))
+
+
+def site():
+    """the address people open the hub at (HUB_URL), without its last slash; "" when it is not set, is not https:// and a
+    host name alone, or hub sign-in is off"""
+    u = (os.environ.get("HUB_URL") or "").strip().rstrip("/")
+    return u if on() and re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?", u) else ""
+
+
+def opening(path):
+    """the hub's page that signs its user in here and opens path, or "" (site)"""
+    return f"{site()}/go/timetable?to={urllib.parse.quote(path, safe='')}" if site() else ""
+
+
+def through(url):
+    """a Telegram button's address: one of a tab of the relief page becomes /relief/open/<tab> (app.py relief_open), which lets
+    in whoever is signed in and sends the rest through the hub (what follows a # never reaches a server, so it could not know the
+    tab). Any other address, and every one while the hub has no address here, stays as it is"""
+    m = _RELIEF.fullmatch(str(url)) if site() else None
+    return f"{m[1]}/relief/open/{m[3]}" + (f"?week={m[2]}" if m[2] else "") if m else url
 
 
 def linked(data, sub):

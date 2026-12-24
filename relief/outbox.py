@@ -49,6 +49,7 @@ name, a chat, a token or a key (keys hold names). A doubt is two lines, one when
 sender's own failure (the store) one whenever its kind changes."""
 import contextlib, datetime, json, logging, secrets, sqlite3, threading, time
 
+from accounts import hub as _hub
 from accounts import people as _accounts
 from relief import absences as _absences
 from relief import files as _files
@@ -203,7 +204,7 @@ def _keyboard(rows):
         line = []
         for b in row:
             if "url" in b:
-                if str(b["url"]).lower().startswith("https://"): line.append(dict(text=b["text"], url=b["url"]))
+                if str(b["url"]).lower().startswith("https://"): line.append(dict(text=b["text"], url=_hub.through(b["url"])))
             else: line.append(dict(text=b["text"], callback_data="b:" + b.setdefault("token", secrets.token_urlsafe(12))))
         if line: out.append(line)
     return out
