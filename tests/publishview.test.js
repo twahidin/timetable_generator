@@ -28,6 +28,9 @@ const st = { codes: { committee: true }, volume: true }, po = { status: st, file
 h = V.publishedHTML({ at: "24 Dec 2026, 10:15", ok: true, classes: 1, students: 3, personal: true, files: { books: { classes: "x" } } }, po);
 for (const x of ["/files/excel", "/files/zip", "/files/book/classes", "/api/code-slips.pdf", "/api/codes.csv", "Access codes", "Committee: set"]) assert.ok(h.includes(x), x);
 assert.ok(!h.includes("Open the timetable"), "the part above it has that button"); assert.ok(!h.includes("/files/db") && !h.includes("No Railway volume") && !h.includes("being refreshed"));
+assert.ok(!h.includes("/files/html"), "no link to a file that is not there");
+h = V.publishedHTML({ at: "x", ok: true, classes: 1, students: 3, personal: true, files: { html: "a.html", books: {} } }, po);
+assert.ok(h.includes('<a href="/files/html"') && h.includes("works without internet") && h.includes("student list and teachers' loads"), "the offline web page, and what it holds");
 h = V.publishedHTML(null, Object.assign({}, po, { status: { codes: {}, volume: false } }));
 assert.ok(h.includes("Nothing published yet.") && h.includes("No Railway volume") && !h.includes("/files/excel"));
 assert.ok(V.publishedHTML({ at: "x", files: {}, students: 0 }, Object.assign({}, po, { filesBehind: true, typed: 2 })).includes("The setup has 2 typed rules"));

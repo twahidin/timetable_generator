@@ -9,9 +9,9 @@ table keep working until an admin turns them off on the admin page's **Ways in**
 
 | Code (Railway variable) | Who | What they see |
 |---|---|---|
-| `COMMITTEE_CODE` | timetable committee | the setup editor, the downloads, Upload and edit, Publish, the personal student codes |
+| `COMMITTEE_CODE` | timetable committee | the setup editor, the downloads, Edit and Publish, publishing, the personal student codes |
 | `TEACHER_CODE` | teachers | every class, teacher, room and student timetable, the lesson search, Who's free (at a time, or a time when chosen teachers are all free), PDFs |
-| `HEADS_CODE` (optional) | heads of department | every step to read except Download, Upload and edit, Publish and Students; everything on step 5 (who teaches which class and group, new groups and bands, moving rows between bands), and new teachers (marked provisional until the committee confirms them) to change; a refused change is skipped and reported, and the rest of their work is kept |
+| `HEADS_CODE` (optional) | heads of department | every step to read except Download, Edit and Publish and Students; everything on step 5 (who teaches which class and group, new groups and bands, moving rows between bands), and new teachers (marked provisional until the committee confirms them) to change; a refused change is skipped and reported, and the rest of their work is kept |
 | `ANTHROPIC_API_KEY` (optional) | the committee, in Railway | with it set, step 8's Warnings tab has a box to type a request in words (**Ask in words**); only those words go to Anthropic. A server that still has `AI_PROVIDER=anthropic` and `AI_API_KEY` from an earlier version has the box too |
 | `TYPED_REQUEST_MODEL` (optional) | the committee, in Railway | the model that reads the words, `claude-opus-5-5` unless set (with the earlier `AI_API_KEY`, the model `AI_MODEL` names); `mock` is a practice reader that needs no key |
 | `STUDENT_CODE` | students | class timetables and **Build my timetable** (pick class and groups), PDFs of those |
@@ -164,7 +164,7 @@ Stage 4 adds **events** (a learning journey, a camp): anyone signed in by name (
 
 **The steps.** Start · School & day · 1 Venues · 2 Classes · 3 Subjects · 4 Teachers · 5 Teacher & TG deployment ·
 6 Configuration & constraints (the school-wide settings, teacher block-outs, fixed lessons and every other rule) ·
-7 Download · 8 Upload and edit · 9 Publish · Students. Steps 1 to 4 have the same numbers as the workbook's sheets (1 Venues to 4 Teachers);
+7 Download · 8 Edit and Publish · Students. Steps 1 to 4 have the same numbers as the workbook's sheets (1 Venues to 4 Teachers);
 step 5 fills its 5 Blocks and 6 Lessons sheets, and step 6 its Settings, Teacher availability, Teacher-only periods (a weekly period for teachers with no students), Fixed lessons and More
 rules sheets. On step 6's Teachers tab, **Give every teacher Personal Time** adds a one-hour Teacher-only period named Personal Time for each teacher, chosen from the timetable on step 8 (or the published one) and spread out so that few are away together; **Choose again** moves the hours that now fall on a lesson, and **Remove all** takes them off. Days Personal Time must never fall on (a home-based learning day) are ticked on the same card, and the ticks stay when a workbook is opened. Step 4 shows the teachers two ways, **Cards** (a column per department, a card per teacher; with one department shown its cards go across in three columns) and **Table**; the choice is
 remembered in your browser. The **Roles** card is below the teachers: the teacher list is checked against it. A teacher can
@@ -236,7 +236,7 @@ is not on step 3, and a named subject the class has only in groups.
    workbook, fill in the rule report and the Choices used sheet.
 4. **Make the timetable outside**: give the agent both, and ask it to generate the timetable and report anything that
    does not fit. It hands back a timetable database (`.sqlite`) or a timetable workbook (a Lessons sheet).
-5. **Upload and edit** (step 8): upload that file (a workbook comes with its setup workbook; a database made by the skill holds
+5. **Edit and Publish** (step 8): upload that file (a workbook comes with its setup workbook; a database made by the skill holds
    its setup) and press **Upload and check** (each of the two boxes takes a click or a dropped file). The upload becomes the **draft**, kept on the server, and the app checks it four ways
    against the setup as it is now: clashes (teacher, class, room and student double-booked, lessons outside lesson time),
    differences from the deployment (who teaches what, periods placed against periods planned, rooms; other teachers than the
@@ -435,7 +435,7 @@ is not on step 3, and a named subject the class has only in groups.
    (it says how many critical mistakes are left), so a second tab cannot get round it. It also waits until the page's own changes are saved. If the draft
    has changed since it was opened there, nothing is published and the draft is shown as it is now. With none, it makes the draft what teachers and students see,
    with every download and the personal student codes (about a minute), even with warnings open: **Downloads and codes**
-   says which setup version it was checked against, how many warnings were open when it was published and what they
+   has the PDFs, the Excel file, the database and the timetable as one web page that works without internet, and says which setup version it was checked against, how many warnings were open when it was published and what they
    said, and lists the fixes made in the app. **Make printouts (.zip)** on step 8 makes every timetable of the draft,
    with the fixes made in the app, without publishing; **Download the draft (.sqlite)** carries the draft elsewhere. The rule report and the choices used stay with the published timetable. If a teacher was renamed on step 4 and has an account or a Telegram link, Publish asks first whether it is the same person (see "Renaming a teacher").
    The published class timetable names the class's form teachers under its title (on the PDF as a line of its own), and a

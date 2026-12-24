@@ -29,3 +29,11 @@ Built 2026-12-24 on branch `publish-by-term` from main d28c553. Design and plan 
 - If the connection drops during the minute of publishing, the page says it could not reach the server though the publish may have gone through. Reload to see.
 - Something typed in Relief settings while a Save is on its way is replaced by the reply, as before.
 - Not tried: a real phone, a browser that keeps the whole page for the Back button (tests only), the real timetable.
+
+**Added after the lead read the report (24 Dec 2026)**
+- The lead confirmed step 9 goes, and asked for every file to be there to download, with an offline web page of the class and teacher timetables.
+  Each publish already made that page and `/files/html` served it, but no page ever linked to it. Downloads and codes now has the link, and says that the
+  Excel file, the web page and the database also hold the student list and teachers' loads.
+- Step 8 is called "Edit and Publish", as the lead asked. The publishing itself stays on the School calendar. New history lines carry the new name;
+  lines already written keep "Upload and edit", and the history page's Where list offers both.
+- Checked in a browser: the saved page opened with only its own file to load, and all eight downloads answered.

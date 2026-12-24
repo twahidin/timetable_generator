@@ -47,10 +47,10 @@ def t(f):
 def upload_fix_undo_are_recorded():
     n = count(); r = upload(); assert r.status_code == 200, r.get_json()
     e = H.read(kinds=["draft"], limit=1)[0]; mine(e)
-    assert (e["what"], e["where"], e["text"], e["link"]) == ("upload", "Step 8 · Upload and edit", "Uploaded plan one.xlsx", "/"), e
+    assert (e["what"], e["where"], e["text"], e["link"]) == ("upload", "Step 8 · Edit and Publish", "Uploaded plan one.xlsx", "/"), e
     r = c.post("/api/draft/fix", json=dict(kind="lift", id=1)); assert r.status_code == 200, r.get_json()
     f = H.read(kinds=["draft"], limit=1)[0]; mine(f); text = draft.last_fix_text()
-    assert f["what"] == "fix" and f["text"] == text and text and f["where"] == "Step 8 · Upload and edit", f
+    assert f["what"] == "fix" and f["text"] == text and text and f["where"] == "Step 8 · Edit and Publish", f
     r = c.post("/api/draft/undo"); assert r.status_code == 200
     u = H.read(kinds=["draft"], limit=1)[0]; mine(u); assert u["what"] == "undo" and u["text"] == f"Undid: {text}", u
     assert count() >= n + 3 and draft.last_fix_text() is None

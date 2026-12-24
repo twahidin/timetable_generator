@@ -110,6 +110,15 @@ def a_group_swap_changes_one_record_and_nothing_else():
     assert j["students"]["outcome"]["updated"] == ["S001"] and j["students"]["outcome"]["text"] == "Published timetable updated for Aisha Rahman (S001)."
 
 @t
+def the_offline_web_page_downloads_and_needs_no_server():
+    pub = fresh(); r = c.get("/files/html"); page = r.data.decode("utf-8")
+    assert r.status_code == 200 and "attachment" in r.headers["Content-Disposition"] and pub["meta"]["files"]["html"].endswith(".html")
+    d = json.JSONDecoder().raw_decode(page, page.index('{"school":'))[0]
+    assert {x[0] for x in d["classes"]} >= {CA, CB} and {x[0] for x in d["teachers"]} >= {T1, T2} and len(d["lessons"]) == len(ROWS)
+    assert d["app"] is None and "/static/topbar" not in page and "/static/myviews" not in page   # nothing of the app's own is asked for
+    assert NOSE.get("/files/html").status_code != 200
+
+@t
 def it_equals_a_full_publish_of_the_same_setup():
     fresh(); change(["merge", "students", row_id("S001"), "groups", ["GA2"], ["GA1"]], ["set", "students", row_id("S002"), "name", "Ben K"])
     got = sorted(store.published()["model"]["students"], key=lambda s: s["id"]); publish()

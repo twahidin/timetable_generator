@@ -17,6 +17,7 @@ assert.strictEqual(vsKeptBy({ kind: "saved", by: "Ms Test Maker" }), "by Ms Test
 assert.strictEqual(vsKeptBy({ kind: "upload" }), "kept by the app before uploading");
 
 assert.ok(!/"9 Publish"|\["publish"/.test(src), "the step list still has Publish");
+assert.ok(src.includes('["edit", "8 Edit and Publish"]') && src.includes("<h1>Step 8 · Edit and Publish</h1>") && !/upload and edit/i.test(src), "step 8's name");
 assert.deepStrictEqual(src.split("\n").filter(l => /steps? 9|8 and 9/i.test(l)), [], "step 9 is still spoken of");
 assert.ok(/publish: "edit"/.test(src.slice(src.indexOf("function saved()"), src.indexOf("function saved()") + 600)), "a browser that last stood on step 9 opens step 8");
 const lift = name => { const i = src.search(new RegExp(`(async )?function ${name}\\(`)); assert.ok(i >= 0, `${name} not found in static/app.js`); return src.slice(i, src.indexOf("\n}\n", i) + 3); };

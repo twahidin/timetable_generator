@@ -442,7 +442,7 @@ def offered():
 
 @t
 def the_page_offers_every_where_the_app_writes():
-    written = set(H.WHERE.values()) | {"School & day", "Setup", "Step 8 · Upload and edit", "Step 9 · Publish", "School calendar · Publish", "Relief", "Relief settings", "Exams and events", "Admin", "Sign-in"}
+    written = set(H.WHERE.values()) | {"School & day", "Setup", "Step 8 · Edit and Publish", "Step 8 · Upload and edit", "Step 9 · Publish", "School calendar · Publish", "Relief", "Relief settings", "Exams and events", "Admin", "Sign-in"}
     assert written <= set(offered()), written - set(offered())
 
 @t

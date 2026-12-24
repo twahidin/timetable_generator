@@ -7,7 +7,7 @@ const { draftHead, warnHead, fixList, otherSchool, configLine, choicesUsedHTML, 
 const KEY = "ttsetup.v1";
 const S = { kind: null, spec: null, meta: null, step: 0, brush: "L", stu: { cls: "", q: "" }, tg: { lv: "", subj: "", t: "" }, tf: { dept: "", q: "" }, pick: { lessons: new Set(), students: new Set(), teachers: new Set(), shown: {}, last: {}, t: "", g: "", c: "", d: "", r: "", a: "", p: "" }, undo: [], redo: [], last: null };
 const STEPS = [["start", "Start"], ["school", "School & day"], ["venues", "1 Venues"], ["classes", "2 Classes"], ["subjects", "3 Subjects"],
-  ["teachers", "4 Teachers"], ["lessons", "5 Teacher & TG deployment"], ["rules", "6 Configuration & constraints"], ["download", "7 Download"], ["edit", "8 Upload and edit"], ["students", "Students"]];
+  ["teachers", "4 Teachers"], ["lessons", "5 Teacher & TG deployment"], ["rules", "6 Configuration & constraints"], ["download", "7 Download"], ["edit", "8 Edit and Publish"], ["students", "Students"]];
 
 /* ---------------- storage, server
    The setup lives on the server. SYNC.base is the copy the server last confirmed (at version SYNC.v); S.spec is the
@@ -64,7 +64,7 @@ function keepLocal() {
 function saved() {   // this browser's copy in the current format; the step is kept by name ("at")
   try {
     const x = JSON.parse(localStorage.getItem(KEY) || "null"); if (!x || !x.sync) return null;
-    const at = { generate: "edit", adjust: "edit", publish: "edit" }[x.at] || x.at;   // steps that no longer exist: their work ends on Upload and edit now
+    const at = { generate: "edit", adjust: "edit", publish: "edit" }[x.at] || x.at;   // steps that no longer exist: their work ends on Edit and Publish now
     x.step = at && stepAt(at) >= 0 ? stepAt(at) : 1; return x;
   } catch (e) { return null; }
 }
@@ -247,7 +247,7 @@ async function putSetup(spec, why, step = 1) {
   await openServer(srv, step); return true;
 }
 const committee = () => !!(G.st && G.st.role === "committee");
-/* what a department head sees. The server decides what a head may change; the page mirrors it: Download, Upload and edit, Publish and
+/* what a department head sees. The server decides what a head may change; the page mirrors it: Download, Edit and Publish, and
    Students are not shown, every step but 4 and 5 is read-only, and on 4 only a provisional teacher's row or card can be changed (never its
    Provisional or Second department: only the committee gives a second department). A head can add teachers, tick them, and switch between Cards and Table. A practice copy is the head's own: nothing is read-only there (the hidden steps stay hidden). */
 const isHead = () => !!(G.st && G.st.role === "head");
@@ -1641,7 +1641,7 @@ function tkSecond(ti, dept) {
 }
 const VIEWS = {
   start() {
-    const how = `<div class="card"><h2>How it works</h2><ol class="howto"><li>Fill the steps on the left. The panel on the right lists anything that does not add up (a teacher twice in a band, a lesson with no periods, a teacher over their allowance).</li><li>On <b>Download</b>, get the setup workbook and the timetable skill, and give both to an AI agent: it makes the timetable.</li><li>On <b>Upload and edit</b>, upload the timetable it hands back, check it and fix what it finds; on <b>Publish</b>, publish it. Teachers and students then sign in with their codes.</li></ol></div>`;
+    const how = `<div class="card"><h2>How it works</h2><ol class="howto"><li>Fill the steps on the left. The panel on the right lists anything that does not add up (a teacher twice in a band, a lesson with no periods, a teacher over their allowance).</li><li>On <b>Download</b>, get the setup workbook and the timetable skill, and give both to an AI agent: it makes the timetable.</li><li>On <b>Edit and Publish</b>, upload the timetable it hands back, check it and fix what it finds, then press <b>Publish on the School calendar</b> at its foot. Teachers and students then sign in with their codes.</li></ol></div>`;
     const samples = `<button data-begin="secondary|sample"><b>Secondary school · sample</b><span class="muted">A fictional 16-class secondary school with G1/G2/G3 banding, option bands and rules. Opens as a practice copy: nothing is saved for the school.</span></button>
         <button data-begin="primary|sample"><b>Primary school · sample</b><span class="muted">A fictional 18-class primary school, weekly timetable, Standard/Foundation banding at P5–P6. Opens as a practice copy: nothing is saved for the school.</span></button>`;
     const blanks = `<button data-begin="secondary|blank"><b>Secondary school · blank</b><span class="muted">Typical subjects and a day shape filled in; you add rooms, classes, teachers and lessons.</span></button>
@@ -1947,13 +1947,13 @@ const VIEWS = {
       <div class="card" style="margin-top:16px"><h2>How to make the timetable</h2><ol class="howto">
         <li>In Claude (or another agent that can run Python), add the skill: upload the .zip as a skill, or attach SKILL.md to the conversation.</li>
         <li>Upload your setup workbook and ask: <i>"Generate our timetable from this setup. Report anything that does not fit."</i></li>
-        <li>The agent checks the inputs, solves (a few minutes for a typical school), and hands back the timetable file. Bring that file to step 8, Upload and edit.</li>
+        <li>The agent checks the inputs, solves (a few minutes for a typical school), and hands back the timetable file. Bring that file to step 8, Edit and Publish.</li>
         <li>Change the setup here or in Excel and ask again: the agent re-solves from the new file.</li></ol></div>
       <div class="card" style="margin-top:16px"><h2>Templates to share</h2><p class="muted">Ready-made workbooks for others to fill in Excel.</p><div class="row"><a href="/download/template/secondary"><button>Sample secondary</button></a><a href="/download/template/primary"><button>Sample primary</button></a><a href="/download/blank/secondary"><button>Blank secondary</button></a><a href="/download/blank/primary"><button>Blank primary</button></a></div></div>`;
   },
   edit() {
-    if (S.practice) return `<div class="card"><h1>Step 8 · Upload and edit</h1><p class="lead">Uploading a timetable is off in a practice copy.</p></div>`;
-    return `<div class="card"><h1>Step 8 · Upload and edit</h1><p class="lead">Bring back the timetable the AI agent made and check it. Change it here until it is right, then publish it on the <a href="/relief/settings#publish">School calendar</a>. Nothing is visible to teachers or students until you publish.</p></div>
+    if (S.practice) return `<div class="card"><h1>Step 8 · Edit and Publish</h1><p class="lead">Uploading a timetable is off in a practice copy.</p></div>`;
+    return `<div class="card"><h1>Step 8 · Edit and Publish</h1><p class="lead">Bring back the timetable the AI agent made and check it. Change it here until it is right, then publish it on the <a href="/relief/settings#publish">School calendar</a>. Nothing is visible to teachers or students until you publish.</p></div>
       ${exportCard()}${S.board ? `<div class="${bdBoxClass()}" id="bdBox">${bdHTML()}</div>` : ""}<div id="pbOut" data-n="${outKey()}">${S.draft ? printoutsCard() : ""}</div>`;
   },
 };

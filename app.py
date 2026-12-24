@@ -1352,7 +1352,7 @@ def _checked(build, sentences=False):
         app.logger.exception("checking the draft")
         return {"error": f"Could not check the timetable against the setup: {e}"}, 400
 
-def _draft_entry(what, text, where="Step 8 · Upload and edit", kind="draft", link="/"):
+def _draft_entry(what, text, where="Step 8 · Edit and Publish", kind="draft", link="/"):
     """one history entry for step 8 or a publish (call after the action worked). A failure to write it never fails the action"""
     e = {"kind": kind, "what": what, "where": where, "text": text, "link": link, **by()}
     try: history.add(e)
