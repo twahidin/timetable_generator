@@ -19,6 +19,7 @@ Built 2026-12-24 on branch `publish-by-term` from main d28c553. Design and plan 
 
 **Checked**
 - Every test file and the full smoke check, on the last code.
+- A person whose only right is the timetable tick can open and save Relief settings and publish (asked of the server, not clicked).
 - In a browser with the made-up sample school: nothing published, first publish, two terms, a holiday typed with Publish open, a critical mistake and its link to step 8,
   a renamed teacher (shared code refused, admin's choice), a second publish, the relief team's view, a draft changed while the question was open, step 8's
   button and link, Back, History. Widths 1440, 1024 and 375.

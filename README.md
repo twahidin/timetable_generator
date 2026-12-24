@@ -432,7 +432,8 @@ is not on step 3, and a named subject the class has only in groups.
    open warning, and the changes made in the app. While a lesson waits in Not placed, the printouts and the draft's
    download are replaced by how many are waiting. **Publish
    this timetable** is off while a critical mistake remains, with the reason above it, and the server refuses as well
-   (it says how many critical mistakes are left), so a second tab cannot get round it. It also waits until the page's own changes are saved. With none, it makes the draft what teachers and students see,
+   (it says how many critical mistakes are left), so a second tab cannot get round it. It also waits until the page's own changes are saved. If the draft
+   has changed since it was opened there, nothing is published and the draft is shown as it is now. With none, it makes the draft what teachers and students see,
    with every download and the personal student codes (about a minute), even with warnings open: **Downloads and codes**
    says which setup version it was checked against, how many warnings were open when it was published and what they
    said, and lists the fixes made in the app. **Make printouts (.zip)** on step 8 makes every timetable of the draft,
