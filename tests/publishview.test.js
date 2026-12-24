@@ -31,4 +31,22 @@ assert.ok(!h.includes("/files/db") && !h.includes("No Railway volume") && !h.inc
 h = V.publishedHTML(null, Object.assign({}, po, { status: { codes: {}, volume: false } }));
 assert.ok(h.includes("Nothing published yet.") && h.includes("No Railway volume") && !h.includes("/files/excel"));
 assert.ok(V.publishedHTML({ at: "x", files: {}, students: 0 }, Object.assign({}, po, { filesBehind: true, typed: 2 })).includes("The setup has 2 typed rules"));
+
+/* ---- the terms it covers */
+const T = (name, start, end) => ({ name, start, end });
+const test = T("Test Term", "2026-11-26", "2026-12-30"), t1 = T("Term 1", "2027-01-04", "2027-03-12"), LATER = "No term after 30 Dec 2026. Later dates are not school days until you add one.";
+assert.deepStrictEqual(V.covers([test], "2026-12-24"), { names: ["Test Term"], line: "Covers: Test Term, 26 Nov to 30 Dec 2026", warn: LATER });
+assert.strictEqual(V.covers([test], "2026-12-02").warn, LATER);   // 28 days before the end
+assert.strictEqual(V.covers([test], "2026-12-01").warn, "");      // 29 days
+assert.deepStrictEqual(V.covers([t1, test], "2026-12-24"), { names: ["Test Term", "Term 1"], line: "Covers: Test Term, 26 Nov to 30 Dec 2026; Term 1, 4 Jan to 12 Mar 2027", warn: "" });
+assert.strictEqual(V.covers([test, t1], "2027-01-01").warn, "");  // between terms, one to come
+assert.strictEqual(V.covers([test], "2026-12-30").names.length, 1, "the last day is still covered");
+assert.deepStrictEqual(V.covers([test], "2027-01-02"), { names: [], line: "Covers no dates yet.", warn: LATER });
+assert.deepStrictEqual(V.covers([], "2026-12-24"), { names: [], line: "Covers no dates yet.", warn: "No terms yet. Dates are not school days until you add one." });
+assert.strictEqual(V.covers([T("Long", "2026-12-01", "2027-01-20")], "2026-12-05").line, "Covers: Long, 1 Dec 2026 to 20 Jan 2027");
+const SURE = "Publish this timetable? Teachers and students will see it straight away, in place of what they see now.";
+assert.strictEqual(V.sure([]), SURE);
+assert.strictEqual(V.sure(["Test Term"]), SURE + " It covers Test Term.");
+assert.strictEqual(V.sure(["A", "B"]), SURE + " It covers A and B.");
+assert.strictEqual(V.sure(["A", "B", "C"]), SURE + " It covers A, B and C.");
 console.log("publishview: passed");

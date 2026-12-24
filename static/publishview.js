@@ -83,6 +83,29 @@ var PublishView = (function (Draft, Renames) {
       ${(st.code_problems || []).map(x => `<p class="issue">${esc(x)}</p>`).join("")}${st.volume ? "" : `<p class="issue">No Railway volume: the published timetable will be lost on the next deploy. Add a volume (see README).</p>`}`;
   }
 
-  return { esc, draftHead, warnHead, fixList, otherSchool, configLine, choicesUsedHTML, ruleReportHTML, renamedHTML, publishedMsg, draftHTML, publishedHTML };
+  /* ---- the terms a timetable covers. terms: the saved ones, [{name, start, end}] with ISO dates; today: an ISO date, the server's */
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dayOf = iso => { const [y, m, d] = iso.split("-").map(Number); return { y, text: `${d} ${MONTHS[m - 1]}` }; };
+  const fullDay = iso => { const d = dayOf(iso); return `${d.text} ${d.y}`; };
+  const daysTo = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+
+  /* {names, line, warn}: the terms that have not ended, in date order, and what to say when no later term is there: with no term running, or
+     from four weeks before the running one ends */
+  function covers(terms, today) {
+    const all = (terms || []).filter(t => t.start && t.end).sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0), left = all.filter(t => t.end >= today);
+    const span = t => `${dayOf(t.start).y === dayOf(t.end).y ? dayOf(t.start).text : fullDay(t.start)} to ${fullDay(t.end)}`;
+    const last = all.reduce((m, t) => t.end > m ? t.end : m, ""), now = left.filter(t => t.start <= today), next = left.some(t => t.start > today);
+    const ends = now.reduce((m, t) => t.end > m ? t.end : m, "");
+    return { names: left.map(t => t.name), line: left.length ? `Covers: ${left.map(t => `${t.name}, ${span(t)}`).join("; ")}` : "Covers no dates yet.",
+      warn: !all.length ? "No terms yet. Dates are not school days until you add one."
+        : !next && (!ends || daysTo(today, ends) <= 28) ? `No term after ${fullDay(last)}. Later dates are not school days until you add one.` : "" };
+  }
+
+  function sure(names) {   /* the question before a publish */
+    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+    return `Publish this timetable? Teachers and students will see it straight away, in place of what they see now.${names.length ? ` It covers ${list}.` : ""}`;
+  }
+
+  return { esc, covers, sure, draftHead, warnHead, fixList, otherSchool, configLine, choicesUsedHTML, ruleReportHTML, renamedHTML, publishedMsg, draftHTML, publishedHTML };
 })(typeof Draft !== "undefined" ? Draft : require("./draft.js"), typeof Renames !== "undefined" ? Renames : require("./renames.js"));
 if (typeof module !== "undefined") module.exports = PublishView;

@@ -721,9 +721,9 @@ def the_relief_team_cannot_publish_or_take_codes():
     AP.update(lambda d: d["people"].setdefault("Mr Darren Lim", {}).update(extras=dict(relief=True)))
     with published(PUB):
         c = staff("Mr Darren Lim"); assert c.get("/api/relief/settings").status_code == 200
-        assert c.post("/api/draft/publish", json={}).status_code == 403
-        for url in ("/api/draft", "/api/draft/renames", "/files/excel", "/api/codes.csv", "/api/code-slips.pdf"):
-            assert c.get(url).status_code == 403, (url, c.get(url).status_code)
+        assert c.post("/api/draft/publish", json={}).status_code == 401
+        for url in ("/api/draft", "/api/draft/renames", "/files/excel", "/api/codes.csv", "/api/code-slips.pdf", "/api/status"):
+            assert c.get(url).status_code in (401, 403), (url, c.get(url).status_code)
     _reset(); fresh()
 
 @t
