@@ -20,7 +20,7 @@
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day;
   const $ = (s, el = document) => el.querySelector(s);
-  const I = { pane: null, list: null, err: null, asOf: "", view: "coming", seq: 0, loading: false, edit: null, said: null };   /* edit: {id, teacher, ed} the open Edit; said: what it did */
+  const I = { pane: null, list: null, err: null, asOf: "", view: "coming", seq: 0, loading: false, edit: null, said: null, want: "" };   /* edit: {id, teacher, ed} the open Edit; said: what it did; want: the id showRequest asked for */
   const COLS = 9;
   const lastDate = r => (r.dates || []).slice().sort().pop() || "";
   const VIEWS = [
@@ -149,6 +149,8 @@
     else I.edit.ed = window.ReliefChange.mount(box, r, { lessons: true, cancel: true, onDone: (rec, said) => editDone(id, rec, said), onStep: rec => stepDone(rec), onStale: () => load() });
   }
 
+  function toEdit() { const first = $("#inBox .in-edit .rc .seg button.on", I.pane); if (first) first.focus(); }   /* the focus into the open Edit */
+
   function openEdit(id) {
     const old = I.edit;
     if (old && old.ed && old.ed.busy()) return;   /* one on its way: it finishes first */
@@ -156,7 +158,7 @@
     I.edit = old && old.id === id ? null : { id, teacher: (find(id) || {}).teacher || "", ed: null };   /* Edit again closes it */
     I.said = null;
     paint();
-    if (I.edit) { const first = $("#inBox .in-edit .rc .seg button.on", I.pane); if (first) first.focus(); }
+    if (I.edit) toEdit();
     else focusBtn("edit", id);
   }
 
@@ -180,11 +182,30 @@
     const r = await R.api("/api/relief/absences");
     if (seq !== I.seq) return;
     I.loading = false;
-    if (!r.ok) { I.err = { text: r.error, bad: true, status: r.status }; paint(); return; }
+    if (!r.ok) { I.want = ""; I.err = { text: r.error, bad: true, status: r.status }; paint(); return; }
     I.err = null; I.list = r.data.absences || []; I.asOf = r.data.as_of || "";
     paint();
+    if (I.want) openWanted();
     /* shown: what came in up to as_of is seen (only while this tab is the one on screen; a refusal here is not shown) */
     if (I.asOf && R.cur === "inbox") R.api("/api/relief/absences/seen", R.json("POST", { at: I.asOf }));
+  }
+
+  /* Relief.showRequest(id): this tab with that request's Edit open (from Scheduled hours), in a view that shows it, once the list is
+     read; one that cannot be changed here, or is gone, is said. An Edit with unsaved choices is asked about first, as in view() */
+  R.showRequest = id => { I.want = id; R.go("inbox"); };
+  function openWanted() {
+    const r = find(I.want), ed = I.edit && I.edit.ed;
+    I.want = "";
+    if (r && I.edit && I.edit.id === r.id) {   /* open already: found again for whoever asked */
+      toEdit(); $("#inBox .in-edit", I.pane).scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (ed && (ed.busy() || ed.dirty() && !window.confirm(`Close the Edit of ${I.edit.teacher}'s request? What you chose there is not saved.`))) return;
+    const v = r && VIEWS.find(w => w[2](r));
+    if (v) I.view = v[0];
+    if (r && editable(r)) { openEdit(r.id); return; }
+    I.said = { text: r ? `${r.teacher}'s request, ${RF.dayRuns(r.dates)}, cannot be changed here.` : "That request is not on the list any more.", bad: true };
+    paint(); focusBtn("view", I.view);
   }
 
   /* another view; when it does not show the open Edit's row, the Edit closes, and asks first when it holds unsaved choices */

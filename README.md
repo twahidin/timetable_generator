@@ -735,6 +735,9 @@ node tests/relief_change.test.js        # relief: changing a request's dates or 
 .venv/bin/python tests/test_relief.py    # relief: personal teacher codes, people, settings, calendar, routes
 .venv/bin/python tests/test_relief_requests.py  # relief requests: lessons, the free-then list, absences, work files, routes
 .venv/bin/python tests/test_relief_change.py    # relief: changing a request, its preview and save routes
+.venv/bin/python tests/test_relief_inschool.py  # relief: scheduled hours, the rules, the record and the CSV form
+.venv/bin/python tests/test_relief_inweb.py  # relief: scheduled hours, the routes and the report for HODs
+node tests/relief_hours.test.js          # relief: the Scheduled hours tab, a teacher's and the relief team's
 .venv/bin/python tests/test_relief_telegram.py  # relief on Telegram: the client, linking, the queue, messages, answers, reports (no network, no token)
 .venv/bin/python tests/test_exams.py     # exams and events: days, papers, seating, invigilators, routes
 ```
@@ -760,10 +763,11 @@ and an earlier copy is kept. **Save to file** and **Load from file**, on step 7,
 |---|---|
 | `app.py` | routes: sign-in, the committee's editor, the downloads, check and publish, the timetable pages, PDFs |
 | `access.py` | access codes (committee, heads, teachers, students), personal codes, wrong-code limit (10 per 10 minutes per address) |
-| `relief/` | relief: the people it knows (the published teachers and other staff), personal teacher codes, the settings, the school calendar; a teacher's lessons on a date, the free-then list, absence records, work files and the request routes (`web.py`); on Telegram: `tg.py` (the one place that calls Telegram), `tgdb.py` (its file on the volume), `links.py` (who is linked), `outbox.py` (the queue and the sender), `tell.py` (what there is to tell), `bot.py` and `asking.py` (what people press and type, `/relief`), `report.py` and `summary.py` (the reports and the week), `tgweb.py` (its routes) |
-| `static/relief.html`, `static/relief-settings.html` | the Relief home (`relief.js`: My absences, Ask for relief; `relief-plan.js`: Relief Planning, Planned by me; `relief-day.js`: a free teacher's day on the "free then" list; `relief-inbox.js`: All Relief Requests; `relief-ahead.js`: Planned Relief Assignments; `relief-telegram.js`: Link Telegram; `relief-summary.js`: Weekly summary; `relief-form.js`: shared) and the Relief settings page, with their scripts |
+| `relief/` | relief: the people it knows (the published teachers and other staff), personal teacher codes, the settings, the school calendar; a teacher's lessons on a date, the free-then list, absence records, work files and the request routes (`web.py`); on Telegram: `tg.py` (the one place that calls Telegram), `tgdb.py` (its file on the volume), `links.py` (who is linked), `outbox.py` (the queue and the sender), `tell.py` (what there is to tell), `bot.py` and `asking.py` (what people press and type, `/relief`), `report.py` and `summary.py` (the reports and the week), `tgweb.py` (its routes); teachers' scheduled hours: `inschool.py` (the rules and the record), `incsv.py` (the CSV form), `inpdf.py` (the report for HODs), `inweb.py` (their routes) |
+| `static/relief.html`, `static/relief-settings.html` | the Relief home (`relief.js`: My absences, Ask for relief; `relief-plan.js`: Relief Planning, Planned by me; `relief-day.js`: a free teacher's day on the "free then" list; `relief-hours.js`: Scheduled hours; `relief-inbox.js`: All Relief Requests; `relief-ahead.js`: Planned Relief Assignments; `relief-telegram.js`: Link Telegram; `relief-summary.js`: Weekly summary; `relief-form.js`: shared) and the Relief settings page, with their scripts |
 | `tests/test_relief.py` | relief: codes, people, calendar, settings and the routes |
 | `tests/test_relief_requests.py` | relief requests: lessons, the free-then list, absences, files and their routes |
+| `tests/test_relief_inschool.py`, `tests/test_relief_inweb.py` | relief: teachers' scheduled hours, the rules and the routes |
 | `tests/test_relief_telegram.py` | relief on Telegram, on the server: no network, and never a real token |
 | `tests/relief_*.test.js`, `tests/dom.js` | relief's page scripts, run with Node in a small stand-in for the browser |
 | `ttgen/checks.py` | will it fit: the sums on a setup before it is downloaded (class periods, breaks, rooms, teachers' time); in the package, so the skill's check runs them too (`checks.py` at the root is a name for it) |

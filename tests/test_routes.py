@@ -373,6 +373,20 @@ GUARDS = {
     "relief_web.covering": ('relief',),
     "relief_web.cover_acknowledge": ('relief',),
     "relief_web.ask_change": ('relief',),
+    # teachers' scheduled hours (relief/inweb.py): the relief team's in RELIEF_INSIDE, the others one's own once asked (tests/test_relief_inweb.py)
+    "relief_inweb.school_hours": ('relief',),
+    "relief_inweb.ask": ('relief',),
+    "relief_inweb.send": ('relief',),
+    "relief_inweb.ask_change": ('relief',),
+    "relief_inweb.open_up": ('relief',),
+    "relief_inweb.keep": ('relief',),
+    "relief_inweb.look": ('relief',),
+    "relief_inweb.confirm": ('relief',),
+    "relief_inweb.send_back": ('relief',),
+    "relief_inweb.remove": ('relief',),
+    "relief_inweb.form_csv": ('relief',),
+    "relief_inweb.report_pdf": ('relief',),
+    "relief_inweb.read_csv": ('relief',),
     # Telegram (relief/tgweb.py): a person's own link, and connecting the bot (whoever saves the relief settings)
     "relief_tg.status": ('relief',),
     "relief_tg.code": ('relief',),
@@ -721,7 +735,8 @@ RELIEF_INSIDE.update({(m, u): ("relief.team", TEAM_ONLY) for m, u in (
     ("POST", f"/api/relief/absences/{_X}/covers/{_K}/keep"), ("POST", "/api/relief/today/fill"), ("GET", "/api/relief/load"),
     ("POST", "/api/relief/today/remind"), ("GET", "/api/relief/summary"),
     ("POST", f"/api/relief/absences/{_X}/covers/{_K}/send-out"), ("POST", "/api/relief/today/send-out"),
-    ("GET", f"/api/relief/load/{urllib.parse.quote(TINA)}"), ("GET", "/api/relief/load.csv"))})
+    ("GET", f"/api/relief/load/{urllib.parse.quote(TINA)}"), ("GET", "/api/relief/load.csv"),
+    *(("POST", f"/api/relief/school-hours/{x}") for x in ("ask", "open", "keep", "confirm", "send-back", "remove", "report.pdf")))})
 
 @t
 def relief_requests_ask_the_narrower_right_inside():

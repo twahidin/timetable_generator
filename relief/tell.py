@@ -66,14 +66,19 @@ evening (until midnight when work_eve is at or after it), never later at night; 
 on the date, made while such a lesson is left; neither when its moment is under WORK_GAP after the absence was sent, or before the
 bot was connected; never of a backup (exams) nor a cancelled absence. It points to My absences in the app (/relief cannot add
 work to an absence already sent). The planned absence's remind goes as before: these may follow it.
+hours:{name}:{term id}:{kind}:{at}, to the teacher, of their scheduled hours for a term of the calendar that is not over (relief/inschool.py's
+record, not an absence): hoursask asked for, hoursok confirmed, hoursback sent back with the note, hoursopen opened for changes, hourskept
+kept as they are; at: the stamp the record holds of it, and only while the record stands so (_hours_stand): hours sent since need no
+asking. Made, and gone, in the hours of Who covers you (GATES), on any day; one that waited outside them is made anew. The team gets none.
+While the record cannot be read (school_hours None) none is made, and a queued one is held as it is (_school_true: outbox.Later).
 
 The relief message carries no files: it says how many there are and has Open in the app, and they are downloaded in Reliefs I'm
 covering (outbox still sends those of a message queued with files before this was so).
 
-Only people who can be reached are told. planned, officer, kept, covered, cancelled, changed, notneeded and edited are for what
-was done since the bot was connected; nothing is said of a lesson that is over or an absence that is past. No message carries the typed reason, the
+Only people who can be reached are told. planned, officer, kept, covered, cancelled, changed, notneeded, edited and those of scheduled hours
+are for what was done since the bot was connected; nothing is said of a lesson that is over or an absence that is past. No message carries the typed reason, the
 remarks or a pick's history (nor a change's, Relief not needed's or a cancel's typed reason); the officer's alone carries the kind of reason, and the team's alone a request's words and its
-new pick's reason.
+new pick's reason. The note hours were sent back with is typed for the teacher to read, and is in that message alone, as it was typed.
 
 A lesson an approved exam or event stops (exams.relief_links, by cover.stopped) keeps its cover as it is, so it is worked out
 each time: links is read once a sweep (fill._links, in no request; None: the exams cannot be read, no lesson counts as stopped
@@ -93,7 +98,7 @@ cut-off's minute of a school day; on the lesson's own day from the earliest send
 team: ask and askpick in the team's window (hours.team_open: a duty day, from the morning time to before the cut-off), or on the
 lesson's own day from the cut-off until it starts; the team's copy of cancelled, and edited, in their window; the blocked-bot alert in the
 first of their windows after it was found. To the teacher who is away, Who covers you from the earliest send-out time to before
-the evening work time, on any day (to midnight when that is not after it). The others go at any hour,
+the evening work time, on any day (to midnight when that is not after it); to a teacher, those of their scheduled hours the same. The others go at any hour,
 each named in ANY_HOUR with why (the late request, Relief needed again and the morning message keep the team's window by
 rules of their own, since none is made again). due does not make one outside its hours, and still_true drops one queued that is still waiting when its
 hours end (an outage, a pause Telegram asked for): due makes it again, under the same key, when they come, if it is still true
@@ -121,6 +126,7 @@ from relief import absences as _absences
 from relief import cover as _cover
 from relief import fill as _fill
 from relief import hours as _hours
+from relief import inschool as _inschool
 from relief import free as _free
 from relief import lessons as _lessons
 from relief import links as _links
@@ -145,10 +151,15 @@ ACK, CHANGE, SET_WORK, NOT_NEEDED, OPEN = "✅ Acknowledge", "↩ Request to cha
 NOT_TOLD = "{officer} is not on Telegram: please tell them yourself."                 # said to a teacher (the form, /relief) when their reporting officer is not on Telegram
 OPEN_TODAY = "Open Today's Relief Assignments"   # the button to that tab (relief/report.py's too)
 TOLD = ("relief:", "gone:", "moved:", "stopped:", "again:", "ask:", "planned:", "remind:", "officer:", "covered:", "needed:", "unlinked:", "work:",
-        "changed:", "notneeded:", "edited:", "late:")      # the keys due must know of
+        "hours:", "changed:", "notneeded:", "edited:", "late:")      # the keys due must know of
 SENT = ("sent", "unsure")                       # the states in which a person was told, or may have been
 WAITING = ("queued", "sending")                 # ... in which they will be by itself, or are now
 LIVE = (*SENT, *WAITING)
+HOURS = dict(hoursask="The relief team asks for your scheduled hours for {term}. Until you send them and they are confirmed, school hours apply.",
+             hoursok="Your scheduled hours for {term} are confirmed.",
+             hoursback="The relief team sent your scheduled hours for {term} back: {note}",
+             hoursopen="You can change your scheduled hours for {term} now. Send them when you are done.",
+             hourskept="Your scheduled hours for {term} stay as they are. Speak to the relief team if you still need a change.")      # by kind
 RELIEFS = ("relief:", "stopped:", "again:")      # the keys that say what has been said of a relief (Said)
 _COPY = re.compile(r"(relief:.*):r(\d+)", re.S)  # the key of a reminder: the relief's, and which one it is
 _REPEAT = re.compile(r"(relief:.*):(before|morning)", re.S)  # the key of a repeat: the relief's, and which one it is
@@ -310,6 +321,11 @@ def ask_text(who, lesson, periods, start, day, why, pick=None, nobody=False):
     if not pick: lines.append(NOBODY_ELSE if nobody else NO_PICK)
     else: lines += [f"New pick: {pick['who']}"] + ([pick["reason"]] if pick.get("reason") else [])
     return "\n".join(lines)
+
+
+def hours_text(kind, term, note=""):
+    """a message of scheduled hours (HOURS) for the term of that name; note: what hours were sent back with, as it was typed"""
+    return HOURS[kind].format(term=term, note=note)
 
 
 # ---- what both due and still_true ask
@@ -845,6 +861,23 @@ def _unlinked(w, name, date, a):
         if n != name: yield _item(f"unlinked:{name}:{date}:{n}", n, "unlinked", text, buttons, ref=dict(name=name, date=date))      # one there (not dropped) is left out by due
 
 
+def _hours_stand(e):
+    """{kind: its at} of what an entry of the scheduled hours (relief/inschool.py) still has to say: asked while nothing was sent or
+    confirmed, confirmed while no newer hours were sent, sent back, opened, and kept while they are locked still"""
+    held = dict(hoursask=None if e["sent"] or e["confirmed"] else e["asked"], hoursok=None if e["sent"] else e["confirmed"],
+                hoursback=e["back"], hoursopen=e["opened"], hourskept=None if _inschool.may_send(e) else e["kept"])
+    return {kind: v["at"] for kind, v in held.items() if v}
+
+
+def _school_hours(w, name, terms, names):
+    """what one teacher has to hear of their scheduled hours, in the order it was done; names: {term id: name} of the terms not over"""
+    if name not in w.reach: return
+    said = [(at, id, kind) for id, e in terms.items() if id in names for kind, at in _hours_stand(e).items() if _since(w, at)]
+    for at, id, kind in sorted(said, key=lambda v: _time(v[0])):
+        text = hours_text(kind, names[id], (terms[id]["back"] or {}).get("note"))
+        yield _item(f"hours:{name}:{id}:{kind}:{at}", name, kind, text, [[dict(text=OPEN, url=w.base + "/relief#hours")]], ref=dict(term=id, at=at))
+
+
 def _nobody_else(w, r, x, c, ckey):
     """nobody is free for the cover but the teacher who asked to change (False while that is not known)"""
     links = known(w.links, x["date"])
@@ -854,13 +887,14 @@ def _nobody_else(w, r, x, c, ckey):
     return not any(q["name"] != c["relief"] for g in got["groups"] for q in g["people"])
 
 
-def due(pub, settings, records, now, reach, told, since, team=(), base="", shorts=None, unread=(), links=None, alerts=None):
+def due(pub, settings, records, now, reach, told, since, team=(), base="", shorts=None, unread=(), links=None, alerts=None, school_hours=None):
     """every message there should be now and is not there yet -> [dict(key, name, kind, text, buttons, files, ref)], as
     outbox.queue takes them, in the order to queue them. Pure. reach: {name: chat} of the people who can be reached; told:
     what outbox.told_for gives for the TOLD keys; since: when the bot was connected (unknown: now); team: the names on the
     relief team; base: the app's address; shorts: {name: short name}; unread: the ids of the records that could not be read (a
     relief that should be in one of them is not said to be gone); links: what approved exams and events stop (fill._links;
-    None: they cannot be read); alerts: the blocked-bot alerts noted (links.alerts)"""
+    None: they cannot be read); alerts: the blocked-bot alerts noted (links.alerts); school_hours: dict(people: the scheduled hours'
+    record, terms: {id: name} of the terms not over), or None: nothing is said of them"""
     now = _fill._when(now)
     w = types.SimpleNamespace(pub=pub, settings=settings, records=records, now=now, today=now.date(), reach=reach, told=told, since=_time(since) or now,
                               team=sorted(n for n in set(team) if n in reach), base=base or "", shorts=shorts or {}, unread=unread, links=links,
@@ -871,6 +905,8 @@ def due(pub, settings, records, now, reach, told, since, team=(), base="", short
     out += _each(still, lambda r: _absence(w, r))
     out += _each(covers, lambda t: _of_cover(w, *t))
     out += _each(sorted(w.alerts.items()), lambda v: _unlinked(w, *v[0], v[1]))
+    if school_hours:                            # last, so that everything else goes first
+        out += _each(sorted(school_hours["people"].items()), lambda v: _school_hours(w, *v, school_hours["terms"]))
     return [i for i in out if not _there(told, i["key"]) and _may(i, now, settings, pub)]
 
 
@@ -950,6 +986,21 @@ def _queued(keys):
     return out
 
 
+def _open_terms(cal, today):
+    """{id: name} of the calendar's terms that are not over"""
+    return {tm["id"]: tm["name"] for tm in cal.get("terms") or [] if tm.get("id") and tm["end"] >= today.isoformat()}
+
+
+def _hours_now(settings, today):
+    """due's school_hours; None, with one line logged, when they cannot be read: whatever is wrong there, every other message goes on"""
+    try:
+        people, unread = _inschool.read()
+        if not unread: return dict(people=people, terms=_open_terms(settings.get("calendar") or {}, today))
+        _log.warning("the scheduled hours could not be read")
+    except Exception as e: _log.warning("the scheduled hours could not be read (%s)", type(e).__name__)
+    return None
+
+
 def _sweep(now):
     bot = _links.connected()                    # None without a token too
     pub = store.published() if bot else None
@@ -959,7 +1010,8 @@ def _sweep(now):
     told = _told()
     now, settings, people = _fill._when(now), _settings.load(pub), _accounts.staff(pub)
     more = dict(team=[p["name"] for p in people if "relief.team" in _rights.rights(p, _links.VIA)], base=bot["base"], shorts={p["name"]: p["short"] for p in people},
-                links=_fill._links(pub, settings.get("calendar") or {}), alerts=_links.alerts(now.date() - datetime.timedelta(days=_hours.AHEAD)))
+                links=_fill._links(pub, settings.get("calendar") or {}), alerts=_links.alerts(now.date() - datetime.timedelta(days=_hours.AHEAD)),
+                school_hours=_hours_now(settings, now.date()))
     records, unread = _records() if os.path.isdir(_absences.DIR) else ([], {})          # none yet
     for kind in sorted(set(unread.values())): _log.warning("an absence could not be read (%s)", kind)
     items = due(pub, settings, records, now, reach, told, bot["at"], unread=unread, **more)
@@ -1073,8 +1125,8 @@ def _lesson_may(now, settings, pub, ref):
 
 
 def _covered_may(now, settings, pub, ref):
-    """Who covers you goes from the earliest send-out time to before the evening work time, on any day (to midnight when work_eve
-    is not after send_from)"""
+    """Who covers you, and a message of scheduled hours, goes from the earliest send-out time to before the evening work time, on any
+    day (to midnight when work_eve is not after send_from)"""
     h, t = _hours.of(settings), _fill._when(now).time()
     return h.send_from <= t and (t < h.work_eve or h.work_eve <= h.send_from)
 
@@ -1085,6 +1137,7 @@ GATES = {**{kind: _lesson_may for kind in TEACHER_KINDS}, "ask": _ask_may, "askp
          "cancelled": lambda now, settings, pub, ref: not ref.get("team") or _team_may(now, settings, pub),     # the team's copy alone
          "unlinked": lambda now, settings, pub, ref: _team_may(now, settings, pub),          # the blocked-bot alert: made again in its window (_unlinked)
          "edited": lambda now, settings, pub, ref: _team_may(now, settings, pub),            # a teacher changed today's request: to the team in their window, made again in it
+         **{kind: _covered_may for kind in HOURS},       # scheduled hours: to the teacher, as Who covers you, in the holidays too
          "covered": _covered_may}                       # Who covers you: from send_from (06:45) to before work_eve (18:00), any day; an acknowledgement
                                                         # outside that is told at the next send_from, if still so (the lead's answer 2, 24 Nov)
 ANY_HOUR = ("planned",                          # to the absent teacher: they need the evening to set work (call 9)
@@ -1313,12 +1366,26 @@ def _unlinked_true(ref, name):
     return _team_may(_fill._when(None), _settings.load(pub), pub)
 
 
+def _school_true(kind):
+    """the check of that kind of message of scheduled hours: the term is in the calendar still and not over, and the record stands so
+    still, from that very at. While the record cannot be read the message is held (outbox.Later), neither sent nor dropped"""
+    def check(ref, name):
+        people, unread = _inschool.read()
+        if unread: raise outbox.Later()
+        pub = store.published()
+        if not pub: raise ValueError("nothing is published")
+        e = people.get(name, {}).get(ref["term"])
+        if e is None or _hours_stand(e).get(kind) != ref["at"]: return False
+        return ref["term"] in _open_terms(_settings.calendar(pub), _fill._when(None).date())
+    return check
+
+
 # what is asked of a queued message, by its kind, before it goes: CHECK(its ref, its person) -> bool. A kind not here is always
 # true (relief/report.py puts report, clear and weekly here, relief/morning.py morning)
 CHECKS = dict(relief=_relief_true, repeat=_repeat_true, gone=_ended_true, moved=_ended_true, stopped=_stopped_true, again=_again_true, kept=_kept_true, ask=_ask_true,
               askpick=_ask_true, planned=lambda ref, name: _absence_now(ref) is not None, remind=_remind_true,
               officer=_officer_true, cancelled=_cancelled_true, changed=_changed_true, notneeded=_notneeded_true, edited=_edited_true, late=_late_true, needed=_needed_true, covered=_covered_true,
-              unlinked=_unlinked_true, work=_work_true,
+              unlinked=_unlinked_true, work=_work_true, **{kind: _school_true(kind) for kind in HOURS},
               new=lambda ref, name: False)            # new: the ping the late request replaced; one still queued from before is dropped
 
 

@@ -15,7 +15,7 @@ from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
 import access, checks, compare, draft, history, hubrooms, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
 from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
-from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
+from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
@@ -2572,7 +2572,8 @@ def relief_me():
     if p is None: return {"error": "Please sign in again."}, 401
     pub_ = store.published(); pub = bool(pub_)   # nothing published: a publish may be swapping folders, so no departments, but the person still answers
     return jsonify(name=p["name"], depts=_relief_depts(pub_, p) if pub else [], published=pub, on_team=bool(p["extras"].get("relief")), on_management=p["group"] in people.MANAGEMENT,
-                   can_settings=has("relief.save"), can_plan=has("relief.plan"), can_team=has("relief.team"), today=relief_lessons.today().isoformat())
+                   can_settings=has("relief.save"), can_plan=has("relief.plan"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
+                   **relief_inweb.counts(p["name"], has("relief.team"), pub_))
 
 @app.get("/relief/settings")
 @need("relief.settings")
@@ -2590,6 +2591,8 @@ def _relief_lists(pub):
                 added=[p["name"] for p in ps if p["staff_only"]])
 
 def _relief_settings_reply(pub, settings):
+    """the settings as the page has them: without in_hours, the teachers' scheduled hours, which have their own record"""
+    settings = {k: v for k, v in settings.items() if k != "in_hours"}
     m = pub["model"]; rights = _relief_rights(pub) or (False, False, None)
     lists = _relief_lists(pub)
     return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"))
@@ -2665,6 +2668,9 @@ def _relief_entry(what, text, absence=None, who=None, via=None):
 # relief requests: relief/web.py, every route through need(), every right through has(), every save in the history
 relief_web.init(has=has, me=who, need=need, note=_relief_entry)
 app.register_blueprint(relief_web.bp)
+# teachers' scheduled hours (relief/inweb.py), the same way
+relief_inweb.init(has=has, me=who, need=need, note=_relief_entry, school=school_name)
+app.register_blueprint(relief_inweb.bp)
 # Telegram: linking, connecting the bot, and the hook it posts to (relief/tgweb.py: the hook alone has no guard, it needs Telegram's secret header)
 relief_tgweb.init(has=has, me=who, need=need, note=_relief_entry)
 app.register_blueprint(relief_tgweb.bp)

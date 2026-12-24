@@ -2,9 +2,10 @@
 import datetime
 
 import store as _store
-from exams.days import rule_on_day
+from exams.days import bounds, rule_on_day
 from ttgen.spec import family, rules_with_staff
 from relief import cover as _cover        # cover imports this module too: neither reads the other's names at import
+from relief import inschool as _inschool
 from relief import left as _left          # left imports this module too, as cover does
 from relief import lessons as _lessons
 from relief.calendar import school_day, term_of, week_of
@@ -73,10 +74,29 @@ def _absent_then(records, name, iso, p, n, links=None):
     return False
 
 
-def there_then(records, names, date, p, n, links=None):
+def span(p, n, bnds):
+    """(start, end) in minutes of the periods p..p+n-1 by bnds, the end as lessons.on_date gives it; the whole day when p has no time"""
+    return (bnds[p][0], bnds[min(p + n, len(bnds)) - 1][1]) if p < len(bnds) else (0, 24 * 60)
+
+
+def not_in(settings, name, date, p, n, bnds):
+    """why name's confirmed scheduled hours leave out any of the periods p..p+n-1 of date (inschool.why_out), by bnds, the period
+    times (exams.days.bounds) of the timetable in use that date; "" when they do not, and for anyone with none confirmed. When
+    p has no time, they must be in all day (span)"""
+    slot = _inschool.of(settings, name, date)
+    return _inschool.why_out(slot, *span(p, n, bnds)) if slot is not None else ""
+
+
+def there_then(records, names, date, p, n, links=None, settings=None, pub=None):
     """the names (a lesson's other teachers) not away on date (a date or an ISO string) at any of the periods p..p+n-1,
-    and (with links) not on an exam duty or at an event then"""
+    (with links) not on an exam duty or at an event then, and (with settings and pub) in school for all of them by their
+    confirmed scheduled hours. While those cannot be read (in_hours' unread) nobody is said to be there: the lesson asks for
+    relief, and people can mark it not needed"""
     iso = _iso(date)
+    if settings is not None:
+        if (settings.get("in_hours") or {}).get("unread"): return []
+        bnds = bounds((_store.at(pub, _date(date)) or {}).get("model") or {})
+        names = [x for x in names if not not_in(settings, x, _date(date), int(p), int(n or 1), bnds)]
     return [x for x in names if not _absent_then(records, x, iso, int(p), int(n or 1), links=links)
             and not (links is not None and links.busy(x, iso, int(p), int(n or 1)))]
 
@@ -111,7 +131,8 @@ def free_then(pub, settings, records, lesson, absent, links=None):
     subject families (ttgen.spec.family: Mathematics G2 teaches a Mathematics G3 lesson), the title keeps the lesson's own subject:
     -> dict(groups=[dict(title, people=[dict(name, depts, subjects, fat, week, today, term, marks, over, load)])], teaching=[names],
     busy=[dict(name, why)]); links (exams.relief_links.Links) lets a lesson that stops free its teacher and keeps out
-    people on an exam duty or at an event then (busy); load: left.loads, and each group is in left.order, the unmarked first"""
+    people on an exam duty or at an event then (busy), as someone whose confirmed scheduled hours leave out any of the lesson is;
+    load: left.loads, and each group is in left.order, the unmarked first"""
     cal = settings.get("calendar") or {}
     lim = settings.get("limits") or {}
     fat_role = settings.get("fat_role") or ""
@@ -132,7 +153,7 @@ def free_then(pub, settings, records, lesson, absent, links=None):
         for t in L.get("teachers") or []: taught.setdefault(t, set()).add(L.get("subject") or "")
     everyone = _people(dated, [])     # the published teachers: staff who teach no lessons (added in the accounts) are never free then
     absent_depts = next((x["depts"] for x in everyone if x["name"] == absent), [])
-    never = set(lim.get("never") or [])
+    never, bnds = set(lim.get("never") or []), bounds(model)
     teaching, free, busy = [], [], []
     for who in everyone:
         name = who["name"]
@@ -143,6 +164,9 @@ def free_then(pub, settings, records, lesson, absent, links=None):
         if why:
             busy.append(dict(name=name, why=why)); continue
         if _absent_then(records, name, iso, p, n, links=links) or _chosen_then(records, name, iso, p, n, lesson.get("key"), absent, links=links) or name in never: continue
+        why = not_in(settings, name, date, p, n, bnds)
+        if why:
+            busy.append(dict(name=name, why=why)); continue
         marks, blocked, staff = [], False, ""
         for r in rules:
             if r.get("rule") == "Not available" and r.get("scope") == "Teacher" and r.get("target") == name and _rule_hits(r, day, p, n):

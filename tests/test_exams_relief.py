@@ -9,7 +9,7 @@ sys.path.insert(0, ROOT)
 import app as A, store  # noqa: E402
 from exams import fake as F, days as D, schedules as SC, approval as AP  # noqa: E402
 from exams import relief_links as RL  # noqa: E402
-from relief import lessons as LS  # noqa: E402
+from relief import inschool as IS, lessons as LS  # noqa: E402
 from datetime import date  # noqa: E402
 
 def raises(exc, f, text=None):
@@ -26,6 +26,7 @@ def t(f):
     return f
 
 CAL = dict(terms=[dict(name="Term 1", start="2027-01-04", end="2027-03-12", starts_as="Odd")], holidays=[])
+CAL_ID = dict(CAL, terms=[dict(CAL["terms"][0], id="aaaa1111")])      # with the term's mark, as the settings keep it
 MON = date(2027, 1, 4)          # Odd Mon
 ISO = MON.isoformat()
 PUB = F.sample_pub()
@@ -268,7 +269,7 @@ def free_route_uses_links():
 @t
 def relief_plan_page_shows_the_busy_fold():
     js = open(os.path.join(ROOT, "static", "relief-plan.js"), encoding="utf-8").read()
-    assert "busy then (an exam duty, an event or a teacher-only period)" in js
+    assert "busy then (an exam duty, an event, a teacher-only period or not in school)" in js
 
 # ---- Task 3: asking for and planning relief on an exam or event day
 from relief import absences as AB  # noqa: E402
@@ -777,6 +778,73 @@ def backup_periods_hide_nobody_and_update_in_place():
 def _two_duties():
     """Hafiz on two duties: his 4A PE and the Assembly both need a backup"""
     return [_duty([HAFIZ]), _duty([HAFIZ], start=690, end=730, room="3-02", key=ISO + " 11:40")]
+
+def _hours(name, slot):
+    """name's confirmed scheduled hours for the term of CAL_ID: slot every weekday; None: nobody has any"""
+    if os.path.exists(IS.PATH): os.remove(IS.PATH)
+    if slot is None: return
+    at = "2026-11-30T08:00:00+08:00"
+    IS.ask([name], "aaaa1111", GRACE, at)
+    IS.fill_in(name, "aaaa1111", dict(two=False, week={d: slot for d in IS.WEEKDAYS}, dates={}), None, GRACE, at)
+    IS.confirm(name, "aaaa1111", at, GRACE, at)
+
+@t
+def a_backup_counts_a_co_teacher_by_their_hours():
+    pe = next(x for x in M["lessons"] if x["d"] == 0 and x["teachers"] == [HAFIZ] and x["subject"] == "PE")       # P5-P6, 09:00 to 09:40
+    pe["teachers"] = [HAFIZ, BEN]
+    until = lambda end: dict(kind="in", start="", end=end)
+    sync = lambda id: RL.sync(SC.load(id), PUB, CAL_ID, SOON)
+    def subjects(id): return {x["subject"]: (x["needed"], x["not_needed"]) for r in _backups(id) for x in r["lessons"]}
+    there = (False, dict(by="app", why=f"{BEN} is there"))
+    try:
+        for slot, made in ((None, {}), (until("09:40"), {}), (until("09:20"), {"PE": (True, None)}), (dict(kind="out", start="", end=""), {"PE": (True, None)})):
+            _fresh(); _hours(BEN, slot)
+            id = _made_exam([_duty([HAFIZ])])["id"]; _approve(SC.load(id)); sync(id)
+            assert subjects(id) == made, (slot, subjects(id))
+        # a backup already saved is not changed by hours confirmed, or taken away, later
+        for first, second, said in ((None, until("09:20"), there), (until("09:20"), None, (True, None))):
+            _fresh(); _hours(BEN, first)
+            id = _made_exam(_two_duties())["id"]; _approve(SC.load(id)); sync(id)
+            assert subjects(id) == {"PE": said, "Assembly": (True, None)}
+            before = _backups(id)
+            _hours(BEN, second)
+            assert sync(id) == dict(sent=0, cancelled=0) and _backups(id) == before
+        # a lesson that comes into a backup later goes by the hours then
+        _fresh(); _hours(BEN, until("09:20"))
+        id = _made_exam(_two_duties()[1:])["id"]; _approve(SC.load(id)); sync(id)
+        assert subjects(id) == {"Assembly": (True, None)}
+        s = SC.load(id); s["made"]["duties"] = _two_duties(); _approve(s); sync(id)
+        assert subjects(id) == {"PE": (True, None), "Assembly": (True, None)}
+    finally:
+        pe["teachers"] = [HAFIZ]; _hours(BEN, None); _fresh()
+
+@t
+def a_backup_while_the_hours_cannot_be_read():
+    pe = next(x for x in M["lessons"] if x["d"] == 0 and x["teachers"] == [HAFIZ] and x["subject"] == "PE")
+    pe["teachers"] = [HAFIZ, BEN]
+    sync = lambda id: RL.sync(SC.load(id), PUB, CAL_ID, SOON)
+    def subjects(id): return {x["subject"]: x["needed"] for r in _backups(id) for x in r["lessons"]}
+    def damage():
+        os.makedirs(os.path.dirname(IS.PATH), exist_ok=True)
+        with open(IS.PATH, "w") as f: f.write('{"people": {')
+    old, seen = RL.logger.warning, []
+    RL.logger.warning = lambda msg, *a: seen.append(msg % a if a else msg)
+    try:
+        _fresh(); _hours(BEN, dict(kind="out", start="", end="")); damage()
+        id = _made_exam([_duty([HAFIZ])])["id"]; _approve(SC.load(id)); sync(id)
+        assert subjects(id) == {"PE": True}, "the duty still gets its backup, and nobody is said to be there"
+        assert seen == ["exams: the scheduled hours could not be read: relief sync of %s counts no co-teacher as there" % id], seen
+        _fresh(); _hours(BEN, None); del seen[:]
+        id = _made_exam(_two_duties())["id"]; _approve(SC.load(id)); sync(id)
+        assert subjects(id) == {"PE": False, "Assembly": True} and seen == [], "no file is nobody's hours"
+        before = _backups(id); damage()
+        assert sync(id) == dict(sent=0, cancelled=0) and _backups(id) == before, "saved before the damage: as it was"
+        _fresh()                                 # a lesson that comes into a saved backup during the damage
+        id = _made_exam(_two_duties()[1:])["id"]; _approve(SC.load(id)); sync(id)
+        s = SC.load(id); s["made"]["duties"] = _two_duties(); _approve(s); sync(id)
+        assert subjects(id) == {"PE": True, "Assembly": True}
+    finally:
+        RL.logger.warning = old; pe["teachers"] = [HAFIZ]; _hours(BEN, None); _fresh()
 
 @t
 def relief_team_not_needed_survives_sync():

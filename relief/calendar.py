@@ -24,15 +24,21 @@ def term_of(cal, date):
     return None
 
 
+def odd_even(cal, date):
+    """"Odd" or "Even": the week date falls in, a holiday's too; None outside every term"""
+    term = term_of(cal, date)
+    if term is None: return None
+    weeks = (week_of(date)[0] - week_of(_d(term["start"]))[0]).days // 7
+    return "Odd" if (term.get("starts_as") == "Odd") == (weeks % 2 == 0) else "Even"
+
+
 def school_day(cal, days, date):
     """the item of days that date is, or None on a weekend, a holiday, outside every term, or a weekday not in days"""
     if date.weekday() > 4: return None
     term = term_of(cal, date)
     if term is None: return None
     if any(_d(h["start"]) <= date <= _d(h["end"]) for h in cal.get("holidays", [])): return None
-    weeks = (week_of(date)[0] - week_of(_d(term["start"]))[0]).days // 7
-    odd = (term.get("starts_as") == "Odd") == (weeks % 2 == 0)
-    week = "Odd" if odd else "Even"
+    week = odd_even(cal, date)
     wd = ("Mon", "Tue", "Wed", "Thu", "Fri")[date.weekday()]
     for name in days:
         w, part = _split_day(name)

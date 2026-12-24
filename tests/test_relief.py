@@ -138,6 +138,8 @@ TERM4 = dict(terms=[dict(name="Term 4", start="2026-09-07", end="2026-11-20", st
 def fresh():
     if os.path.exists(S.PATH): os.remove(S.PATH)
 
+def unmarked(cal): return dict(cal, terms=[{k: v for k, v in tm.items() if k != "id"} for tm in cal["terms"]])   # the terms without their marks
+
 def base(**kw):
     d = dict(calendar=TERM4)
     d.update(kw); return d
@@ -166,7 +168,7 @@ def save_and_load_round_trip():
     fresh()
     out = S.save(base(limits=dict(never=["Ms Grace Wong"])), PUB, "Timetable committee")
     assert out["limits"]["never"] == ["Ms Grace Wong"] and not {"management", "team", "extra_staff"} & set(out)
-    assert out["calendar"] == TERM4 and out["saved_by"] == "Timetable committee" and out["saved_at"] and out["missing"] == []
+    assert unmarked(out["calendar"]) == TERM4 and out["saved_by"] == "Timetable committee" and out["saved_at"] and out["missing"] == []
     assert S.load(PUB) == out
     assert S.PATH.startswith(os.path.join(DATA, "relief"))
     assert os.path.exists(S.PATH)
@@ -215,6 +217,141 @@ def a_term_is_open_for_room_booking_only_when_ticked_true():
     tm = dict(name="Term 4", start="2026-09-07", end="2026-11-20", starts_as="Odd")   # saved before the tick existed
     S.save(base(calendar=dict(terms=[tm], holidays=[])), PUB, "x")
     assert S.load(PUB)["calendar"]["terms"][0]["open"] is False
+
+# ---- each term's lasting mark
+def term(name, start, end, **kw): return dict(name=name, start=start, end=end, starts_as="Odd", open=False, **kw)
+T1, T2 = term("Term 1", "2026-01-05", "2026-03-13"), term("Term 2", "2026-03-23", "2026-05-29")
+
+def save_terms(*terms):
+    """the terms as saved: {name: its mark}"""
+    out = S.save(base(calendar=dict(terms=list(terms), holidays=[])), PUB, "x")["calendar"]["terms"]
+    return {tm["name"]: tm["id"] for tm in out}
+
+def two_marked():
+    """Term 1 and Term 2 saved afresh: (each as the page holds it, mark and all)"""
+    fresh()
+    ids = save_terms(T1, T2)
+    return dict(T1, id=ids["Term 1"]), dict(T2, id=ids["Term 2"])
+
+@t
+def a_new_term_gets_a_mark():
+    fresh()
+    ids = save_terms(T1, T2)
+    assert all(re.match(r"\A[0-9a-f]{8}\Z", i) for i in ids.values()) and len(set(ids.values())) == 2, ids
+    S.save(base(calendar=S.load(PUB)["calendar"]), PUB, "x")
+    assert {tm["name"]: tm["id"] for tm in S.load(PUB)["calendar"]["terms"]} == ids == {tm["name"]: tm["id"] for tm in S.calendar(PUB)["terms"]}
+
+@t
+def a_mark_survives_a_rename_and_new_dates():
+    a, b = two_marked()
+    got = save_terms(dict(a, name="Semester 1", start="2026-01-12", end="2026-03-06"), b)
+    assert got == {"Semester 1": a["id"], "Term 2": b["id"]}, got
+    a, b = two_marked()     # moved later, and a term with no mark takes its old first day: the sent mark is settled first
+    got = save_terms(dict(a, start="2026-01-19"), term("Orientation", a["start"], "2026-01-16"), b)
+    assert got["Term 1"] == a["id"] and got["Term 2"] == b["id"] and got["Orientation"] not in (a["id"], b["id"]), got
+
+@t
+def an_old_page_does_not_lose_the_marks():
+    a, b = two_marked()
+    got = save_terms(dict(T1, name="Renamed", end="2026-03-06"), dict(T2, start="2026-03-30"))   # the same start; the same name, overlapping
+    assert got == {"Renamed": a["id"], "Term 2": b["id"]}, got
+    a, b = two_marked()     # the same start counts before the same name
+    got = save_terms(term("Term 2", T1["start"], "2026-05-29"))
+    assert got == {"Term 2": a["id"]}, got
+    a, b = two_marked()     # each saved mark is used once
+    got = save_terms(term("Term 1", "2026-01-06", "2026-02-06"), term("Term 1", "2026-02-09", "2026-03-13"), T2)
+    assert len(got) == 2
+    out = S.load(PUB)["calendar"]["terms"]
+    assert out[0]["id"] == a["id"] and out[1]["id"] not in (a["id"], b["id"]) and out[2]["id"] == b["id"], out
+    a, b = two_marked()     # neither the same name elsewhere in the year nor other dates under another name
+    got = save_terms(term("Term 1", "2027-01-04", "2027-03-12"), term("Other", "2026-03-24", "2026-05-29"))
+    assert not set(got.values()) & {a["id"], b["id"]}, got
+
+@t
+def a_made_up_mark_is_not_taken():
+    a, b = two_marked()
+    got = save_terms(dict(a, id="0badc0de"), b)
+    assert got["Term 1"] not in ("0badc0de", a["id"], b["id"]) and got["Term 2"] == b["id"], got
+    a, b = two_marked()
+    got = save_terms(a, dict(b, id=a["id"]))
+    assert got["Term 1"] == a["id"] and got["Term 2"] not in (a["id"], b["id"]), got
+    for odd in (None, "", 7, ["x"], {"a": 1}):    # an "id" that says nothing: a new term, whatever its dates, and the save is not refused
+        a, b = two_marked()
+        got = save_terms(dict(a, id=odd), b)
+        assert got["Term 1"] not in (a["id"], b["id"]) and got["Term 2"] == b["id"], (odd, got)
+
+@t
+def a_term_typed_in_again_is_new():
+    a, b = two_marked()
+    assert save_terms(b) == {"Term 2": b["id"]}
+    got = save_terms(T1, b)
+    assert got["Term 1"] not in (a["id"], b["id"]) and got["Term 2"] == b["id"], got
+    a, b = two_marked()     # removed and typed in again before one Save: the page sends it with "id": null
+    got = save_terms(dict(T1, id=None), b)
+    assert got["Term 1"] not in (a["id"], b["id"]) and got["Term 2"] == b["id"], got
+
+@t
+def lost_settings_do_not_lose_the_marks():
+    for text in (None, "{ half", "[]", "{}", '{"calendar": []}', '{"calendar": {"terms": "x"}}'):     # no saved calendar to check against
+        a, b = two_marked()
+        if text is None: os.remove(S.PATH)
+        else:
+            with open(S.PATH, "w") as f: f.write(text)
+        assert save_terms(a, b) == {"Term 1": a["id"], "Term 2": b["id"]}, text
+    for bad in ("0BADC0DE", "0badc0d", "0badc0de0", "0badc0dg", "0badc0de\n", "", None, 12345678):     # not a mark as they are made
+        fresh()
+        got = save_terms(dict(T1, id=bad))["Term 1"]
+        assert got != bad and re.match(r"\A[0-9a-f]{8}\Z", got), (bad, got)
+    fresh()
+    got = save_terms(dict(T1, id="0badc0de"), dict(T2, id="0badc0de"))     # used twice: neither keeps it
+    assert "0badc0de" not in got.values() and len(set(got.values())) == 2, got
+    fresh()
+    store.write_json(S.PATH, dict(calendar=dict(terms=[], holidays=[])))     # read, and no terms in it: a sent mark is checked
+    assert save_terms(dict(T1, id="0badc0de"))["Term 1"] != "0badc0de"
+
+def writes(f):
+    """how many times f() writes a file through the store"""
+    real, n = store.write_json, []
+    store.write_json = lambda *x: (n.append(1), real(*x))[1]
+    try: f()
+    finally: store.write_json = real
+    return len(n)
+
+@t
+def marks_are_added_to_an_old_file():
+    fresh()
+    os.makedirs(os.path.dirname(S.PATH), exist_ok=True)
+    old = dict(management=["Ms Evelyn Koh"], times=dict(fill_at="06:00", cut_off="13:00"), saved_at="2026-01-02 09:00", saved_by="x", unknown=[1],
+               calendar=dict(terms=[T1, T2], holidays=[dict(start="2026-02-02", end="2026-02-02", name="A made-up day")], other=1))
+    store.write_json(S.PATH, old)
+    assert writes(lambda: S.ensure_term_ids(PUB)) == 1
+    got = store.read_json(S.PATH)
+    ids = [tm["id"] for tm in got["calendar"]["terms"]]
+    assert len(set(ids)) == 2 and all(re.match(r"\A[0-9a-f]{8}\Z", i) for i in ids), ids
+    assert dict(got, calendar=unmarked(got["calendar"])) == old, got
+    assert writes(lambda: S.ensure_term_ids(PUB)) == 0 and store.read_json(S.PATH) == got
+    store.write_json(S.PATH, dict(calendar=dict(terms=[dict(T1, id=ids[0]), T2])))     # only the one without is given one
+    S.ensure_term_ids(PUB)
+    now = [tm["id"] for tm in store.read_json(S.PATH)["calendar"]["terms"]]
+    assert now[0] == ids[0] and now[1] != ids[0], now
+
+@t
+def marks_are_not_written_into_a_missing_or_damaged_file():
+    fresh()
+    assert writes(lambda: S.ensure_term_ids(PUB)) == 0 and not os.path.exists(S.PATH)
+    os.makedirs(os.path.dirname(S.PATH), exist_ok=True)
+    for text in ("{ half", "[]", "5", "{}", '{"calendar": []}', '{"calendar": {"terms": "x"}}', '{"calendar": {"terms": [1]}}', '{"calendar": {"terms": []}}'):
+        with open(S.PATH, "w") as f: f.write(text)
+        S.ensure_term_ids(PUB)
+        with open(S.PATH) as f: assert f.read() == text, text
+        assert save_terms(T1)["Term 1"], text     # and a save over it still goes through
+    for tm in (1, dict(name="Term 1"), dict(T1, id=["x"], start=None)):     # odd saved terms are matched by nothing
+        store.write_json(S.PATH, dict(calendar=dict(terms=[tm])))
+        assert save_terms(T1)["Term 1"], tm
+    for tm in (dict(T1, id="aaaa0000", start=None, end=None), dict(T1, id="aaaa0000", start="soon")):    # dates nothing can read match nothing
+        store.write_json(S.PATH, dict(calendar=dict(terms=[tm])))
+        assert save_terms(T1)["Term 1"] != "aaaa0000", tm
+    fresh()
 
 @t
 def a_name_gone_from_the_timetable_is_missing_not_fatal():
@@ -300,7 +437,7 @@ def a_staff_code_signs_in_as_that_person():
         with c.session_transaction() as s: assert s["who"] == "Mr Darren Lim" and s["via"] == "code" and "role" not in s
         me = c.get("/api/relief/me").get_json()
         assert me == dict(name="Mr Darren Lim", depts=["Science"], published=True, on_team=False, on_management=False, can_settings=False,
-                          can_plan=False, can_team=False, today=A.relief_lessons.today().isoformat()), me
+                          can_plan=False, can_team=False, today=A.relief_lessons.today().isoformat(), hours_asked=False), me
         r = c.get("/"); assert r.status_code == 302 and r.headers["Location"].endswith("/home")   # a person's front door: their tiles
         with A.app.test_request_context():
             A.session["role"], A.session["who"] = "staff", "Mr Darren Lim"
@@ -475,9 +612,9 @@ def a_relief_team_extra_alone_may_save_and_a_leader_only_read():
             assert lead.get("/api/relief/settings").status_code == 200
             assert lead.put("/api/relief/settings", json=base()).status_code == 401
             assert team.get("/api/relief/me").get_json() == dict(name="Ms Evelyn Koh", depts=["Science"], published=True, on_team=True, on_management=False, can_settings=True,
-                                                                     can_plan=True, can_team=True, today=A.relief_lessons.today().isoformat())   # R16: the Relief team extra plans too
+                                                                     can_plan=True, can_team=True, today=A.relief_lessons.today().isoformat(), hours_asked=False, hours_waiting=0)   # R16: the Relief team extra plans too
             assert lead.get("/api/relief/me").get_json() == dict(name="Mr Darren Lim", depts=["Science"], published=True, on_team=False, on_management=True, can_settings=False,
-                                                                     can_plan=True, can_team=False, today=A.relief_lessons.today().isoformat())
+                                                                     can_plan=True, can_team=False, today=A.relief_lessons.today().isoformat(), hours_asked=False)
     finally: AP.update(lambda d: (d["people"].pop("Ms Evelyn Koh"), d["people"].pop("Mr Darren Lim")))
     fresh()
 

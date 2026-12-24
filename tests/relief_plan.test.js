@@ -1,11 +1,12 @@
 // Plain-assert tests for the "free then" list the Relief page draws (Relief.freeList in static/relief-plan.js): run with `node tests/relief_plan.test.js`.
 // The page's own scripts run in a small stand-in for the browser (tests/dom.js), against a free-route answer written here.
 const assert = require("assert");
-const { open, run } = require("./dom.js");
+const { open, run, css } = require("./dom.js");
 
 const SAM = "Mr Sam Tan", MAYA = "Ms Maya Lee", RUTH = "Ms Ruth Goh";
 const LESSON = { date: "2026-10-13", p: 5, n: 2, classes: ["1A"], subject: "Science", group: "" };
-const OLD = "on an exam duty or at an event then", LABEL = "busy then (an exam duty, an event or a teacher-only period)";
+const OLD = "on an exam duty or at an event then", LABEL = "busy then (an exam duty, an event, a teacher-only period or not in school)";
+const UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early.";
 
 function list(busy) {
   const p = open("relief.html", { server: () => ({ status: 200, data: {} }), hash: "" });
@@ -45,6 +46,13 @@ run([
     assert.strictEqual(withDays([], { their: RUTH, chosen: RUTH }).box.querySelectorAll('[data-pl="choose"]').length, 0);
     assert.ok(!withDays([], { their: SAM }).box.querySelector(".day-full"));
   }],
+  ["the time outside someone's hours is hatched, not as off or away are; the key says not in and the opened day Not in school", () => {
+    const { bars, box, lines, p } = withDays([block({ p: 0, n: 2 }), block({ kind: "notin", p: 9, n: 3, title: "Not in school", classes: [], subject: "", room: "" })], { their: RUTH });
+    assert.deepStrictEqual(bars[2], ["notin", "left:75%;width:25%", "Not in school, P10–P12"]); assert.strictEqual(lines[lines.length - 1], "12:30–14:00P10–P12Not in school");
+    assert.deepStrictEqual([...box.querySelectorAll(".day-key span")].map(e => p.text(e)).slice(0, 3), ["their lesson", "not in", "this relief"]);
+    const rule = css("relief.html", ".day-b.k-notin"); assert.ok(rule.includes("repeating-linear-gradient") && rule !== css("relief.html", ".day-b.k-off"), rule); assert.ok(css("relief.html", ".day-full li.k-notin"));
+    assert.ok(!p.text(withDays([block({ p: 0 })]).box.querySelector(".day-key")).includes("not in"), "only the kinds on this list");
+  }],
   ["the planner's own choices are on the strip", () => {
     const { bars } = withDays([], { mine: new Map([[RUTH, [{ p: 1, n: 1, classes: ["3C"], subject: "Music" }]]]) });
     assert.deepStrictEqual(bars.map(b => b[0] + " " + b[2]), ["relief Relief: 3C Music, P2", "now This relief: 1A Science, P6–P7"]);
@@ -62,6 +70,13 @@ run([
     assert.ok(html.includes(`the 2 ${LABEL}`), html);
     assert.ok(!html.includes(OLD), html);
     assert.ok(html.includes(`${SAM} (Invigilating: Maths), ${MAYA} (Teacher-only period: Staff meeting)`), html);
+  }],
+  ["someone not in then is in the fold, with why", () => {
+    const html = list([{ name: SAM, why: "Not in school then (in until 13:00)" }]); assert.ok(html.includes(`the 1 ${LABEL}`) && html.includes(`${SAM} (Not in school then (in until 13:00))`), html);
+  }],
+  ["hours that could not be read are said on the list, in Relief Planning and in Today's Change alike, also when nobody is free", () => {
+    const { box, p } = withDays([]), f = p.window.Relief.freeList, o = data => ({ data, x: LESSON, chosen: "", also: new Map(), busy: false });
+    assert.ok(!p.text(box).includes(UNREAD)); assert.ok(!f(o({ groups: [], teaching: [], busy: [], hours_unread: false })).includes(UNREAD)); assert.ok(f(o({ groups: [], teaching: [], busy: [], hours_unread: true })).includes(UNREAD));
   }],
   ["the search keeps those whose name, department or subject has every word, and says who is not free", () => {
     const p = open("relief.html", { server: () => ({ status: 200, data: {} }), hash: "" });

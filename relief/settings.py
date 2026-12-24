@@ -1,10 +1,12 @@
 """Relief settings: the rules, the limits, the times, the school calendar. One JSON file under DATA/relief. The lists of who is
 on management, on the relief team and on the extra staff moved into the accounts: what the file still holds of them is kept
 as it was, for the record, and never read; so is the old fill time (times.fill_at). What the times mean for school hours is
-relief/hours.py's."""
-import datetime, os, re, threading
+relief/hours.py's. Each term carries a lasting mark, "id" (8 hex characters), for what is filed under a term: it stays
+through a rename and new dates."""
+import datetime, os, re, secrets, threading
 
 import store
+from relief import inschool as _inschool
 from relief import people as _people
 from accounts import people as _accounts
 
@@ -19,6 +21,7 @@ DEFAULT_RULES = [
 # the app's own rule as it was before the periods left: a saved list that still has it word for word gets the new one
 OLD_RULE = "Then other teachers, lightest week first (teaching periods plus relief periods this week); if tied, whoever has had less relief this term; spread over the week."
 _TIME = re.compile(r"\A([01]\d|2[0-3]):[0-5]\d\Z")
+_MARK = re.compile(r"\A[0-9a-f]{8}\Z")     # a term's mark, as they are made
 UNREAD = "The settings could not be read. Reload the page and try again."
 NAMELESS = "Give each term and holiday a name."
 FORMULA = ("=", "+", "-", "@", "\t", "\r")     # what a spreadsheet reads as the start of a formula
@@ -65,6 +68,7 @@ KEPT_TIMES = ("fill_at",)                         # old times: kept in the file 
 
 
 def load(pub) -> dict:
+    """the settings in force; in_hours: the confirmed scheduled hours, from their own record (inschool.confirmed), never saved here"""
     d = _merged(pub, store.read_json(PATH, {}))
     for k in KEPT: d.pop(k, None)
     for k in KEPT_TIMES:
@@ -79,6 +83,7 @@ def load(pub) -> dict:
         return out
     d["limits"]["never"] = keep(d["limits"].get("never") or [])
     d["missing"] = missing
+    d["in_hours"] = _inschool.confirmed()
     return d
 
 
@@ -154,6 +159,7 @@ def _check(new, pub):
     for a, b, name, tm in terms:
         if two and tm.get("starts_as") not in ("Odd", "Even"): raise ValueError(f"Say whether {name} starts in an Odd or an Even week.")
         clean_terms.append(dict(name=name, start=a.isoformat(), end=b.isoformat(), starts_as=tm.get("starts_as") if tm.get("starts_as") in ("Odd", "Even") else None, open=tm.get("open") is True))
+        if "id" in tm: clean_terms[-1]["id"] = tm["id"] if isinstance(tm["id"], str) else None     # as sent: save says whether it is taken
     holidays = []
     for h in _of(cal, "holidays", list, []):
         if not isinstance(h, dict): raise ValueError(UNREAD)
@@ -168,11 +174,75 @@ def _check(new, pub):
                 calendar=dict(terms=clean_terms, holidays=holidays))
 
 
+def _marked(tm) -> bool: return isinstance(tm.get("id"), str) and tm["id"] != ""
+
+
+def _saved_terms(saved):
+    """the terms of a settings file as read; None when it holds no saved calendar to check against (missing, unreadable or of
+    another shape)"""
+    cal = saved.get("calendar") if isinstance(saved, dict) else None
+    terms = cal.get("terms") if isinstance(cal, dict) else None
+    return [tm for tm in terms if isinstance(tm, dict)] if isinstance(terms, list) else None
+
+
+def _new_mark(taken) -> str:
+    """a mark that is not in taken, and is added to it"""
+    while True:
+        mark = secrets.token_hex(4)
+        if mark not in taken:
+            taken.add(mark); return mark
+
+
+def _same_start(tm, old) -> bool: return _date(old.get("start")) == _date(tm["start"])
+
+
+def _same_name(tm, old) -> bool:
+    """the same name, and dates that overlap"""
+    a, b = _date(old.get("start")), _date(old.get("end"))
+    return old.get("name") == tm["name"] and bool(a and b) and a <= _date(tm["end"]) and _date(tm["start"]) <= b
+
+
+def _mark(terms, saved):
+    """settles the mark of each of terms (clean, about to be saved) against the saved file's terms (_saved_terms). A sent mark
+    that is saved is kept; with no saved calendar (saved is None) a well formed one sent once is kept, so that losing the settings
+    does not also lose what is filed under the term. A term sent with no "id" at all (a page open since before there were marks)
+    takes the mark of a saved term with the same start, else the same name and overlapping dates. An "id" that is there but
+    empty or None says the term is new. Each saved mark is used once; every other term is given a new one"""
+    keyless = [tm for tm in terms if "id" not in tm]
+    sent = [tm.pop("id", None) for tm in terms]
+    if saved is None: free = {m: {} for m in sent if m and _MARK.match(m) and sent.count(m) == 1}
+    else: free = {old["id"]: old for old in saved if _marked(old)}
+    taken = set(free)
+    for tm, mark in zip(terms, sent):
+        if mark in free:
+            tm["id"] = mark; del free[mark]
+    for tm in keyless:
+        found = next((m for same in (_same_start, _same_name) for m, old in free.items() if same(tm, old)), None)
+        if found:
+            tm["id"] = found; del free[found]
+    for tm in terms:
+        if "id" not in tm: tm["id"] = _new_mark(taken)
+
+
+def ensure_term_ids(pub) -> None:
+    """gives a mark to each saved term that has none, changing nothing else. Nothing is written when no saved term lacks one, and
+    so never over a missing file, one that cannot be read, or one of another shape"""
+    with _LOCK:
+        saved = store.read_json(PATH, None)
+        terms = _saved_terms(saved) or []
+        bare = [tm for tm in terms if not _marked(tm)]
+        if not bare: return
+        taken = {tm["id"] for tm in terms if _marked(tm)}
+        for tm in bare: tm["id"] = _new_mark(taken)
+        store.write_json(PATH, saved)
+
+
 def save(new, pub, by):
     clean = _check(new, pub)
     clean.update(saved_at=store.now(), saved_by=by)
     with _LOCK:
         old = store.read_json(PATH, {})
+        _mark(clean["calendar"]["terms"], _saved_terms(old))
         if isinstance(old, dict):
             for k in KEPT:
                 if k in old: clean[k] = old[k]
