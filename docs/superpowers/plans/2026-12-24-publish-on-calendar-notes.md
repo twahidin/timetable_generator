@@ -1,0 +1,30 @@
+# Publish on the School calendar: notes
+
+Built 2026-12-24 on branch `publish-by-term` from main d28c553. Design and plan beside this file. The bigger design (a timetable for each term) is set aside.
+
+**What changed**
+- Relief settings, School calendar, starts with Published timetable: what is published, the terms it covers, a warning when no term follows. The committee
+  also gets Publish the step 8 draft, and Downloads and codes. The relief team sees only what is published.
+- Step 9 is gone. Step 8 ends with Publish on the School calendar, and holds Printouts. Old links and a browser left on step 9 lead on.
+- The terms table fits its place, and is a list of boxes on a phone.
+- The terms do not choose between timetables: one is published at a time and replaces the last one at once, on every date.
+
+**Rulings**
+- Publishing waits while something typed on Relief settings is not saved, and the settings cannot be typed in while a publish runs.
+- When Publish is pressed the draft and the new names are read again. If they are not what was shown, nothing is published and the new list is shown.
+- After any refusal the list is read again.
+- The server answers 401 to someone without the right, so the page takes 401 and 403 as "not the committee" and never sends them to sign in.
+- Links to the School calendar in the committee page's sentences go the button's way: what is not saved yet is sent first. A practice copy sends nothing.
+- The time is written as elsewhere in the app ("24 Dec 2026, 10:15").
+
+**Checked**
+- Every test file and the full smoke check, on the last code.
+- In a browser with the made-up sample school: nothing published, first publish, two terms, a holiday typed with Publish open, a critical mistake and its link to step 8,
+  a renamed teacher (shared code refused, admin's choice), a second publish, the relief team's view, a draft changed while the question was open, step 8's
+  button and link, Back, History. Widths 1440, 1024 and 375.
+
+**Known limits**
+- Leaving step 8 by a top tab does not send a change made in the last half second. It is kept in the browser and sent when the page is next opened.
+- If the connection drops during the minute of publishing, the page says it could not reach the server though the publish may have gone through. Reload to see.
+- Something typed in Relief settings while a Save is on its way is replaced by the reply, as before.
+- Not tried: a real phone, a browser that keeps the whole page for the Back button (tests only), the real timetable.
