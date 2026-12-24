@@ -95,6 +95,16 @@
       <div class="line">Weekly summary on <select data-t="weekly_day" aria-label="Weekly summary day">${DAYS.map(([v, l]) => opt(v, T.weekly_day, l)).join("")}</select> at ${t("weekly_at")}</div>`;
   }
 
+  function asking() {
+    return `<div class="line"><label><input type="checkbox" data-ask="1"${S.f.ask_change === true ? " checked" : ""}> Let relief teachers ask to change</label></div>
+      <div class="small muted">Ticked: they get Request to change, in the app and on Telegram. Not ticked: they are told to contact the relief team directly. Requests already made stay for you to settle.</div>`;
+  }
+
+  function whatsapp() {
+    return `<textarea class="wrapbox" data-wa="1" maxlength="2000" rows="14" style="width:100%" aria-label="Message for WhatsApp">${esc(S.f.whatsapp)}</textarea>
+      <div class="small muted">Copied with one button on Today's Relief Assignments. {date} becomes the day of the relief, {name} who is on duty. Leave it empty and save to have the first wording back.</div>`;
+  }
+
   function calendar() {
     const C = S.f.calendar, two = S.data.weeks === 2;
     const terms = C.terms.map((tm, i) => `<tr><td><input data-term="name" data-i="${i}" value="${esc(tm.name)}" placeholder="Term ${i + 1}" aria-label="Term name"></td>
@@ -149,6 +159,8 @@
       ${setting("Checked limits", `<span>The app checks these itself.</span>`, limits())}
       ${setting("Reporting officer", "", `Is told on Telegram, when they have linked it, when someone who names them asks for relief.`)}
       ${setting("Times", "", times())}
+      ${setting("If they cannot take a relief", "", asking())}
+      ${setting("Message for WhatsApp", `<span>What the team posts every morning.</span>`, whatsapp())}
       ${setting("School calendar", `<span>So the app knows which day of the timetable each date is.</span>`, calendar())}
       ${d.can_codes ? setting("Personal codes", "", codes()) : ""}
       </fieldset>
@@ -163,7 +175,7 @@
   /* textareas grow with their words where the browser cannot size them itself */
   const SIZES = typeof CSS !== "undefined" && CSS.supports && CSS.supports("field-sizing", "content");
   function fit(el) { if (SIZES || !el) return; el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px"; }
-  function fitAll() { document.querySelectorAll("textarea[data-rule]").forEach(fit); }
+  function fitAll() { document.querySelectorAll("textarea[data-rule],textarea[data-wa]").forEach(fit); }
 
   /* ---------------------------------------------------------------- changes */
   function changed() {
@@ -214,6 +226,8 @@
     const num = x => x === "" ? null : Number(x);
     if (ds.fat) { f.fat_role = v; $("#fatCount").innerHTML = fatCount(); changed(); return; }
     if (ds.rule !== undefined) { f.rules[Number(ds.rule)] = v; fit(el); changed(); return; }
+    if (ds.wa) { f.whatsapp = v; fit(el); changed(); return; }
+    if (ds.ask) { f.ask_change = el.checked; changed(); return; }
     if (ds.lim) { f.limits[ds.lim] = num(v); changed(); return; }
     if (ds.t) { f.times[ds.t] = ds.t === "report_every" ? num(v) : v; changed(); return; }
     if (ds.term) { f.calendar.terms[i][ds.term] = ds.term === "open" ? el.checked : ds.term === "starts_as" ? (v || null) : v; changed(); return; }

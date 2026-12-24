@@ -743,4 +743,34 @@ t("scheduled hours that could not be read: said above the rows, and people can s
   const q = await today(day([inState("open")])), first = q.server; q.server = c => (c.url === "/api/relief/today/fill" ? { status: 200, data: { started: true, filling: true } } : first(c)); q.day = day([inState("open")], { hours_unread: true, filling: true });
   await q.click("button", "Fill now"); assert.ok(!q.top().join(" ").includes("Picking for the open lessons.") && q.top().includes(UNREAD), q.top().join(" "));      /* the record was damaged after the page was read */
 });
+const MESSAGE = "Relief for today ({date}) is out.\nAsk the Relief Comm on duty ({name}).";
+const copying = (d, write) => { const copied = []; return today(day(d, { whatsapp: MESSAGE }), { more: { navigator: { clipboard: { writeText: async v => { if (write) await write(); copied.push(v); } } } } }).then(p => Object.assign(p, { copied })); };
+t("Copy WhatsApp message: one press copies it with the day shown and whoever is signed in; the name can be changed", async () => {
+  const p = await copying([inState("acknowledged")]); assert.strictEqual(p.$("#waText"), null, "not there until asked for");
+  await p.click("#tdWaBtn"); assert.deepStrictEqual(p.copied, [`Relief for today (Tue, 13 Oct 2026) is out.\nAsk the Relief Comm on duty (${TEAM}).`]);
+  assert.strictEqual(p.$("#waText").value, p.copied[0]); assert.strictEqual(p.text("#waSaid"), "Copied. Paste it in WhatsApp."); assert.strictEqual(p.text("#waWarn"), "");
+  const box = p.$("#waName"); await p.type("#waName", "Mr $& Ong"); assert.strictEqual(p.$("#waName"), box, "the box being typed in stays"); assert.strictEqual(p.text("#waSaid"), "", "not copied with that name yet");
+  await p.click("button", "Copy again"); assert.ok(p.copied[1].endsWith("on duty (Mr $& Ong)."));
+  await p.type("#waName", " "); assert.ok(p.$("#waText").value.endsWith("on duty."), "no name: no empty brackets");
+  await p.click("button", "Close"); assert.strictEqual(p.$("#waText"), null);
+});
+t("Copy WhatsApp message: what is still to be done is said, and so is a copy that fails", async () => {
+  const p = await copying([row({ out: "unsent" }), maya({ state: "waiting", approved: null }), inState("open", { ckey: "k8", key: "k8" })], () => { throw new Error("not allowed"); });
+  await p.click("#tdWaBtn"); assert.deepStrictEqual(p.copied, []);
+  assert.strictEqual(p.text("#waWarn"), "Before you post it: the message says reliefs have been sent out, and there are still 1 approved but not told yet, 1 waiting for approval, 1 with no relief teacher.");
+  assert.strictEqual(p.text("#waSaid"), "It could not be copied here. Select the message below and copy it.");
+});
+t("Copy WhatsApp message reads the day again: what came in since the page was opened is said", async () => {
+  const p = await copying([inState("acknowledged")]); p.day = () => ok(day([maya({ state: "waiting", approved: null })], { whatsapp: MESSAGE }));
+  await p.click("#tdWaBtn"); await p.settle(); assert.ok(p.text("#waWarn").endsWith("there is still 1 waiting for approval.")); assert.strictEqual(p.text("#waSaid"), "Copied. Paste it in WhatsApp.");
+  p.day = () => ok(day([row({ out: "sent", linked: true, told: { state: "failed", at: "" } })], { whatsapp: "New wording", telegram: true }));
+  await p.click("button", "Copy again"); await p.settle(); assert.ok(p.text("#waWarn").endsWith("there is still 1 whose Telegram message may not have gone.")); assert.strictEqual(p.text("#waSaid"), "", "the wording changed: not what was copied");
+});
+t("Copy WhatsApp message follows the day chosen, and is off on a day past", async () => {
+  const p = await copying([]); p.day = c => ok(day([], { whatsapp: MESSAGE, date: c.url.slice(-10) })); await p.click("#tdWaBtn");
+  const go = async v => { const i = p.find("#tdDate"); i.value = v; for (const f of p.find("#pane-today").on.change) f({ target: i }); await p.tick(400); };
+  await go("2026-10-15"); assert.ok(p.$("#waText").value.includes("(Thu, 15 Oct 2026)")); assert.strictEqual(p.text("#waSaid"), "", "that day's is not copied yet");
+  await go("2026-10-12"); assert.ok(p.$("#tdWaBtn").disabled && !p.$("#waText"));
+});
+
 run(all);

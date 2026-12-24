@@ -31,7 +31,9 @@
    pointer), which answers above the rows (both only while the day they were pressed on is shown). While a row says
    "Being sent…" the day is read again every 3 seconds, 5 times at most, only on screen; so it is for a row sent out or reminded here
    (not one only approved), until its teacher is told (a message is made after the step that asks for it). What came of it is said in a live line of its own
-   too (tdSaid, not seen). */
+   too (tdSaid, not seen).
+   Copy WhatsApp message copies the team's message (whatsapp in the answer, from relief settings) with {date} the day shown and
+   {name} who is on duty: at first whoever is signed in. It then shows in a box (WA) with the name to change and Copy again. */
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent, say = R.say;
   const $ = (s, el = document) => el.querySelector(s);
@@ -294,7 +296,55 @@
     if (f) refocus(f, false);
   }
 
-  function paint() { paintHead(); paintActs(); paintTop(); paintRows(); paintSaid(); }
+  /* ---- the message for WhatsApp. name: who is on duty, kept while the page is open; open: its box shows; said: what came of the last copy, of the text copied */
+  const WA = { open: false, name: null, said: null, copied: "" };
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const waDate = d => `${day(d).slice(0, 3)}, ${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;   /* "Thu, 15 Oct 2026" */
+  function waText() {
+    const name = (WA.name === null ? R.me.name : WA.name).trim(), fill = { "{date}": waDate(T.date), "{name}": name };
+    const text = String(T.data.whatsapp || "");
+    return (name ? text : text.replace(/ ?\(\{name\}\)/g, "")).replace(/\{date\}|\{name\}/g, k => fill[k]);   /* no name: its brackets go too */
+  }
+
+  function waWarn() {   /* the message says they have been sent out */
+    const n = rows().filter(r => r.state === "approved" && sentOut(r) !== "sent").length, w = rows().filter(r => r.state === "waiting").length, o = rows().filter(r => r.state === "open").length;
+    const f = bot() ? rows().filter(r => r.state === "approved" && sentOut(r) === "sent" && isWrong(r)).length : 0;
+    const bits = [n ? `${n} approved but not told yet` : "", w ? `${w} waiting for approval` : "", o ? `${o} with no relief teacher` : "", f ? `${f} whose Telegram message may not have gone` : ""].filter(Boolean);
+    return bits.length ? `Before you post it: the message says reliefs have been sent out, and there ${n + w + o + f === 1 ? "is" : "are"} still ${bits.join(", ")}.` : "";
+  }
+
+  function paintWa() {   /* the box is drawn once and then only filled in, so the name being typed keeps its cursor */
+    const box = $("#tdWa", T.pane), ready = !!(T.data && T.date && T.data.whatsapp) && !past();
+    $("#tdWaBtn", T.pane).disabled = !ready;
+    if (!WA.open || !ready) { box.innerHTML = ""; return; }
+    if (!$("#waText", box)) box.innerHTML = `<div class="wa" role="group" aria-label="Message for WhatsApp">
+        <div class="line"><label for="waName">Relief Comm on duty</label><input id="waName" maxlength="80" autocomplete="off" value="${esc(WA.name === null ? R.me.name : WA.name)}">
+          <button type="button" class="small primary" data-td="wa-again">Copy again</button><button type="button" class="small" data-td="wa-close">Close</button></div>
+        <div id="waSaid" role="status"></div><div class="td-warn" id="waWarn"></div>
+        <textarea id="waText" rows="14" readonly aria-label="The message"></textarea>
+        <div class="small muted">The wording is in Relief settings.</div></div>`;
+    $("#waText", box).value = waText();
+    $("#waWarn", box).textContent = waWarn();
+    $("#waSaid", box).innerHTML = WA.said && WA.copied === waText() ? say(WA.said) : "";   /* the name, the day or the wording changed since: that is not what was copied */
+  }
+
+  async function copyWa() {
+    if (!T.data || !T.data.whatsapp || past()) return;
+    const text = waText(), date = T.date;
+    WA.open = true; WA.said = null; WA.copied = text; paintWa();
+    let done = false;
+    try { await navigator.clipboard.writeText(text); done = true; }
+    catch (e) {   /* not allowed, or no clipboard here: the old way, from the box */
+      const ta = $("#waText", T.pane);
+      try { ta.select(); done = document.execCommand("copy"); } catch (x) { done = false; }
+    }
+    if (T.date !== date) return;   /* another day is shown */
+    WA.said = done ? { text: "Copied. Paste it in WhatsApp.", bad: false } : { text: "It could not be copied here. Select the message below and copy it.", bad: true };
+    paintWa();
+    load(true);   /* the page may have been open since early: what is still to be done is said as it is now. After the copy, which a phone allows only at the press itself */
+  }
+
+  function paint() { paintHead(); paintActs(); paintTop(); paintRows(); paintSaid(); paintWa(); }
 
   function focusIn(k, sel) { const el = rowEl(k), b = el && el.querySelector(sel); if (b) b.focus(); }
 
@@ -458,7 +508,7 @@
 
   function setDate(v, quiet) {   /* quiet: the caller reads the day itself (showDay, through the tab's shown) */
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) || v === T.date) return;
-    T.date = v; T.data = null; T.err = null; T.top = []; T.msg.clear(); T.open = null; T.free.clear(); T.split = null; T.nn = null; T.follow.clear();
+    T.date = v; T.data = null; T.err = null; T.top = []; T.msg.clear(); T.open = null; T.free.clear(); T.split = null; T.nn = null; T.follow.clear(); WA.said = null;
     paintDay(); paint(); if (!quiet) load();
   }
 
@@ -483,6 +533,8 @@
       case "send-all": sendAll(); return;
       case "fill": fillNow(); return;
       case "remind-all": remindAll(); return;
+      case "wa": case "wa-again": copyWa(); return;
+      case "wa-close": WA.open = false; WA.said = null; paintWa(); $("#tdWaBtn", T.pane).focus(); return;
     }
     const k = keyOf(b), r = k && findRow(k);
     if (!r) return;
@@ -544,6 +596,7 @@
   function onInput(e) {
     const el = e.target, d = el.dataset || {};
     if (d.td === "nn-why") T.nnWhy = el.value;
+    if (el.id === "waName") { WA.name = el.value; WA.said = null; paintWa(); }   /* what was copied has another name */
     if (d.pl === "find") findTyped(el);
   }
 
@@ -577,7 +630,9 @@
       pane.innerHTML = `<div class="card td">
         <div class="ab-top"><div><h2 id="tdTitle">Relief today</h2><div class="small muted" id="tdSub"></div></div><div class="row td-acts" id="tdActs"></div></div>
         <div class="line td-day"><div class="seg" role="group" aria-label="Which day" id="tdSeg"></div>
-          <label class="small muted" for="tdDate">or a date</label><input type="date" id="tdDate" value=""></div>
+          <label class="small muted" for="tdDate">or a date</label><input type="date" id="tdDate" value="">
+          <button type="button" class="td-wa" id="tdWaBtn" data-td="wa" disabled>Copy WhatsApp message</button></div>
+        <div id="tdWa"></div>
         <div class="td-counts" id="tdCounts"></div>
         <div id="tdTop" aria-live="polite"></div>
         <div id="tdRows"></div>

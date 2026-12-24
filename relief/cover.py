@@ -32,6 +32,7 @@ NOT_WAITING = "This relief is not waiting for approval."
 NO_SPLIT = "A lesson of one period cannot be split."
 SPLIT_APPROVED = "This lesson's relief is approved already, so it cannot be split."
 SPLIT_SENT = "Part of this lesson is approved already, so it cannot be joined again."
+ASK_TEAM = "If you cannot take this relief, contact the relief team directly."     # while relief settings do not let a relief teacher ask to change
 CHANGE_WHY = "Say in a line why you cannot take it."
 ASKED_ALREADY = "You asked to change this relief already."
 NO_CHANGE_ASKED = "Nobody has asked to change this relief."
@@ -560,6 +561,11 @@ def acknowledge_once(id, ckey, me, links=None, reached=None):
 def acknowledge(id, ckey, me, links=None, reached=None):
     """as acknowledge_once -> the record"""
     return acknowledge_once(id, ckey, me, links=links, reached=reached)[0]
+
+
+def may_ask(settings):
+    """refuses a relief teacher's request to change (ASK_TEAM) while relief settings do not let them ask"""
+    if settings.get("ask_change") is not True: raise ValueError(ASK_TEAM)
 
 
 def ask_change(id, ckey, why, me, links=None, reached=None):

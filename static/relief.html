@@ -15,7 +15,13 @@
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .relief .who{margin:0 0 10px}
 .relief h2{margin:0 0 14px}
-nav.rtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+nav.rtabs{display:flex;flex-direction:column;gap:10px;margin:0 0 14px}   /* one group a row; its name shows only when there is more than one */
+.rgroup{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 10px;align-items:center}
+.rg-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.rg-name{font-size:12.5px;font-weight:600;color:var(--muted)}
+nav.rtabs.one .rgroup{display:block}
+nav.rtabs.one .rg-name{display:none}
+@media (max-width:760px){.rgroup{grid-template-columns:minmax(0,1fr)}}
 nav.rtabs button{background:var(--glass);font-weight:500}
 nav.rtabs button .n,nav.rtabs button.on .n{background:var(--warn);color:#fff;border-radius:999px;padding:0 6px;font-size:11px;font-weight:700}
 nav.rtabs button .n:empty{display:none}
@@ -211,6 +217,15 @@ table.rtable td.act{text-align:right;white-space:nowrap}
 table.rtable tr.off td{opacity:.62}
 table.rtable tr.new td{background:#f3f8ff}
 table.inbox{min-width:860px}
+table.inbox tbody tr{cursor:pointer}
+table.inbox tbody tr:hover td{background:rgba(37,99,235,.06)}
+.in-days{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.in-days button{white-space:nowrap}
+.in-more summary{cursor:pointer;font-size:12.5px;color:var(--accent)}
+/* the message for WhatsApp, on Today's Relief Assignments */
+.td-day .td-wa{margin-left:auto}
+.wa{border:1px solid var(--line);border-radius:10px;background:#fafbfc;padding:10px 12px;margin:10px 0}
+.wa textarea{width:100%;margin:8px 0 0;font:inherit;line-height:1.45}
 /* Planned Relief Assignments */
 .ah-day{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0 6px}
 .ah-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -332,17 +347,26 @@ p.sh-note{margin:6px 0}
 </div>
 <main class="relief" id="main">
   <p class="muted small who" id="who" hidden></p>
-  <nav class="tabs rtabs" id="tabs" role="tablist" aria-label="Relief" hidden>
+  <nav class="tabs rtabs" id="tabs" aria-label="Relief" hidden>
+    <div class="rgroup" hidden><span class="rg-name" id="rg-me">For me</span>
+    <div class="rg-tabs" role="tablist" aria-labelledby="rg-me">
     <button type="button" role="tab" id="tab-mine" data-tab="mine" aria-controls="pane-mine" hidden>My absences<span class="n" id="mineN"></span></button>
     <button type="button" role="tab" id="tab-ask" data-tab="ask" aria-controls="pane-ask" hidden>Ask for relief</button>
-    <button type="button" role="tab" id="tab-covering" data-tab="covering" aria-controls="pane-covering" hidden>Reliefs I'm covering</button>
+    <button type="button" role="tab" id="tab-covering" data-tab="covering" aria-controls="pane-covering" hidden>Reliefs I'm covering<span class="n" id="coveringN"></span></button>
     <button type="button" role="tab" id="tab-hours" data-tab="hours" aria-controls="pane-hours" hidden>Scheduled hours<span class="n" id="hoursN"></span></button>
-    <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="pane-plan" hidden>Relief Planning</button>
-    <button type="button" role="tab" id="tab-inbox" data-tab="inbox" aria-controls="pane-inbox" hidden>All Relief Requests</button>
+    </div></div>
+    <div class="rgroup" hidden><span class="rg-name" id="rg-daily">Daily relief</span>
+    <div class="rg-tabs" role="tablist" aria-labelledby="rg-daily">
     <button type="button" role="tab" id="tab-today" data-tab="today" aria-controls="pane-today" hidden>Today's Relief Assignments</button>
+    <button type="button" role="tab" id="tab-inbox" data-tab="inbox" aria-controls="pane-inbox" hidden>All Relief Requests</button>
     <button type="button" role="tab" id="tab-ahead" data-tab="ahead" aria-controls="pane-ahead" hidden>Planned Relief Assignments</button>
+    </div></div>
+    <div class="rgroup" hidden><span class="rg-name" id="rg-plan">Planning and reports</span>
+    <div class="rg-tabs" role="tablist" aria-labelledby="rg-plan">
+    <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="pane-plan" hidden>Relief Planning</button>
     <button type="button" role="tab" id="tab-load" data-tab="load" aria-controls="pane-load" hidden>Term Relief Report</button>
     <button type="button" role="tab" id="tab-summary" data-tab="summary" aria-controls="pane-summary" hidden>Weekly summary</button>
+    </div></div>
   </nav>
   <div id="loading" class="card"><p class="muted">Loading…</p></div>
   <section class="pane" id="pane-mine" role="tabpanel" aria-labelledby="tab-mine" hidden></section>

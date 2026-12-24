@@ -2086,6 +2086,8 @@ SCHOOL["model"]["NP"] = 12
 SCHOOL["model"]["setup"]["rules"] = []
 AP.update(lambda d: d["people"].update({LEE: dict(extras=dict(relief=True, exams=None, admin=False))}))
 os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
+_defaults = RS.defaults
+RS.defaults = lambda pub: dict(_defaults(pub), ask_change=True)     # these tests are of a school that lets relief teachers ask to change; school(ask_change=False) is one that does not
 clock = types.SimpleNamespace(now=None)
 CHATS = {n: 811 + i for i, n in enumerate((EVE, SAM, RUTH, MAYA, BUSY, HUGO, TEAM, LEE, ROSA))}
 def at(hm, day=12): clock.now = f"2026-10-{day:02d}T{hm if len(hm) > 5 else hm + ':00'}+08:00"
@@ -5509,7 +5511,7 @@ def today_rows_say_when_it_was_told_and_if_not_on_telegram():
 def today_says_whether_the_bot_is_connected():
     def day_(name=TEAM): return call(name, "get", f"/api/relief/today?date={D13}")
     with school(SAM, TEAM):
-        i = today_reliefs((K5, SAM)); got = day_(); assert got["telegram"] is True and set(got) == {"date", "filling", "counts", "rows", "telegram", "hours", "hours_unread"}, set(got)
+        i = today_reliefs((K5, SAM)); got = day_(); assert got["telegram"] is True and set(got) == {"date", "filling", "counts", "rows", "telegram", "hours", "hours_unread", "whatsapp"}, set(got)
         assert call(TEAM, "get", "/api/relief/today?date=2026-10-20")["telegram"] is True and call(TEAM, "get", "/api/relief/today?date=2026-10-20")["rows"] == [], "a day with nothing on it too"
         bot_ = tgdb.get_state("bot"); tgdb.set_state("bot", None); got = day_(); assert got["telegram"] is False and next(v for v in got["rows"] if v["ckey"] == K5)["linked"] is True, "a token, and not connected: what the rows say is not shown"
         for odd in ("x", dict(bot_, key=digest("another")), dict(bot_, username="")): tgdb.set_state("bot", odd); assert day_()["telegram"] is False, odd
@@ -9914,4 +9916,25 @@ def the_hours_page_asks_for_a_sweep_and_a_blocked_one_is_named():
         assert links.chat_of(SAM) is None and "They did not get: Scheduled hours asked for." in said(TEAM)[-1], said(TEAM)
 
 assert REAL == [], "a test reached the network"
+CONTACT = "If you cannot take this relief, contact the relief team directly."
+@t
+def while_asking_to_change_is_off_there_is_no_such_button_and_an_old_one_says_whom_to_contact():
+    whats = lambda r: [b.get("what") for row in buttons_of(r) for b in row]
+    with school(SAM, TEAM):
+        i, _ = told_relief(); assert whats(outs("relief")[0]) == ["ack", "change", None] and CONTACT not in outs("relief")[0]["text"]
+        store.write_json(RS.PATH, dict(calendar=TERM, ask_change=False)); was = file_of(i)
+        assert press(SAM, "change") == (CONTACT, True) and file_of(i) == was and talks() == []
+        assert press(SAM, "ack")[0].startswith("✅ Acknowledged") and state_of(i, K5) == "acknowledged", "Acknowledge is still there"
+    with school(SAM, TEAM):                                                                # turned off between the press and the why
+        i, _ = told_relief(); press(SAM, "change"); store.write_json(RS.PATH, dict(calendar=TERM, ask_change=False)); was = file_of(i)
+        assert talk_to(SAM, lambda: say(SAM, "A meeting"))[0][0] == CONTACT and file_of(i) == was and state_of(i, K5) == "approved"
+    with school(SAM, TEAM, ask_change=False):
+        i, _ = told_relief(); r = outs("relief")[0]; assert whats(r) == ["ack", None] and r["text"].endswith("\n" + CONTACT), r["text"]
+    with school(SAM, TEAM, ask_change=False):                                              # Remind sends it again the same way
+        i = today_reliefs((K5, SAM)); key = relief_key_of(i, K5); at("07:00", 13); assert remind(asks(i, K5)) == dict(sent=1, skipped=[])
+        r = item(key + ":r1"); assert whats(r) == ["ack", None] and r["text"].endswith("\n" + CONTACT), r["text"]
+    with exam_school(SAM, TEAM):                                                           # on again after an exam
+        store.write_json(RS.PATH, dict(RS.load(SCHOOL), ask_change=False)); told_relief(); at("09:10"); e = exam(); swept(); at("09:20"); withdraw(e); swept()
+        r, = outs("again"); assert r["text"] == AGAIN_K5 + "\n" + CONTACT and whats(r) == ["ack", None], buttons_of(r)
+
 print(f"{COUNT} relief telegram tests passed")
