@@ -39,6 +39,7 @@ The typed reason is in the talk and the absence alone: never said back, logged, 
 "relief.telegram" by their kind alone."""
 import datetime, functools, json, logging, re, secrets
 
+from accounts import hub as _hub
 from relief import absences as _absences
 from relief import bot
 from relief import cover as _cover
@@ -684,7 +685,7 @@ def _sent(chat, d, r, pub):
 def _app():
     """the button that opens My absences in the app; None without an https address (Telegram takes no other)"""
     base = _tried(lambda: links.connected()["base"], "") or ""
-    return [[dict(text=tell.OPEN, url=base + "/relief#mine")]] if base.lower().startswith("https://") else None
+    return [[dict(text=tell.OPEN, url=_hub.through(base + "/relief#mine"))]] if base.lower().startswith("https://") else None
 
 
 def _attach(id, d):

@@ -2575,6 +2575,17 @@ def relief_home():
     if not has("relief"): return redirect("/relief/settings")   # the shared committee code: nobody's relief, its settings
     return app.send_static_file("relief.html")   # need() has checked the person is still there
 
+@app.get("/relief/open/<tab>")
+def relief_open(tab):
+    """where a Telegram button goes while HUB_URL is set (accounts/hub.py through): straight to the tab for whoever is signed in
+    by name, else through the hub, which signs its user in here and opens it; without the hub, the relief page and its sign-in"""
+    if tab not in hub_signin.TABS: abort(404)
+    week = request.args.get("week", "")
+    try: week = f"?week={datetime.date.fromisoformat(week).isoformat()}"
+    except ValueError: week = ""
+    path = f"/relief{week}#{tab}"
+    return redirect(path if has("relief") else hub_signin.opening(path) or path)
+
 @app.get("/api/relief/me")
 @need("relief")
 def relief_me():

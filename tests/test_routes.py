@@ -105,12 +105,13 @@ def by_guard(r):
 
 HUB_READ = "/api/hub/relief"   # the hub reads here without a session: its own key header lets it in (the_hub_s_read_refuses_every_kind_without_the_key)
 HOOK = "/telegram/hook"   # Telegram posts here without a session: its own secret header lets it in (the_hook_refuses_every_kind_without_the_header)
+OPEN = "/relief/open/<tab>"   # a Telegram button: only ever sends on, to the relief page (guarded) or to the hub (tests/test_hub.py)
 
 def walked():
-    """every rule of the app the walk covers: all but the static files, the sign-in pages and Telegram's hook, which have no guard"""
+    """every rule of the app the walk covers: all but the static files, the sign-in pages, Telegram's hook and what its buttons open, which have no guard"""
     for rule in A.app.url_map.iter_rules():
         if rule.endpoint == "static" or rule.rule.startswith("/login") or rule.rule in ("/student", "/logout", "/healthz", "/account/password"): continue
-        if rule.rule in (HOOK, HUB_READ, "/api/hub/lessons", "/api/hub/rooms"): continue
+        if rule.rule in (HOOK, HUB_READ, OPEN, "/api/hub/lessons", "/api/hub/rooms"): continue
         yield rule
 
 def walk(rules):
