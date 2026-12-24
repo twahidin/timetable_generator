@@ -10,6 +10,7 @@ import app as A, access, store  # noqa: E402
 from relief import people as P  # noqa: E402
 from relief import calendar as C  # noqa: E402
 from relief import settings as S  # noqa: E402
+from relief import lessons as LS  # noqa: E402
 from ttgen.spec import day_names  # noqa: E402
 import datetime  # noqa: E402
 
