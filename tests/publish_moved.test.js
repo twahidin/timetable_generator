@@ -31,9 +31,12 @@ for (const h of ["", "#", "#step=9", "#step=", "#warn=%", "#warn=", "#other"]) a
 /* step 8's button. w: what the page has: waiting (changes not sent), busy (a send under way), offline; send(w): what a send does */
 async function pressed(w, send, leave = true) {
   let now = 0; const said = [], loc = { href: "" }, SYNC = { state: w.state || "saved", busy: !!w.busy, base: {} };
-  const env = { rlUnloadOn: false, SYNC, FX: { busy: false }, Sync: { diff: () => Array(w.waiting || 0).fill(1) }, working: () => ({}), rlLeaveOk: () => leave, toast: t => said.push(t), $: () => null, location: loc, Date: { now: () => now },
+  const btn = { disabled: false }, win = { off: 0, removeEventListener: () => { win.off++; } };
+  const env = { S: { practice: !!w.practice }, rlUnload: null, window: win, SYNC, FX: { busy: false }, Sync: { diff: () => Array(w.waiting || 0).fill(1) }, working: () => ({}), rlLeaveOk: () => leave, toast: t => said.push(t), $: () => btn, location: loc, Date: { now: () => now },
     setTimeout: f => { now += 200; if (w.tick) w.tick(SYNC, w, now); setImmediate(f); }, syncNow: () => { w.sends = (w.sends || 0) + 1; send(SYNC, w); } };
-  await new Function(...Object.keys(env), lift("goPublish") + "; return goPublish();")(...Object.values(env));
+  const on = await new Function(...Object.keys(env), `let rlUnloadOn = ${!!w.guard}; ` + lift("goPublish") + "; return goPublish().then(() => rlUnloadOn);")(...Object.values(env));
+  assert.strictEqual(btn.disabled, false, "the button works again: after a refusal, and on a page the Back button brings back");
+  w.guardLeft = on; w.off = win.off;
   return { href: loc.href, said, sends: w.sends || 0 };
 }
 const NEW = "/relief/settings#publish", LATE = ["Some changes have not reached the server yet. Try again in a moment."];
@@ -44,5 +47,18 @@ const NEW = "/relief/settings#publish", LATE = ["Some changes have not reached t
   assert.deepStrictEqual(await pressed({ waiting: 1 }, S => { S.state = "offline"; }), { href: "", said: LATE, sends: 1 }, "offline: it stays");
   const stuck = await pressed({ waiting: 1 }, S => { S.busy = true; }); assert.deepStrictEqual([stuck.href, stuck.said], ["", LATE], "no answer in 10 seconds: it stays");
   assert.deepStrictEqual(await pressed({}, () => {}, false), { href: "", said: [], sends: 0 }, "the person chose to stay");
+  const g = { guard: true }; await pressed(g, () => {}); assert.deepStrictEqual([g.guardLeft, g.off], [false, 1], "the browser does not ask a second time, and the guard can come back on");
+  assert.ok(/addEventListener\("pageshow", e => \{ if \(e\.persisted\) rlGuard\(\); \}\)/.test(src), "a page brought back asks again before room changes are lost");
+  assert.deepStrictEqual(await pressed({ waiting: 1, practice: true }, () => {}), { href: NEW, said: [], sends: 0 }, "a practice copy sends nothing, so nothing is waited for");
+
+  /* the links to the School calendar in the page's sentences go the button's way; opened in a new tab they are left alone */
+  let went = 0, stopped = 0;
+  const toCalendar = new Function("goPublish", lift("toCalendar") + "; return toCalendar;")(() => { went++; });
+  const click = (hit, more) => toCalendar(Object.assign({ button: 0, target: { closest: q => (assert.strictEqual(q, 'a[href="/relief/settings#publish"]'), hit) }, preventDefault: () => { stopped++; } }, more));
+  assert.strictEqual(click({}), true); assert.deepStrictEqual([went, stopped], [1, 1]);
+  for (const [hit, more] of [[null, {}], [{}, { metaKey: true }], [{}, { ctrlKey: true }], [{}, { shiftKey: true }], [{}, { button: 1 }]]) assert.strictEqual(click(hit, more), false);
+  assert.deepStrictEqual([went, stopped], [1, 1]);
+  assert.ok(/if \(toCalendar\(e\)\) return;/.test(src), "the page's click handler asks it");
+  assert.ok(!/step 9|steps 1 to 9/i.test(fs.readFileSync(path.join(__dirname, "../static/options.html"), "utf8")), "Timetable options speaks of 8 steps");
   console.log("publish moved: passed");
 })().catch(e => { console.error(e); process.exit(1); });

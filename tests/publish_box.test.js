@@ -86,15 +86,33 @@ t("Covers follows the saved terms, not what is being typed", async () => {
   const p = await opened(); await p.type('[data-term="name"]', "Other"); assert.ok(p.box().includes("Covers: Test Term,"));
 });
 t("a refusal shows the list as it is now", async () => {
-  for (const [why, more] of [["1 critical mistake left.", { critical: 1 }], ["1 lesson is not placed.", { unplaced: 1 }]]) {
-    const p = await opened({ "POST /api/draft/publish": no(409, why, more) }); await p.show(); await p.press("Publish this timetable");
-    p.api["GET /api/draft"] = ok(BAD); await p.press("Publish");
+  for (const [why, more] of [["1 critical mistake left.", { critical: 1 }], ["1 lesson is not placed.", { unplaced: 1 }], ["This draft is for some dates only.", {}], ["Choose for Ms B Tan first.", { renames: [PAIR] }]]) {
+    const p = await opened({ "POST /api/draft/publish": () => { p.api["GET /api/draft"] = ok(BAD); return no(409, why, more); } }); await p.show(); await p.press("Publish this timetable");
+    await p.press("Publish");
     assert.ok(p.box().includes("Room twice") && p.box().includes(why)); assert.ok(p.button("Publish this timetable").disabled); assert.ok(!p.box().includes(ASK));
   }
 });
 t("renames that came meanwhile are asked", async () => {
   const p = await opened({ "POST /api/draft/publish": no(409, "Choose for Ms B Tan first.", { renames: [PAIR] }) }); await p.show(); await p.press("Publish this timetable"); await p.press("Publish");
   assert.ok(p.box().includes("Ms A Tan is now Ms B Tan.") && p.box().includes("Choose for Ms B Tan first.")); assert.ok(p.button("Publish this timetable").disabled);
+});
+t("the draft was taken away meanwhile: a refusal leaves nothing to press", async () => {
+  const p = await opened({ "POST /api/draft/publish": () => { p.api["GET /api/draft"] = ok({ draft: null }); return no(404, "There is no draft to publish."); } });
+  await p.show(); await p.press("Publish this timetable"); await p.press("Publish");
+  assert.ok(p.box().includes("Nothing to publish yet.") && !p.button("Publish this timetable"));
+});
+t("a draft changed since it was shown is not published: the new one is shown first", async () => {
+  const MORE = Object.assign({}, DRAFT, { lessons: 3 }), SAYS = "The draft or a teacher's name has changed since you opened this. Look through it as it is now, then publish.";
+  for (const [url, now] of [["GET /api/draft", ok(MORE)], ["GET /api/draft/renames", ok({ renames: [PAIR] })]]) {
+    const p = await opened(); await p.show(); await p.press("Publish this timetable");
+    p.api[url] = now; await p.press("Publish");
+    assert.ok(!p.sent().includes("POST /api/draft/publish"), url); assert.ok(p.box().includes(SAYS), p.box()); assert.ok(!p.box().includes(ASK) && !p.$("#form").disabled);
+    if (now.data.lessons) { assert.ok(p.box().includes("3 lessons")); await p.press("Publish this timetable"); assert.ok(!p.box().includes(SAYS)); await p.press("Publish"); assert.ok(p.box().includes(DONE)); }
+  }
+});
+t("the draft cannot be read just before publishing: nothing is sent", async () => {
+  const p = await opened(); await p.show(); await p.press("Publish this timetable"); p.api["GET /api/draft"] = no(500, "Made up."); await p.press("Publish");
+  assert.ok(!p.sent().includes("POST /api/draft/publish") && p.box().includes("Made up.") && p.button("Try again") && !p.$("#form").disabled);
 });
 t("any other refusal, or no answer, is said and can be tried again", async () => {
   for (const [a, says] of [[new Error("x"), "Could not reach the server."], [no(500, "Made up."), "Made up."], [{ status: 502 }, "Could not publish the timetable."]]) {

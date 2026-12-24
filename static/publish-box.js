@@ -5,6 +5,7 @@
    Whether the person is the committee is the server's answer to GET /api/status; the server decides again on every request. */
 var PublishBox = (function () {
   const V = PublishView, esc = V.esc, STEP = { venues: 1, classes: 2, teachers: 4 };
+  const CHANGED = "The draft or a teacher's name has changed since you opened this. Look through it as it is now, then publish.";
   const HOLD = "Save your changes on this page first.", LOST = "Could not reach the server. Try again.";
   const WORKING = "Publishing: making the PDFs, the Excel workbook and the timetable pages (about a minute for a school with 600 students)…";
   /* o: what the page gave (mount); status: /api/status, for the committee only; panel: "publish", "details" or null; draft: undefined while it is
@@ -70,25 +71,28 @@ var PublishBox = (function () {
     B.pairs = now;
   }
 
-  async function read() {   /* the draft, the renamed teachers and what is published, as they are now */
+  async function read() {   /* the draft, the renamed teachers and what is published, as they are now; true when they could be read */
     const gen = ++B.gen;
     const [d, n, s] = await Promise.all([get("/api/draft"), get("/api/draft/renames"), get("/api/status")]);
-    if (gen !== B.gen) return;
+    if (gen !== B.gen) return false;
     const bad = [d, n].find(r => !r || !r.ok);
     if (bad !== undefined) {
-      if (bad && bad.status === 401) { location.href = "/login"; return; }
-      B.failed = bad ? bad.data.error || "The draft could not be read." : LOST; paint(); return;
+      if (bad && bad.status === 401) { location.href = "/login"; return false; }
+      B.failed = bad ? bad.data.error || "The draft could not be read." : LOST; paint(); return false;
     }
     if (s && s.ok && s.data.role === "committee") B.status = s.data;
     B.failed = ""; B.draft = d.data && d.data.school !== undefined ? d.data : null; takePairs(n.data.renames);
-    paint();
+    paint(); return true;
   }
 
   function setBusy(on) { B.busy = on; B.o.onBusy(on); paint(); }
 
   async function publish() {
     if (B.busy || B.o.dirty) return;
-    B.ask = false; B.say = null; B.gen++; setBusy(true);
+    const shown = () => JSON.stringify([B.draft, B.pairs]), was = shown();
+    B.ask = false; B.say = null; setBusy(true);
+    if (!await read()) { setBusy(false); return; }
+    if (shown() !== was) { B.say = { bad: true, text: CHANGED }; setBusy(false); return; }   /* only what the person has seen is published */
     let r = null, j = {};
     try {
       r = await fetch("/api/draft/publish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Renames.body(B.pairs, B.picks)) });
@@ -101,8 +105,8 @@ var PublishBox = (function () {
       setBusy(false); return;
     }
     B.say = { bad: true, text: r ? j.error || "Could not publish the timetable." : LOST };
+    if (r) await read();   /* refused: something came meanwhile (a mistake, a lesson not placed, a new name, no draft): the list as it is now */
     if (r && r.status === 409 && Array.isArray(j.renames)) takePairs(j.renames);
-    else if (r && r.status === 409 && (j.critical || j.unplaced)) await read();   /* a mistake, or a lesson not placed, came meanwhile: the list as it is now */
     setBusy(false);
   }
 

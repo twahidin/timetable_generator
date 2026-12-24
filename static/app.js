@@ -1976,6 +1976,7 @@ document.addEventListener("click", async e => {
   if (cc && !e.target.closest("button, input, select, textarea, label") && Number(cc.dataset.ccard) !== CV.open) { cvOpen(Number(cc.dataset.ccard)); render(); const o = document.getElementById(`classes-${CV.open}`); if (o) o.scrollIntoView({ block: "nearest" }); return; }
   const tc = e.target.closest("[data-tcard]");   // a teacher card: a click on its face opens it (not on a box or button in it)
   if (tc && !e.target.closest("button, input, select, textarea, label") && !tc.classList.contains("open")) { tkOpenCard(Number(tc.dataset.tcard), tc); return; }
+  if (toCalendar(e)) return;
   if (bdCellClick(e)) return;
   if (e.target.closest("#pbDownload")) { e.preventDefault(); downloadDraft(); return; }   // fetched, so a refusal is said in words, not shown as a page
   if (e.target.closest("[data-vsopen]")) { vsOpen(); return; }
@@ -4064,10 +4065,14 @@ function draftHTML(j) {   // {head: the school, the counts, the configuration li
     <div class="row"><a href="/draft/preview" target="_blank" rel="noopener" title="Opens in a new tab: the timetable as teachers and students would see it, from the draft as it is now. Nothing is published."><button>Preview as it will be published</button></a><button class="primary" id="goPublish">Publish on the School calendar</button></div>`;
   return { head: head + otherSchool(j) + configLine(j, true), warns, changes: fixesHTML(j), foot };
 }
+function toCalendar(e) {   // a link to the School calendar in a sentence of this page goes the button's way; one opened in a new tab is left alone
+  if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="/relief/settings#publish"]')) return false;
+  e.preventDefault(); goPublish(); return true;
+}
 async function goPublish() {   // step 8's button: what this page has not sent yet goes first, then the School calendar, where the draft is published
   if (!rlLeaveOk()) return;
   const btn = $("#goPublish"), until = Date.now() + 10000; let tried = false;
-  const waits = () => SYNC.busy || FX.busy || Sync.diff(SYNC.base, working()).length > 0;
+  const waits = () => !S.practice && (SYNC.busy || FX.busy || Sync.diff(SYNC.base, working()).length > 0);   // a practice copy is never sent
   if (btn) btn.disabled = true;
   while (waits()) {
     if (Date.now() > until || (tried && !SYNC.busy && SYNC.state === "offline")) {
@@ -4077,7 +4082,8 @@ async function goPublish() {   // step 8's button: what this page has not sent y
     if (!SYNC.busy && !FX.busy) { tried = true; syncNow(); }
     await new Promise(f => setTimeout(f, 200));
   }
-  if (rlUnloadOn) window.removeEventListener("beforeunload", rlUnload);   // the question has been answered
+  if (btn) btn.disabled = false;   // the Back button may bring this very page back
+  if (rlUnloadOn) { window.removeEventListener("beforeunload", rlUnload); rlUnloadOn = false; }   // the question has been answered
   location.href = "/relief/settings#publish";
 }
 function showWarn(key) {   // step 8 with the warning in the side panel's Warnings, marked and in view, and its card selected when the board has it; a lesson not placed is selected in the Not placed tab instead
@@ -4903,6 +4909,7 @@ function rlGuard() {   // the question is asked only while room changes wait on 
   rlUnloadOn = on;
   if (on) window.addEventListener("beforeunload", rlUnload); else window.removeEventListener("beforeunload", rlUnload);
 }
+window.addEventListener("pageshow", e => { if (e.persisted) rlGuard(); });   // the Back button brought this page back: room changes still wait
 function rlJudgeSoon(ms) { clearTimeout(RL.jt); RL.jt = setTimeout(rlJudge, ms === undefined ? 250 : ms); }
 async function rlDry(changes) {   // a dry run of these changes; one is out at a time (they would wait for the draft's lock one after another): a later one waits for it, and the list asked for meanwhile is judged when it is back
   while (RL.dry) { try { await RL.dry; } catch (e) { } }
