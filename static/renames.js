@@ -1,4 +1,4 @@
-/* Step 9's card about the teachers renamed since the last publish: for each pair (an old name on the timetable published
+/* Publish's card about the teachers renamed since the last publish: for each pair (an old name on the timetable published
    now, the name its row has now) with an account or a Telegram link, the same person or a different person.
    The pairs are the server's (GET /api/draft/renames); picks = { key(pair): "same" | "different" }, made only by the person:
    a pick belongs to the pair (old and new), so a line whose new name changed is not picked.

@@ -107,7 +107,7 @@ def publishing_is_recorded():
         n = len(entries("draft")); r = c.post("/api/draft/publish"); assert r.status_code == 200, r.get_json()
         assert len(entries("draft")) == n + 1
         e = entries("draft")[0]; mine(e)
-        assert (e["what"], e["where"], e["text"], e["link"]) == ("publish", "Step 9 · Publish", "Published the timetable", "/"), e
+        assert (e["what"], e["where"], e["text"], e["link"]) == ("publish", "School calendar · Publish", "Published the timetable", "/relief/settings#publish"), e
     finally: draft.publish = real
 
 @t

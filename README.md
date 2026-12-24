@@ -158,7 +158,7 @@ renamed as the same person at publish is renamed in every view. **Print or save 
 
 Stage 4 adds **events** (a learning journey, a camp): anyone signed in by name (with their code or their password) starts one with **+ New event** and is its teacher in charge (the timetable committee may too, naming one); only the teacher in charge and the timetable committee open or change it, and the exams committee does not manage events. The timetable committee can give an event to another teacher in charge (**Change** beside the name in its heading): at once, with no approval, and the one before no longer opens it. The event says which classes and days (a whole day or part of one), where it is, and which school rooms it takes; the teacher in charge fills the **going** list (form teachers, teachers who would teach those classes then, a department, or picked people) and sees who is free then and whose lessons need a backup. The lessons of the event's classes stop, and a lesson that uses a taken room is flagged. It goes through the same approval (each save and each step is written to the **History**), and only the approved copy reaches the main site: event blocks on the date box, the banner and the **Exams and events** tab, a teacher's **My exam and event duties** and a student's own timetable. The shared student code sees only the event's name, where and time. When a schedule is approved, the lessons of each person on duty or going that still run during their duty become **backups sent to the relief team as planned absences** ("Invigilating: {name}" or "At event: {name}", by the exams committee or the teacher in charge), one record per person. Backups show in the relief team's All Relief Requests and to the person on duty, who acknowledges them and sets work; the relief team's picks cover them like any other planned absence. The Lessons tab shows where each backup stands and gives the committee a **Handled ourselves** tick for cover it arranges itself (nothing is sent for it; each tick is written to the **History**): that is how the committee stops a backup, since a backup cancelled inside relief comes back at the next sync (which runs straight after the cancel). Someone's own absence wins over a backup, and when it is cancelled the lesson goes back to the backup at once; a withdrawn or changed schedule removes only lessons still to come, and a new publish brings the backups in step at once. On Telegram (relief stage 4) a backup is told as any planned absence is: the person on duty hears that relief is planned for them and is reminded once, its relief teacher hears once the relief team has approved them. When the app ends a backup (a withdrawn schedule, a changed duty, **Handled ourselves**), the person on duty and the reporting officer hear it if they were told of it, and its relief teacher hears that the relief is no longer needed; the relief team and the event's teacher in charge are not messaged. A backup cannot be cancelled on Telegram. Giving the event to another teacher in charge is told to nobody. The relief teacher of a lesson an exam or event stops is told that it is not happening, and that it is on again after a withdrawal. Nobody is messaged about a duty itself (given, moved or taken away), and the exams committee gets no messages.
 
-**Preview before publishing.** On steps 8 and 9, **Preview as it will be published** opens the draft as the published timetable page would show it, in a new tab, for the committee only. A banner says it is a preview, how many lessons are waiting in Not placed (they are not on it) and whether a critical mistake still stops publishing. Nothing is published, and the preview has no PDF or file links.
+**Preview before publishing.** On step 8 and on the School calendar (**Relief settings**), **Preview as it will be published** opens the draft as the published timetable page would show it, in a new tab, for the committee only. A banner says it is a preview, how many lessons are waiting in Not placed (they are not on it) and whether a critical mistake still stops publishing. Nothing is published, and the preview has no PDF or file links.
 
 **The published timetable's Lessons tab.** One filter (week, day, time, level, class, department, subject, teacher, room, band, or any word) and three ways to see what it finds: **Class grids** (each class's timetable as on its own page, one under another, with the lessons that match in colour and the rest faded; a class with no match is left out), **One page** (every class at once as a small timetable of blocks; a click opens the class) and **Table** (sortable, with the CSV download). The address keeps the filter and the view, so a link can be shared.
 
@@ -176,7 +176,7 @@ stays in the file untouched; the page no longer shows or changes it. Step 1 show
 
 **Renaming a teacher.** Type a new name over a teacher's name on step 4 (on the card or in the Table view) and the new name goes onto their groups (step 5), their form-teacher places (step 2) and any rule that names them (step 6), in the same save. The toast says what moved, for example "New Teacher 3 is now Mdm Lee: on 6 groups, form teacher of 2A, 1 rule. Undo, at the top, brings it back." **Undo** takes all of it back, and **Put back** on the History page puts the whole rename back too. A name another teacher already has is refused ("Mdm Lee is already a teacher.") and nothing is saved. The short name beside the name follows only when it was the same as the name. Any other short name stays as it is, and the message says so, so change it too if it should be different (the short name is what the timetable prints). Sentences people typed are not changed: a typed rule or a note that holds the old name is named in the message, so it can be checked. If two teacher rows had the same old name, the name changes and their groups are left for a person to sort out. The draft on step 8 and every saved version follow by themselves: a timetable that still names the old teacher is read with the new name, with no **Re-fit**, and a timetable made by an agent from a workbook downloaded before the rename can still be uploaded.
 
-A head of department can rename only a teacher they added themselves (one still marked provisional), and only when everything that names the teacher is theirs to change; otherwise the message says what stands in the way. Before you publish, step 9 lists each renamed teacher who has an account or a Telegram link, under "New names since the last publish", and asks **Same person** or **A different person**. An account here means any of the things listed under **Same person** below, so a teacher with only a role is asked about too. **Publish this timetable** stays off until each one is answered. A renamed teacher who has neither is not asked about. **Same person**: their role (with its departments), committees, Admin, username, password, Google sign-in, note, "switched off" and Telegram link go to the new name. If the new name already has a Telegram link of their own, they keep it. They are signed out everywhere (if it is the person publishing, they stay signed in). **A different person**: the old account and Telegram link are removed, and the new name starts fresh. When the new name already has a username, a password or a Google sign-in of their own, the old account is removed either way. Only an admin can publish when an account is involved, and anyone else is told so on step 9. The personal code is made from the name, so the teacher needs a new code slip either way. Not built yet: their reliefs and exam duties stay under the old name (planned).
+A head of department can rename only a teacher they added themselves (one still marked provisional), and only when everything that names the teacher is theirs to change; otherwise the message says what stands in the way. Before you publish, the School calendar's Publish lists each renamed teacher who has an account or a Telegram link, under "New names since the last publish", and asks **Same person** or **A different person**. An account here means any of the things listed under **Same person** below, so a teacher with only a role is asked about too. **Publish this timetable** stays off until each one is answered. A renamed teacher who has neither is not asked about. **Same person**: their role (with its departments), committees, Admin, username, password, Google sign-in, note, "switched off" and Telegram link go to the new name. If the new name already has a Telegram link of their own, they keep it. They are signed out everywhere (if it is the person publishing, they stay signed in). **A different person**: the old account and Telegram link are removed, and the new name starts fresh. When the new name already has a username, a password or a Google sign-in of their own, the old account is removed either way. Only an admin can publish when an account is involved, and anyone else is told so there. The personal code is made from the name, so the teacher needs a new code slip either way. Not built yet: their reliefs and exam duties stay under the old name (planned).
 
 **Form teachers.** A class can have form teachers, who take its lessons together. **School & day** has two settings for
 them: what the school calls them (**What your school calls a class's form teachers**, default "Form teachers"; a school
@@ -265,7 +265,7 @@ is not on step 3, and a named subject the class has only in groups.
    are dragged or pasted (Ctrl or Cmd+V, where the pointer is) back onto their row, deleted, or undone. **Delete this
    lesson** asks first and says why when it should not go (step 5 asks for the lesson, or the rule it breaks); the tray's **Step 5 asks for these** lists the lessons
    step 5 plans that the timetable lacks, to drag onto a free place. Nothing is published, printed or downloaded while a
-   lesson waits in Not placed: step 9 says how many and sends you back here. The panel beside the board (under it on a
+   lesson waits in Not placed: Publish says how many and sends you back here. The panel beside the board (under it on a
    narrow window) has three tabs: **Not placed**, **Warnings** and **Changes**, and a fourth while the board is about something (below); it is as tall as the board and scrolls on
    its own, and a lesson dragged from the board onto any of its tabs is lifted out. A lesson with a warning is marked on
    the board (its mark, or "1 warning"), the **Lesson** tab lists the lesson's warnings, and **Show me** on a warning
@@ -308,7 +308,8 @@ is not on step 3, and a named subject the class has only in groups.
    minutes. If the words cannot be read, the box says so; without the key the box is not there. Every change made on
    step 8 is kept with its sentence under **Changes**, and **Undo the last timetable change** takes the last one back.
    There is no other editor: everything is done on the board and in its panel. At the foot of the timetable card,
-   under the upload's notes, **Go to step 9** goes on. Steps 8 and 9 do not show the setup's "Things to fix" column, so the
+   under the upload's notes, **Publish on the School calendar** goes on (what the page has not sent yet goes first), and under the card
+   is **Printouts**. Step 8 does not show the setup's "Things to fix" column, so the
    timetable has the page's width.
 
    **Four panels and full screen.** On the one-day board and on a whole cycle, whatever is shown (from Teachers, Rooms or Teaching
@@ -423,18 +424,19 @@ is not on step 3, and a named subject the class has only in groups.
    each such step says **check T{n} again**, and Apply sets those rules back to be checked. **Preview on the board** draws the changed classes with the
    moved lessons outlined. Nothing changes until **Apply all N changes**: the draft is kept first as a version "Before re-fit …", and the changes are
    made as one batch, so one **Undo** takes the whole re-fit back. A list for a draft that has changed since is refused, with **Run Re-fit again**. A teacher renamed on step 4 needs no Re-fit: the draft is read with the new name.
-6. **Publish** (step 9): it shows the timetable as it will be published, read-only: the critical mistakes (each with
+6. **Publish** (Relief settings, **School calendar**, **Published timetable**). The part says what is published now and the terms it
+   covers, and warns when no term follows. **Publish the step 8 draft** shows the timetable as it will be published, read-only: the critical mistakes (each with
    **Show on step 8**, which opens step 8 with the warning marked in the panel's Warnings tab and its lesson selected on
    the board, or a lesson that is not placed selected in the Not placed tab; a name used on two rows has **Go to step 1**,
    **2** or **4** instead, and has to be mended there), every other
    open warning, and the changes made in the app. While a lesson waits in Not placed, the printouts and the draft's
    download are replaced by how many are waiting. **Publish
    this timetable** is off while a critical mistake remains, with the reason above it, and the server refuses as well
-   (it says how many critical mistakes are left), so a second tab cannot get round it. With none, it makes the draft what teachers and students see,
-   with every download and the personal student codes (about a minute), even with warnings open: **Published now**
+   (it says how many critical mistakes are left), so a second tab cannot get round it. It also waits until the page's own changes are saved. With none, it makes the draft what teachers and students see,
+   with every download and the personal student codes (about a minute), even with warnings open: **Downloads and codes**
    says which setup version it was checked against, how many warnings were open when it was published and what they
-   said, and lists the fixes made in the app. **Make printouts (.zip)** on step 9 makes every timetable of the draft,
-   with the fixes made in the app, without publishing; **Download the draft (.sqlite)** carries the draft elsewhere. The rule report and the choices used stay with the published timetable. If a teacher was renamed on step 4 and has an account or a Telegram link, step 9 asks first whether it is the same person (see "Renaming a teacher").
+   said, and lists the fixes made in the app. **Make printouts (.zip)** on step 8 makes every timetable of the draft,
+   with the fixes made in the app, without publishing; **Download the draft (.sqlite)** carries the draft elsewhere. The rule report and the choices used stay with the published timetable. If a teacher was renamed on step 4 and has an account or a Telegram link, Publish asks first whether it is the same person (see "Renaming a teacher").
    The published class timetable names the class's form teachers under its title (on the PDF as a line of its own), and a
    teacher's timetable says which classes they are a form teacher of; both come from the setup it was checked against.
    For an agent, `python -m ttgen check-timetable
@@ -442,7 +444,7 @@ is not on step 3, and a named subject the class has only in groups.
 
 **Timetable database.** Publishing (and every export, in the app or with `python -m ttgen export`) also writes the
 timetable as a SQLite database: every lesson with its day, times, classes, teachers and room, plus the classes,
-teachers, rooms and the setup itself, for importing into other systems. **Make printouts** on step 9 makes every output again from the draft, which may be a database
+teachers, rooms and the setup itself, for importing into other systems. **Make printouts** on step 8 makes every output again from the draft, which may be a database
 made by this app or the skill (it holds its setup).
 
 **What a timetable compromises.** An overloaded teacher still gets every lesson: allowance is not a limit the solver
@@ -587,7 +589,7 @@ do before pressing the button. A change to a person's role, departments, committ
 left on the list after leaving the timetable): their username and password go, their code stops working, their
 Telegram chat is unlinked and every session of theirs ends; what they changed stays in the History, and a removal cannot
 be put back (add the person again with **Add a person**; the same name gets the same personal code as before). People on
-the published timetable come from it, so they are switched off instead. A renamed teacher's account is moved or removed when the timetable is published (step 9), not here. **Ways in** shows each way to sign in and lets
+the published timetable come from it, so they are switched off instead. A renamed teacher's account is moved or removed when the timetable is published, not here. **Ways in** shows each way to sign in and lets
 you turn a shared code off or on, with its week's use. It needs `SECRET_KEY`.
 
 **Staff passwords (the Staff codes switch).** Until the switch is used nothing changes: staff sign in on `/login` with a username and password, or with a personal or shared code, and students use their code. To move staff to passwords, an admin opens **Ways in** and:
@@ -731,6 +733,9 @@ node tests/subjectview.test.js          # step 3's subject cards
 node tests/teacherview.test.js          # step 4's teacher cards and the second department
 node tests/relief_telegram.test.js      # relief: the Link Telegram card
 node tests/relief_today.test.js         # relief: Today's Relief Assignments, what was sent and Remind
+node tests/publish_box.test.js          # publishing from the School calendar
+node tests/publishview.test.js          # what publishing shows, and the terms it covers
+node tests/publish_moved.test.js        # the committee page: old links, step 8's button
 node tests/relief_settings.test.js      # relief: the Telegram card in Relief settings
 node tests/relief_summary.test.js       # relief: the weekly summary
 node tests/relief_inbox.test.js         # relief: All Relief Requests, how an absence was asked for

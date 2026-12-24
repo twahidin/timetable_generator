@@ -6,7 +6,7 @@ var PublishView = (function (Draft, Renames) {
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   function draftHead(j) { return `<h3 style="margin-top:14px">${esc(j.school)} · ${esc(j.timetable)}</h3><p class="muted small">${j.lessons} lessons · ${j.classes} classes · ${j.teachers} teachers · ${j.students} students</p>`; }
-  function warnHead(w) {   // a warning's first lines, the same on steps 8 and 9: its critical kind (unless the sentence starts with it), the sentence, then strength, the two sides and where
+  function warnHead(w) {   // a warning's first lines, the same on step 8 and where it is published: its critical kind (unless the sentence starts with it), the sentence, then strength, the two sides and where
     const side = Draft.sideText(w), where = Draft.whereText(w).map(x => ` · ${esc(x)}`).join(""), kind = w.crit ? Draft.critWord(w.crit) : "";
     return `<div class="wt">${kind && String(w.text || "").indexOf(kind + ":") !== 0 ? `<span class="chip pbmark">${esc(kind)}</span>` : ""}${esc(w.text)}</div><div class="muted small">${esc(w.strength)}${side ? ` · ${esc(side)}` : ""}${where}</div>`;
   }
@@ -38,7 +38,7 @@ var PublishView = (function (Draft, Renames) {
     return `<h3 style="margin-top:14px">Rule report</h3>${note}${report.length ? `<div class="tablewrap" style="max-height:none"><table class="rr"><tr><th>No.</th><th>Must / Prefer</th><th>Applies to</th><th>Rule</th><th>Result</th><th>How</th></tr>${rows}</table></div>` : ""}`;
   }
   const renamedHTML = xs => (Array.isArray(xs) ? xs : []).map(x => `<p class="muted small">${esc(x)}</p>`).join("");   // what followed each renamed teacher, a line each
-  function publishedMsg(j) {   // what both steps show once the draft is published
+  function publishedMsg(j) {   // what shows once the draft is published
     return draftHead(j) + `<div class="okmsg">Published. Teachers and students now see this timetable.</div>${renamedHTML(j.renamed)}
       <div class="row" style="margin-top:8px"><a href="/timetable" target="_blank"><button class="primary">Open the timetable</button></a></div>`;
   }
@@ -64,7 +64,7 @@ var PublishView = (function (Draft, Renames) {
           : `<p class="muted small" style="margin-top:12px">${pub ? `Publishing replaces the timetable published ${esc(pub.at)}${pub.source ? ` (from ${esc(pub.source)})` : ""}.` : "Nothing is published yet."}</p>`)
       + Renames.card(o.pairs, o.picks, esc) + (rg ? `<p class="issue crit" style="margin-top:12px" id="pbRenames">${esc(rg)}</p>` : "")
       + (!why || nc || rg ? "" : `<p class="issue" style="margin-top:12px" id="pbHold">${esc(why)}</p>`)
-      + (o.after || `<div class="row"><button class="primary" id="pbPublish"${why ? ` disabled title="${esc(why)}"` : ""}>Publish this timetable</button><a href="/draft/preview" target="_blank" rel="noopener" title="Opens in a new tab: the timetable as teachers and students would see it, from the draft as it is now. Nothing is published."><button>Preview as it will be published</button></a></div><p class="muted small" id="pbMsg"></p>`);
+      + (o.after || `<div class="row"><button class="primary" id="pbPublish"${why ? ` disabled title="${esc(why)}"` : ""}>Publish this timetable</button><a href="/draft/preview" target="_blank" rel="noopener" title="Opens in a new tab: the timetable as teachers and students would see it, from the draft as it is now. Nothing is published."><button>Preview as it will be published</button></a></div>`);
   }
 
   /* what teachers and students see now, the downloads and the codes. p: /api/status's published, or null; o = {status, filesBehind: the files
@@ -72,7 +72,6 @@ var PublishView = (function (Draft, Renames) {
   function publishedHTML(p, o) {
     const st = o.status, f = p ? p.files || {} : {};
     return (p ? `<p class="${p.ok ? "okmsg" : "issue"}">Published ${esc(p.at)}${p.source ? ` from ${esc(p.source)}` : ""} · ${p.classes} classes · ${p.students} students${p.after ? ` · ${p.after} after school` : ""}</p>${renamedHTML(p.renamed)}
-        <div class="row"><a href="/timetable" target="_blank"><button class="primary">Open the timetable</button></a></div>
         ${o.filesBehind ? `<p class="muted small">The files to download are being refreshed after a student change.</p>` : ""}
         ${p.config_id ? `<p class="muted small">Made from configuration ${esc(p.config_id)}.</p>` : ""}${p.compared_v ? `<p class="muted small">Checked against the setup at ${esc(p.compared_v)}</p>` : ""}${p.compared_v ? ((p.left || []).length || p.open ? `<details><summary>${p.open || p.left.length} warning${(p.open || p.left.length) === 1 ? " was" : "s were"} open when it was published</summary><ul>${(p.left || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : `<p class="muted small">0 warnings were open when it was published</p>`) : ""}${p.compared_v ? ((p.fixes || []).length ? `<details><summary>${p.fixes.length} fix${p.fixes.length === 1 ? "" : "es"} made in the app</summary><ol class="fxlist">${p.fixes.map(x => `<li>${esc(x)}</li>`).join("")}</ol></details>` : `<p class="muted small">No fixes were made in the app.</p>`) : ""}${ruleReportHTML(p.rule_report || [], o.typed)}${choicesUsedHTML(p.choices_used || [], p.choice_problems || [], o.choices)}
         <h3>Downloads</h3><div class="links"><a href="/files/excel">Excel, every timetable</a><a href="/files/zip">PDFs, one per class, teacher, room and student (zip)</a>${f.db ? `<a href="/files/db" title="Every lesson, class, teacher and room as a SQLite database, for other systems to import. It also holds the setup, so Make printouts can rebuild everything from it.">Timetable database (.sqlite), for other systems</a>` : ""}

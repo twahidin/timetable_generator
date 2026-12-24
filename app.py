@@ -1353,7 +1353,7 @@ def _checked(build, sentences=False):
         return {"error": f"Could not check the timetable against the setup: {e}"}, 400
 
 def _draft_entry(what, text, where="Step 8 · Upload and edit", kind="draft", link="/"):
-    """one history entry for step 8 or 9 (call after the action worked). A failure to write it never fails the action"""
+    """one history entry for step 8 or a publish (call after the action worked). A failure to write it never fails the action"""
     e = {"kind": kind, "what": what, "where": where, "text": text, "link": link, **by()}
     try: history.add(e)
     except Exception as x: print(f"WARNING: a timetable change could not be recorded in the history ({type(x).__name__})", file=sys.stderr, flush=True)
@@ -2008,7 +2008,7 @@ def draft_publish():
         was = _pub_names(store.published())   # read before the publish replaces them
         try:
             got = draft.publish(by=by()["as"])
-            _draft_entry("publish", "Published the timetable", "Step 9 · Publish")
+            _draft_entry("publish", "Published the timetable", "School calendar · Publish", link="/relief/settings#publish")
         except FileNotFoundError: return {"error": "There is no draft to publish."}, 404
         except draft.Critical as e: return {"error": str(e), "critical": e.count}, 409
         except draft.NamesTwice as e: return {"error": str(e)}, 409
@@ -2452,7 +2452,7 @@ def timetable(mine=False):
 @app.get("/draft/preview")
 @need("committee")
 def draft_preview_page():
-    """the draft as the published page would show it, before it is published (step 8's and step 9's Preview)"""
+    """the draft as the published page would show it, before it is published (step 8's Preview, and the School calendar's)"""
     try: return Response(draft.preview_page(), mimetype="text/html")
     except draft.NoDraft:
         return page("Preview", "<main class='login'><h1>Nothing to preview</h1><p class='muted'>There is no draft. Upload the timetable on step 8 first.</p><p><a href='/'>Back to the committee page</a></p></main>"), 404

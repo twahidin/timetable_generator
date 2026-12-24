@@ -76,16 +76,17 @@ const t = async (name, f) => { try { await f(); } catch (e) { console.error("FAI
     assert.deepStrictEqual(p.$("#fDept").children.map(c => c.textContent), ["All departments", "MA"]);
   });
 
-  await t("step 8, step 9 and a replaced setup link to where they are undone", async () => {
+  await t("step 8, a publish (new or from when it was step 9) and a replaced setup link to where they are undone", async () => {
     const es = [
       Object.assign({ id: "h3", kind: "draft", what: "fix", where: "Step 8 · Upload and edit", text: "A fix", link: "/" }, ENTRY),
       Object.assign({ id: "h2", kind: "draft", what: "publish", where: "Step 9 · Publish", text: "Published", link: "/" }, ENTRY),
+      Object.assign({ id: "h4", kind: "draft", what: "publish", where: "School calendar · Publish", text: "Published", link: "/relief/settings#publish" }, ENTRY),
       Object.assign({ id: "h1", kind: "setup-replaced", where: "Setup", text: "Restored", link: "/" }, ENTRY),
     ];
     const p = page(() => [200, reply(es)]);
     await p.settle();
     const links = p.$("#list").all().filter(e => e.tagName === "a").map(a => [a.attrs.href, a.textContent]);
-    assert.deepStrictEqual(links, [["/", "Undo it on step 8"], ["/", "Open step 9"], ["/", "Use a saved copy on the committee page"]]);
+    assert.deepStrictEqual(links, [["/", "Undo it on step 8"], ["/relief/settings#publish", "Open the School calendar"], ["/relief/settings#publish", "Open the School calendar"], ["/", "Use a saved copy on the committee page"]]);
   });
 
   await t("Put back's success is said plainly, a refusal as a warning", async () => {

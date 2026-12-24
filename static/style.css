@@ -109,7 +109,7 @@ input[data-pat]::placeholder{color:#9aa5b4}
 tr.picked td{background:#f2f7ff}
 .helper{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
 .stat{display:inline-block;margin-right:16px;color:var(--muted)}.stat b{color:var(--ink);font-size:16px}
-.layout.wide .issues{display:none}   /* steps 8 and 9: the setup's "Things to fix" is not shown, the timetable takes its width */
+.layout.wide .issues{display:none}   /* step 8: the setup's "Things to fix" is not shown, the timetable takes its width */
 @media (min-width:1101px){.layout.wide{grid-template-columns:200px 1fr}}
 /* the committee page's pinned title row is one line of this height; the sticky columns sit below it */
 :root{--tb-row-h:52px}

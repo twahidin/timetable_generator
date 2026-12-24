@@ -1,0 +1,48 @@
+// Publishing is on the School calendar (Relief settings), not on the committee's page: static/app.js has no step 9 left, old links and the
+// kept step lead on, and step 8's button sends what is waiting before it leaves. Nothing of "a timetable for some dates" is left either
+// (that lives on the Exams and Events page). The version list's line says where a version came from, a published one included.
+// Reads static/app.js as text. Run with `node tests/publish_moved.test.js`.
+const assert = require("assert"), fs = require("fs"), path = require("path");
+const src = fs.readFileSync(path.join(__dirname, "../static/app.js"), "utf8");
+
+for (const bad of ["data-tp", "data-nl", "/api/timetables", "/api/draft/purpose"]) assert.ok(!src.includes(bad), `static/app.js still holds ${bad}`);
+
+const start = src.indexOf("function vsKeptBy(v)");
+assert.ok(start >= 0, "vsKeptBy(v) not found in static/app.js");
+const end = src.indexOf("\n}\n", start) + 3;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const vsKeptBy = new Function("esc", src.slice(start, end) + "; return vsKeptBy;")(esc);
+assert.strictEqual(vsKeptBy({ kind: "published", name: "Main timetable, published Mon 4 Jan 2027" }), "kept by the app when it was published");
+assert.strictEqual(vsKeptBy({ kind: "saved", by: "Ms Test Maker" }), "by Ms Test Maker");
+assert.strictEqual(vsKeptBy({ kind: "upload" }), "kept by the app before uploading");
+
+assert.ok(!/"9 Publish"|\["publish"/.test(src), "the step list still has Publish");
+assert.deepStrictEqual(src.split("\n").filter(l => /steps? 9|8 and 9/i.test(l)), [], "step 9 is still spoken of");
+assert.ok(/publish: "edit"/.test(src.slice(src.indexOf("function saved()"), src.indexOf("function saved()") + 600)), "a browser that last stood on step 9 opens step 8");
+const lift = name => { const i = src.search(new RegExp(`(async )?function ${name}\\(`)); assert.ok(i >= 0, `${name} not found in static/app.js`); return src.slice(i, src.indexOf("\n}\n", i) + 3); };
+
+const landing = new Function(lift("landing") + "; return landing;")();
+assert.deepStrictEqual(landing("#warn=a%7C1"), { step: "edit", warn: "a|1" });
+assert.deepStrictEqual(landing("#edit"), { step: "edit" });
+assert.deepStrictEqual(["#step=1", "#step=2", "#step=4"].map(h => landing(h).step), ["venues", "classes", "teachers"]);
+assert.deepStrictEqual(landing("#publish"), { go: "/relief/settings#publish" });
+for (const h of ["", "#", "#step=9", "#step=", "#warn=%", "#warn=", "#other"]) assert.strictEqual(landing(h), null, h);
+
+/* step 8's button. w: what the page has: waiting (changes not sent), busy (a send under way), offline; send(w): what a send does */
+async function pressed(w, send, leave = true) {
+  let now = 0; const said = [], loc = { href: "" }, SYNC = { state: w.state || "saved", busy: !!w.busy, base: {} };
+  const env = { rlUnloadOn: false, SYNC, FX: { busy: false }, Sync: { diff: () => Array(w.waiting || 0).fill(1) }, working: () => ({}), rlLeaveOk: () => leave, toast: t => said.push(t), $: () => null, location: loc, Date: { now: () => now },
+    setTimeout: f => { now += 200; if (w.tick) w.tick(SYNC, w, now); setImmediate(f); }, syncNow: () => { w.sends = (w.sends || 0) + 1; send(SYNC, w); } };
+  await new Function(...Object.keys(env), lift("goPublish") + "; return goPublish();")(...Object.values(env));
+  return { href: loc.href, said, sends: w.sends || 0 };
+}
+const NEW = "/relief/settings#publish", LATE = ["Some changes have not reached the server yet. Try again in a moment."];
+(async () => {
+  assert.deepStrictEqual(await pressed({}, () => {}), { href: NEW, said: [], sends: 0 }, "nothing waits: it goes");
+  assert.deepStrictEqual(await pressed({ waiting: 2 }, (S, w) => { w.waiting = 0; }), { href: NEW, said: [], sends: 1 }, "what waits is sent first");
+  assert.deepStrictEqual(await pressed({ waiting: 1, busy: true, tick: (S, w, t) => { if (t >= 600) { S.busy = false; w.waiting = 0; } } }, () => {}), { href: NEW, said: [], sends: 0 }, "a send under way is waited for");
+  assert.deepStrictEqual(await pressed({ waiting: 1 }, S => { S.state = "offline"; }), { href: "", said: LATE, sends: 1 }, "offline: it stays");
+  const stuck = await pressed({ waiting: 1 }, S => { S.busy = true; }); assert.deepStrictEqual([stuck.href, stuck.said], ["", LATE], "no answer in 10 seconds: it stays");
+  assert.deepStrictEqual(await pressed({}, () => {}, false), { href: "", said: [], sends: 0 }, "the person chose to stay");
+  console.log("publish moved: passed");
+})().catch(e => { console.error(e); process.exit(1); });

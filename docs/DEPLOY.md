@@ -116,10 +116,10 @@ about a minute for a 600-student school and uses one vCPU.
 6. On step 7, **Download**, get the configuration workbook and the timetable skill, and give both to an AI agent that
    can run code. It hands back the timetable file.
 7. On step 8, **Upload and edit**, upload that file, press **Upload and check** and read what it found; fix what it lists there.
-   Then, on step 9, **Publish**, read the critical mistakes and warnings and press **Publish this timetable**: it is
+   Then press **Publish on the School calendar** at the foot of step 8, and **Publish the step 8 draft** there (Relief settings), read the critical mistakes and warnings and press **Publish this timetable**: it is
    off while a critical mistake remains. Give teachers the teacher code and students the student code.
 8. Once the timetable is out, add students class by class on the Students step (optional; with them, no student gets two lessons at once and, with `SECRET_KEY` set, each
-   gets a personal code). Once published, **Personal student codes** on step 9 has the slips to print, one page per
+   gets a personal code). Once published, **Downloads and codes** in the same place has the slips to print, one page per
    class, and the list as a CSV.
 
 ## 6. Telegram for relief
@@ -375,7 +375,7 @@ Chats with a bot are not end-to-end encrypted: Telegram, the company, can read t
 **The relief timer.** `RELIEF_JOBS=on` (the Dockerfile sets it) starts a background timer that makes picks when due and, with `TELEGRAM_BOT_TOKEN`, sends the Telegram messages. The unused second Railway copy builds from the same Dockerfile, so it runs its own timer on its own data. Without the token it sends nothing on Telegram: do not add it there. Importing `app` in the container (for example running `tests/smoke.py` in a Railway shell) starts a timer too. Picks are made as soon as a lesson is open, for any date; the times in Relief settings decide only when people are told.
 
 Who sees what inside the app: a head's browser receives the whole setup, because the editor works on all of it, including
-the student list once students are added, although the Students, Download, Upload and edit and Publish steps are hidden from heads and
+the student list once students are added, although the Students, Download and Upload and edit steps are hidden from heads and
 the server refuses their changes to anything but groups, bands, who teaches which class and group, and new teachers. Give `HEADS_CODE`
 only to people who may see the student list. Teachers and students never receive the setup.
 
@@ -397,4 +397,4 @@ Earlier versions generated the timetable inside the app, with an optional AI tim
 - A timetable already published stays published.
 - The `runs/` folder on the volume is no longer written and can be left.
 - Generate, the chat and Adjust timetable are gone: make the timetable with the skill outside the app, then upload it on step 8
-  and publish it on step 9.
+  and publish it on the School calendar (Relief settings).

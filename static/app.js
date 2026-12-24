@@ -3,11 +3,11 @@
    server's ttgen package reads and writes); every list feeds the drop-downs of the later steps. */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const { draftHead, warnHead, fixList, otherSchool, configLine, choicesUsedHTML, ruleReportHTML, renamedHTML, publishedMsg } = PublishView;   // what steps 8 and 9 share
+const { draftHead, warnHead, fixList, otherSchool, configLine, choicesUsedHTML, ruleReportHTML } = PublishView;   // what step 8 shares with the School calendar, where a draft is published
 const KEY = "ttsetup.v1";
 const S = { kind: null, spec: null, meta: null, step: 0, brush: "L", stu: { cls: "", q: "" }, tg: { lv: "", subj: "", t: "" }, tf: { dept: "", q: "" }, pick: { lessons: new Set(), students: new Set(), teachers: new Set(), shown: {}, last: {}, t: "", g: "", c: "", d: "", r: "", a: "", p: "" }, undo: [], redo: [], last: null };
 const STEPS = [["start", "Start"], ["school", "School & day"], ["venues", "1 Venues"], ["classes", "2 Classes"], ["subjects", "3 Subjects"],
-  ["teachers", "4 Teachers"], ["lessons", "5 Teacher & TG deployment"], ["rules", "6 Configuration & constraints"], ["download", "7 Download"], ["edit", "8 Upload and edit"], ["publish", "9 Publish"], ["students", "Students"]];
+  ["teachers", "4 Teachers"], ["lessons", "5 Teacher & TG deployment"], ["rules", "6 Configuration & constraints"], ["download", "7 Download"], ["edit", "8 Upload and edit"], ["students", "Students"]];
 
 /* ---------------- storage, server
    The setup lives on the server. SYNC.base is the copy the server last confirmed (at version SYNC.v); S.spec is the
@@ -64,7 +64,7 @@ function keepLocal() {
 function saved() {   // this browser's copy in the current format; the step is kept by name ("at")
   try {
     const x = JSON.parse(localStorage.getItem(KEY) || "null"); if (!x || !x.sync) return null;
-    const at = { generate: "edit", adjust: "edit" }[x.at] || x.at;   // steps that no longer exist: their work ends on Upload and edit now
+    const at = { generate: "edit", adjust: "edit", publish: "edit" }[x.at] || x.at;   // steps that no longer exist: their work ends on Upload and edit now
     x.step = at && stepAt(at) >= 0 ? stepAt(at) : 1; return x;
   } catch (e) { return null; }
 }
@@ -251,7 +251,7 @@ const committee = () => !!(G.st && G.st.role === "committee");
    Students are not shown, every step but 4 and 5 is read-only, and on 4 only a provisional teacher's row or card can be changed (never its
    Provisional or Second department: only the committee gives a second department). A head can add teachers, tick them, and switch between Cards and Table. A practice copy is the head's own: nothing is read-only there (the hidden steps stay hidden). */
 const isHead = () => !!(G.st && G.st.role === "head");
-const HEAD_HIDDEN = ["download", "edit", "publish", "students"];
+const HEAD_HIDDEN = ["download", "edit", "students"];
 const stepShown = i => !(isHead() && STEPS[i] && HEAD_HIDDEN.includes(STEPS[i][0]));
 const locked = id => isHead() && !S.practice && !["start", "_old", "teachers", "lessons"].includes(id);   // true: nothing on this step can be changed
 const provisionalRow = t => !!t && t.provisional === "Yes";
@@ -459,7 +459,6 @@ const TABS = [["school", "School", ["School"]], ["levels", "Levels and classes",
 const R6 = { tab: "school" };   // step 6: the open tab
 const CF = { open: false, kind: "setting", key: "", rule: "", level: "", second: "", fallback: "", from: "", to: "" };   // step 6: the + Add a second choice form
 const FALLBACK_LABELS = [["Prefer", "Make it Prefer"], ["Instead", "Use this instead"], ["Drop", "Drop it"]];
-const validChoices = () => (S.spec.choices || []).length - Object.keys(Choices.problems(S.spec, SET())).length;   // as the server counts them
 const tabOf = r => (TABS.find(t => t[2].includes(r.scope)) || TABS[0])[0];
 function placeRules() {
   const out = { settings: {}, availability: [], fixed: [], more: [] };
@@ -1062,7 +1061,7 @@ function ptCard() {   // above the Teacher-only periods table
   const btns = none ? noTT + (n > 0 ? `<button data-ptremove${dis}>Remove all</button>` : "") : n > 0 ? `<button data-ptopen${dis}>Choose again</button><button data-ptremove${dis}>Remove all</button>` : `<button class="primary" data-ptopen${dis}>Give every teacher Personal Time</button>`;
   const sum = n > 0 ? `<span class="ptsum">${esc(StaffPeriods.cardText(n, d.together, StaffPeriods.clashCount(d.clashes), none))}</span>` : "";
   const sub = n > 0 ? "" : `<p class="muted small">One hour a week for each teacher, spread out so that few are away together.</p>`;
-  const pub = n > 0 ? `<p class="muted small">Publish again on step 9 for teachers to see it.</p>` : "";
+  const pub = n > 0 ? `<p class="muted small">Publish again on the <a href="/relief/settings#publish">School calendar</a> for teachers to see it.</p>` : "";
   const line = PT.panel ? "" : ptBoxes(ptSaved(), dis || none ? " disabled" : "") + (ptSaved().length && ptDays().length ? `<p class="muted small">${esc(StaffPeriods.neverLine(ptSaved()))}</p>` : "");   // one set of boxes on screen: the panel has them while it is open
   return `<div class="ptcard" id="ptCard"><div class="pthead"><b>Personal Time</b>${sum}<span class="ptbtns">${btns}</span></div>${sub}${line}${pub}${ptPanel()}</div>`;
 }
@@ -1108,7 +1107,7 @@ function render() {
   const boxes = same ? [...main.querySelectorAll(".tablewrap, .keep")].map(t => [t.scrollTop, t.scrollLeft]) : [];
   const bars = same ? [...main.querySelectorAll("[id]")].filter(e => /^h[vctbw][A-Z]/.test(e.id)).map(e => [e.id, e.value]) : [];   // the boxes of the "Add …" bars (hvPre, hcNames, htDept…): kept as they are
   const f = same && main.contains(document.activeElement) ? document.activeElement : null, fk = f && focusKey(f);
-  document.querySelector(".layout").classList.toggle("wide", id === "edit" || id === "publish");   // the setup's "Things to fix" column is not shown on steps 8 and 9: the timetable takes its width
+  document.querySelector(".layout").classList.toggle("wide", id === "edit");   // the setup's "Things to fix" column is not shown on step 8: the timetable takes its width
   G.shown = id; bdEnsure(id, true); const bpos = same ? [...main.querySelectorAll(".bdmain:not(.bdold) .bdwrap")].map(w => [w.scrollLeft, w.scrollTop]) : [];   // the board's scroll boxes (one, or a class panel's each)
   main.innerHTML = (S.practice && !S.asking ? `<div class="practice"><span>Practice copy: nothing here is saved for the school.</span><button id="practiceBack">Back to the school's setup</button></div>` : "") + (VIEWS[id] || (() => ""))();
   headLocks(main, id); if (S.board) { bdFit(); bdPaint(); }   // the class panels' rows fitted; the board's colours and outlines for the card selected
@@ -1119,8 +1118,7 @@ function render() {
   if (fk) { const el = main.querySelector(fk); if (el) el.focus({ preventScroll: true }); }
   renderIssues(); saveState(); window.scrollTo(0, y); stuAfter();   /* the student panel: the page behind locked while it is open, its areas scrolled back */
   stuPubWatch(!same);   /* the Students step: its status line from the server */
-  paintPublished();
-  if (id === "edit" || id === "publish") { const again = G.refetch; G.refetch = false; loadDraft(again); if (id === "publish") loadRenames(again); }   // again: the person opened the step: the draft, and the renamed teachers (whatever their signature), are fetched again
+  if (id === "edit") { const again = G.refetch; G.refetch = false; loadDraft(again); }   // again: the person opened the step: the draft is fetched again
   if (id === "download") fitCheck();
   ptAsk(id);
 }
@@ -1161,7 +1159,7 @@ function exportCard() {   // step 8's upload: the timetable file first, its setu
   const t = upTexts(null, null);
   const box = (n, id, title, kinds, accept) => `<label class="upbox${id === "exSetup" ? " dim" : ""}" data-upbox="${id}"><span class="upn">${n}</span><span class="upt"><b>${title}</b><span class="muted small">${kinds}</span></span>
       <span class="upgo">Choose file…<span class="muted small"> or drop it here</span></span><input type="file" id="${id}" accept="${accept}" hidden></label>`;
-  return `<div class="card" id="printouts"><div class="vshead2"><h2>Upload a timetable</h2><span class="vsbar">${rfBtnHTML()}<button id="vsBtn" data-vsopen="1">${vsLabel()}</button>${G.st && (G.st.rights || []).includes("options") ? `<a class="filebtn" id="optLink" href="/options">Timetable options</a>` : ""}</span></div><p class="muted">Upload the timetable the chatbot made. The app keeps it as the draft, checks it against the setup and lists what it found: fix it here, then publish on step 9.</p>
+  return `<div class="card" id="printouts"><div class="vshead2"><h2>Upload a timetable</h2><span class="vsbar">${rfBtnHTML()}<button id="vsBtn" data-vsopen="1">${vsLabel()}</button>${G.st && (G.st.rights || []).includes("options") ? `<a class="filebtn" id="optLink" href="/options">Timetable options</a>` : ""}</span></div><p class="muted">Upload the timetable the chatbot made. The app keeps it as the draft, checks it against the setup and lists what it found: fix it here, then publish on the <a href="/relief/settings#publish">School calendar</a>.</p>
     <div class="upboxes">
       <div>${box(1, "exTT", "Timetable file", ".sqlite or .xlsx", ".xlsx,.sqlite,.sqlite3,.db")}<div class="upname" id="exTTName">${t.tt}</div></div>
       <div>${box(2, "exSetup", "Its setup workbook", ".xlsx · only with a timetable workbook", ".xlsx")}<div class="upname" id="exSetupName">${t.su}</div></div>
@@ -1877,7 +1875,7 @@ const VIEWS = {
           <td class="sptimes"><input type="time" data-sptime="${i}|0" value="${esc(tm[0] || "")}"><input type="time" data-sptime="${i}|1" value="${esc(tm[1] || "")}"><div class="muted small">${esc(StaffPeriods.blocksLine(sc(), r))}</div></td>
           <td>${delBtn("staff_periods", i)}</td></tr>${msgS(i)}`; };
       const spx = StaffPeriods.split(SP);   // the committee's own rows, then the Personal Time rows as one folded line
-      parts.push(`${ptCard()}<h2>Teacher-only periods</h2><p class="muted">A period for teachers with no students, the same every week: a meeting, a zone class. It shows on their timetables. Lessons are kept away from it; a lesson you put there by hand gets a warning. A change here shows on the published timetable after you publish again on step 9.</p>
+      parts.push(`${ptCard()}<h2>Teacher-only periods</h2><p class="muted">A period for teachers with no students, the same every week: a meeting, a zone class. It shows on their timetables. Lessons are kept away from it; a lesson you put there by hand gets a warning. A change here shows on the published timetable after you publish again on the <a href="/relief/settings#publish">School calendar</a>.</p>
       <div class="tablewrap"><table class="ruletable sptable"><tr><th>Name on the timetable<div class="muted small" style="font-weight:400">Place (optional)</div></th><th>Who</th><th>Week</th><th>Days</th><th>From<br>To</th><th></th></tr>${spx.own.map(i => staffRow(i)).join("")}${ptGroup(SP, spx.personal, staffRow, spx.own)}</table></div>
       <div class="row" style="margin:10px 0 16px"><button data-add="staffp">+ Add a teacher-only period</button></div>`);
     }
@@ -1955,13 +1953,8 @@ const VIEWS = {
   },
   edit() {
     if (S.practice) return `<div class="card"><h1>Step 8 · Upload and edit</h1><p class="lead">Uploading a timetable is off in a practice copy.</p></div>`;
-    return `<div class="card"><h1>Step 8 · Upload and edit</h1><p class="lead">Bring back the timetable the AI agent made and check it. Change it here until it is right, then publish it on step 9. Nothing is visible to teachers or students until you publish.</p></div>
-      ${exportCard()}${S.board ? `<div class="${bdBoxClass()}" id="bdBox">${bdHTML()}</div>` : ""}`;
-  },
-  publish() {
-    if (S.practice) return `<div class="card"><h1>Step 9 · Publish</h1><p class="lead">Publishing is off in a practice copy.</p></div>`;
-    return `<div class="card"><h1>Step 9 · Publish</h1><p class="lead">Publish the timetable for teachers and students. Every warning is shown here. A critical mistake has to be settled first, on the step its line names.</p></div>
-      <div class="card" id="pbTimetable" style="margin-top:16px">${publishHTML(S.draft)}</div>${S.draft ? printoutsCard() : ""}<div class="card" id="pubNow" style="margin-top:16px"></div>`;
+    return `<div class="card"><h1>Step 8 · Upload and edit</h1><p class="lead">Bring back the timetable the AI agent made and check it. Change it here until it is right, then publish it on the <a href="/relief/settings#publish">School calendar</a>. Nothing is visible to teachers or students until you publish.</p></div>
+      ${exportCard()}${S.board ? `<div class="${bdBoxClass()}" id="bdBox">${bdHTML()}</div>` : ""}<div id="pbOut" data-n="${outKey()}">${S.draft ? printoutsCard() : ""}</div>`;
   },
 };
 
@@ -2096,17 +2089,9 @@ document.addEventListener("click", async e => {
   if (b.id === "build") { buildXlsx(); return; }
   if (b.id === "fitAgain") { fitCheck(true); return; }
   if (b.id === "pbPrint") { makePrintouts(); return; }
-  if (b.dataset.pbshow !== undefined || b.dataset.pbfind !== undefined) {   // step 8 with the warning in the side panel's Warnings, marked and in view, and its card selected when the board has it; a lesson not placed is selected in the Not placed tab instead
-    const key = b.dataset.pbshow !== undefined ? b.dataset.pbshow : b.dataset.pbfind, w = ((S.draft && S.draft.warnings) || []).find(x => x.key === key);
-    const id = w && w.crit === "notplaced" && w.where && w.where.id !== null && w.where.id !== undefined ? Number(w.where.id) : NaN;
-    S.step = stepAt("edit"); G.refetch = true; if (w && !Draft.isOpen(w)) S.dfilter = "all"; else if (S.dfilter !== "all") S.dfilter = "open"; save(); render(); window.scrollTo(0, 0);
-    if (!S.board) return;
-    if (Number.isFinite(id)) bdShowTray(id); else bdShowWarning(key, true);
-    return;
-  }
   if (b.id === "imCheck") { uploadDraft(); return; }
   if (b.dataset.upclear) { const inp = $("#" + b.dataset.upclear); if (inp) { inp.value = ""; upPaint(); } return; }
-  if (b.id === "pbPublish") { if (!confirm("Publish this timetable? Teachers and students will see it straight away, in place of what they see now.")) return; publishDraft(); return; }
+  if (b.id === "goPublish") { goPublish(); return; }
   if (bdClick(b)) return;
   if (fxClick(b)) return;
   if (b.dataset.decide) { const i = b.dataset.decide.indexOf("|"); decide(b.dataset.decide.slice(0, i), b.dataset.decide.slice(i + 1)); return; }
@@ -2158,7 +2143,6 @@ document.addEventListener("change", async e => {
   const el = e.target;
   if (el.dataset && el.dataset.ptoff !== undefined) { ptTick(el.dataset.ptoff, el.checked); return; }   // step 6: a day Personal Time is never given on
   if (el.dataset && el.dataset.ptmode) { if (el.checked && PT.panel) ptChoose(el.dataset.ptmode); return; }   // step 6: which teachers Personal Time is chosen again for
-  if (el.dataset && el.dataset.rn) { const [i, v] = el.dataset.rn.split("|"), p = RNP.list[Number(i)]; if (p && el.checked) { RN[Renames.key(p)] = v; render(); } return; }   // step 9: same person or a different person, for this pair
   if (el.id === "importX") { const f = el.files[0]; if (!f) return; el.value = ""; const fd = new FormData(); fd.append("file", f);
     try { const r = await fetch("/api/import", { method: "POST", body: fd }); const j = await r.json().catch(() => ({})); if (!r.ok) { toast(j.error || "Could not read that file."); return; } if (!await adopt(j, "Workbook opened and saved for the school.", "Opened a workbook")) return; }
     catch (err) { toast("Could not reach the server: " + err.message); return; }
@@ -3055,7 +3039,7 @@ function stuStatusHTML() {
   if (!p && !said) return `<div class="card sv-status" id="stuStatus" tabindex="-1" hidden></div>`;   /* before the first answer, or a failed fetch: nothing to say yet */
   const saidHTML = said ? `<p class="small sv-said" id="stuSaid">${esc(said.text)}${said.pdf ? ` <a href="/pdf/students/${encodeURIComponent(said.pdf)}" target="_blank" rel="noopener">Timetable (PDF)</a>` : ""}</p>` : "";
   if (!p) return `<div class="card sv-status" id="stuStatus" tabindex="-1">${saidHTML}</div>`;
-  if (!p.published) return `<div class="card sv-status" id="stuStatus" tabindex="-1"><p class="muted">No timetable is published yet. Students reach the timetable when it is published on step 9.</p>${saidHTML}</div>`;
+  if (!p.published) return `<div class="card sv-status" id="stuStatus" tabindex="-1"><p class="muted">No timetable is published yet. Students reach the timetable when it is published on the <a href="/relief/settings#publish">School calendar</a>.</p>${saidHTML}</div>`;
   const n = Number(p.differ_n) || 0, differ = Array.isArray(p.differ) ? p.differ : [], more = n - differ.length;
   const first = !n ? `<p class="okmsg">On the published timetable: ${Number(p.students) || 0} students, all as listed here.</p>`
     : `<p class="issue soft">${n === 1 ? "1 student here differs from the published timetable:" : `${n} students here differ from the published timetable:`}</p>`;
@@ -3079,7 +3063,7 @@ function stuStatusTake(st, seq) {   /* a new status from the server; seq: when i
   S.pubStu = st; S.pubStuT = Date.now(); S.pubStuSeq = seq || 0;
   const sk = S.skel;   /* the published lessons changed (a new stamp), or a timetable is published now: the student panel's week is fetched again */
   if ((sk && typeof sk === "object" && st.stamp !== sk.stamp) || (sk === false && st.published)) { S.skel = undefined; if (S.stuOpen) { S.skelErr = false; stuSkel(); } }
-  stuPubWatch(false); paintPublished();
+  stuPubWatch(false);
 }
 async function stuPubFetch() {   /* a failed fetch says nothing and leaves the last status */
   if (S.practice) return;
@@ -3565,7 +3549,7 @@ async function poll() {   // every few seconds: the published timetable and the 
     const rights = Array.isArray(G.st.rights) ? G.st.rights : [];   /* the rights this session holds: the server decides again on each page */
     const fa = $("#firstAdmin");
     if (fa) fa.hidden = !(G.st.admin_exists === false && rights.includes("committee"));   /* deploy day: the committee code makes the first admin */
-    paintPublished(); draftWatch(); loadRenames(); if (!VS.open) { VS.list = null; } vsPaintBtn(); rfPaintBtn();
+    outPaint(); draftWatch(); if (!VS.open) { VS.list = null; } vsPaintBtn(); rfPaintBtn();
   } catch (e) { }
   G.inflight = false;
   G.timer = setTimeout(poll, 5000);
@@ -3605,12 +3589,6 @@ function paintFit() {
     + (soft.length ? `<details ${hard.length ? "" : "open"}><summary class="sev">Warnings · ${soft.length}</summary><p class="muted small">A timetable can still be made; a person should look at these.</p><ul class="fitlist">${soft.map(item).join("")}</ul></details>` : "")
     + `<div class="row" style="margin-top:10px"><button id="fitAgain">Check again</button><span class="muted small">Checked against the setup as it is on this page now.</span></div>`;
 }
-function paintPublished() {   // the Publish step's lower card: what teachers and students see now, the downloads and the codes
-  const el = $("#pubNow"), st = G.st; if (!el || !st) return;
-  const p = st.published, filesBehind = !!p && (S.pubStu && S.pubStu.published && (S.pubStuT || 0) > (G.stT || 0) ? S.pubStu.files_behind : p.files_behind);
-  el.innerHTML = `<h2>Published now</h2>` + PublishView.publishedHTML(p, { status: st, filesBehind,
-    typed: S.spec ? S.spec.rules.filter(r => r.rule === "In words").length : 0, choices: S.spec ? validChoices() : 0 });
-}
 
 /* ---------------- downloads */
 document.addEventListener("change", e => {
@@ -3645,23 +3623,23 @@ function timetableForm() {
   if (!b || (!a && !isDb)) { toast(b ? "Choose the setup workbook too (a timetable database from this app can come alone)." : "Choose the timetable: a workbook or a timetable database."); return null; }
   const fd = new FormData(); if (a) fd.append("setup", a); fd.append("timetable", b); return fd;
 }
-async function makePrintouts() {   // step 9: the printouts of the draft, with the changes made in the app
+async function makePrintouts() {   // step 8: the printouts of the draft, with the changes made in the app
   const msg = $("#pbPrintMsg"), fd = new FormData();
   fd.append("single", $("#pbSingle").checked ? "1" : "0");
   const go = $("#pbPrint"); go.disabled = true; msg.textContent = "Making printouts… a school with 600 students takes about a minute.";
   try {
     const r = await fetch("/api/draft/printouts", { method: "POST", body: fd });
-    if (!r.ok) { const j = await r.json().catch(() => ({})); msg.textContent = ""; toast(j.error || "Could not make the printouts."); if (r.status === 409 && j.unplaced) await refreshDraft(); return; }   // a lesson waits: the step is drawn again with the sentence
+    if (!r.ok) { const j = await r.json().catch(() => ({})); msg.textContent = ""; toast(j.error || "Could not make the printouts."); if (r.status === 409 && j.unplaced) { await refreshDraft(); drawDraft(); } return; }   // a lesson waits: the sentence takes the card's place
     const name = (r.headers.get("Content-Disposition") || "").match(/filename="?([^";]+)"?/);
     dl(await r.blob(), name ? name[1] : "Timetables.zip"); msg.textContent = r.headers.get("X-Checks") || "Done.";
   } catch (err) { msg.textContent = ""; toast("Could not make the printouts: " + err.message); }
   finally { go.disabled = false; }
 }
-async function downloadDraft() {   // step 9: the draft as a database; a refusal (a lesson waits in Not placed) says the server's sentence, and the step is drawn again
+async function downloadDraft() {   // step 8: the draft as a database; a refusal (a lesson waits in Not placed) says the server's sentence, and the draft is read again
   try {
     const r = await fetch("/api/draft/download");
     if (r.status === 401) { location.href = "/login"; return; }
-    if (!r.ok) { const j = await r.json().catch(() => ({})); toast(j.error || "Could not download the draft."); if (r.status === 409 && j.unplaced) await refreshDraft(); return; }
+    if (!r.ok) { const j = await r.json().catch(() => ({})); toast(j.error || "Could not download the draft."); if (r.status === 409 && j.unplaced) { await refreshDraft(); drawDraft(); } return; }
     const cd = r.headers.get("Content-Disposition") || "", star = cd.match(/filename\*=UTF-8''([^;]+)/i), plain = cd.match(/filename="?([^";]+)"?/);
     let name = "draft.sqlite"; try { name = star ? decodeURIComponent(star[1]) : plain ? plain[1] : name; } catch (e) { }
     dl(await r.blob(), name);
@@ -3671,7 +3649,7 @@ async function downloadDraft() {   // step 9: the draft as a database; a refusal
 function drawDraft() {   // the upload card's head and the timetable card again (the typed box keeps its focus: fxKeep in bdDraw and bdSideDraw)
   const box = $("#imResult"); if (!box) return;
   box.innerHTML = S.draft ? draftHTML(S.draft).head : ""; rfPaintBtn();
-  bdMount(); bdDraftDraw();
+  bdMount(); bdDraftDraw(); outPaint();
 }
 async function uploadDraft() {
   const fd = timetableForm(); if (!fd) return;
@@ -3998,58 +3976,12 @@ function rfAction(b) {
   else if (a === "preview") rfPreview();
   else if (a === "apply") rfApply();
 }
-async function refreshDraft() {   // the draft again from the server, and the step drawn from it
+async function refreshDraft() {   // the draft again from the server
   try {
     const r = await fetch("/api/draft"), j = await r.json().catch(() => ({}));
     if (r.status === 401) { location.href = "/login"; return; }
     if (r.ok && j.warnings) S.draft = j;
   } catch (e) { }
-  if (STEPS[S.step][0] === "publish") render();
-}
-/* step 9: the renamed teachers a publish asks about (GET /api/draft/renames, committee only), RNP.list, and the person's picks by
-   pair (Renames.key: old and new name), RN. Fetched on step 9 only, once for each state of the setup, the draft and what is published (rnSig): a render on step 9
-   asks, and the status poll asks, but a fetch happens only when the state moved; its answer redraws only when the list changed */
-const RNP = { list: [], sig: null, busy: false, gen: 0, again: false };   // again: the person opened step 9 while a fetch was on its way
-let RN = {};
-const rnSig = () => JSON.stringify([SYNC.v, G.st && G.st.setup_saved_at, draftSig(), G.st && G.st.published ? G.st.published.at : null]);
-function rnTake(list) {   // a new list of pairs: the picks are forgotten when its pairs (old and new names) change -> true when the list changed
-  list = Array.isArray(list) ? list : [];
-  const keys = x => JSON.stringify(x.filter(p => p && typeof p === "object").map(Renames.key).sort());   // as a set: the same pairs in another order keep the picks
-  if (keys(list) !== keys(RNP.list)) RN = {};
-  const changed = JSON.stringify(list) !== JSON.stringify(RNP.list);
-  RNP.list = list; return changed;
-}
-async function loadRenames(again) {   // again: the person has just opened step 9: fetched whatever the signature
-  if (STEPS[S.step][0] !== "publish" || S.practice || !committee()) return;
-  if (RNP.busy) { if (again) RNP.again = true; return; }   // never two at once; an opening meanwhile is fetched for when this one is in
-  const sig = rnSig(); if (!again && sig === RNP.sig) return;
-  RNP.busy = true; const gen = RNP.gen; let list = null;
-  try {
-    const r = await fetch("/api/draft/renames"), j = await r.json().catch(() => ({}));
-    if (r.status === 401) { location.href = "/login"; return; }
-    if (r.ok && Array.isArray(j.renames)) list = j.renames;
-  } catch (e) { }
-  finally { RNP.busy = false; }
-  if (RNP.again) { RNP.again = false; loadRenames(true); return; }   // opened again meanwhile: this answer may be older than what the person came back to
-  if (gen !== RNP.gen) return;   // a refusal of a publish, or a publish, came meanwhile: this answer is older
-  RNP.sig = sig;   // tried for this state: a failure is not asked again until the state moves (a publish refused brings the list too)
-  if (list && rnTake(list) && STEPS[S.step][0] === "publish") render();
-  if (rnSig() !== sig) loadRenames();   // the state moved while the answer was on its way
-}
-async function publishDraft() {   // step 9
-  const btn = $("#pbPublish"), msg = $("#pbMsg"), again = () => { if (STEPS[S.step][0] === "publish") render(); };
-  DR.hold = true; DR.gen++;   // no fetch of the draft, and no answer of one already sent, while the publish runs
-  if (btn) btn.disabled = true;
-  if (msg) msg.textContent = "Publishing: making the PDFs, the Excel workbook and the timetable pages (about a minute for a school with 600 students)…";
-  try {
-    const r = await fetch("/api/draft/publish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Renames.body(RNP.list, RN)) }), j = await r.json().catch(() => ({}));
-    if (r.status === 401) { location.href = "/login"; return; }
-    if (r.status === 409 && (j.critical || j.unplaced)) { toast(j.error); await refreshDraft(); return; }   // a critical mistake, or a lesson not placed, arrived meanwhile: the step shows it now
-    if (r.status === 409 && Array.isArray(j.renames)) { RNP.gen++; rnTake(j.renames); RNP.sig = rnSig(); again(); toast(j.error || "Choose for each teacher with a new name first."); return; }   // a renamed teacher still to choose for (or for an admin): the server's list, drawn again
-    if (!r.ok) { again(); toast(j.error || "Could not publish the timetable."); return; }
-    S.draft = j; S.help = null; RN = {}; RNP.sig = null; RNP.gen++; again(); toast("Published. Teachers and students now see this timetable."); poll();
-  } catch (err) { again(); toast("Could not reach the server: " + err.message); }
-  finally { DR.hold = false; DR.seen = null; }   // the next status is taken as seen, so the same summary causes no fetch
 }
 async function decide(answer, key) {   // answer is step5, open or met; the key is the warning's (it may hold a "|")
   const j = await post("/api/draft/decide", { key, answer, upload_id: S.draft ? S.draft.upload_id : null });   // the upload the warning was shown of
@@ -4058,19 +3990,19 @@ async function decide(answer, key) {   // answer is step5, open or met; the key 
   S.draft = j; drawDraft();   // only the result area: render() would reset the chosen file names
   poll();
 }
-/* the draft on steps 8 and 9: asked for the first time the page needs it, again each time the person opens either step, and again when
+/* the draft on step 8: asked for the first time the page needs it, again each time the person opens the step, and again when
    the status poll shows the server's draft is not the one last fetched (another tab's fix, or a change to the setup). A fetch that
    brings the same draft back changes nothing on the page. */
-const DR = { seen: null, busy: false, again: false, hold: false, gen: 0 };   // seen: the status's summary of the draft when the page last fetched it; busy: a fetch is under way; again: the person opened a step meanwhile
-const onDraftStep = () => ["edit", "publish"].includes(STEPS[S.step][0]);
+const DR = { seen: null, busy: false, again: false };   // seen: the status's summary of the draft when the page last fetched it; busy: a fetch is under way; again: the person opened a step meanwhile
+const onDraftStep = () => STEPS[S.step][0] === "edit";
 const draftSig = () => { const d = G.st && G.st.draft; return d ? JSON.stringify([d.upload_id, d.uploaded_at, d.open, d.critical, d.fixes]) : ""; };   // the draft summary alone: a change to the setup is picked up when the person opens the step
-async function loadDraft(again) {   // again: the person has just opened step 8 or 9
-  if (!G.st || !G.st.draft || DR.hold) return;   // hold: a publish is running
+async function loadDraft(again) {   // again: the person has just opened step 8
+  if (!G.st || !G.st.draft) return;
   if (DR.busy) { if (again) DR.again = true; return; }   // never two at once; an opening meanwhile is fetched for when this one is in
   if (!again && (S.draft || S.draftTried)) return;
   if (again) S.draftFailed = false;
   S.draftTried = true; DR.busy = true;
-  const sig = draftSig(), had = !!S.draft, gen = DR.gen; let j = {}, ok = false;
+  const sig = draftSig(), had = !!S.draft; let j = {}, ok = false;
   try {
     const r = await fetch("/api/draft"); j = await r.json().catch(() => ({}));
     if (r.status === 401) { location.href = "/login"; return; }
@@ -4078,7 +4010,6 @@ async function loadDraft(again) {   // again: the person has just opened step 8 
     if (!ok && !had && !r.ok && j.error) toast(j.error);
   } catch (e) { }
   finally { DR.busy = false; }
-  if (DR.hold || gen !== DR.gen) return;   // a publish began meanwhile: this answer is older than its result
   if (FX.busy) return;   // a fix is being made: its own answer is the newer one, and the poll after it looks again
   if (DR.again) { DR.again = false; loadDraft(true); return; }
   if (!ok) {
@@ -4089,13 +4020,13 @@ async function loadDraft(again) {   // again: the person has just opened step 8 
   DR.seen = sig;
   if (S.draft && JSON.stringify(S.draft) === JSON.stringify(j)) { bdSync(); draftWatch(); return; }   // the same draft: nothing is redrawn (the board is fetched again if it is for another one)
   if (!onDraftStep() || !S.draft) { S.draft = j; if (onDraftStep()) render(); }
-  else if (STEPS[S.step][0] === "publish") { S.draft = j; render(); }
   else if (S.help) await fxAfter(j);   // the open ways and the typed answer follow the new draft as they do after a change made here
   else { S.draft = j; akPreOff(); drawDraft(); }
   draftWatch();
+  if (S.toWarn) { const key = S.toWarn; S.toWarn = null; showWarn(key); }   // a link from the School calendar, waiting for the draft
 }
-function draftWatch() {   // after each status: a draft that is not the one last fetched is fetched again while step 8 or 9 is on screen; elsewhere the next opening does it
-  if (DR.busy || DR.hold || !G.st) return;
+function draftWatch() {   // after each status: a draft that is not the one last fetched is fetched again while step 8 is on screen; elsewhere the next opening does it
+  if (DR.busy || !G.st) return;
   const sig = draftSig();
   if (DR.seen === null) { if (!!S.draft === !!sig) { DR.seen = sig; return; } }   // the first status: a baseline unless the page lacks a draft the server has, or has one the server lacks
   else if (sig === DR.seen) return;
@@ -4107,10 +4038,9 @@ function draftWatch() {   // after each status: a draft that is not the one last
 }
 const loadingDraft = () => !S.draft && !S.draftFailed && !!(G.st && G.st.draft);   // the server has a draft this page has not got yet
 const LOADING = `<p class="muted" style="margin-top:10px">Loading the draft…</p>`;
-function draftHTML(j) {   // {head: the school, the counts, the configuration line (in the upload card); warns: the Warnings tab of the board's side panel; changes: its Changes tab; foot: the notes of the upload and the way to step 9, at the foot of the timetable card}
+function draftHTML(j) {   // {head: the school, the counts, the configuration line (in the upload card); warns: the Warnings tab of the board's side panel; changes: its Changes tab; foot: the notes of the upload and the way to the School calendar, at the foot of the timetable card}
   const list = (xs, more) => `<ul>${xs.map(x => `<li>${esc(x)}</li>`).join("")}${more ? `<li>…and ${more} more</li>` : ""}</ul>`;
   const head = draftHead(j);
-  if (j.published) return { head: publishedMsg(j) + `<p class="muted small">Its downloads and the personal student codes are on step 9.</p>`, warns: "", changes: "", foot: "" };
   const ws = j.warnings || [], c = Draft.counts(ws), f = S.dfilter === "all" ? "all" : "open", n = j.open ?? c.open, nc0 = j.critical ?? c.critical, n5 = j.step5 ?? c.step5;   // the server counts the step 5 decisions whose warning has gone
   const bd = S.board && S.board.data, mark = S.board ? S.board.wmark : null, hp = S.help;   // hp: the helper, its ways open under one warning
   const row = w => { const d = w.decision && w.decision.answer, ans = Draft.answerText(w);
@@ -4130,16 +4060,32 @@ function draftHTML(j) {   // {head: the school, the counts, the configuration li
   const foot = (j.after && j.after.length ? `<details><summary>${j.after.length} lesson${j.after.length === 1 ? " is" : "s are"} after school</summary>${list(j.after)}</details>` : "")
     + (j.notes && j.notes.length ? `<details><summary>Notes</summary>${list(j.notes)}</details>` : "")
     + ruleReportHTML(j.rule_report || [], j.typed || 0) + choicesUsedHTML(j.choices_used || [], j.choice_problems || [], j.choices || 0)
-    + `<p class="muted small" style="margin-top:8px">${esc(Draft.gateText(nc0, ws))} Publish is on step 9.</p>
-    <div class="row"><a href="/draft/preview" target="_blank" rel="noopener" title="Opens in a new tab: the timetable as teachers and students would see it, from the draft as it is now. Nothing is published."><button>Preview as it will be published</button></a><button class="primary" data-step="${stepAt("publish")}">Go to step 9</button></div>`;
+    + `<p class="muted small" style="margin-top:8px">${esc(Draft.gateText(nc0, ws))}</p>
+    <div class="row"><a href="/draft/preview" target="_blank" rel="noopener" title="Opens in a new tab: the timetable as teachers and students would see it, from the draft as it is now. Nothing is published."><button>Preview as it will be published</button></a><button class="primary" id="goPublish">Publish on the School calendar</button></div>`;
   return { head: head + otherSchool(j) + configLine(j, true), warns, changes: fixesHTML(j), foot };
 }
-function publishHTML(j) {   // step 9, drawn by static/publishview.js
-  if (!j && loadingDraft()) return `<h2>The timetable to publish</h2>${LOADING}`;
-  if (!j) return `<h2>The timetable to publish</h2><p class="muted">Nothing to publish yet. Upload a timetable on step 8.</p><div class="row"><button data-step="${stepAt("edit")}">Go to step 8</button></div>`;
-  if (j.published) return publishedMsg(j);
-  const stepBtn = w => `${Draft.stepOf(w) ? `<button data-step="${stepAt(Draft.stepOf(w).step)}">${esc(Draft.stepOf(w).label)}</button>` : Draft.fixTarget(w) ? `<button data-pbshow="${esc(w.key)}">Show on step 8</button>` : `<button data-pbfind="${esc(w.key)}">Find it on step 8</button>`}`;
-  return PublishView.draftHTML(j, { published: G.st && G.st.published, pairs: RNP.list, picks: RN, stepBtn, hold: "", after: "" });
+async function goPublish() {   // step 8's button: what this page has not sent yet goes first, then the School calendar, where the draft is published
+  if (!rlLeaveOk()) return;
+  const btn = $("#goPublish"), until = Date.now() + 10000; let tried = false;
+  const waits = () => SYNC.busy || FX.busy || Sync.diff(SYNC.base, working()).length > 0;
+  if (btn) btn.disabled = true;
+  while (waits()) {
+    if (Date.now() > until || (tried && !SYNC.busy && SYNC.state === "offline")) {
+      if (btn) btn.disabled = false;
+      toast("Some changes have not reached the server yet. Try again in a moment."); return;
+    }
+    if (!SYNC.busy && !FX.busy) { tried = true; syncNow(); }
+    await new Promise(f => setTimeout(f, 200));
+  }
+  if (rlUnloadOn) window.removeEventListener("beforeunload", rlUnload);   // the question has been answered
+  location.href = "/relief/settings#publish";
+}
+function showWarn(key) {   // step 8 with the warning in the side panel's Warnings, marked and in view, and its card selected when the board has it; a lesson not placed is selected in the Not placed tab instead
+  const w = ((S.draft && S.draft.warnings) || []).find(x => x.key === key); if (!w) return;   // settled meanwhile: step 8 is open, nothing to point at
+  const id = w.crit === "notplaced" && w.where && w.where.id !== null && w.where.id !== undefined ? Number(w.where.id) : NaN;
+  if (!Draft.isOpen(w)) S.dfilter = "all"; else if (S.dfilter !== "all") S.dfilter = "open";
+  render(); if (!S.board) return;
+  if (Number.isFinite(id)) bdShowTray(id); else bdShowWarning(key, true);
 }
 const unplacedText = n => n === 1 ? "1 lesson is not placed. Place it or delete it on step 8 first." : `${n} lessons are not placed. Place them or delete them on step 8 first.`;   // the server's own sentence (draft.NotPlaced)
 function printoutsCard() {   // while a lesson waits in Not placed, the printouts and the download are refused: the sentence stands in their place
@@ -4149,6 +4095,11 @@ function printoutsCard() {   // while a lesson waits in Not placed, the printout
     <div class="row" style="margin-top:10px"><label><input type="checkbox" id="pbSingle" checked> Also a separate PDF for every class, teacher, room and student</label></div>
     <div class="row" style="margin-top:12px"><button class="primary" id="pbPrint">Make printouts (.zip)</button><span class="muted" id="pbPrintMsg"></span></div>
     <p class="small"><a href="/api/draft/download" id="pbDownload">Download the draft (.sqlite)</a> <span class="muted">to carry on elsewhere.</span></p></div>`;
+}
+const outKey = () => S.draft ? `n${S.draft.unplaced || 0}` : "";   // what the Printouts card depends on
+function outPaint() {   // the Printouts card again when a lesson was lifted out or placed; else it is left alone (its tick, and a run under way)
+  const el = $("#pbOut"); if (!el || el.dataset.n === outKey()) return;
+  el.dataset.n = outKey(); el.innerHTML = S.draft ? printoutsCard() : "";
 }
 /* ---------------- step 8: the helper ("Ways to settle this", under a warning of the board's Warnings tab) and the typed request (at the
    foot of that tab). S.help = {warn (the key of the warning whose ways are open, or null), was ({key, kind, where, text}: that warning,
@@ -4469,10 +4420,10 @@ async function bdLoad() {   // the board again for the draft the page has; with 
   if (got.fail || b.drag !== null || b.wait) b.show = null;   // a Show me waiting for this board is dropped: it is not jumped to later, unasked
   if (b.drag !== null || b.wait) { b.next = got; return; }   // a redraw would end the drag: drawn when it ends
   bdTake(got); bdDraw(); bdWant(); bdReveal();
-  if (b.show && b.data) bdShowWarning(b.show.key, b.show.stay);   // step 9's Show on step 8, waiting for the board
-  if (b.sel !== null && !b.about && !bdEntry(b.sel)) { const c = bdCard(b.sel); if (c && !c.entry) akOpen(Ask.ofCard(c, null), false); }   // step 9's Show on step 8 on a lesson not placed (bdShowTray before the board was in): its page is there to open, the panel keeps its tab
+  if (b.show && b.data) bdShowWarning(b.show.key, b.show.stay);   // the School calendar's Show on step 8, waiting for the board
+  if (b.sel !== null && !b.about && !bdEntry(b.sel)) { const c = bdCard(b.sel); if (c && !c.entry) akOpen(Ask.ofCard(c, null), false); }   // the School calendar's Show on step 8 on a lesson not placed (bdShowTray before the board was in): its page is there to open, the panel keeps its tab
 }
-function bdShowTray(id) {   // step 9's "Show on step 8" on a lesson not placed: it is selected in the tray and the board scrolled into view, once the board is in
+function bdShowTray(id) {   // the School calendar's "Show on step 8" on a lesson not placed: it is selected in the tray and the board scrolled into view, once the board is in
   const b = S.board; if (!b) return;
   b.sel = id; b.ask = null; b.del = null; b.note = ""; b.step = null; b.place = null; b.reveal = true; b.side = "tray"; b.list.on = false;
   if (b.data && !b.loading) { const c = bdCard(id); if (!c) b.sel = null; else akOpen(Ask.ofCard(c, null), false); bdDraw(); bdWant(); bdReveal(); }   // the tray stays shown; the lesson's page is there to open
@@ -4614,7 +4565,7 @@ function bdPickNow(back) {   // the waiting draw, now; back: the list gets the f
 }
 document.addEventListener("focusout", e => { if (BDKEY.t && e.target && e.target.id === BDKEY.id) setTimeout(() => { if (BDKEY.t) bdPickNow(false); }, 0); });   // the focus left a list whose draw waits: drawn now, the focus kept where it went
 const bdStepDay = k => { const n = ((S.board && S.board.data && S.board.data.days) || []).length; return n ? (((S.board.mode.d + k) % n) + n) % n : 0; };   // the day ‹ (k -1) or › (k 1) goes to, wrapping round the cycle
-function bdHTML() {   // the timetable card: the board with its side panel, the notes of the upload and the way to step 9
+function bdHTML() {   // the timetable card: the board with its side panel, the notes of the upload and the way to the School calendar
   const b = S.board, d = b.data, parts = bdParts(), head = bdTitleHTML(b);
   const tail = `<div id="bdFoot">${parts.foot}</div>`;
   if (b.sel === null) b.step = null;   // a counter's fade lasts while its card is selected
@@ -5808,7 +5759,7 @@ function bdShowTeacher(a, stay) {   // a warning about a teacher: Teachers rows 
   if (c) { b.from = { cls: "", by, name: a.teacher, id: c.id }; akOpen(Ask.ofCard(c, b.from), !stay); }
   return c;
 }
-/* a warning's "Show me" (stay false), or step 9's Show on step 8 / Find it on step 8 (stay true: the panel stays on Warnings with the
+/* a warning's "Show me" (stay false), or the School calendar's Show on step 8 / Find it on step 8 (stay true: the panel stays on Warnings with the
    warning marked and scrolled to): the board goes to bdWhere's place, its card selected, shown and flashed once; a lesson in the tray
    is selected there (the panel then shows Not placed, unless stay); a warning about a class and no lesson opens that class's cycle; a
    warning about a teacher opens the Teachers rows on that teacher (bdShowTeacher) */
@@ -6327,7 +6278,19 @@ document.addEventListener("change", () => setTimeout(tryHeld, 0));
 document.addEventListener("focusout", () => setTimeout(tryHeld, 0));
 /* on load: the server's copy, with what this browser had not sent yet on top (unless the committee has replaced the
    setup since); while the server cannot be reached, those changes stay kept here and the page tries again */
+/* where an address leads, or null: #edit (step 8, from Timetable options), #step=1|2|4 and #warn=<a warning's key> (from the School calendar's
+   Publish), and #publish, where publishing was */
+function landing(hash) {
+  const [k, v] = String(hash || "").slice(1).split("="), step = { 1: "venues", 2: "classes", 4: "teachers" }[v];
+  if (k === "publish") return { go: "/relief/settings#publish" };
+  if (k === "edit") return { step: "edit" };
+  if (k === "step" && step) return { step };
+  if (k === "warn" && v) { try { return { step: "edit", warn: decodeURIComponent(v) }; } catch (e) { return null; } }
+  return null;
+}
 async function openPage() {
+  const to = landing(location.hash);
+  if (to && to.go) { location.replace(to.go); return; }
   let srv = null;
   await poll();   // the status first: it says whether this is the committee or a head
   try {
@@ -6340,9 +6303,9 @@ async function openPage() {
         const j = await r.json();
         if (j.reset && j.replaced) { pending = null; SYNC.kept = true; toast(DROPPED); }
       }
-      const toEdit = location.hash === "#edit" && stepAt("edit") >= 0;   // "Work on this one" on the Timetable options page lands on step 8
-      if (location.hash === "#edit") history.replaceState(null, "", location.pathname + location.search);   // so a reload opens the step kept here
-      await openServer(srv, toEdit ? stepAt("edit") : local ? local.step : 1);
+      if (to) history.replaceState(null, "", location.pathname + location.search);   // so a reload opens the step kept here
+      await openServer(srv, to ? stepAt(to.step) : local ? local.step : 1);
+      if (to && to.warn) S.toWarn = to.warn;   // shown when the draft is in (loadDraft)
       // pending was kept here and never accepted by the server (keepLocal drops what it accepts), so it goes on top
       if (pending) { Sync.apply(S.spec, pending); save({ quiet: true }); }
     }
