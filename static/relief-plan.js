@@ -11,7 +11,6 @@
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent, say = R.say;
   const $ = (s, el = document) => el.querySelector(s);
-  const REASONS = ["Medical", "Child sick", "Course", "Other"];
   const P = { pane: null, day: "today", picked: [], teacher: "", people: null, perr: null, away: "whole", from: null, to: null,
               reason: "", text: "", remarks: "", periods: [], readFor: "", lessons: [], lerr: null, loading: false, seq: 0,
               chosen: new Map(), busy: false, msg: null, dirty: false, label: "" };
@@ -307,8 +306,12 @@
   }
 
   function paintReason() {
-    $("#plReason", P.pane).innerHTML = `<div class="seg" role="group" aria-label="Reason">${REASONS.map(x => segBtn("reason", x, P.reason === x, x)).join("")}</div>`
-      + (P.reason === "Other" ? `<div><input id="plWhy" class="reason-line" maxlength="200" value="${esc(P.text)}" placeholder="Say why in a line" aria-label="The reason, in a line" autocomplete="off"></div>` : "");
+    $("#plReason", P.pane).innerHTML = RF.reasonField("pl", P.reason, P.text);
+  }
+
+  function pickReason(v) {   /* drawn again for the line to type, which then has the focus; else the list keeps it */
+    P.reason = v; changed(); paintReason();
+    $(v === "Other" ? "#plWhy" : "#plReasonPick", P.pane).focus();
   }
 
   function paintLessonsLabel() {
@@ -494,7 +497,6 @@
     switch (a) {
       case "day": if (v !== P.day) { P.day = v; changed(); paintDay(); reread(); if (v === "pick") window.ReliefDates.focusFirst($("#plDay .rd-box", P.pane)); } return;
       case "away": if (v !== P.away) { P.away = v; changed(); paintAway(); reread(); } return;
-      case "reason": P.reason = v; changed(); paintReason(); if (v === "Other") { const w = $("#plWhy", P.pane); if (w) w.focus(); } return;
       case "people": loadPeople(); return;
       case "reread": reread(); return;
       case "send": send(); return;
@@ -537,6 +539,7 @@
   }
 
   function onChange(e) {
+    if (e.target.id === "plReasonPick") { pickReason(e.target.value); return; }
     const per = e.target.dataset.per;
     if ((per !== "from" && per !== "to") || !e.target.closest("#plAway")) return;
     const v = e.target.value === "" ? null : Number(e.target.value);

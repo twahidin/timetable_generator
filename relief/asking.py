@@ -58,7 +58,7 @@ TICK_ONE = "Tick at least one day."
 NO_DAYS = "There are no school days coming up in the calendar."
 WHOLE_OR_SOME, WHOLE, SOME = "Whole day, or some periods?", "Whole day", "Some periods"
 FROM, TO = "From which period?", "To which period?"
-REASON, OTHER, SAY_WHY = "Reason?", "Other", "Say why in one line."
+REASON, OTHER, OTHERS, SAY_WHY = "Reason?", "Other", "Others", "Say why in one line."      # OTHERS: what the button of OTHER says
 RIGHT, YES, SOMEONE_ELSE = "Your reporting officer is {name}. Right?", "Yes", "Someone else"
 WHO = "Who is your reporting officer? Type part of their name."
 WHICH, NOT_HERE = "Who is your reporting officer?", "Not here? Type more of the name."
@@ -180,7 +180,12 @@ def _from(w): return _at("start", FROM, _by(3, [(_p(x, "start"), x["p"]) for x i
 def _p(x, time): return " · ".join(v for v in (f"P{x['p'] + 1}", x[time]) if v)
 
 
-def _reason(**more): return _at("reason", REASON, _by(2, [(r, r) for r in _absences.REASONS]), **more)
+def _reason_label(r):
+    """what a reason's button says: a long one without its note in brackets, which a phone would cut off (the list before Send has it whole)"""
+    return OTHERS if r == OTHER else r if len(r) <= 50 else r.split(" (")[0]
+
+
+def _reason(**more): return _at("reason", REASON, _by(1, [(_reason_label(r), r) for r in _absences.REASONS]), **more)
 
 
 def _officer(w, **more):

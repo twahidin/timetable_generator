@@ -621,7 +621,7 @@ def _officer(w, r):
     told of it (sent or unsure) and did not make the change themselves"""
     name = r.get("reporting_officer")
     if name not in w.reach or name == r["teacher"]: return []
-    kind = r.get("reason") if r.get("reason") in _absences.REASONS else "Other"        # one of the four, never anything typed
+    kind = r.get("reason") if r.get("reason") in _absences.REASONS + _absences.OLD_REASONS else "Other"        # one of the lists, never anything typed
     out = []
     if name != r.get("by") and _since(w, r.get("at")):
         out.append(_item(f"officer:{r['id']}", name, "officer", officer_text(r["teacher"], words.days(r), words.away(r), kind, _to_cover(w.links, r) > 0), ref=dict(id=r["id"])))
