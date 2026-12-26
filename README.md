@@ -413,7 +413,7 @@ is not on step 3, and a named subject the class has only in groups.
    as** names a copy of the draft (**Save version**; at most 30 are saved by hand); each version has **Open**, **Compare…**, **Download**
    (the timetable as a database) and **Delete** (it asks first). **Open** never loses the draft you had: the draft is kept first as a version of
    its own, and step 8 is drawn from the one opened. The app also keeps the draft as a version before an upload replaces it and before a version
-   is opened (the newest 10 of these are kept, the older ones go). The list also shows the published timetable, to compare with. The list only
+   is opened (the newest 10 of these are kept, the older ones go). The version that is published now is marked **published now**, and a line across the top of every step says the same: the file it came from (or the name it was saved under), the changes made in the app, when it was published and whether the draft on step 8 is still that one. The list also shows the published timetable, to compare with. The list only
    reads and saves: nothing in it publishes. **Re-fit to the setup** (beside **Versions**; greyed with the reason when the timetable already fits the
    setup) works out the fewest lesson changes that settle what step 5 or the rules now ask for: a teacher who changed (two who change places on step 5
    **trade classes** in one step), a teacher added to a subject or taken off it, a lesson missing or extra, a venue, a clash, a Must rule.

@@ -121,6 +121,29 @@ def listing(rec=None, counts=True):
         out.append(e)
     return out
 
+def _time(text):
+    """a time as store.now writes it, or None"""
+    try: return datetime.datetime.strptime(text, "%d %b %Y, %H:%M")
+    except (TypeError, ValueError): return None
+
+def published(published_at):
+    """the kept version that is the published timetable: dict(id, name, fixes, saved_as, draft), or None when its copy is not here. published_at: the
+    published timetable's own time. A publish keeps its copy just after that time, so an older copy is never taken for it (the copy failed, or was deleted).
+    saved_as: the name of the newest version saved by hand that holds the same upload and changes, else None. draft: "same" (the draft on step 8 is this
+    one), "changed" (the same upload with other changes), "other" (another upload), or None (no draft, or an upload with no id to tell it by)"""
+    at = _time(published_at)
+    if at is None: return None
+    with draft._lock:
+        vs = _all(); v = next((v for v in vs if v["kind"] == "published"), None)
+        if v is None or (_time(v.get("saved_at")) or datetime.datetime.min) < at: return None
+        read = lambda f: store.read_json(os.path.join(f, "meta.json"), {}) or {}
+        fixes = lambda f: read(f).get("fixes") or []
+        up, n = v["identity"][:2]; mine = fixes(_dir(v["id"]))
+        saved = next((x for x in vs if up and x["kind"] == "saved" and x["identity"][:2] == [up, n] and fixes(_dir(x["id"])) == mine), None)
+        now = read(draft.DIR) if draft.exists() else {}
+        state = None if not up or not now.get("upload_id") else "other" if now["upload_id"] != up else "same" if (now.get("fixes") or []) == mine else "changed"
+        return dict(id=v["id"], name=v.get("name"), fixes=n, saved_as=saved.get("name") if saved else None, draft=state)
+
 def folder(vid):
     """the folder of a version; ValueError unless vid is 12 lowercase hex characters and the folder is there"""
     if not isinstance(vid, str) or not _ID.match(vid) or _read(vid) is None: raise ValueError("There is no such version.")

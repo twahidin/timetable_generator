@@ -3552,7 +3552,7 @@ async function poll() {   // every few seconds: the published timetable and the 
     const rights = Array.isArray(G.st.rights) ? G.st.rights : [];   /* the rights this session holds: the server decides again on each page */
     const fa = $("#firstAdmin");
     if (fa) fa.hidden = !(G.st.admin_exists === false && rights.includes("committee"));   /* deploy day: the committee code makes the first admin */
-    outPaint(); draftWatch(); if (!VS.open) { VS.list = null; } vsPaintBtn(); rfPaintBtn();
+    pubLinePaint(); outPaint(); draftWatch(); if (!VS.open) { VS.list = null; } vsPaintBtn(); rfPaintBtn();
   } catch (e) { }
   G.inflight = false;
   G.timer = setTimeout(poll, 5000);
@@ -3679,6 +3679,19 @@ function vsWhen(s) {   // "22 Nov 2026, 13:12" as the app writes it -> "22 Nov 2
   const m = /^(.+), (\d{1,2}):(\d{2})$/.exec(String(s || "")); if (!m) return String(s || "");
   const h = Number(m[2]); return `${m[1]}, ${h % 12 || 12}.${m[3]} ${h < 12 ? "am" : "pm"}`;
 }
+/* the line across the top of every step: which version is the published timetable. p: /api/status's published (its version: versions.published on the server; none for a head) */
+function pubLineHTML(p) {
+  if (!p) return `<span><b>Nothing is published yet.</b></span>`;
+  const v = p.version || {}, n = (p.fixes || []).length, src = p.source ? esc(p.source) : "", made = n ? `${n} change${n === 1 ? "" : "s"} made in the app` : "";
+  const what = v.saved_as ? `<b>${esc(v.saved_as)}</b>${src ? ` from ${src}` : ""}${made ? `, with ${made}` : ""}` : src ? `<b>${src}</b>${made ? ` with ${made}` : ""}` : made;
+  const step8 = { same: "The draft on step 8 is this version.", changed: "The draft on step 8 has been changed since.", other: "The draft on step 8 is a different one." }[v.draft];
+  return `<span>Published now: ${what ? what + " · " : ""}published ${esc(vsWhen(p.at))}</span>${step8 ? ` <span class="muted">${step8}</span>` : ""} <a href="/timetable" target="_blank" rel="noopener">Open the timetable</a>`;
+}
+function pubLinePaint() {   // drawn again only when it says something else, so a focus on its link stays
+  const el = $("#pubLine"); if (!el) return;
+  const h = pubLineHTML(G.st && G.st.published); if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
+  el.hidden = false;
+}
 const vsKeptSay = v => "The draft you had is kept as version “" + v.name + "”.";
 function vsDefaultName() {
   const d = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" }), src = S.draft && S.draft.source ? String(S.draft.source).replace(/\.[^.\/]*$/, "") : "";
@@ -3698,7 +3711,7 @@ function vsHTML() {
   const row = (name, tag, sub, saved, changes, counts, btns) => `<tr><td data-l="Version"><b>${name}</b>${tag ? ` <span class="vstag">${tag}</span>` : ""}${sub ? `<div class="muted small">${sub}</div>` : ""}</td><td data-l="Saved">${saved}</td>${changes}<td data-l="Checked now">${counts}</td><td class="vsbtns">${btns}</td></tr>`;
   const rows = [], ud = G.st && G.st.draft && G.st.draft.uploaded_at;
   if (d) rows.push(row("The draft on step 8", "now", d.source ? "from " + esc(d.source) : "", ud ? `uploaded ${esc(vsWhen(ud))}` : `<span class="muted">–</span>`, `<td data-l="Changes made in the app">${d.fixes ? d.fixes + (d.fixes === 1 ? " change" : " changes") : "none"}</td>`, vsCounts(d), firstV ? cmp("draft", firstV) : p ? cmp("draft", "published") : ""));
-  vs.forEach(v => rows.push(row(esc(v.name), "", v.source ? "from " + esc(v.source) : "", `${esc(vsWhen(v.saved_at))}<div class="muted small">${vsKeptBy(v)}</div>`,
+  vs.forEach(v => rows.push(row(esc(v.name), L.published_version && v.id === L.published_version ? "published now" : "", v.source ? "from " + esc(v.source) : "", `${esc(vsWhen(v.saved_at))}<div class="muted small">${vsKeptBy(v)}</div>`,
     `<td data-l="Changes made in the app">${v.fixes ? v.fixes + (v.fixes === 1 ? " change" : " changes") : "none"}</td>`, vsCounts(v),
     `<button data-vs="open" data-id="${esc(v.id)}"${off}>Open</button>${cmp("v:" + v.id, d ? "draft" : p ? "published" : "")}<button data-vs="download" data-id="${esc(v.id)}"${off}>Download</button><button class="vsdel" data-vs="delete" data-id="${esc(v.id)}"${off}>Delete</button>`)));
   if (p) rows.push(row("Published timetable", "what teachers see", "", p.published_at ? "published " + esc(vsWhen(p.published_at)) : `<span class="muted">–</span>`, `<td data-l="Changes made in the app" class="muted">–</td>`, p.error ? `<span class="muted">could not be read</span>` : vsCounts(p), d ? cmp("published", "draft") : firstV ? cmp("published", firstV) : ""));
