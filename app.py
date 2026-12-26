@@ -1572,7 +1572,8 @@ def draft_versions():
     try:
         j = draft.info(); summary = None
         if j: summary = dict(source=j.get("source"), fixes=len(j.get("fixes") or []), critical=j["critical"], warnings=sum(1 for w in j["warnings"] if not w.get("decision") and not w.get("crit")))
-        return jsonify(versions=versions.listing(), draft=summary, published=compare.published_counts())
+        now = compare.published_counts(); live = versions.published(now["published_at"]) if now else None
+        return jsonify(versions=versions.listing(), draft=summary, published=now, published_version=live["id"] if live else None)
     except LookupError: return {"error": NO_SETUP}, 409
     except Exception as e:
         app.logger.exception("listing the versions"); return {"error": f"Could not list the versions: {e}"}, 400
@@ -2115,8 +2116,8 @@ def dl_skill_zip():
 
 # ------------------------------------------------------------------------------------------------ committee: what is published
 def pub_info(renamed=True):
-    """what is published, for the committee page; renamed (what followed each renamed teacher at the last publish) only when
-    asked for: the committee's, not a head's"""
+    """what is published, for the committee page; renamed (what followed each renamed teacher at the last publish) and version (which
+    kept version it is: versions.published) only when asked for: the committee's, not a head's"""
     pub = store.published()
     if not pub: return None
     m = pub["meta"]; spec = store.load_setup()[0] or {}
@@ -2126,7 +2127,8 @@ def pub_info(renamed=True):
                 compared_v=m.get("compared_v", ""), open=m.get("open", 0), left=m.get("left", []), fixes=m.get("fixes", []),
                 files_behind=bool(m.get("files_behind")), renamed=m.get("renamed", []),
                 typed=len(typed_rules(spec)), choices=len(spec.get("choices") or []) - len({i for i, _ in choices.problems(spec)}))   # counted as draft.info counts them
-    if not renamed: out.pop("renamed")
+    if renamed: out["version"] = versions.published(m["published_at"])
+    else: out.pop("renamed")
     return out
 
 def _group_label(p):

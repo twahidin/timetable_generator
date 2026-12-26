@@ -637,6 +637,30 @@ def test_a_publish_keeps_what_it_published():
     assert "version" not in store.published()["meta"]                       # no published timetable names a version
     wipe_versions()
 
+def test_the_published_version_is_named():
+    """/api/status says which kept version is the published timetable, the name it was saved under, and whether the draft is still that one"""
+    now = lambda: c.get("/api/status").get_json()["published"]["version"]
+    lunch = SPEC["day_structure"][LEVEL][DAYS[0]].index("L"); fine = [dict(ROWS[0], p=lunch)]
+    save_draft(fine); wipe_versions(); mine = versions.save("Rev 7", "Tester")
+    r = c.post("/api/draft/publish", json={}); assert r.status_code == 200, r.get_json()
+    kept = [x for x in versions.listing(counts=False) if x["kind"] == "published"][0]
+    assert now() == dict(id=kept["id"], name=kept["name"], fixes=0, saved_as="Rev 7", draft="same"), now()
+    assert c.get("/api/draft/versions").get_json()["published_version"] == kept["id"]
+    versions.delete(mine["id"]); assert now()["saved_as"] is None
+    one_fix(); assert now()["draft"] == "changed"                            # the same upload with another change
+    save_draft(fine); assert now()["draft"] == "other"                       # another upload
+    versions.open_version(kept["id"], "Tester"); assert now()["draft"] == "same"   # opened again: the published one
+    assert now()["id"] == kept["id"]
+    h = A.app.test_client()
+    with h.session_transaction() as x: x["role"] = "head"
+    j = h.get("/api/status").get_json(); assert j["role"] == "head" and "version" not in j["published"], j   # a head's page has no versions
+    draft.discard() if hasattr(draft, "discard") else shutil.rmtree(draft.DIR)
+    assert now()["draft"] is None and now()["id"] == kept["id"]              # no draft: nothing to compare
+    store.published_note("published_at", "01 Jan 2099, 09:00")      # a later publish whose copy could not be kept: an older copy is never named for it
+    assert now() is None and c.get("/api/draft/versions").get_json()["published_version"] is None
+    store.published_note("published_at", "not a time"); assert now() is None
+    wipe_versions()
+
 def test_publishes_keep_a_pool_of_their_own():
     save_draft(ROWS); wipe_versions(); hand = versions.save("Mine", "T"); ups = []
     meta = os.path.join(draft.DIR, "meta.json")
