@@ -383,7 +383,9 @@ def refuses(text, f, **kw):
 @t
 def the_sentences_are_exact():
     assert AB.CHANGED == "Your timetable has changed since you opened this page. Open it again."
-    assert AB.REASONS == ("Medical", "Child sick", "Course", "Other")
+    assert len(AB.REASONS) == 14 and AB.REASONS[0] == "EAS Only - Annual Leave" and AB.REASONS[-1] == "Other" and not set(AB.REASONS) & set(AB.OLD_REASONS)
+    js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "relief-form.js"), encoding="utf-8").read()
+    assert tuple(json.loads("[" + js.split("const REASONS = [")[1].split("]")[0].strip().rstrip(",") + "]")) == AB.REASONS, "the pages offer the same list"
     assert FL.KINDS == (".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".png", ".jpg", ".jpeg") and FL.MAX == 10 * 1024 * 1024
 
 @t
@@ -465,7 +467,9 @@ def every_refusal_says_its_sentence_and_writes_nothing():
     refuses("Sat 17 Oct is not a school day in the calendar.", new(dates=["2026-10-17"]))
     for per in ([3], [4, 2], [-1, 2], [0, 12], ["a", 2], [1.5, 2], "x"):
         refuses("Choose the periods again.", new(periods=per))
-    why = "Choose a reason; for Other, say why in a line."
+    why = "Choose a reason; for Others, say why in a line."
+    for one in AB.REASONS[:-1] + AB.OLD_REASONS:          # the old ones too: a page opened before the list changed
+        r = new(reason=one)(); assert r["reason"] == one; AB.cancel(r["id"], "x", EVE)
     refuses(why, new(reason="Holiday")); refuses(why, new(reason="Other")); refuses(why, new(reason="Other", reason_text="  "))
     refuses(why, new(reason="Medical", reason_text="x" * 201))
     refuses("Keep the remarks under 300 characters.", new(remarks="x" * 301))

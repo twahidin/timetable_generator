@@ -13,7 +13,23 @@ from relief import settings as _settings
 
 DIR = os.path.join(store.DATA, "relief", "absences")
 _LOCK = threading.Lock()
-REASONS = ("Medical", "Child sick", "Course", "Other")
+REASONS = (
+    "EAS Only - Annual Leave",
+    "Personal - Child Care Leave (w/o MC)",
+    "Personal - Child Care Leave (with MC)",
+    "Personal - Maternity / Paternity Leave",
+    "Personal - Medical Leave / Hospitalisation Leave",
+    "Personal - Parent Care Leave",
+    "Personal - Planned Time off (capped at 2 hours without affecting official duties)",
+    "Personal - Reservist",
+    "Personal - Urgent Private Affairs Leave (Principal's approval to be obtained beforehand)",
+    "Professional - Consultation with Student(s)",
+    "Professional - Courses / Briefings",
+    "Professional - Learning Journeys / Competitions",
+    "Professional - Meeting with Parents / External Parties",
+    "Other",
+)          # the school's own list, in the order the forms offer it (static/relief-form.js has the same); "Other" is offered as "Others", with a line to type
+OLD_REASONS = ("Medical", "Child sick", "Course")          # offered until this list: on absences sent before, and from a page or a talk opened before
 CHANGED = "Your timetable has changed since you opened this page. Open it again."
 WRONG = "Check the absence and try again."
 NOT_YOURS = "You cannot change this absence."
@@ -169,8 +185,8 @@ def new(data, pub, by, how, may_choose=False, links=None) -> dict:
     for d in dates: _lessons.on_date(pub, cal, teacher, d)          # a date that is not a school day, or no calendar, raises its sentence
     periods = _check_periods(pub, data.get("periods"))
     reason, text = data.get("reason"), data.get("reason_text") or ""
-    if reason not in REASONS or not isinstance(text, str) or len(text.strip()) > 200 or (reason == "Other" and not text.strip()):
-        raise ValueError("Choose a reason; for Other, say why in a line.")
+    if reason not in REASONS + OLD_REASONS or not isinstance(text, str) or len(text.strip()) > 200 or (reason == "Other" and not text.strip()):
+        raise ValueError("Choose a reason; for Others, say why in a line.")
     remarks = data.get("remarks") or ""
     if not isinstance(remarks, str) or len(remarks.strip()) > 300: raise ValueError("Keep the remarks under 300 characters.")
     officer = data.get("reporting_officer") or ""

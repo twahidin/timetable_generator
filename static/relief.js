@@ -148,7 +148,7 @@
 
   function reason(r) {
     const t = r.reason_text || "";
-    if (r.reason === "Other") return t || "Other";
+    if (r.reason === "Other") return t || "Others";
     return t ? `${r.reason}: ${t}` : (r.reason || "");
   }
 
@@ -509,7 +509,6 @@
   /* The form is kept in A; the lessons and their work are kept by ReliefForm. The lessons are read again whenever the
      dates or the periods change; each answer also gives every period of the day, which "Some periods" offers. Nothing is
      sent while the lessons are being read or could not be read, or while "Some periods" has no from and to. */
-  const REASONS = ["Medical", "Child sick", "Course", "Other"];
   const A = { pane: null, day: "today", picked: [], away: "whole", from: null, to: null, reason: "", text: "", ro: "", people: null, perr: null,
               periods: [], readFor: "", lessons: [], lerr: null, loading: false, seq: 0, busy: false, msg: null, dirty: false };
 
@@ -560,8 +559,12 @@
   }
 
   function paintReason() {
-    $("#askReason", A.pane).innerHTML = `<div class="seg" role="group" aria-label="Reason">${REASONS.map(x => segBtn("reason", x, A.reason === x, x)).join("")}</div>`
-      + (A.reason === "Other" ? `<div><input id="askWhy" class="reason-line" maxlength="200" value="${esc(A.text)}" placeholder="Say why in a line" aria-label="The reason, in a line" autocomplete="off"></div>` : "");
+    $("#askReason", A.pane).innerHTML = RF.reasonField("ask", A.reason, A.text);
+  }
+
+  function pickReason(v) {   /* drawn again for the line to type, which then has the focus; else the list keeps it */
+    A.reason = v; changed(); paintReason();
+    $(v === "Other" ? "#askWhy" : "#askReasonPick", A.pane).focus();
   }
 
   function paintLessons() {
@@ -667,7 +670,6 @@
     const a = b.dataset.a, v = b.dataset.v;
     if (a === "day" && v !== A.day) { A.day = v; changed(); paintDay(); reread(); if (v === "pick") window.ReliefDates.focusFirst($("#askDay .rd-box", A.pane)); return; }
     if (a === "away" && v !== A.away) { A.away = v; changed(); paintAway(); reread(); return; }
-    if (a === "reason") { A.reason = v; changed(); paintReason(); if (v === "Other") { const w = $("#askWhy", A.pane); if (w) w.focus(); } return; }
     if (a === "people") { loadPeople(); return; }
     if (a === "reread") { reread(); return; }
     if (a === "send") { send(); return; }
@@ -678,6 +680,7 @@
   }
 
   function askChange(e) {
+    if (e.target.id === "askReasonPick") { pickReason(e.target.value); return; }
     const per = e.target.dataset.per;
     if (per !== "from" && per !== "to") return;
     const v = e.target.value === "" ? null : Number(e.target.value);

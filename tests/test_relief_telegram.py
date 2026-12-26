@@ -6433,13 +6433,14 @@ def the_summary_is_quick():
 
 # ---- Task 8: asking for relief on Telegram ----
 import glob, io  # noqa: E402
+from relief import asking as AK  # noqa: E402
 from relief import asking as AK, files as FI  # noqa: E402
 
 HI, DAY_ROWS = "Hi Ms Evelyn Koh. Which day are you away?", [["Today, Mon 12 Oct"], ["Tomorrow, Tue 13 Oct"], ["Several days"], ["Another day"]]
 SPAN, SPAN_ROWS = "Whole day, or some periods?", [["Whole day", "Some periods"]]
 WHICH_DAY, WHICH_DAYS, TICK_ONE = "Which day?", "Which days? Tick them, then press Done.", "Tick at least one day."
 FROM_P, TO_P, NO_DAYS = "From which period?", "To which period?", "There are no school days coming up in the calendar."
-REASON, REASON_ROWS, SAY_WHY = "Reason?", [["Medical", "Child sick"], ["Course", "Other"]], "Say why in one line."
+REASON, REASON_ROWS, SAY_WHY = "Reason?", [[AK._reason_label(r)] for r in absences.REASONS], "Say why in one line."
 RIGHT_ROSA, WHO_IS = "Your reporting officer is Ms Rosa Ng. Right?", "Who is your reporting officer? Type part of their name."
 WHO_HIT, NOT_HERE, NOBODY_MATCHES = "Who is your reporting officer?", "Not here? Type more of the name.", "Nobody on the staff list matches that. Type part of their name."
 WORK_2 = "Work for 1C Science P3–P5 on Tue 13 Oct (09:00)? Type it, send a file or a photo, or tap Later."
@@ -6448,7 +6449,7 @@ WORK_W = "Work for 2A Science P2 on Wed 14 Oct (08:30)? Type it, send a file or 
 NO_LESSONS, PRESS_ONE, SEND_ONE = "There are no lessons to cover in that time.", "Please press one of the buttons.", "Send text, a file or a photo."
 NOT_SENT, NOTHING_SENT = "Your request for relief was not sent. Send /relief to start again.", "Cancelled: nothing was sent."
 ON_2, ON_5 = "• 1C Science P3–P5 on Tue 13 Oct: ", "• 1A, 1B Science (G2) P6–P7 on Tue 13 Oct: "
-LIST_HEAD, NONE_YET = "Relief for Tue 13 Oct · whole day\nReason: Medical\nReporting officer: Ms Rosa Ng", "no work yet"
+LIST_HEAD, NONE_YET = "Relief for Tue 13 Oct · whole day\nReason: Personal - Medical Leave / Hospitalisation Leave\nReporting officer: Ms Rosa Ng", "no work yet"
 SET_, SET_LINK, SET_FILE, SET_BOTH = "work set (text)", "work set (link)", "work set (1 file)", "work set (text, 1 file)"
 NOT_TAKEN = "That was not attached to any lesson: add it in the app."
 LIST_ROWS, FIRST_ROWS, LAST_ROWS = [["Send", "Start again"]], [["Later, in the app"], ["Later for all the rest"]], [["Same as before", "Later, in the app"]]
@@ -6500,9 +6501,13 @@ def a_photo(name, file_id="P1", **more):
                               dict(file_id=file_id + "-m", file_unique_id="b", width=320, height=240, file_size=20000)], **more)
 def doc(name, *a, **k): return heard(name, lambda: hook(a_doc(name, *a, **k)))
 def photo(name, *a, **k): return heard(name, lambda: hook(a_photo(name, *a, **k)))
-def to_work(name=EVE, day="Tomorrow, Tue 13 Oct", reason="Medical"):
+@t
+def the_reasons_are_one_a_row_and_none_too_long_for_a_phone():
+    labels = [row[0] for row in REASON_ROWS]; assert len(labels) == 14 and labels[-1] == "Others" and len(set(labels)) == 14 and max(map(len, labels)) <= 55, labels
+    assert "Personal - Planned Time off" in labels and "Personal - Urgent Private Affairs Leave" in labels and "Personal - Child Care Leave (w/o MC)" in labels, labels
+def to_work(name=EVE, day="Tomorrow, Tue 13 Oct", reason="Personal - Medical Leave / Hospitalisation Leave"):
     """/relief, as far as the first lesson's work (or what is asked in its place) -> what was said last"""
-    say(name, "/relief"); tap(name, day, "Whole day", reason)
+    say(name, "/relief"); tap(name, day, "Whole day", AK._reason_label(reason))
     if reason == "Other": say(name, "zebra-reason")
     if board(name)[0] == RIGHT_ROSA: return tap(name, "Yes")
     say(name, "rosa"); return tap(name, "Ms Rosa Ng")
@@ -6519,7 +6524,7 @@ def plain(r):
     return r
 def by_page(name=EVE, files=(), **body):
     """the same absence sent by the page's form (static/relief.js's send and attach) -> its record"""
-    c = who(name); d = dict(dict(dates=["2026-10-13"], periods=None, reason="Medical", reason_text="", reporting_officer=ROSA, lessons=[]), **body)
+    c = who(name); d = dict(dict(dates=["2026-10-13"], periods=None, reason="Personal - Medical Leave / Hospitalisation Leave", reason_text="", reporting_officer=ROSA, lessons=[]), **body)
     r = c.post("/api/relief/absences", json=d); assert r.status_code == 200, r.get_json()
     i = r.get_json()["id"]
     for key, name_, data in files:
@@ -6553,7 +6558,7 @@ def a_whole_conversation_sends_an_absence():
     with school(EVE, ROSA, TEAM):
         h, n = Since(), len(answers())
         assert relief_() == [(HI, DAY_ROWS)] and [x[:2] for x in talks()] == [(CHATS[EVE], "ask")] and talks()[0][3] == secs("09:30")
-        assert tap(EVE, "Tomorrow, Tue 13 Oct") == [(SPAN, SPAN_ROWS)] and tap(EVE, "Whole day") == [(REASON, REASON_ROWS)] and tap(EVE, "Medical") == [(WHO_IS, LINE)]
+        assert tap(EVE, "Tomorrow, Tue 13 Oct") == [(SPAN, SPAN_ROWS)] and tap(EVE, "Whole day") == [(REASON, REASON_ROWS)] and tap(EVE, "Personal - Medical Leave / Hospitalisation Leave") == [(WHO_IS, LINE)]
         assert says(EVE, "rosa") == [(WHO_HIT, [["Ms Rosa Ng"]])] and tap(EVE, "Ms Rosa Ng") == [(WORK_2, FIRST_ROWS)]
         assert says(EVE, " Textbook p. 112, Q1–10.\nCollect at the end. ") == [(WORK_SET_2.format(SET_), SET_ROWS)] and tap(EVE, "Next") == [(WORK_5, LAST_ROWS)]
         assert says(EVE, "https://sls.example.org/ratio-2") == [(WORK_SET_5.format(SET_LINK), LAST_SET_ROWS)] and tap(EVE, "Next") == [(f"{LIST_HEAD}\n{ON_2}{SET_}\n{ON_5}{SET_LINK}", LIST_ROWS)]
@@ -6562,7 +6567,7 @@ def a_whole_conversation_sends_an_absence():
         r = only(); assert plain(r) == plain(page), (plain(r), plain(page))
         assert r["how"] == "asked" and r["by"] == EVE == r["teacher"] and r["id"] != page["id"] and absences._path(r["id"]) and [x["needed"] for x in r["lessons"]] == [True, True, False]
         assert h.new() == [by_telegram(EVE, "asked", "asked", r["id"])] and talks() == [] and answers()[-1] == (None, None)
-        send(); assert said(ROSA) == [OFFICER_EVE] and [x for x in said(EVE) if x.startswith("✅")] == [sent_text("2 lessons", "work set for 2")], "the officer is told as by the page"
+        send(); assert said(ROSA) == [OFFICER_EVE.replace("Medical", "Personal - Medical Leave / Hospitalisation Leave")] and [x for x in said(EVE) if x.startswith("✅")] == [sent_text("2 lessons", "work set for 2")], "the officer is told as by the page"
         assert [e[2] for e in edits()][-1] == f"{LIST_HEAD}\n{ON_2}{SET_}\n{ON_5}{SET_LINK}\n\nSend"
         assert says(EVE, "Thanks") == [(NOT_READ, None)] and len(mine()) == 1, "and it is over"
 
@@ -6570,7 +6575,7 @@ def a_whole_conversation_sends_an_absence():
 def every_press_takes_its_buttons_off_and_says_the_choice():
     with school(EVE, ROSA):
         relief_()
-        for label in ("Several days", "Tue 13 Oct", "Wed 14 Oct", "Done", "Some periods", "P3 · 09:00", "P7 · 11:30", "Other"):
+        for label in ("Several days", "Tue 13 Oct", "Wed 14 Oct", "Done", "Some periods", "P3 · 09:00", "P7 · 11:30", "Others"):
             q_, text = asking_of(EVE)["question"], board(EVE)[0]; n, k, c = len(edits()), len(calls("editMessageReplyMarkup")), len(tg.PRACTICE_LOG); tap(EVE, label)
             assert [m for m, p in tg.PRACTICE_LOG[c:]] == ["answerCallbackQuery"] + (["editMessageReplyMarkup"] if label in ("Tue 13 Oct", "Wed 14 Oct") else ["editMessageText", "sendMessage"]), "answered at once, then changed, then asked"
             if label in ("Tue 13 Oct", "Wed 14 Oct"): assert len(edits()) == n and calls("editMessageReplyMarkup")[k:][0]["message_id"] == q_ == asking_of(EVE)["question"], "a tick: the same message"
@@ -6614,14 +6619,14 @@ def several_days_and_some_periods():
         got = tap(EVE, "Some periods"); assert got == [(FROM_P, [["P1 · 08:00", "P2 · 08:30", "P3 · 09:00"], ["P4 · 09:30", "P5 · 10:00", "P6 · 10:30"], ["P7 · 11:00", "P8 · 11:30", "P9 · 12:00"], ["P10 · 12:30", "P11 · 13:00", "P12 · 13:30"]])]
         assert tap(EVE, "P2 · 08:30") == [(TO_P, [["P2 · 09:00", "P3 · 09:30", "P4 · 10:00"], ["P5 · 10:30", "P6 · 11:00", "P7 · 11:30"], ["P8 · 12:00", "P9 · 12:30", "P10 · 13:00"], ["P11 · 13:30", "P12 · 14:00"]])]
         assert tap(EVE, "P5 · 10:30") == [(REASON, REASON_ROWS)]
-        tap(EVE, "Course"); say(EVE, "ng rosa"); assert tap(EVE, "Ms Rosa Ng") == [(WORK_2, FIRST_ROWS)] and tap(EVE, "Later, in the app") == [(WORK_W, [["Later, in the app"]])]
-        assert says(EVE, "p. 3") == [(WORK_SET_W.format(SET_), LAST_SET_ROWS)] and tap(EVE, "Next")[0][0] == f"Relief for Tue 13 Oct, Wed 14 Oct · P2–P5\nReason: Course\nReporting officer: Ms Rosa Ng\n{ON_2}{NONE_YET}\n• 2A Science P2 on Wed 14 Oct: {SET_}"
+        tap(EVE, "Professional - Courses / Briefings"); say(EVE, "ng rosa"); assert tap(EVE, "Ms Rosa Ng") == [(WORK_2, FIRST_ROWS)] and tap(EVE, "Later, in the app") == [(WORK_W, [["Later, in the app"]])]
+        assert says(EVE, "p. 3") == [(WORK_SET_W.format(SET_), LAST_SET_ROWS)] and tap(EVE, "Next")[0][0] == f"Relief for Tue 13 Oct, Wed 14 Oct · P2–P5\nReason: Professional - Courses / Briefings\nReporting officer: Ms Rosa Ng\n{ON_2}{NONE_YET}\n• 2A Science P2 on Wed 14 Oct: {SET_}"
         assert sends() == [(sent_text("2 lessons", "work set for 1"), OPEN_MINE)]
-        r = only(); assert (r["dates"], r["periods"], r["reason"], r["reason_text"], [x["key"] for x in r["lessons"]]) == (["2026-10-13", "2026-10-14"], [1, 4], "Course", "", [K2, KW]) and r["lessons"][1]["work"]["text"] == "p. 3"
-        absences.cancel(r["id"], "x", EVE); want = plain(dict(r, cancelled=None)); page = by_page(dates=["2026-10-13", "2026-10-14"], periods=[1, 4], reason="Course", lessons=[dict(key=KW, work=dict(text="p. 3"))]); assert plain(page) == want
+        r = only(); assert (r["dates"], r["periods"], r["reason"], r["reason_text"], [x["key"] for x in r["lessons"]]) == (["2026-10-13", "2026-10-14"], [1, 4], "Professional - Courses / Briefings", "", [K2, KW]) and r["lessons"][1]["work"]["text"] == "p. 3"
+        absences.cancel(r["id"], "x", EVE); want = plain(dict(r, cancelled=None)); page = by_page(dates=["2026-10-13", "2026-10-14"], periods=[1, 4], reason="Professional - Courses / Briefings", lessons=[dict(key=KW, work=dict(text="p. 3"))]); assert plain(page) == want
     with school(EVE, ROSA):                                                                # one period; one lesson
-        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Some periods", "P6 · 10:30", "P6 · 11:00", "Child sick"); say(EVE, "rosa"); assert tap(EVE, "Ms Rosa Ng") == [(WORK_5, [["Later, in the app"]])]
-        assert tap(EVE, "Later, in the app")[0][0] == f"Relief for Tue 13 Oct · P6\nReason: Child sick\nReporting officer: Ms Rosa Ng\n{ON_5}{NONE_YET}" and sends() == [(sent_text("1 lesson", "no work set yet"), OPEN_MINE)]
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Some periods", "P6 · 10:30", "P6 · 11:00", "Personal - Child Care Leave (with MC)"); say(EVE, "rosa"); assert tap(EVE, "Ms Rosa Ng") == [(WORK_5, [["Later, in the app"]])]
+        assert tap(EVE, "Later, in the app")[0][0] == f"Relief for Tue 13 Oct · P6\nReason: Personal - Child Care Leave (with MC)\nReporting officer: Ms Rosa Ng\n{ON_5}{NONE_YET}" and sends() == [(sent_text("1 lesson", "no work set yet"), OPEN_MINE)]
         assert only()["periods"] == [5, 5]
 
 @t
@@ -6679,7 +6684,7 @@ def an_unlinked_chat_cannot_ask():
 @t
 def other_asks_a_line_and_refuses_an_empty_one():
     with school(EVE, ROSA):
-        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day"); assert tap(EVE, "Other") == [(SAY_WHY, LINE)]
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day"); assert tap(EVE, "Others") == [(SAY_WHY, LINE)]
         was = {k: v for k, v in asking_of(EVE).items() if k != "question"}
         for text in ("", "   ", "\n\t ", "x" * 201, "é " * 150, None, 7, ["x"]): assert says(EVE, text) == [(SAY_WHY, LINE)] and {k: v for k, v in asking_of(EVE).items() if k != "question"} == was, text
         assert heard(EVE, lambda: hook(a_photo(EVE, caption="zebra"))) == [(SAY_WHY, LINE)] and heard(EVE, lambda: hook(_with(EVE, sticker=dict(file_id="s")))) == [(SAY_WHY, LINE)], "not a line: asked again"
@@ -6688,30 +6693,30 @@ def other_asks_a_line_and_refuses_an_empty_one():
         sends(); r = only(); assert (r["reason"], r["reason_text"]) == ("Other", "A parent meeting at 10")
     for line in ("x" * 200, " " + "é" * 200 + " ", "No", "ok", "ABCD-EFGH", access.staff_code(EVE), "/ill", "7", "<b>x</b>"):       # what looks like a code or a command that is none is the line
         with school(EVE, ROSA):
-            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Other"); assert says(EVE, line) == [(WHO_IS, LINE)] and asking_of(EVE)["why"] == line.strip() and deleted() == [] and not links.tries.fails.get(f"tg:{CHATS[EVE]}"), line
+            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Others"); assert says(EVE, line) == [(WHO_IS, LINE)] and asking_of(EVE)["why"] == line.strip() and deleted() == [] and not links.tries.fails.get(f"tg:{CHATS[EVE]}"), line
             say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng", "Later for all the rest", "Send"); assert only()["reason_text"] == line.strip()
     with school(EVE, ROSA):                                                                # the line belongs to Other alone
-        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Other"); say(EVE, "zebra-reason"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng", "Later for all the rest", "Start again", "Tomorrow, Tue 13 Oct", "Whole day", "Course"); say(EVE, "rosa")
-        tap(EVE, "Ms Rosa Ng", "Later for all the rest", "Send"); assert (only()["reason"], only()["reason_text"]) == ("Course", "")
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Others"); say(EVE, "zebra-reason"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng", "Later for all the rest", "Start again", "Tomorrow, Tue 13 Oct", "Whole day", "Professional - Courses / Briefings"); say(EVE, "rosa")
+        tap(EVE, "Ms Rosa Ng", "Later for all the rest", "Send"); assert (only()["reason"], only()["reason_text"]) == ("Professional - Courses / Briefings", "")
 
 @t
 def the_last_officer_is_offered():
     with school(EVE, HUGO, SAM):
         absent(dates=["2026-10-16"], reporting_officer=SAM); at("09:01"); absent(teacher=SAM, dates=["2026-10-13"], reporting_officer=HUGO); at("09:02"); absent(by=HUGO, dates=["2026-10-14"], reporting_officer="")      # mine, another's, and one planned with none
-        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day"); assert tap(EVE, "Medical") == [("Your reporting officer is Mr Sam Tan. Right?", [["Yes", "Someone else"]])]
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day"); assert tap(EVE, "Personal - Medical Leave / Hospitalisation Leave") == [("Your reporting officer is Mr Sam Tan. Right?", [["Yes", "Someone else"]])]
         assert tap(EVE, "Yes") == [(WORK_2, FIRST_ROWS)] and asking_of(EVE)["officer"] == SAM and edits()[-1][2].endswith("Right?\n\nYes")
-        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Medical"); assert tap(EVE, "Someone else") == [(WHO_IS, LINE)] and says(EVE, "ROSA") == [(WHO_HIT, [["Ms Rosa Ng"]])]
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Personal - Medical Leave / Hospitalisation Leave"); assert tap(EVE, "Someone else") == [(WHO_IS, LINE)] and says(EVE, "ROSA") == [(WHO_HIT, [["Ms Rosa Ng"]])]
     for officer in ("", EVE, "Mr Nobody Known", None, 7):                                  # none, themself, gone: the one before it
         with school(EVE):
             absent(dates=["2026-10-16"], reporting_officer=ROSA); at("09:01"); i = absent(dates=["2026-10-14"]); change_record(i, lambda r: r.update(reporting_officer=officer)); change_record(i, lambda r: r.update(cancelled=dict(at=clock.now, by=EVE, why="x")))
-            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day"); assert tap(EVE, "Medical") == [(RIGHT_ROSA, [["Yes", "Someone else"]])], officer
+            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day"); assert tap(EVE, "Personal - Medical Leave / Hospitalisation Leave") == [(RIGHT_ROSA, [["Yes", "Someone else"]])], officer
     with school(EVE):                                                                      # gone between the question and the press: refused, and the buttons stay
-        absent(dates=["2026-10-16"]); relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Medical"); was = talks(); u = tapping(EVE, "Yes"); real = WB._staff
+        absent(dates=["2026-10-16"]); relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Personal - Medical Leave / Hospitalisation Leave"); was = talks(); u = tapping(EVE, "Yes"); real = WB._staff
         with stand_in(WB, "_staff", lambda pub: [p for p in real(pub) if p["name"] != ROSA]): assert answered(u) == (f"{ROSA} is not on the published timetable or the staff list.", True) and talks() == was
         assert tap(EVE, "Yes") == [(WORK_2, FIRST_ROWS)]
     # the search
     with school(EVE):
-        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Medical")
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Personal - Medical Leave / Hospitalisation Leave")
         assert says(EVE, "zzz") == [(NOBODY_MATCHES, LINE)] and says(EVE, "evelyn") == [(NOBODY_MATCHES, LINE)], "never themself"
         assert says(EVE, "  ") == [(NOBODY_MATCHES, LINE)] and says(EVE, "lee MS") == [(WHO_HIT, [["Ms Maya Lee"]])], "every word, in any order and case"
         assert says(EVE, "mr") == [(WHO_HIT, [[p["name"]] for p in AP.listing(SCHOOL) if "Mr " in p["name"]])] and 2 < len(rows_now(EVE)) <= 8
@@ -6720,7 +6725,7 @@ def the_last_officer_is_offered():
         assert tap(EVE, "Ms Maya Lee") == [(WORK_2, FIRST_ROWS)] and asking_of(EVE)["officer"] == MAYA
     nine = RP.fake_pub([dict(name=EVE, dept="Science")] + [dict(name=f"Mx Made Up {k}", dept="Science") for k in range(9)], SCHOOL["model"]["lessons"][:2]); nine["model"].update(NP=12, school=SCHOOL["model"]["school"])
     with school(EVE), no_pub(nine):
-        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Medical")
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Personal - Medical Leave / Hospitalisation Leave")
         assert says(EVE, "made") == [(WHO_HIT + "\n" + NOT_HERE, [[f"Mx Made Up {k}"] for k in range(8)])] and says(EVE, "made 8") == [(WHO_HIT, [["Mx Made Up 8"]])] and len(says(EVE, "up")[0][1]) == 8
 
 @t
@@ -6753,13 +6758,13 @@ def a_shared_lesson_is_left_out():
     with exam_school(EVE):                                                                 # a duty counts, as the page counts it: that day, at that time
         exam("5A", date="2026-10-15", duties=[(EVE, 540, 600)]); relief_(); tap(EVE, "Another day"); assert tap(EVE, "Thu 15 Oct") == [(SPAN, SPAN_ROWS)]
         tap(EVE, "Some periods", "P6 · 10:30"); assert tap(EVE, "P7 · 11:30") == [(NO_LESSONS, None), (SPAN, SPAN_ROWS)]
-        tap(EVE, "Whole day", "Medical"); say(EVE, "rosa"); assert tap(EVE, "Ms Rosa Ng") == [("Relief for Thu 15 Oct · whole day\nReason: Medical\nReporting officer: Ms Rosa Ng", LIST_ROWS)] and sends()[0][0].startswith("✅ Sent to the relief team: 0 lessons, no work set yet.") and only()["lessons"] == []
+        tap(EVE, "Whole day", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); assert tap(EVE, "Ms Rosa Ng") == [("Relief for Thu 15 Oct · whole day\nReason: Personal - Medical Leave / Hospitalisation Leave\nReporting officer: Ms Rosa Ng", LIST_ROWS)] and sends()[0][0].startswith("✅ Sent to the relief team: 0 lessons, no work set yet.") and only()["lessons"] == []
     with exam_school(EVE):                                                                 # what the exams mean cannot be read: as on the page
         exam("1C")
         with unreadable(), quiet_app(): to_work(); assert keys_() == [K2, K5]
     # nothing to cover any more by the time the officer is known (Busy there after all): the sentence, and the day again
     with school(EVE, BUSY):
-        absent(teacher=BUSY); relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Some periods", "P9 · 12:00", "P9 · 12:30", "Medical"); say(EVE, "rosa"); absences.cancel(mine(BUSY)[0]["id"], "x", BUSY)
+        absent(teacher=BUSY); relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Some periods", "P9 · 12:00", "P9 · 12:30", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); absences.cancel(mine(BUSY)[0]["id"], "x", BUSY)
         assert tap(EVE, "Ms Rosa Ng") == [(NO_LESSONS, None), (HI, DAY_ROWS)] and asking_of(EVE)["reason"] is None
 
 @t
@@ -6820,7 +6825,7 @@ def a_photo_and_a_document_are_attached():
         with school(EVE, ROSA): to_work(); say(EVE, line); tap(EVE, "Next", "Later, in the app", "Send"); w = only()["lessons"][0]["work"]; assert (w["text"], w["link"]) == (text, link), line
     # Same as before: the last earlier lesson's text, link and files; only once there is one
     with school(EVE, ROSA):
-        say(EVE, "/relief"); tap(EVE, "Several days", "Tue 13 Oct", "Wed 14 Oct", "Fri 16 Oct", "Done", "Whole day", "Medical"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng")
+        say(EVE, "/relief"); tap(EVE, "Several days", "Tue 13 Oct", "Wed 14 Oct", "Fri 16 Oct", "Done", "Whole day", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng")
         assert tap(EVE, "Later, in the app")[0][1] == FIRST_ROWS, "no work before: nothing to repeat"
         assert doc(EVE, "a.pdf", "F-a", caption="Read")[0][1] == SET_ROWS and tap(EVE, "Next")[0][1] == [["Same as before", "Later, in the app"], ["Later for all the rest"]]
         assert tap(EVE, "Same as before")[0][1] == LAST_ROWS and tap(EVE, "Same as before")[0][0].split("\n")[3:] == [f"{ON_2}{NONE_YET}", f"{ON_5}{SET_BOTH}", f"• 2A Science P2 on Wed 14 Oct: {SET_BOTH}", f"• 1A Art P1–P2 on Fri 16 Oct: {SET_BOTH}"]
@@ -6911,7 +6916,7 @@ def a_file_outside_a_conversation_is_said_not_to_be_attached():
         with school(EVE, ROSA): to_work(); end(); assert doc(EVE) == said_so and talks() == [] and mine() == []
     # a conversation that waits for something else answers it, as it did; so does a why
     with school(EVE, SAM, ROSA):
-        relief_(); assert doc(EVE) == [(PRESS_ONE, None), (HI, DAY_ROWS)]; tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Other"); assert doc(EVE) == [(SAY_WHY, LINE)]
+        relief_(); assert doc(EVE) == [(PRESS_ONE, None), (HI, DAY_ROWS)]; tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Others"); assert doc(EVE) == [(SAY_WHY, LINE)]
         i, key = told_relief(); press(SAM, "change"); assert heard(SAM, lambda: hook(a_photo(SAM, caption="A meeting"))) == [(WHY_CHANGE, LINE)] and state_of(i) == "approved"
     # nobody there, over the limit, a group, an edit: as they were
     with school(EVE):
@@ -6974,8 +6979,8 @@ def the_files_of_an_album_belong_to_one_lesson():
         assert sends()[0][0] == sent_text("2 lessons", "work set for 2"); a, b = [x["work"] for x in only()["lessons"][:2]]
         assert a["text"] == "Page 1\nand 2" and [f["name"] for f in a["files"]] == ["photo 1.jpg", "photo 2.jpg", "a3.pdf", "photo 3.jpg", "photo 4.jpg"] and [f["name"] for f in b["files"]] == ["photo 5.jpg", "photo 6.jpg"], (a, b)
     with school(EVE, ROSA):                                                                # for the last lesson: the list says it once the rest has come, in the same message
-        say(EVE, "/relief"); tap(EVE, "Tomorrow, Tue 13 Oct", "Some periods", "P6 · 10:30", "P7 · 11:30", "Medical"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng")
-        text = lambda what: f"Relief for Tue 13 Oct · P6–P7\nReason: Medical\nReporting officer: Ms Rosa Ng\n{ON_5}{what}"
+        say(EVE, "/relief"); tap(EVE, "Tomorrow, Tue 13 Oct", "Some periods", "P6 · 10:30", "P7 · 11:30", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng")
+        text = lambda what: f"Relief for Tue 13 Oct · P6–P7\nReason: Personal - Medical Leave / Hospitalisation Leave\nReporting officer: Ms Rosa Ng\n{ON_5}{what}"
         assert photo(EVE, "A1", media_group_id="g1") == [(WORK_SET_5.format(SET_FILE), LAST_SET_ROWS)] and tap(EVE, "Next") == [(text(SET_FILE), LIST_ROWS)]; q_, kb, n = asking_of(EVE)["question"], board(EVE)[1], len(tg.PRACTICE_LOG)
         assert photo(EVE, "A2", media_group_id="g1") == [] and photo(EVE, "A3", media_group_id="g1", caption="Page 3") == [] and doc(EVE, "x.zip", "A4", media_group_id="g1") == [(f"x.zip: {FI.WRONG_KIND}", None)]
         assert [(p["message_id"], p["text"]) for p in calls("editMessageText")[-2:]] == [(q_, text("work set (2 files)")), (q_, text("work set (text, 3 files)"))] and keyboard(calls("editMessageText")[-1]["reply_markup"]) == LIST_ROWS and board(EVE)[1] == kb and asking_of(EVE)["question"] == q_
@@ -7160,7 +7165,7 @@ def a_press_of_an_earlier_step_does_nothing():
         old = []
         def step(f): old.extend((tapping(EVE, x), x) for x in board(EVE)[1]); return f()
         relief_()
-        for label in ("Several days", "Tue 13 Oct", "Done", "Some periods", "P1 · 08:00", "P7 · 11:30", "Medical"): step(lambda: tap(EVE, label))
+        for label in ("Several days", "Tue 13 Oct", "Done", "Some periods", "P1 · 08:00", "P7 · 11:30", "Personal - Medical Leave / Hospitalisation Leave"): step(lambda: tap(EVE, label))
         say(EVE, "ms"); step(lambda: tap(EVE, "Ms Rosa Ng")); step(lambda: says(EVE, "p. 1")); step(lambda: tap(EVE, "Next")); step(lambda: tap(EVE, "Same as before"))
         now_, was, n = set(board(EVE)[1].values()), talks(), len(said(EVE)); stale = [(u, x) for u, x in old if u["callback_query"]["data"] not in now_]; assert len(stale) > 30 and set(board(EVE)[1]) == {"Send", "Start again"}
         for u, x in stale: assert answered(u) == (OLD_BUTTON, True), x
@@ -7172,7 +7177,7 @@ def a_press_of_an_earlier_step_does_nothing():
         assert len(mine()) == 1
     with school(EVE, ROSA, SAM):                                                           # two people at once: each conversation is its own
         relief_(); say(SAM, "/relief"); tap(EVE, "Tomorrow, Tue 13 Oct"); tap(SAM, "Several days"); assert tap(EVE, "Whole day") == [(REASON, REASON_ROWS)] and asking_of(SAM)["step"] == "days" and {r["name"] for r in rows("buttons")} == {EVE, SAM}
-        say(SAM, "/cancel"); assert [x[0] for x in talks()] == [CHATS[EVE]] and tap(EVE, "Medical") == [(WHO_IS, LINE)]
+        say(SAM, "/cancel"); assert [x[0] for x in talks()] == [CHATS[EVE]] and tap(EVE, "Personal - Medical Leave / Hospitalisation Leave") == [(WHO_IS, LINE)]
     with school(EVE, ROSA):                                                                # /relief again: the one before it is over, with no word of it
         to_list(); u = tapping(EVE, "Send"); assert relief_() == [(HI, DAY_ROWS)] and answered(u) == (OLD_BUTTON, True) and mine() == [] and asking_of(EVE)["reason"] is None
         v = tapping(EVE, "Tomorrow, Tue 13 Oct"); tap(EVE, "Tomorrow, Tue 13 Oct"); was = talks(); assert answered(v) == (OLD_BUTTON, True) and talks() == was, "pressed twice"
@@ -7188,7 +7193,7 @@ def a_press_of_an_earlier_step_does_nothing():
 def text_where_a_button_is_needed_is_asked_again():
     with school(EVE, ROSA):
         relief_()
-        for text, labels in ((HI, ["Several days"]), (WHICH_DAYS, ["Tue 13 Oct", "Done"]), (SPAN, ["Some periods"]), (FROM_P, ["P1 · 08:00"]), (TO_P, ["P7 · 11:30"]), (REASON, ["Medical"])):
+        for text, labels in ((HI, ["Several days"]), (WHICH_DAYS, ["Tue 13 Oct", "Done"]), (SPAN, ["Some periods"]), (FROM_P, ["P1 · 08:00"]), (TO_P, ["P7 · 11:30"]), (REASON, ["Personal - Medical Leave / Hospitalisation Leave"])):
             assert board(EVE)[0] == text; d, rows_, k = asking_of(EVE), rows_now(EVE), len(calls("editMessageReplyMarkup"))
             for line in ("hello", "Yes", "1", "Tue 13 Oct", "Send", "ABCD-EFGH", "", None): assert says(EVE, line) == [(PRESS_ONE, None), (text, rows_)], (text, line)
             e = asking_of(EVE); assert dict(e, question=0) == dict(d, question=0) and e["question"] > d["question"] and deleted() == [] and calls("editMessageReplyMarkup")[k] == dict(chat_id=CHATS[EVE], message_id=d["question"]), "the same question; the buttons of the one before are taken off"
@@ -7217,7 +7222,7 @@ def a_question_that_may_not_have_come_is_asked_again():
             r = real(method, params, **kw)
             return dict(ok=False, result=None, kind=kind, retry_after=5) if method == "sendMessage" else r
         with school(EVE, ROSA):
-            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day"); u = tapping(EVE, "Other")
+            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day"); u = tapping(EVE, "Others")
             with stand_in(tg, "call", failing_): assert answered(u) == (None, None)
             assert asking_of(EVE)["step"] == "why" and says(EVE, "Hello?") == [(SAY_WHY, LINE)] and asking_of(EVE)["why"] == "" and says(EVE, "A meeting") == [(WHO_IS, LINE)], kind
             say(EVE, "rosa")
@@ -7237,7 +7242,7 @@ def a_question_that_may_not_have_come_is_asked_again():
     real = tg.call                                                                         # it came, and Telegram did not say its id: a line that replies to nothing is the answer
     for result in (None, True, {}, dict(message_id="7")):
         with school(EVE, ROSA), stand_in(tg, "call", lambda method, params=None, **kw: dict(real(method, params, **kw), **({"result": result} if method == "sendMessage" else {}))):
-            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Other"); assert heard(EVE, lambda: reply_to(EVE, 7, "A meeting")) == [(LAST_ONE, None), (SAY_WHY, LINE)] and says(EVE, "A meeting") == [(WHO_IS, LINE)], result
+            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day", "Others"); assert heard(EVE, lambda: reply_to(EVE, 7, "A meeting")) == [(LAST_ONE, None), (SAY_WHY, LINE)] and says(EVE, "A meeting") == [(WHO_IS, LINE)], result
             say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng"); assert says(EVE, "p. 5")[0][0] == WORK_SET_2.format(SET_) and tap(EVE, "Next")[0][0] == WORK_5
     with school(EVE, ROSA):                                                                # answered before its id was noted: the id is not the next question's
         ids, nested = [], []
@@ -7251,20 +7256,20 @@ def a_question_that_may_not_have_come_is_asked_again():
         assert [x for x, n in ids] == [SPAN, REASON] and asking_of(EVE)["step"] == "reason" and asking_of(EVE)["question"] == ids[1][1], ids
     with school(EVE, ROSA):                                                                # a failing edit or answer changes nothing
         with stand_in(tg, "call", lambda method, params=None, **kw: dict(real(method, params, **kw), ok=method not in ("editMessageText", "editMessageReplyMarkup", "answerCallbackQuery"))):
-            relief_(); tap(EVE, "Several days", "Tue 13 Oct"); assert asking_of(EVE)["ticks"] == ["2026-10-13"]; tap(EVE, "Done", "Whole day", "Medical"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng"); say(EVE, "p. 5"); tap(EVE, "Next", "Later, in the app", "Send"); assert len(mine()) == 1
+            relief_(); tap(EVE, "Several days", "Tue 13 Oct"); assert asking_of(EVE)["ticks"] == ["2026-10-13"]; tap(EVE, "Done", "Whole day", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng"); say(EVE, "p. 5"); tap(EVE, "Next", "Later, in the app", "Send"); assert len(mine()) == 1
 
 @t
 def a_talk_ends_after_thirty_minutes_and_on_cancel():
     with school(EVE, ROSA):
         relief_(); at("09:20"); tap(EVE, "Tomorrow, Tue 13 Oct"); assert talks()[0][3] == secs("09:50") and {r["until"] for r in rows("buttons")} == {secs("09:50")}, "30 minutes from the last step"
         at("09:50"); assert tap(EVE, "Whole day") == [(REASON, REASON_ROWS)], "in its last second"
-        at("10:20:01"); u = tapping(EVE, "Medical"); assert answered(u) == (OLD_BUTTON, True) and says(EVE, "hello") == [(NOT_READ, None)] and rows("talks") == [] and mine() == []
+        at("10:20:01"); u = tapping(EVE, "Personal - Medical Leave / Hospitalisation Leave"); assert answered(u) == (OLD_BUTTON, True) and says(EVE, "hello") == [(NOT_READ, None)] and rows("talks") == [] and mine() == []
         relief_(); at("10:55"); assert says(EVE, "ABCD-EFGH", message_id=41) == [(BAD_CODE, None)] and deleted() == [(CHATS[EVE], 41)], "a code is a code again"
         links.tries.fails.clear(); relief_(); tap(EVE, "Several days"); at("11:20"); tap(EVE, "Tue 13 Oct"); assert talks()[0][3] == secs("11:50") and {r["until"] for r in rows("buttons")} == {secs("11:50")}, "a tick is a step"
     for step in (0, 1, 2, 3):
         for text in ("/cancel", " /CANCEL ", "/cancel@practice_bot", "/cancel it was a mistake"):
             with school(EVE, ROSA):
-                relief_(); [tap(EVE, x) for x in ("Tomorrow, Tue 13 Oct", "Whole day", "Medical")[:step]]; q_ = asking_of(EVE)["question"]
+                relief_(); [tap(EVE, x) for x in ("Tomorrow, Tue 13 Oct", "Whole day", "Personal - Medical Leave / Hospitalisation Leave")[:step]]; q_ = asking_of(EVE)["question"]
                 assert says(EVE, text) == [(NOTHING_SENT, None)] and rows("talks") == [] and mine() == [], (step, text)
                 assert calls("editMessageReplyMarkup")[-1:] == ([dict(chat_id=CHATS[EVE], message_id=q_)] if step < 3 else []), "the question loses its buttons"
                 assert says(EVE, "/cancel") == [(NOT_READ, None)]
@@ -7338,7 +7343,7 @@ def a_publish_mid_way_never_loses_the_conversation():
         with no_pub(): assert answered(tapping(EVE, "Tomorrow, Tue 13 Oct")) == (WB.NO_PUB, True) and talks() == was
         tap(EVE, "Tomorrow, Tue 13 Oct")
         with no_pub(): assert tap(EVE, "Whole day") == [(REASON, REASON_ROWS)], "what needs no timetable goes on"
-        with no_pub(): assert tap(EVE, "Medical") == [(WHO_IS, LINE)]
+        with no_pub(): assert tap(EVE, "Personal - Medical Leave / Hospitalisation Leave") == [(WHO_IS, LINE)]
         was = talks()
         with no_pub(): assert says(EVE, "rosa") == [(WB.NO_PUB, None)] and [(c, k, d, u) for c, k, d, u in talks()] == was
         say(EVE, "rosa"); u = tapping(EVE, "Ms Rosa Ng")
@@ -7372,7 +7377,7 @@ def a_very_long_list_is_cut():
         return pub
     for classes, least in ((["1A"], 30), ([f"Sec {k} Integrity" for k in range(12)], 5)):
         with school(EVE, ROSA), no_pub(busy_school(classes)):
-            relief_(); tap(EVE, "Several days"); [tap(EVE, x) for x in list(board(EVE)[1]) if x != "Done"]; tap(EVE, "Done", "Whole day", "Medical"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng"); assert len(asking_of(EVE)["lessons"]) == 80
+            relief_(); tap(EVE, "Several days"); [tap(EVE, x) for x in list(board(EVE)[1]) if x != "Done"]; tap(EVE, "Done", "Whole day", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng"); assert len(asking_of(EVE)["lessons"]) == 80
             assert says(EVE, "x" * 2000)[0][1] == SET_ROWS and tap(EVE, "Next")[0][1] == [["Same as before", "Later, in the app"], ["Later for all the rest"]]
             text, rows_ = tap(EVE, "Later for all the rest")[0]; lines = text.split("\n"); shown = [x for x in lines if x.startswith("•")]
             assert rows_ == LIST_ROWS and len(text) <= 4096 and lines[-1] == f"and {80 - len(shown)} more" and least <= len(shown) <= 30 and (least != 30 or len(shown) == 30), (len(text), len(shown))
@@ -7381,17 +7386,17 @@ def a_very_long_list_is_cut():
                 assert len(p.get("text") or "") <= 4096 and all(len(b.get("callback_data", "").encode()) <= 64 and 1 <= len(b["text"]) <= 64 for row in (p.get("reply_markup") or {}).get("inline_keyboard", []) for b in row), (m, p)
     for classes, least in ((["1A"], 30), ([f"Sec {k} Integrity" for k in range(12)], 5)):   # ... with the longest of what is set, for every lesson
         with school(EVE, ROSA), no_pub(busy_school(classes)):
-            relief_(); tap(EVE, "Several days"); [tap(EVE, x) for x in list(board(EVE)[1]) if x != "Done"]; tap(EVE, "Done", "Whole day", "Medical"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng")
+            relief_(); tap(EVE, "Several days"); [tap(EVE, x) for x in list(board(EVE)[1]) if x != "Done"]; tap(EVE, "Done", "Whole day", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng")
             [hook(a_photo(EVE, f"A{k}", media_group_id="g", **({} if k else dict(caption="x" * 1000)))) for k in range(5)]; tap(EVE, "Next"); [tap(EVE, "Same as before") for _ in range(79)]
             text = board(EVE)[0]; shown = [x for x in text.split("\n") if x.startswith("•")]; assert len(text) <= 4096 and all(x.endswith(": work set (text, 5 files)") for x in shown) and text.endswith(f"\nand {80 - len(shown)} more") and least <= len(shown) <= 30 and "xx" not in text, (len(text), len(shown))
     thirty = RP.fake_pub([dict(name=EVE, dept="Science"), dict(name=ROSA, dept="English")], [lesson(d, p, 1, ["1A"], "Art", [EVE]) for d in days_[5:8] for p in range(10)]); thirty["model"].update(NP=12); thirty["model"]["school"].update(start_time="08:00", period_minutes=30)
     with school(EVE, ROSA), no_pub(thirty):
-        relief_(); tap(EVE, "Several days", "Mon 12 Oct", "Tue 13 Oct", "Wed 14 Oct", "Done", "Whole day", "Medical"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng"); text = tap(EVE, "Later for all the rest")[0][0]; assert text.count("•") == 30 and "more" not in text
+        relief_(); tap(EVE, "Several days", "Mon 12 Oct", "Tue 13 Oct", "Wed 14 Oct", "Done", "Whole day", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng"); text = tap(EVE, "Later for all the rest")[0][0]; assert text.count("•") == 30 and "more" not in text
     with school(EVE, ROSA):                                                                # a school whose periods have no times
         bare = json.loads(json.dumps(SCHOOL)); bare["model"]["school"].pop("start_time"); bare["model"].pop("times", None)
         with no_pub(bare):
             relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); assert tap(EVE, "Some periods") == [(FROM_P, [["P1", "P2", "P3"], ["P4", "P5", "P6"], ["P7", "P8", "P9"], ["P10", "P11", "P12"]])] and tap(EVE, "P3")[0][1][0] == ["P3", "P4", "P5"]
-            tap(EVE, "P12", "Medical"); say(EVE, "rosa"); assert tap(EVE, "Ms Rosa Ng")[0][0] == WORK_2.replace(" (09:00)", "")
+            tap(EVE, "P12", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); assert tap(EVE, "Ms Rosa Ng")[0][0] == WORK_2.replace(" (09:00)", "")
 
 @t
 def the_typed_reason_is_nowhere_but_in_the_absence():
@@ -7428,7 +7433,7 @@ def nothing_is_held_while_anything_is_said():
     real, seen = tg.call, []
     def spy(method, params=None, **kw): seen.append((method, absences._LOCK.locked(), bot._pressing.locked(), bot._counting.locked())); return real(method, params, **kw)
     with school(EVE, ROSA), stand_in(tg, "call", spy):
-        relief_(); tap(EVE, "Several days", "Tue 13 Oct", "Done", "Some periods", "P1 · 08:00", "P7 · 11:30", "Other"); say(EVE, ""); say(EVE, "x"); say(EVE, "zzz"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng"); doc(EVE, "x.zip"); doc(EVE); say(EVE, "x" * 2001); tap(EVE, "Next", "Same as before", "Send")
+        relief_(); tap(EVE, "Several days", "Tue 13 Oct", "Done", "Some periods", "P1 · 08:00", "P7 · 11:30", "Others"); say(EVE, ""); say(EVE, "x"); say(EVE, "zzz"); say(EVE, "rosa"); tap(EVE, "Ms Rosa Ng"); doc(EVE, "x.zip"); doc(EVE); say(EVE, "x" * 2001); tap(EVE, "Next", "Same as before", "Send")
         relief_(); say(EVE, "x"); say(EVE, "/cancel")
     assert len(seen) > 40 and not any(any(x[1:]) for x in seen), [x for x in seen if any(x[1:])]
     with school(EVE, ROSA):                                                                # no model call, and no thread
@@ -7686,7 +7691,7 @@ def a_doubt_is_two_lines_and_a_store_that_fails_one():
 
 # ---- Answers, Task 1: the form and the reporting officer ----
 NOT_TOLD_ROSA = "Ms Rosa Ng is not on Telegram: please tell them yourself."
-ASKED = dict(dates=["2026-10-13"], periods=None, reason="Medical", reason_text="", reporting_officer=ROSA, lessons=[])
+ASKED = dict(dates=["2026-10-13"], periods=None, reason="Personal - Medical Leave / Hospitalisation Leave", reason_text="", reporting_officer=ROSA, lessons=[])
 
 @t
 def the_form_says_when_the_officer_is_not_on_telegram():
@@ -7979,7 +7984,7 @@ def other_questions_on_their_way_are_as_before():
         return slow, got
     with school(EVE, ROSA):
         relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Whole day"); slow, got = asked_while(SAY_WHY, "A meeting")
-        with stand_in(tg, "call", slow): tap(EVE, "Other")
+        with stand_in(tg, "call", slow): tap(EVE, "Others")
         assert got == [[(SAY_WHY, LINE)]] and (asking_of(EVE)["step"], asking_of(EVE)["why"]) == ("why", ""), "a why: asked again"
     with school(EVE, ROSA):
         to_work(); slow, got = asked_while("Relief for", "hello")
@@ -8650,7 +8655,7 @@ def the_morning_message_counts_what_it_can_read_and_never_the_reason():
         finally: KINDS.removeHandler(h)
         text, = [r["text"] for r in outs("morning")]
         assert text.split("\n")[1] == "2 absences · 3 lessons to cover" and "Ms Ruth Goh (whole day)" in text and "Mr Sam Tan" not in text, "a damaged file, or record, does not stop it"
-        assert not any(w in text for w in ("zebra", "Other", "Medical")) and sorted(x.getMessage() for x in h.records) == ["an absence could not be counted (AttributeError)", "an absence could not be read (JSONDecodeError)"], [x.getMessage() for x in h.records]
+        assert not any(w in text for w in ("zebra", "Other", "Personal - Medical Leave / Hospitalisation Leave")) and sorted(x.getMessage() for x in h.records) == ["an absence could not be counted (AttributeError)", "an absence could not be read (JSONDecodeError)"], [x.getMessage() for x in h.records]
     with school(TEAM):
         i = absent()
         change_record(i, lambda r: [x.update(needed=False) for x in r["lessons"]]); assert ticked_m("06:30") == [] and outs("morning") == [], "nothing needed: no message"
@@ -8779,7 +8784,7 @@ def a_head_s_choice_changed_before_it_goes_tells_only_the_new_teacher():
 @t
 def a_teachers_own_request_and_a_choice_from_before_wait_for_the_team():
     with school(SAM, TEAM):
-        d = dict(teacher=EVE, dates=["2026-10-13"], periods=None, reason="Medical", reason_text="", remarks="", reporting_officer=ROSA, lessons=[dict(key=K5, relief=SAM)])
+        d = dict(teacher=EVE, dates=["2026-10-13"], periods=None, reason="Personal - Medical Leave / Hospitalisation Leave", reason_text="", remarks="", reporting_officer=ROSA, lessons=[dict(key=K5, relief=SAM)])
         i = absences.new(d, SCHOOL, EVE, "asked", may_choose=True)["id"]                  # a head's own absence naming someone (the API alone)
         r, x, c = covered(i, K5); assert CV.state(r, x, c) == "waiting" and CV.planned_by(c) is None and not c.get("sent_out")
         swept(); assert told_of("relief") == []
@@ -8827,7 +8832,7 @@ def taken_over_choice(ack=False):
     assert CV.state(r, x, c) == "approved" and CV.planned_by(c) == HUGO and CV.sent_out(c)["by"] == HUGO, "a head's own choice on a backup: approved and sent out at once"
     swept(); assert told_of("relief") == [("relief", SAM)]
     if ack: CV.acknowledge(b, K5, SAM)
-    d = dict(teacher=EVE, dates=["2026-10-13"], periods=None, reason="Medical", reason_text="", remarks="", reporting_officer=ROSA, lessons=[])
+    d = dict(teacher=EVE, dates=["2026-10-13"], periods=None, reason="Personal - Medical Leave / Hospitalisation Leave", reason_text="", remarks="", reporting_officer=ROSA, lessons=[])
     j = absences.new(d, SCHOOL, EVE, "asked", links=exam_links())["id"]
     assert absences.load(b)["cancelled"] and covered(j, K5)[2]["relief"] == SAM and absences.load(j)["how"] == "asked"
     return j
@@ -9270,7 +9275,7 @@ def a_blocked_relief_is_named_by_its_lesson_and_never_by_its_text():
         i = absent(); give(i, K5, SAM); TE.sweep(); r, = outs("relief"); h = Since(); blocked_send(BLOCKED)
         assert links.chat_of(SAM) is None and told_of("unlinked") == [], "in the team's window too, it is made by the next sweep, never from the sending path"
         a = tgdb.get_state(f"alert:{SAM}:2026-10-12"); assert a == dict(at="2026-10-12T09:00:00+08:00", what="Relief for you · 1A, 1B Science (G2) P6–P7 on Tue 13 Oct"), a
-        held = json.dumps([x for x in rows("state") if x["k"].startswith("alert:")]) + json.dumps(h.new()); assert r["text"].split("\n")[0] not in held and "Medical" not in held and str(CHATS[SAM]) not in held and r["key"] not in held
+        held = json.dumps([x for x in rows("state") if x["k"].startswith("alert:")]) + json.dumps(h.new()); assert r["text"].split("\n")[0] not in held and "Personal - Medical Leave / Hospitalisation Leave" not in held and str(CHATS[SAM]) not in held and r["key"] not in held
         swept(); assert said(TEAM)[-1] == f"⚠️ {SAM} has blocked the bot and is now unlinked.\nThey did not get: {a['what']}.\nPlease tell them yourself."
 
 @t
@@ -9363,7 +9368,7 @@ def a_work_reminder_has_its_key_its_button_and_never_the_reason():
         at("18:00"); swept(); r, = outs("work")
         assert (r["key"], r["name"], json.loads(r["ref"])) == (f"work:{i}:2026-10-13:eve", EVE, dict(id=i, date="2026-10-13", which="eve"))
         assert buttons_of(r) == [[dict(text="Open in the app", url=BASE + "/relief#mine")]] and r["text"] == WORK_13
-        for bad in ("Other", "private", "Made-up remarks", "/relief\n", "Medical"): assert bad not in r["text"] + r["ref"], bad
+        for bad in ("Other", "private", "Made-up remarks", "/relief\n", "Personal - Medical Leave / Hospitalisation Leave"): assert bad not in r["text"] + r["ref"], bad
         TE.sweep(); TE.sweep(); at("18:30"); swept(); at("06:59", day=13); swept(); assert work_rows() == [("2026-10-13:eve", "sent")], "once, however often it is swept"
         at("07:00", day=13); swept(); at("07:01", day=13); swept(); assert work_rows() == [("2026-10-13:eve", "sent"), ("2026-10-13:day", "sent")] and said(EVE).count(WORK_13) == 2
     with school(EVE):                                                                       # a request at 17:45: 18:00 is within 30 minutes of it
