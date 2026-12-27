@@ -156,7 +156,12 @@ def no_rows_keep_the_configuration_id():
 
 @t
 def the_check_still_passes():
-    a, b = model_for(school(), [WHOLE]), model_for(school(ONE), [WHOLE])
+    def tiny(row):                        # one planned subject, one of its lessons during the study period: a timetable the check passes
+        sp = school(row); row_ = next(x for x in sp["lessons"] if "1A" in x["classes"] and x["code"] == export.ENTIRE)
+        sp["lessons"], sp["blocks"] = [dict(row_, classes=["1A"], teachers=[])], []
+        return model_for(sp, [lesson(row_["subject"], export.ENTIRE, d=d) for d in range(row_["periods"])])
+    a, b = tiny(None), tiny(ONE)
+    assert b["planned"] and b["checks"]["ok"], b["checks"]["problems"]
     assert a["checks"] == b["checks"] and a["planned"] == b["planned"]
 
 @t
