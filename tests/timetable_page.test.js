@@ -126,6 +126,16 @@ const keys = h => [...h.matchAll(/data-key="([^"]+)"/g)].map(m => m[1]).join(","
 const names = (v, from, to) => [...v.split(from)[1].split(to)[0].matchAll(/data-key="([^"]+)"/g)].map(m => m[1]);
 let n = 0; const t = async (name, f) => { await f(); n++; };
 
+/* node timetable_page.test.js --views, asked by tests/test_study_periods.py: page data the server made comes in on stdin, and the study boxes and legend lines the page draws from it go out */
+function views(asked) {
+  const drawn = (P, v) => JSON.parse(P.run(`(v => JSON.stringify({ boxes: v.cells.filter(c => c.study).map(c => [c.d, c.p, c.n, c.title, c.lines]), lines: v.legend.filter(e => e.study).map(e => e.text) }))(${v})`));
+  return asked.map(({ data: real, classes, students }) => {
+    const P = boot({}, null, d => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, real); }), all = (keys, f) => Object.fromEntries(keys.map(k => [k, drawn(P, `${f}(${JSON.stringify(k)})`)]));
+    return { classes: all(classes, "classView"), students: all(students, "studentView") };
+  });
+}
+if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse(fs.readFileSync(0, "utf8"))))); return; }
+
 (async () => {
   await t("a class on a date: one day, lessons that don't happen crossed out, a shortened one says when it runs, the paper drawn", async () => {
     const P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY] }, APP);

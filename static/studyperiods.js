@@ -1,6 +1,6 @@
 /* Study periods on step 6: the blank row, its faults and what its drop-downs offer.
    Plain functions over the setup, no page access, so they run under Node (tests/studyperiods.test.js).
-   faults gives the same sentences as ttgen/study.py study_faults, and one of its own for a group step 5 does not have.
+   faults gives the same sentences as ttgen/study.py study_faults, and two of its own: a group step 5 does not have, and one that none of the row's classes has.
    codes: [{code, classes}], the teaching groups of step 5. */
 var StudyPeriods = (function () {
   "use strict";
@@ -42,11 +42,15 @@ var StudyPeriods = (function () {
     var soft = function (text) { out.push({ hard: false, text: text }); }, hard = function (text) { out.push({ hard: true, text: text }); };
     slist(row.classes).forEach(function (x) { if (have.indexOf(x) < 0) soft(x + " is not on step 2."); });
     slist(row.days).forEach(function (x) { if (day(x) === null) soft(x + " is not a weekday."); });
-    slist(row.groups).forEach(function (x) { if (known.indexOf(x) < 0) soft(x + " is not a teaching group on step 5."); });
+    var mine = slist(row.classes).filter(function (x) { return have.indexOf(x) >= 0; });
+    slist(row.groups).forEach(function (x) {
+      if (known.indexOf(x) < 0) soft(x + " is not a teaching group on step 5.");
+      else if (mine.length && !arr(codes).some(function (c) { return c && c.code === x && arr(c.classes).some(function (k) { return mine.indexOf(k) >= 0; }); })) soft(x + " is not in any of these classes.");
+    });
     var name = sstr(row.name).trim();
     if (!name) hard("It has no name.");
     if (Array.from(name).length > 60) hard("Its name is longer than 60 letters.");
-    if (!slist(row.classes).some(function (x) { return have.indexOf(x) >= 0; })) hard("No class is in it.");
+    if (!mine.length) hard("No class is in it.");
     if (!days(row).length) hard("It has no day.");
     var tm = Array.isArray(row.times) && row.times.length === 2 ? row.times : [null, null], a = clock(tm[0]), b = clock(tm[1]);
     var sc = (spec && spec.school) || {}, st = clock(sc.start_time), pl = parseInt(sc.period_minutes, 10), np = parseInt(sc.periods_per_day, 10);

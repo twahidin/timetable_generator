@@ -228,7 +228,7 @@ def page_data():
     for view in ("full", "student", "staff"): assert "study" not in export.html_data(m0, view)
     assert "study" not in export.html_data(m0, "personal", student_id="X0")
     when = "Odd Tue · 9.40 to 10.40"; base = [TUE, 6, 3, "Self-study", "9.40", "10.40", 580, 640]; free = ["G A", "G/B 1"]
-    for view in ("full", "student", "staff"): assert export.html_data(m, view)["study"] == [base + [{"1A": free, "1C": free}, when, 0]], export.html_data(m, view)["study"]
+    for view in ("full", "student", "staff"): assert export.html_data(m, view)["study"] == [base + [{"1A": free}, when, 0]], export.html_data(m, view)["study"]
     for i, g, other in ((0, "G A", "G/B 1"), (1, "G/B 1", "G A")):
         d = export.html_data(m, "personal", student_id=f"X{i}"); text = json.dumps(d)
         assert d["study"] == [base + [{"1A": [g]}, when, 0]], d["study"]
@@ -263,6 +263,38 @@ def the_side_by_side_page_does_not_colour_it_as_a_lesson():
     import options
     w = options.week_in(model_for(school(ONE), [MATH]), "class", "1A")["cells"]
     assert [(c["title"], c["kind"]) for c in w if c["kind"] != "break"] == [("Math", "lesson"), ("Self-study", "staff")], w
+
+@t
+def a_group_counts_only_for_its_own_classes():
+    row = dict(ONE, classes=["1A", "1B"], groups=["G A", "G B"]); far = [lesson("English", "G A", p=1), lesson("English", "G B", p=1, classes=("1B",), d=TUE + 1)]
+    m = model_for(school(row), far); assert [c["who"] for c in study.study_cells(m)] == [{"1A": ["G A"], "1B": ["G B"]}], study.study_cells(m)
+    v = export.class_view(m, "1A"); assert [c["lines"] for c in boxes(v)] == [["G A"]] and lines_of(v) == ["Self-study · G A · Odd Tue · 9.40 to 10.40"]
+    cells, ws = cells_and_warnings(school(row), far + [WHOLE])
+    assert [c["who"] for c in cells] == [{"1B": ["G B"]}] and [w["text"] for w in ws] == ["G A has CCE on Odd Tue period 6 during Self-study (9.40 to 10.40)."], ws
+    new = dict(row, groups=["G A", "G B", "G New"])                                 # no student and no lesson anywhere: it still counts for every class
+    assert who(school(new), far) == [{"1A": ["G A", "G New"], "1B": ["G B", "G New"]}]
+    assert who(school(new, [("1C", ["G New"])]), far) == [{"1A": ["G A"], "1B": ["G B"]}]        # its only student is in another class
+    assert who(school(row, [("1B", ["G A"])]), far) == [{"1A": ["G A"], "1B": ["G A", "G B"]}]   # a listed student alone puts it in 1B
+
+@t
+def the_page_draws_what_the_printout_draws():
+    """the server's real page data through the page's own classView and personalView, against export.class_view and export.student_view"""
+    import subprocess
+    studs = [("1A", ["G A"]), ("1A", ["G B", "SCI 1"]), ("1A", ["G A", "G B"]), ("1B", ["G B"]), ("1B", ["SCI 1"]), ("1C", [])]
+    sp = school(None, studs)
+    sp["study_periods"] = [dict(ROW, days=["Tue", "Thu"]), dict(ROW, _id="s2", name="Reading", classes=["1A", "1B"], groups=["G B", "G A"], days=["Mon", "Wed"], times=["11:00", "12:10"])]
+    placed = [MATH, lesson("English", "G A", d=0, p=2), lesson("English", "G B", d=0, p=2, classes=("1A", "1B")), lesson("Science", "SCI 1", d=2, p=11, n_=2, classes=("1A", "1B")),
+              lesson("Science", "SCI 1", p=7), lesson("CCE", export.ENTIRE, d=5, p=12, classes=("1B",)), lesson("English", "G A", d=7, p=10)]
+    m = model_for(sp, placed); classes = [c["name"] for c in m["classes"] if c["name"] in ("1A", "1B", "1C")]
+    ask = [dict(data=export.html_data(m), classes=classes, students=[s["id"] for s in m["students"]])]
+    ask += [dict(data=export.html_data(m, "personal", student_id=s["id"]), classes=[], students=[s["id"]]) for s in m["students"]]
+    r = subprocess.run(["node", os.path.join(HERE, "timetable_page.test.js"), "--views"], input=json.dumps(ask), capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    drawn = lambda v: dict(boxes=[[c["d"], c["p"], c["n"], c["title"], c["lines"]] for c in boxes(v)], lines=lines_of(v))
+    cls = {c: drawn(export.class_view(m, c)) for c in classes}; own = {s["id"]: drawn(export.student_view(m, s)) for s in m["students"]}
+    full, *mine = json.loads(r.stdout)
+    assert full == dict(classes=cls, students=own), full
+    for s, got in zip(m["students"], mine): assert got == dict(classes={}, students={s["id"]: own[s["id"]]}), got
+    assert cls["1A"]["boxes"] and cls["1B"]["boxes"] and not cls["1C"]["boxes"] and own["X0"] != own["X1"] and own["X1"]["boxes"] and not own["X4"]["boxes"]   # the fixture shows each case
 
 # tests are added above this line by each task
 if __name__ == "__main__": print(f"{n} checks passed")

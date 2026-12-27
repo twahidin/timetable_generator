@@ -1220,7 +1220,7 @@ def html_data(m, view="full", student_id=None, app=None):
         d["staff"] = [[c["teacher"], c["d"], c["p"], c["n"], c["name"], c["place"], c["t0"], c["t1"], c["before"], c["after"], c["m0"], c["m1"]] for c in staff_cells(m)]
         d["staff_lines"] = {t: staff_lines(m, t) for t in dict.fromkeys(c["teacher"] for c in staff_cells(m))}
     # study periods: every view has them, a student's own page only theirs, naming their own class and groups; no key when there is none, so the page of a school without them is as it was
-    study = study_cells(m); rows = study_rows(m["setup"]) if study else []
+    study = m["study"] if "study" in m else study_cells(m); rows = study_rows(m["setup"]) if study else []   # m["study"]: worked out before the students were taken out of a copy (options.page)
     if view == "personal" and study:
         me = next(x for x in m["students"] if x["id"] == student_id)
         study = [dict(c, who={me["cls"]: own}) for c, own in _own_study(m, me["cls"], me["groups"], student_rows(m, me["cls"], me["groups"]), study)]

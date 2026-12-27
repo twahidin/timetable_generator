@@ -35,6 +35,14 @@ t("every sentence of the faults", () => {
   assert.deepStrictEqual(faults({ times: ["07:00", "08:00"] }), []);
   assert.deepStrictEqual(faults({ times: ["06:00", "07:00"] }, { ...spec, school: {} }), []);
 });
+t("a group that none of the row's classes has", () => {
+  const none = x => soft(x + " is not in any of these classes.");
+  assert.deepStrictEqual(faults({ groups: ["1EN1", "1MA1", "9XX1", "1SC1"] }), [...none("1MA1"), ...soft("9XX1 is not a teaching group on step 5."), ...none("1SC1")]);
+  assert.deepStrictEqual(faults({ classes: ["1A", "1C"], groups: ["1MA1"] }), []);
+  assert.deepStrictEqual(faults({ classes: ["9Z"], groups: ["1MA1"] }), [...soft("9Z is not on step 2."), ...hard("No class is in it.")]);
+  const twice = [...codes, { code: "1MA1", classes: ["1A"] }];   // a code on two step 5 rows: either one's classes count
+  assert.deepStrictEqual(SP.faults(spec, { ...ROW, groups: ["1MA1"] }, twice), []);
+});
 t("the name is counted trimmed", () => {
   assert.deepStrictEqual(faults({ name: "x".repeat(60) + " " }), []);
   assert.deepStrictEqual(faults({ name: " " + "x".repeat(61) }), hard("Its name is longer than 60 letters."));

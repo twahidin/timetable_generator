@@ -20,6 +20,7 @@ In the newest timetable no class is free as a whole between lessons: the free st
 - A row may name several groups: students of one subject level can be spread over a few groups.
 - **A lesson wins over a study period.** Where a group (or the whole class) has a lesson then, the box is left out for it. This also covers a special timetable's week. A student in two groups, one with a lesson then, sees the lesson, not the box.
 - **A group is free when at least one of its students in that class has no lesson then.** Where the setup lists no students for it, the lessons of the group and of the whole class decide. When nobody is free, there is no box and step 8 warns.
+- **In a row for several classes, a group counts only for the classes that have it:** those with a listed student in it or one of its lessons on any day. A group with no student and no lesson anywhere counts for every class of the row, so it does not disappear without a word.
 - Step 7 lists a row that is not filled in properly as a warning, never critical. Such a row shows nowhere.
 - A row whose time is wholly outside the school day shows nowhere, and step 7 says so.
 - Step 8's board does not draw the box; its warning list does the work.

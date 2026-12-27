@@ -85,6 +85,10 @@ def _free(m, spec):
     if not items: return
     students = {}
     for s in m.get("students") or []: students.setdefault(s["cls"], []).append(s)
+    has = {}   # group -> the classes it counts for: those of its listed students and of its lessons on any day
+    for s in m.get("students") or []:
+        for g in s["groups"]: has.setdefault(g, set()).add(s["cls"])
+    for x in m["lessons"]: has.setdefault(x["group"], set()).update(x["classes"])
     order = lambda x: (x["p"], x["id"])
     for it in items:
         first, last = it["periods"]
@@ -99,6 +103,7 @@ def _free(m, spec):
                     continue
                 free = []
                 for g in it["groups"]:
+                    if g in has and c not in has[g]: continue   # another class's group; one with no student and no lesson at all counts for every class of the row
                     theirs = [student_rows(short, c, s["groups"]) for s in students.get(c, ()) if g in s["groups"]]
                     if theirs: way = [] if not all(theirs) else [min((rows[0] for rows in theirs), key=order)]   # free when one of them has nothing then
                     else: way = [x for x in held if x["group"] in (ENTIRE, g)]                                  # none listed: the lessons decide
