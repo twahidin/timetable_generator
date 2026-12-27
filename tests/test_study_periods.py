@@ -170,5 +170,98 @@ def the_skill_names_the_sheet_and_the_version():
     assert S.SKILL_VERSION == "2026-11.14" and "Skill version: 2026-11.14" in s and "`Study periods`" in s and "| Study periods |" in s
     assert "Study periods" in open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
 
+# ---- the box on class and student timetables
+import json, openpyxl  # noqa: E402
+def boxes(v): return [c for c in v["cells"] if c.get("study")]
+def lines_of(v): return [e["text"] for e in v["legend"] if e.get("study")]
+def pupil(m, i): return next(s for s in m["students"] if s["id"] == f"X{i}")
+MATH = lesson("Mathematics", export.ENTIRE, p=1)                                   # a lesson well away from the box
+
+@t
+def the_class_view_shows_the_box_and_no_new_count():
+    placed = [MATH, lesson("English", "G A", d=TUE + 5)]                           # Even Tue: one of the two groups has a lesson
+    row = dict(BOTH, week="Both"); m0, m = model_for(school(), placed), model_for(school(row), placed)
+    v0, v = export.class_view(m0, "1A"), export.class_view(m, "1A"); b = boxes(v)
+    assert [(c["d"], c["p"], c["n"], c["title"], c["lines"]) for c in b] == [(TUE, 6, 3, "Self-study", ["G A, G/B 1"]), (TUE + 5, 6, 3, "Self-study", ["G/B 1"])], b
+    assert all((c["id"], c["color"], c["ext"], c["time"], c["start"], c["a"], c["b"]) == (None, None, False, "9.40–10.40", "9.40", 580, 640) for c in b)
+    assert v["cells"][:len(v0["cells"])] == v0["cells"] and len(v["cells"]) == len(v0["cells"]) + 2 and v["stats"] == v0["stats"] and v["subtitle"] == v0["subtitle"]
+    assert v["legend"][:-1] == v0["legend"] and lines_of(v) == ["Self-study · G A, G/B 1 · Tue · 9.40 to 10.40"] and v["legend"][-1]["plain"] == lines_of(v)[0]
+    whole = export.class_view(model_for(school(dict(ROW, days=["Tue", "Thu"])), placed[:1]), "1A")
+    assert len(boxes(whole)) == 4 and all(c["lines"] == [] for c in boxes(whole)) and lines_of(whole) == ["Self-study · whole class · Tue and Thu · 9.40 to 10.40"]
+    assert export.class_view(m, "1B") == export.class_view(m0, "1B")
+
+@t
+def a_student_sees_only_their_own():
+    studs = [("1A", ["G A"]), ("1A", ["G/B 1", "SCI 1"]), ("1A", ["G Z"]), ("1A", ["G A", "SCI 1"]), ("1B", ["G A"]), ("1A", ["G A", "G/B 1"])]
+    placed = [MATH, lesson("Science", "SCI 1", p=8, n_=2)]                          # it runs into the box's last period
+    m = model_for(school(BOTH, studs), placed); m0 = model_for(school(None, studs), placed); see = lambda i: export.student_view(m, pupil(m, i))
+    assert [c["who"] for c in study.study_cells(m)] == [{"1A": ["G A", "G/B 1"]}]
+    five = export.student_view(m, pupil(m, 5)); assert len(boxes(five)) == 1 and lines_of(five) == ["Self-study · G A, G/B 1 · Odd Tue · 9.40 to 10.40"]
+    assert not boxes(see(1))                                                         # their group is free, they have Science
+    v = see(0); assert [(c["title"], c["lines"], c["id"]) for c in boxes(v)] == [("Self-study", [], None)] and lines_of(v) == ["Self-study · G A · Odd Tue · 9.40 to 10.40"]
+    assert v["stats"] == export.student_view(m0, pupil(m0, 0))["stats"]
+    for i in (2, 3, 4): assert see(i) == export.student_view(m0, pupil(m0, i)), i      # another group; a lesson then; another class
+    both = export.custom_view(m, "1A", ["G A", "SCI 1"]); assert not boxes(both) and len(boxes(export.custom_view(m, "1A", ["G A"]))) == 1
+    w = model_for(school(ONE, studs), [MATH]); assert all(len(boxes(export.student_view(w, pupil(w, i)))) == (0 if i == 4 else 1) for i in range(6))
+    assert lines_of(export.student_view(w, pupil(w, 0))) == ["Self-study · whole class · Odd Tue · 9.40 to 10.40"]
+    touch = model_for(school(BOTH, studs), [lesson("Science", "SCI 1", p=9)])          # it starts as the box ends
+    assert len(boxes(export.student_view(touch, pupil(touch, 3)))) == 1
+
+@t
+def teacher_and_room_views_are_unchanged():
+    T_ = _sample()["teachers"][0]["name"]; R_ = _sample()["venues"][0]["room"]
+    placed = [(TUE, 6, 2, ["1B"], "Mathematics", export.ENTIRE, [T_], R_)]; m0, m = model_for(school(), placed), model_for(school(dict(ROW, classes=["1A", "1B"])), placed)
+    assert export.teacher_view(m, T_) == export.teacher_view(m0, T_) and export.room_view(m, R_) == export.room_view(m0, R_)
+    assert [v["key"] for v in export.all_views(m, "classes")] == ["1B"]              # a class with no lesson still has no page
+
+@t
+def models_without_rows_or_setup():
+    m = model_for(school(ONE), [MATH]); bare = dict(m); bare.pop("setup")
+    assert export.class_view(bare, "1A") == export.class_view(model_for(school(), [MATH]), "1A") and "study" not in export.html_data(bare)
+    none = export.class_view(model_for(school(), []), "1A"); assert none["cells"] == [] and none["legend"] == []
+
+@t
+def page_data():
+    studs = [("1A", ["G A"]), ("1A", ["G/B 1"]), ("1A", ["G Z"]), ("1B", ["G A"]), ("1A", ["G A", "SCI 1"])]
+    row = dict(ONE, groups=["G A", "G/B 1"], classes=["1A", "1C"]); m0 = model_for(school(None, studs), [MATH]); m = model_for(school(row, studs), [MATH, lesson("Science", "SCI 1")])
+    for view in ("full", "student", "staff"): assert "study" not in export.html_data(m0, view)
+    assert "study" not in export.html_data(m0, "personal", student_id="X0")
+    when = "Odd Tue · 9.40 to 10.40"; base = [TUE, 6, 3, "Self-study", "9.40", "10.40", 580, 640]; free = ["G A", "G/B 1"]
+    for view in ("full", "student", "staff"): assert export.html_data(m, view)["study"] == [base + [{"1A": free, "1C": free}, when, 0]], export.html_data(m, view)["study"]
+    for i, g, other in ((0, "G A", "G/B 1"), (1, "G/B 1", "G A")):
+        d = export.html_data(m, "personal", student_id=f"X{i}"); text = json.dumps(d)
+        assert d["study"] == [base + [{"1A": [g]}, when, 0]], d["study"]
+        assert other not in text and "1C" not in json.dumps(d["study"]), text
+    for i in (2, 3, 4): assert "study" not in export.html_data(m, "personal", student_id=f"X{i}"), i
+    w = model_for(school(dict(ONE, classes=["1A", "1B"]), studs), [MATH]); assert export.html_data(w, "personal", student_id="X2")["study"][0][8:] == [{"1A": []}, when, 0]
+
+class Rec:
+    """a canvas that records each call as (name, args)"""
+    def __init__(self): self.calls = []
+    def __getattr__(self, name): return lambda *a, **k: self.calls.append((name, a))
+
+@t
+def the_printouts_are_made():
+    studs = [("1A", ["G A"]), ("1A", ["G/B 1"])]; placed = [MATH, lesson("English", "G Z", p=7)]
+    m = model_for(school(BOTH, studs), placed); only = model_for(school(ONE, studs), [])   # only: the box is all there is
+    for v in (export.class_view(m, "1A"), export.student_view(m, pupil(m, 0)), export.class_view(only, "1A"), export.student_view(only, pupil(only, 0))):
+        assert boxes(v) and export.pdf_bytes(m, v)[:4] == b"%PDF"
+        c = Rec(); export.draw_page(c, m, v); dash = [a for n_, a in c.calls if n_ == "setDash"]
+        assert dash and dash[-1] == () and sum(bool(a) for a in dash) == 2, dash        # the box and its legend mark, and the dash is always put back
+        words = [str(a[-1]) for n_, a in c.calls if n_ == "drawString"]; assert "Self-study" in words and "9.40–10.40" in words or "9.40–10.40 Self-study" in words, words   # two boxes in a row: one line
+    path = os.path.join(tempfile.mkdtemp(), "x.xlsx"); export.write_excel(m, path, log=lambda *a: None)
+    wb = openpyxl.load_workbook(path); cells = [c for r in wb["Classes"].iter_rows() for c in r if c.value]
+    alone = [c for c in cells if str(c.value) == "Self-study\nG A, G/B 1"]; shared = [c for c in cells if str(c.value).endswith(" / Self-study")]
+    assert len(alone) == 2 and all(c.fill.fgColor.rgb == "00F4F6F8" and c.border.left.style == c.border.top.style == "dashed" for c in alone), [c.value for c in cells]
+    assert len(shared) == 1 and shared[0].fill.fgColor.rgb != "00F4F6F8" and shared[0].border.left.style == "thick"
+    assert "Self-study · G A, G/B 1 · Odd Tue · 9.40 to 10.40" in [c.value for c in cells]
+    assert "Self-study" in [c.value for r in wb["Students"].iter_rows() for c in r]
+
+@t
+def the_side_by_side_page_does_not_colour_it_as_a_lesson():
+    import options
+    w = options.week_in(model_for(school(ONE), [MATH]), "class", "1A")["cells"]
+    assert [(c["title"], c["kind"]) for c in w if c["kind"] != "break"] == [("Math", "lesson"), ("Self-study", "staff")], w
+
 # tests are added above this line by each task
 if __name__ == "__main__": print(f"{n} checks passed")

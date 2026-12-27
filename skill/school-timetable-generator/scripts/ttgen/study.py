@@ -67,10 +67,14 @@ def study_items(spec):
     return out
 
 
+def study_when(row):
+    """the end of the legend line: week and days · from to to"""
+    a, b = (clock12(v) for v in (list(row.get("times") or []) + [None, None])[:2])
+    return f"{staff_days_text(row.get('week'), staff_row_days(row))} · {a} to {b}"
+
 def study_line(row, groups):
     """the legend line: name · the groups (or "whole class") · week and days · from to to"""
-    a, b = (clock12(v) for v in (list(row.get("times") or []) + [None, None])[:2])
-    return " · ".join([_sstr(row.get("name")).strip(), ", ".join(groups) or "whole class", staff_days_text(row.get("week"), staff_row_days(row)), f"{a} to {b}"])
+    return " · ".join([_sstr(row.get("name")).strip(), ", ".join(groups) or "whole class", study_when(row)])
 
 
 def _free(m, spec):

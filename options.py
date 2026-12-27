@@ -261,7 +261,7 @@ def week_in(m, view, name):
     for c in v["cells"]:
         a, b = c.get("a"), c.get("b")
         if a is None or b is None or b <= a: continue
-        cells.append(dict(d=c["d"], m0=a, m1=b, kind="staff" if c.get("staff") else "lesson", title=str(c["title"]), detail=" · ".join(str(l) for l in c["lines"] if l)))
+        cells.append(dict(d=c["d"], m0=a, m1=b, kind="staff" if c.get("staff") or c.get("study") else "lesson", title=str(c["title"]), detail=" · ".join(str(l) for l in c["lines"] if l)))
     for d in range(m["ND"]):
         for a, b, what in _bands(m, v, d): cells.append(dict(d=d, m0=a, m1=b, kind="break", title=what, detail=""))
     return dict(days=list(m["days"]), cells=sorted(cells, key=lambda c: (c["d"], c["m0"], c["m1"])))
