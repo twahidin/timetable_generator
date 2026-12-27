@@ -62,4 +62,31 @@ t("a missing or broken list", () => {
 });
 t("days in weekday order", () => assert.deepStrictEqual(SP.days({ days: ["thursday", "Tue", "Sat"] }), ["Tue", "Thu"]));
 
+// app.js, lifted as written: the teaching groups it gives this module, and what it says before codes renumber
+const src = require("fs").readFileSync(require("path").join(__dirname, "../static/app.js"), "utf8");
+const line = name => { const m = src.match(new RegExp("^const " + name + " = .*$", "m")); assert.ok(m, name + " not found in static/app.js"); return m[0]; };
+const block = head => { const at = src.indexOf("\n" + head + "("); assert.ok(at >= 0, head + " not found in static/app.js"); return src.slice(at + 1, src.indexOf("\n}\n", at) + 2); };
+t("studyCodes: trimmed, without whole-class rows and rows with no subject", () => {
+  const S = { spec: { lessons: [{ classes: ["1A"] }, { classes: ["1A"] }, { classes: ["1B"] }, {}, { classes: ["1A"] }] } };
+  const info = [{ code: " 1EN1 " }, { code: "Entire Class" }, { code: "1??1" }, { code: "" }, { code: "  " }];
+  assert.deepStrictEqual(new Function("S", line("studyCodes") + "\nreturn studyCodes;")(S)(info), [{ code: "1EN1", classes: ["1A"] }]);
+});
+t("renumbered codes that study periods name are said before the move, not in the toast after", () => {
+  let asked = "";
+  const f = new Function("confirm", "listing", [line("renumbered"), line("describeShift"), block("function askShift"), line("shiftNote"), "return { askShift, shiftNote };"].join("\n"))(q => { asked = q; return false; }, xs => xs.join(", "));
+  const sh = o => ({ changes: [["l2", "1EN2", "1EN1"]], students: 0, rules: 0, study: 0, ...o });
+  assert.strictEqual(f.askShift(sh({ study: 1 })), false);
+  assert.strictEqual(asked, "This changes 1 group code: 1EN2 → 1EN1. 1 study period on step 6 names the old codes. Go on?");
+  f.askShift(sh({ rules: 1, study: 2 }));
+  assert.strictEqual(asked, "This changes 1 group code: 1EN2 → 1EN1. 1 rule on step 6 names the old codes, and 2 study periods on step 6 name the old codes. Go on?");
+  assert.strictEqual(f.shiftNote(sh({ study: 1 })), "");
+  assert.strictEqual(f.shiftNote(sh({})), " Codes changed: 1EN2 → 1EN1.");
+  asked = ""; assert.strictEqual(f.askShift(sh({})), true); assert.strictEqual(asked, "");
+});
+t("chips are drawn for the text entries only", () => {
+  const text = new Function(line("textEntries") + "\nreturn textEntries;")();
+  assert.deepStrictEqual(text(["1A", 7, null, "", " ", { a: 1 }, "1B"]), ["1A", "1B"]);
+  assert.deepStrictEqual(text("1A"), []);
+});
+
 console.log(`${n} studyperiods tests passed`);

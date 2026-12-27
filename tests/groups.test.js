@@ -72,10 +72,10 @@ t("into a band: whole classes become groups, the band's classes widen, other lev
 t("out of a band, and what moving renumbers", () => {
   const s = fixture(); assert.strictEqual(Groups.fromBand(s, 3), false);
   const r = Groups.shift(s, c => Groups.fromBand(c, 0));
-  assert.deepStrictEqual(r, { changes: [["l1", "1MAP1", "Entire Class"], ["l2", "1MAP2", "1MAP1"]], students: 2, rules: 0 });
+  assert.deepStrictEqual(r, { changes: [["l1", "1MAP1", "Entire Class"], ["l2", "1MAP2", "1MAP1"]], students: 2, rules: 0, study: 0 });
   assert.strictEqual(s.lessons[0].block, "Sec 1 Mathematics");   // the real setup is untouched
   assert.strictEqual(Groups.fromBand(s, 0), true); assert.strictEqual(s.lessons[0].block, null);
-  assert.deepStrictEqual(Groups.shift(s, c => Groups.toBand(c, [4], "Sec 1 Mathematics")), { changes: [["l5", "Entire Class", "1AR1"]], students: 0, rules: 0 });
+  assert.deepStrictEqual(Groups.shift(s, c => Groups.toBand(c, [4], "Sec 1 Mathematics")), { changes: [["l5", "Entire Class", "1AR1"]], students: 0, rules: 0, study: 0 });
 });
 t("lanes: each band of the level with its groups and anyone on two of them", () => {
   const s = fixture(); s.lessons[1].teachers = ["Arjun Nair"];
@@ -116,6 +116,15 @@ t("shift counts the Group rules that name a code about to change", () => {
   const s = fixture(); s.rules = [{ scope: "Group", target: "1MAP2", rule: "Fixed at" }, { scope: "Class", target: "1A", rule: "Fixed at" }];
   assert.deepStrictEqual(Groups.shift(s, c => Groups.fromBand(c, 0)).rules, 1);
   assert.deepStrictEqual(Groups.shift(s, c => Groups.fromBand(c, 2)).rules, 0);
+});
+t("shift counts the study periods that name a code about to change", () => {
+  const s = fixture(), row = groups => ({ name: "Self-study", classes: ["1A"], groups });
+  s.study_periods = [row(["1MAP1", "1MAP2"]), row([" 1MAP2 "]), row(["1MAA1"]), row([]), row([7, "", null]), row("1MAP1"), null];
+  const before = JSON.stringify(s);
+  assert.strictEqual(Groups.shift(s, c => Groups.fromBand(c, 0)).study, 2);   // rows, not codes named
+  assert.strictEqual(Groups.shift(s, c => Groups.fromBand(c, 2)).study, 1);
+  assert.strictEqual(Groups.shift(s, c => Groups.dropRow(c, 3)).study, 0);
+  assert.strictEqual(JSON.stringify(s), before);   // nothing is changed
 });
 t("the pool: every row says its level and who teaches it", () => {
   const s = fixture(); s.lessons[3].teachers = ["Arjun Nair", ""];
@@ -195,8 +204,8 @@ t("dropRow: a row is deleted, in a band or not", () => {
 });
 t("shift: a deleted row's code counts as changed, with the codes that renumber after it", () => {
   const s = fixture(); s.rules = [{ scope: "Group", target: "1MAP1", rule: "Fixed at" }];
-  assert.deepStrictEqual(Groups.shift(s, c => Groups.dropRow(c, 0)), { changes: [["l2", "1MAP2", "1MAP1"], ["l1", "1MAP1", null]], students: 2, rules: 1 });
-  assert.deepStrictEqual(Groups.shift(s, c => Groups.dropRow(c, 3)), { changes: [], students: 0, rules: 0 });   // a whole-class row has no code to lose
+  assert.deepStrictEqual(Groups.shift(s, c => Groups.dropRow(c, 0)), { changes: [["l2", "1MAP2", "1MAP1"], ["l1", "1MAP1", null]], students: 2, rules: 1, study: 0 });
+  assert.deepStrictEqual(Groups.shift(s, c => Groups.dropRow(c, 3)), { changes: [], students: 0, rules: 0, study: 0 });   // a whole-class row has no code to lose
 });
 t("dropBand: the band goes; its groups go with it, or stay as rows not in a band", () => {
   const s = fixture(); s.rules = [{ scope: "Block", target: "Sec 1 Mathematics", rule: "Fixed at" }, { scope: "Block", target: "Sec 1 Option A", rule: "Fixed at" }, { scope: "Class", target: "Sec 1 Mathematics", rule: "Fixed at" }];

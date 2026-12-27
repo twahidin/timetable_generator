@@ -641,7 +641,8 @@ function lessonInfo() {
 function teachingGroups(subject) {   // groups or classes taught this subject on step 5: a banded row is one group, a whole-class row one per class
   return S.spec.lessons.filter(x => x.subject === subject).reduce((n, x) => n + (x.block || x.code_override ? 1 : (x.classes || []).length), 0);
 }
-const studyCodes = info => S.spec.lessons.map((x, i) => ({ code: info[i].code, classes: x.classes || [] })).filter(g => g.code && g.code !== "Entire Class");   // step 5's teaching groups, as StudyPeriods takes them
+const studyCodes = info => S.spec.lessons.map((x, i) => ({ code: String(info[i].code || "").trim(), classes: x.classes || [] })).filter(g => g.code && g.code !== "Entire Class" && !g.code.includes("??"));   // step 5's teaching groups, as StudyPeriods takes them; "??": a subject step 3 does not have
+const textEntries = v => Array.isArray(v) ? v.filter(x => typeof x === "string" && x.trim()) : [];   // what a study period draws as chips: anything else could not be taken off
 const cpBlock = x => isHead() && !S.practice && Parents.staffed(S.spec, x);   // a head cannot change a staffed lesson's teachers
 /* a head signed in as a person (G.st.depts, a list) changes only their own departments' rows and bands, as the server rules
    (sync.py, head_split): myDepts() is that list; null for the committee, the shared heads' code (every department, as before)
@@ -1885,7 +1886,7 @@ const VIEWS = {
     if (tid === "teachers") {
       const ST = S.spec.study_periods = S.spec.study_periods || [], badT = i => rowCls(out, crit, "study_periods", i), codes = studyCodes(lessonInfo());
       const studyRow = i => { const r = ST[i] || {}, o = StudyPeriods.options(S.spec, r, codes), tm = Array.isArray(r.times) ? r.times : ["", ""], on = new Set(StudyPeriods.days(r));
-        const cls = Array.isArray(r.classes) ? r.classes : [], grp = Array.isArray(r.groups) ? r.groups : [], msg = out.study_periods[i];
+        const cls = textEntries(r.classes), grp = textEntries(r.groups), msg = out.study_periods[i];
         const chips = (list, kind) => list.map(v => `<span class="chip spchip">${esc(v)}<button class="spx" data-stx="${esc(i + "|" + kind + "|" + v)}" title="Take off">✕</button></span>`).join("");
         const pick = (kind, label, list) => `<select data-stadd="${i}|${kind}"><option value="">${label}</option>${list.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("")}</select>`;
         return `<tr id="study_periods-${i}" class="${badT(i)}" title="${esc((msg || []).join(" "))}"><td class="spname">${inp(`spec.study_periods.${i}.name`, r.name || "", "text", 'maxlength="60"')}</td>
@@ -2695,13 +2696,14 @@ function lanesView(v) {   // the bands the filter shows as lanes, each whole; a 
 /* a row moving into a band gets a code of its own ("Entire Class" → 1AR1): that is not a renumbering, so it is not listed */
 const renumbered = sh => sh.changes.filter(([, a]) => a !== "Entire Class");
 const describeShift = sh => listing(renumbered(sh).map(([, a, b]) => b == null ? `${a} deleted` : `${a} → ${b}`), 4);
-function askShift(sh) {   // before a move that renumbers codes a student list or a Group rule names
-  const n = renumbered(sh).length; if (!n || !(sh.students || sh.rules)) return true;
+function askShift(sh) {   // before a move that renumbers codes a student list, a Group rule or a study period names
+  const n = renumbered(sh).length; if (!n || !(sh.students || sh.rules || sh.study)) return true;
   const who = [sh.students ? `${sh.students} student${sh.students === 1 ? "'s group list names" : "s' group lists name"} the old codes (update them on the Students step)` : "",
-    sh.rules ? `${sh.rules} rule${sh.rules === 1 ? "" : "s"} on step 6 name${sh.rules === 1 ? "s" : ""} the old codes` : ""].filter(Boolean).join(", and ");
+    sh.rules ? `${sh.rules} rule${sh.rules === 1 ? "" : "s"} on step 6 name${sh.rules === 1 ? "s" : ""} the old codes` : "",
+    sh.study ? `${sh.study} study period${sh.study === 1 ? "" : "s"} on step 6 name${sh.study === 1 ? "s" : ""} the old codes` : ""].filter(Boolean).join(", and ");
   return confirm(`This changes ${n} group code${n === 1 ? "" : "s"}: ${describeShift(sh)}. ${who}. Go on?`);
 }
-const shiftNote = sh => renumbered(sh).length && !(sh.students || sh.rules) ? ` Codes changed: ${describeShift(sh)}.` : "";
+const shiftNote = sh => renumbered(sh).length && !(sh.students || sh.rules || sh.study) ? ` Codes changed: ${describeShift(sh)}.` : "";
 function moveRows(lis, block) {
   lis = lis.filter(li => !otherRow(S.spec.lessons[li]));   /* another department's row stays where it is (it cannot be ticked) */
   if (!lis.length) { toast("Tick rows first."); return; }
