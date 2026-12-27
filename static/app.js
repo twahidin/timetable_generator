@@ -92,11 +92,27 @@ function working() {
 /* a redraw would take something from under the person: an open pop-up, the day grid being painted, or a box in the step
    with typing not yet committed */
 function canRedraw() {
-  if (!$("#pop").hidden || painting) return false;
+  if (!$("#pop").hidden || painting || (TB.due && TB.down)) return false;   // TB: a time box just left by a click that is not finished
   const a = document.activeElement;
   const typing = a && $("#main").contains(a) && ((a.tagName === "INPUT" && ["text", "number", "time", "search"].includes(a.type)) || a.tagName === "TEXTAREA");
   return !(typing && a.value !== a.defaultValue);
 }
+/* step 6's time boxes (block-outs, teacher-only periods, study periods): change fires at the first digit typed, and a redraw
+   then would take the caret. The value is kept at once; the page is drawn when the box is left, after the click that left it */
+const TB = { due: null, down: false };   // due: the box whose redraw waits; down: the pointer is pressed
+const TB_BY = ["time", "sptime", "sttime", "add", "del", "stday", "spday", "stx", "spx", "stadd", "spadd"];   // what the focus is found again by
+function timeKept(el) { save(); saveState(); TB.due = el; if (document.activeElement !== el) setTimeout(timeDraw, 0); }   // saveState: Undo, at the top, is ready without a redraw
+function timeDraw() {
+  const a = document.activeElement;
+  if (!TB.due || TB.down || a === TB.due) return;
+  if (a && $("#main").contains(a) && (a.tagName === "SELECT" || a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && ["text", "number", "search"].includes(a.type)))) return;   // an open list, or a caret in a box: drawn when that one is left
+  const by = a && a.dataset && TB_BY.find(k => a.dataset[k] !== undefined), key = by && `[data-${by}="${CSS.escape(a.dataset[by])}"]`;
+  if (!tryHeld()) render();
+  const to = key && $("#main").querySelector(key); if (to) to.focus({ preventScroll: true });
+}
+document.addEventListener("focusout", () => { if (TB.due) setTimeout(timeDraw, 0); });
+document.addEventListener("pointerdown", () => { TB.down = true; }, true);
+for (const up of ["pointerup", "pointercancel"]) document.addEventListener(up, () => { TB.down = false; if (TB.due) setTimeout(timeDraw, 0); }, true);
 const LIST_KEYS = ["venues", "classes", "subjects", "teachers", "blocks", "lessons", "rules", "staff_periods", "study_periods", "students", "combinations"];
 function takeSpec(spec) {   // a newer copy with others' changes in it: redraw now, or once the person is done with the box or pop-up
   if (!canRedraw()) { SYNC.held = { spec, from: Sync.clone(S.spec) }; return; }
@@ -1101,6 +1117,7 @@ function ptGroup(SP, ix, staffRow, own) {
 /* the control focus goes back to after a redraw: by id, by data-k, or a control of the student panel (data-svf) */
 const focusKey = a => a.id ? `#${CSS.escape(a.id)}` : a.dataset.k ? `[data-k="${CSS.escape(a.dataset.k)}"]` : a.dataset.svf ? `[data-svf="${CSS.escape(a.dataset.svf)}"]` : "";
 function render() {
+  TB.due = null;   // any redraw is the one a time box was waiting for
   const nav = $("#steps");
   if (!stepShown(S.step)) S.step = Math.min(1, STEPS.length - 1);   // a head never lands on a hidden step
   nav.innerHTML = STEPS.map(([id, label], i) => !stepShown(i) ? "" : `<button data-step="${i}" class="${i === S.step ? "on" : ""}" ${!S.spec && i > 0 ? "disabled" : ""}><span>${label}</span><span class="n">${count(id)}</span></button>`).join("");
@@ -2232,17 +2249,17 @@ document.addEventListener("change", async e => {
     save(); render(); return; }
   if (el.dataset.sptime !== undefined) {   // a teacher-only period's From or To
     const [i, k] = el.dataset.sptime.split("|").map(Number), r = (S.spec.staff_periods || [])[i]; if (!r) return;
-    r.times = Array.isArray(r.times) && r.times.length === 2 ? [...r.times] : ["", ""]; r.times[k] = el.value; save(); render(); return; }
+    r.times = Array.isArray(r.times) && r.times.length === 2 ? [...r.times] : ["", ""]; r.times[k] = el.value; timeKept(el); return; }
   if (el.dataset.stadd !== undefined) {   // a study period: a class or a group added
     const [i, kind] = el.dataset.stadd.split("|"), r = (S.spec.study_periods || [])[Number(i)]; if (!r || !el.value) return;
     const had = Array.isArray(r[kind]) ? r[kind] : []; if (!had.includes(el.value)) r[kind] = [...had, el.value];
     save(); render(); return; }
   if (el.dataset.sttime !== undefined) {   // a study period's From or To
     const [i, k] = el.dataset.sttime.split("|").map(Number), r = (S.spec.study_periods || [])[i]; if (!r) return;
-    r.times = Array.isArray(r.times) && r.times.length === 2 ? [...r.times] : ["", ""]; r.times[k] = el.value; save(); render(); return; }
+    r.times = Array.isArray(r.times) && r.times.length === 2 ? [...r.times] : ["", ""]; r.times[k] = el.value; timeKept(el); return; }
   if (el.dataset.time) {   // a block-out's clock time: keep the times and block every period they overlap
     const [i, k] = el.dataset.time.split("|").map(Number), r = S.spec.rules[i];
-    r.times = [...ruleTimes(r)]; r.times[k] = el.value; [r.from, r.to] = periodsBetween(r.times[0], r.times[1]); save(); render(); return; }
+    r.times = [...ruleTimes(r)]; r.times[k] = el.value; [r.from, r.to] = periodsBetween(r.times[0], r.times[1]); timeKept(el); return; }
   if (el.dataset.fixlv !== undefined || el.dataset.fixwho !== undefined) {   // Fixed lessons: level and class (or Every class) decide what the rule applies to
     const tr = el.closest("tr"), r = S.spec.rules[Number(el.dataset.fixlv ?? el.dataset.fixwho)];
     setFixedWho(r, tr.querySelector("[data-fixlv]").value, tr.querySelector("[data-fixwho]").value); save(); render(); return;
