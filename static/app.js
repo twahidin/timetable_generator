@@ -94,10 +94,28 @@ function working() {
 function canRedraw() {
   if (!$("#pop").hidden || painting) return false;
   const a = document.activeElement;
+  if (TB.due && (TB.down || (a && a.type === "time"))) return false;   // TB: a time box just left by a click that is not finished, or for another time box
   const typing = a && $("#main").contains(a) && ((a.tagName === "INPUT" && ["text", "number", "time", "search"].includes(a.type)) || a.tagName === "TEXTAREA");
   return !(typing && a.value !== a.defaultValue);
 }
-const LIST_KEYS = ["venues", "classes", "subjects", "teachers", "blocks", "lessons", "rules", "staff_periods", "students", "combinations"];
+/* step 6's time boxes (block-outs, teacher-only periods, study periods): change fires at the first digit typed, and a redraw
+   then would take the caret. The value is kept at once; the page is drawn when the last time box is left, after the click that left
+   it (a redraw on the way into another time box would take the click's hours or minutes and shut its clock picker) */
+const TB = { due: null, down: false };   // due: the box whose redraw waits; down: the pointer is pressed
+const TB_BY = ["add", "del", "stday", "spday", "stx", "spx", "stadd", "spadd"];   // what the focus is found again by
+function timeKept(el) { save(); saveState(); TB.due = el; if (document.activeElement !== el) setTimeout(timeDraw, 0); }   // saveState: Undo, at the top, is ready without a redraw
+function timeDraw() {
+  const a = document.activeElement;
+  if (!TB.due || TB.down || a === TB.due) return;
+  if (a && $("#main").contains(a) && (a.tagName === "SELECT" || a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && ["text", "number", "search", "time"].includes(a.type)))) return;   // an open list, a caret in a box or another time box: drawn when that one is left
+  const by = a && a.dataset && TB_BY.find(k => a.dataset[k] !== undefined), key = by && `[data-${by}="${CSS.escape(a.dataset[by])}"]`;
+  if (!tryHeld()) render();
+  const to = key && $("#main").querySelector(key); if (to) to.focus({ preventScroll: true });
+}
+document.addEventListener("focusout", () => { if (TB.due) setTimeout(timeDraw, 0); });
+document.addEventListener("pointerdown", () => { TB.down = true; }, true);
+for (const up of ["pointerup", "pointercancel"]) document.addEventListener(up, () => { TB.down = false; if (TB.due) setTimeout(timeDraw, 0); }, true);
+const LIST_KEYS = ["venues", "classes", "subjects", "teachers", "blocks", "lessons", "rules", "staff_periods", "study_periods", "students", "combinations"];
 function takeSpec(spec) {   // a newer copy with others' changes in it: redraw now, or once the person is done with the box or pop-up
   if (!canRedraw()) { SYNC.held = { spec, from: Sync.clone(S.spec) }; return; }
   const rows = s => ["lessons", "students", "teachers"].map(k => (s[k] || []).map(r => r._id).join()).join("|");
@@ -641,6 +659,8 @@ function lessonInfo() {
 function teachingGroups(subject) {   // groups or classes taught this subject on step 5: a banded row is one group, a whole-class row one per class
   return S.spec.lessons.filter(x => x.subject === subject).reduce((n, x) => n + (x.block || x.code_override ? 1 : (x.classes || []).length), 0);
 }
+const studyCodes = info => S.spec.lessons.map((x, i) => ({ code: String(info[i].code || "").trim(), classes: x.classes || [] })).filter(g => g.code && g.code !== "Entire Class" && !g.code.includes("??"));   // step 5's teaching groups, as StudyPeriods takes them; "??": a subject step 3 does not have
+const textEntries = v => Array.isArray(v) ? v.filter(x => typeof x === "string" && x.trim()) : [];   // what a study period draws as chips: anything else could not be taken off
 const cpBlock = x => isHead() && !S.practice && Parents.staffed(S.spec, x);   // a head cannot change a staffed lesson's teachers
 /* a head signed in as a person (G.st.depts, a list) changes only their own departments' rows and bands, as the server rules
    (sync.py, head_split): myDepts() is that list; null for the committee, the shared heads' code (every department, as before)
@@ -662,7 +682,7 @@ const ownDepts = () => { const m = myDepts(), D = sc().departments || []; if (!m
 const cpWhy = () => `Only the committee can change these lessons: their teachers are the class's ${Parents.label(S.spec)}.`
 const cpHand = (x, i, dis) => x.by_hand === true && Parents.staffed(S.spec, x) ? `<span class="small muted">Changed by hand</span> <button class="small ghost" data-cpback="${i}" ${dis ? `disabled title="${esc(cpWhy())}"` : ""}>Back to the ${esc(Parents.label(S.spec))}</button>` : "";
 function issues() {
-  const out = { school: {}, config: {}, choices: {}, lessons: {}, rules: {}, staff_periods: {}, teachers: {}, blocks: {}, classes: {}, subjects: {}, venues: {}, students: {}, global: [] };
+  const out = { school: {}, config: {}, choices: {}, lessons: {}, rules: {}, staff_periods: {}, study_periods: {}, teachers: {}, blocks: {}, classes: {}, subjects: {}, venues: {}, students: {}, global: [] };
   // hard: no timetable can be made until it is fixed (critical). The rest are warnings: a timetable can still be made, but a person should look.
   const crit = new Set(), add = (k, i, m, hard) => { (out[k][i] = out[k][i] || []).push(m); if (hard) crit.add(`${k}|${i}|${m}`); };
   Object.entries(Choices.problems(S.spec, SET())).forEach(([i, ms]) => ms.forEach(m => add("choices", i, `${Choices.itemLabel(S.spec, S.spec.choices[i], SET())}: ${m}`)));   // the give-way list: warnings
@@ -695,6 +715,8 @@ function issues() {
     ? add("rules", `ds${k}`, m, true) : add("school", `ds${k}`, m));   // except a fixed lesson outside lesson time, which no timetable can meet
   (S.spec.staff_periods || []).forEach((row, i) => StaffPeriods.faults(S.spec, row).forEach(f => add("staff_periods", i, "Teacher-only period " + ((row && row.name) || "(no name)") + ": " + f.text, false)));   // a teacher-only period: never critical
   const info = lessonInfo(), same = Groups.sameCode(S.spec);   // same: the rows whose code another group has too
+  const stCodes = studyCodes(info);
+  (S.spec.study_periods || []).forEach((row, i) => StudyPeriods.faults(S.spec, row, stCodes).forEach(f => add("study_periods", i, "Study period " + ((row && row.name) || "(no name)") + ": " + f.text, false)));   // a study period: never critical
   S.spec.lessons.forEach((x, i) => {
     if (!x.subject) { add("lessons", i, "Pick a subject."); return; }
     if (!info[i].p) add("lessons", i, `No periods for ${x.level} on Subjects.`);
@@ -1097,6 +1119,7 @@ function ptGroup(SP, ix, staffRow, own) {
 /* the control focus goes back to after a redraw: by id, by data-k, or a control of the student panel (data-svf) */
 const focusKey = a => a.id ? `#${CSS.escape(a.id)}` : a.dataset.k ? `[data-k="${CSS.escape(a.dataset.k)}"]` : a.dataset.svf ? `[data-svf="${CSS.escape(a.dataset.svf)}"]` : "";
 function render() {
+  TB.due = null;   // any redraw is the one a time box was waiting for
   const nav = $("#steps");
   if (!stepShown(S.step)) S.step = Math.min(1, STEPS.length - 1);   // a head never lands on a hidden step
   nav.innerHTML = STEPS.map(([id, label], i) => !stepShown(i) ? "" : `<button data-step="${i}" class="${i === S.step ? "on" : ""}" ${!S.spec && i > 0 ? "disabled" : ""}><span>${label}</span><span class="n">${count(id)}</span></button>`).join("");
@@ -1122,7 +1145,7 @@ function render() {
   if (id === "download") fitCheck();
   ptAsk(id);
 }
-const stepAt = id => STEPS.findIndex(s => s[0] === ({ blocks: "lessons", config: "rules", choices: "rules", staff_periods: "rules" }[id] || id));   // bands are a card on the teaching-groups step; the settings and the give-way list open step 6
+const stepAt = id => STEPS.findIndex(s => s[0] === ({ blocks: "lessons", config: "rules", choices: "rules", staff_periods: "rules", study_periods: "rules" }[id] || id));   // bands are a card on the teaching-groups step; the settings and the give-way list open step 6
 function count(id) { if (!S.spec) return ""; const m = { venues: "venues", classes: "classes", subjects: "subjects", teachers: "teachers", blocks: "blocks", lessons: "lessons", rules: "rules", students: "students" }[id]; return m ? S.spec[m].length : ""; }
 function renderIssues() {
   const el = $("#issues"); if (!S.spec) { el.innerHTML = ""; return; }
@@ -1856,7 +1879,7 @@ const VIEWS = {
     const standard = where.more.filter(i => S.spec.rules[i].rule !== "In words"), typed = where.more.filter(i => S.spec.rules[i].rule === "In words");
     const onTab = (ix, id) => ix.filter(i => tabOf(S.spec.rules[i]) === id);
     const spSplit = StaffPeriods.split(S.spec.staff_periods);   // the Personal Time rows count as one: their folded line
-    const count = id => (id === "teachers" ? spSplit.own.length + (spSplit.personal.length ? 1 : 0) : 0) + onTab(where.availability, id).length + onTab(where.fixed, id).length + onTab(standard, id).length + onTab(typed, id).length;
+    const count = id => (id === "teachers" ? spSplit.own.length + (spSplit.personal.length ? 1 : 0) + (S.spec.study_periods || []).length : 0) + onTab(where.availability, id).length + onTab(where.fixed, id).length + onTab(standard, id).length + onTab(typed, id).length;
     const strip = `<div class="row tabs">${TABS.map(([id, label]) => `<button data-rtab="${id}" class="${id === tid ? "on" : ""}">${label}<span class="n">${count(id) || ""}</span></button>`).join("")}</div>`;
     const first = tscopes[0], add = (k, label, title) => `<button data-add="${k}" data-scope="${esc(first)}"${title ? ` title="${esc(title)}"` : ""}>${label}</button>`;
     const parts = [];
@@ -1878,6 +1901,23 @@ const VIEWS = {
       parts.push(`${ptCard()}<h2>Teacher-only periods</h2><p class="muted">A period for teachers with no students, the same every week: a meeting, a zone class. It shows on their timetables. Lessons are kept away from it; a lesson you put there by hand gets a warning. A change here shows on the published timetable after you publish again on the <a href="/relief/settings#publish">School calendar</a>.</p>
       <div class="tablewrap"><table class="ruletable sptable"><tr><th>Name on the timetable<div class="muted small" style="font-weight:400">Place (optional)</div></th><th>Who</th><th>Week</th><th>Days</th><th>From<br>To</th><th></th></tr>${spx.own.map(i => staffRow(i)).join("")}${ptGroup(SP, spx.personal, staffRow, spx.own)}</table></div>
       <div class="row" style="margin:10px 0 16px"><button data-add="staffp">+ Add a teacher-only period</button></div>`);
+    }
+    if (tid === "teachers") {
+      const ST = S.spec.study_periods = S.spec.study_periods || [], badT = i => rowCls(out, crit, "study_periods", i), codes = studyCodes(lessonInfo());
+      const studyRow = i => { const r = ST[i] || {}, o = StudyPeriods.options(S.spec, r, codes), tm = Array.isArray(r.times) ? r.times : ["", ""], on = new Set(StudyPeriods.days(r));
+        const cls = textEntries(r.classes), grp = textEntries(r.groups), msg = out.study_periods[i];
+        const chips = (list, kind) => list.map(v => `<span class="chip spchip">${esc(v)}<button class="spx" data-stx="${esc(i + "|" + kind + "|" + v)}" title="Take off">✕</button></span>`).join("");
+        const pick = (kind, label, list) => `<select data-stadd="${i}|${kind}"><option value="">${label}</option>${list.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("")}</select>`;
+        return `<tr id="study_periods-${i}" class="${badT(i)}" title="${esc((msg || []).join(" "))}"><td class="spname">${inp(`spec.study_periods.${i}.name`, r.name || "", "text", 'maxlength="60"')}</td>
+          <td><div class="spwho">${chips(cls, "classes")}${pick("classes", "+ Add class", o.classes)}</div></td>
+          <td><div class="spwho">${chips(grp, "groups")}${pick("groups", "+ Add group", o.groups)}</div>${grp.length ? "" : `<div class="muted small">Whole class</div>`}</td>
+          <td>${sel(`spec.study_periods.${i}.week`, r.week || "Both", weeks, false)}</td>
+          <td class="spdayscell"><div class="spdays">${days.slice(1).map(d => `<button class="small${on.has(d) ? " on" : ""}" data-stday="${i}|${d}" aria-pressed="${on.has(d)}">${d}</button>`).join("")}</div></td>
+          <td class="sptimes"><input type="time" data-sttime="${i}|0" value="${esc(tm[0] || "")}"><input type="time" data-sttime="${i}|1" value="${esc(tm[1] || "")}"></td>
+          <td>${delBtn("study_periods", i)}</td></tr>${msg ? `<tr class="rowmsg ${badT(i)}"><td colspan="7">${msg.map(esc).join("<br>")}</td></tr>` : ""}`; };
+      parts.push(`<h2>Study periods</h2><p class="muted">Time for students to study on their own, with no teacher and no room. It shows on class and student timetables. If those students have a lesson then, the lesson shows and you get a warning on step 8. A change here shows on the published timetable after you publish again on the <a href="/relief/settings#publish">School calendar</a>.</p>
+      <div class="tablewrap"><table class="ruletable sptable sttable"><tr><th>Name</th><th>Classes</th><th>Groups</th><th>Week</th><th>Days</th><th>From<br>To</th><th></th></tr>${ST.map((r, i) => studyRow(i)).join("")}</table></div>
+      <div class="row" style="margin:10px 0 16px"><button data-add="study">+ Add a study period</button></div>`);
     }
     if (tid === "teachers") parts.push(`<h2>Teacher availability</h2><p class="muted">Times a teacher cannot teach (part-time days, a centre or programme after school). Times are clock times; every period they overlap is blocked.</p>
       <div class="tablewrap"><table class="ruletable"><tr><th>Teacher</th><th>Week</th><th>Day</th><th>From</th><th>To</th><th>Blocks</th><th>Reason</th><th></th></tr>${av.map(availRow).join("")}</table></div>
@@ -2040,6 +2080,13 @@ document.addEventListener("click", async e => {
     const [i, d] = b.dataset.spday.split("|"), r = (S.spec.staff_periods || [])[Number(i)]; if (!r) return;
     const on = new Set(StaffPeriods.days(r)); on.has(d) ? on.delete(d) : on.add(d);
     r.days = ["Mon", "Tue", "Wed", "Thu", "Fri"].filter(x => on.has(x)); save(); render(); return; }
+  if (b.dataset.stx !== undefined) {   // a study period: take one class or group off
+    const [i, kind, ...rest] = b.dataset.stx.split("|"), r = (S.spec.study_periods || [])[Number(i)], v = rest.join("|"); if (!r) return;
+    r[kind] = (r[kind] || []).filter(x => x !== v); save(); render(); return; }
+  if (b.dataset.stday !== undefined) {   // a study period: a weekday on or off, kept in weekday order
+    const [i, d] = b.dataset.stday.split("|"), r = (S.spec.study_periods || [])[Number(i)]; if (!r) return;
+    const on = new Set(StudyPeriods.days(r)); on.has(d) ? on.delete(d) : on.add(d);
+    r.days = ["Mon", "Tue", "Wed", "Thu", "Fri"].filter(x => on.has(x)); save(); render(); return; }
   if (b.dataset.del) { const [k, i] = b.dataset.del.split(".");
     const no = k === "lessons" && otherRow(S.spec.lessons[Number(i)]) ? OTHER_ROW : k === "blocks" ? bandWhy(S.spec.blocks[Number(i)]) : ""; if (no) { toast(no); return; }   /* a head signed in as a person: as the server rules */ if (k === "students" && !stuDelOk(Number(i))) return;   /* the published timetable loses the student too: asked first */ if (k === "teachers" && TV.open !== null) { if (TV.open === Number(i)) tkOpen(null); else if (TV.open > Number(i) && !TV.openId) TV.open--; } if (k === "venues") { const gone = VenueView.cleanName((S.spec.venues[Number(i)] || {}).room); if (gone && !S.spec.venues.some((v, j) => j !== Number(i) && v && VenueView.cleanName(v.room) === gone)) VenueView.dropRoom(S.spec, gone); }   // it leaves any combined venue made of it
     S.spec[k].splice(Number(i), 1); if (k === "classes") cvOpen(null); if (k === "venues") { vvOpen(null); VenueView.syncKinds(S.spec); } if (k === "rules") Choices.prune(S.spec); unpick(); save(); if (k === "students") syncNow(); /* sent at once: a second ✕ goes in a save of its own, so each one removes its student */ render(); return; }   // a choice on a deleted rule goes with it
@@ -2081,6 +2128,7 @@ document.addEventListener("click", async e => {
       if (CV.view === "bands") { CV.view = "cards"; try { localStorage.setItem(CLASSVIEW, CV.view); } catch (e) { } }
       if (CV.view === "cards") cvOpen(Number(ck[1]));
     }
+    if (/^study_periods-/.test(b.dataset.row)) R6.tab = "teachers";
     if (/^staff_periods-/.test(b.dataset.row)) { R6.tab = "teachers"; if (StaffPeriods.isPersonal((S.spec.staff_periods || [])[Number(b.dataset.row.slice(14))])) PT.rows = true; }   // a teacher-only period lives on step 6's Teachers tab; a Personal Time row: its group opens first
     const tk = /^teachers-(\d+)$/.exec(b.dataset.row);
     if (tk && TV.view === "cards" && S.spec.teachers[Number(tk[1])]) tkOpen(Number(tk[1]), People.depts(S.spec.teachers[Number(tk[1])])[0] || "");   // a teacher: their card opens in their home column, so its messages show
@@ -2203,10 +2251,17 @@ document.addEventListener("change", async e => {
     save(); render(); return; }
   if (el.dataset.sptime !== undefined) {   // a teacher-only period's From or To
     const [i, k] = el.dataset.sptime.split("|").map(Number), r = (S.spec.staff_periods || [])[i]; if (!r) return;
-    r.times = Array.isArray(r.times) && r.times.length === 2 ? [...r.times] : ["", ""]; r.times[k] = el.value; save(); render(); return; }
+    r.times = Array.isArray(r.times) && r.times.length === 2 ? [...r.times] : ["", ""]; r.times[k] = el.value; timeKept(el); return; }
+  if (el.dataset.stadd !== undefined) {   // a study period: a class or a group added
+    const [i, kind] = el.dataset.stadd.split("|"), r = (S.spec.study_periods || [])[Number(i)]; if (!r || !el.value) return;
+    const had = Array.isArray(r[kind]) ? r[kind] : []; if (!had.includes(el.value)) r[kind] = [...had, el.value];
+    save(); render(); return; }
+  if (el.dataset.sttime !== undefined) {   // a study period's From or To
+    const [i, k] = el.dataset.sttime.split("|").map(Number), r = (S.spec.study_periods || [])[i]; if (!r) return;
+    r.times = Array.isArray(r.times) && r.times.length === 2 ? [...r.times] : ["", ""]; r.times[k] = el.value; timeKept(el); return; }
   if (el.dataset.time) {   // a block-out's clock time: keep the times and block every period they overlap
     const [i, k] = el.dataset.time.split("|").map(Number), r = S.spec.rules[i];
-    r.times = [...ruleTimes(r)]; r.times[k] = el.value; [r.from, r.to] = periodsBetween(r.times[0], r.times[1]); save(); render(); return; }
+    r.times = [...ruleTimes(r)]; r.times[k] = el.value; [r.from, r.to] = periodsBetween(r.times[0], r.times[1]); timeKept(el); return; }
   if (el.dataset.fixlv !== undefined || el.dataset.fixwho !== undefined) {   // Fixed lessons: level and class (or Every class) decide what the rule applies to
     const tr = el.closest("tr"), r = S.spec.rules[Number(el.dataset.fixlv ?? el.dataset.fixwho)];
     setFixedWho(r, tr.querySelector("[data-fixlv]").value, tr.querySelector("[data-fixwho]").value); save(); render(); return;
@@ -2296,9 +2351,10 @@ function addRow(k, scope) {   // scope: a preset for a rule added from a tab of 
       venues: [], strength: "Must", note: "Late in the day only in these rooms" },
     roles: { role: "", what: "", allowance: null, group: "" },
     staffp: StaffPeriods.blank(),
+    study: StudyPeriods.blank(),
     students: { id: "", name: "", level: clsLevel(S.stu.cls) || null, class: S.stu.cls || null, groups: [] } }[k];
   if (k === "students") S.stu.q = "";
-  const into = { staffp: "staff_periods", avail: "rules", fixed: "rules", fixedall: "rules", hbl: "rules", venuerule: "rules", typed: "rules" }[k] || k; S.spec[into] = S.spec[into] || [];
+  const into = { staffp: "staff_periods", study: "study_periods", avail: "rules", fixed: "rules", fixedall: "rules", hbl: "rules", venuerule: "rules", typed: "rules" }[k] || k; S.spec[into] = S.spec[into] || [];
   const row = JSON.parse(JSON.stringify(blank));
   if (k === "lessons" && myDepts()) {   /* a head signed in as a person: a row of one of their subjects (the server refuses a row with none), the one the table shows if it is theirs */
     const own = subjectNames().filter(mySubject), at = own.filter(n => ((subj(n) || {}).periods || {})[row.level]);
@@ -2659,13 +2715,14 @@ function lanesView(v) {   // the bands the filter shows as lanes, each whole; a 
 /* a row moving into a band gets a code of its own ("Entire Class" → 1AR1): that is not a renumbering, so it is not listed */
 const renumbered = sh => sh.changes.filter(([, a]) => a !== "Entire Class");
 const describeShift = sh => listing(renumbered(sh).map(([, a, b]) => b == null ? `${a} deleted` : `${a} → ${b}`), 4);
-function askShift(sh) {   // before a move that renumbers codes a student list or a Group rule names
-  const n = renumbered(sh).length; if (!n || !(sh.students || sh.rules)) return true;
+function askShift(sh) {   // before a move that renumbers codes a student list, a Group rule or a study period names
+  const n = renumbered(sh).length; if (!n || !(sh.students || sh.rules || sh.study)) return true;
   const who = [sh.students ? `${sh.students} student${sh.students === 1 ? "'s group list names" : "s' group lists name"} the old codes (update them on the Students step)` : "",
-    sh.rules ? `${sh.rules} rule${sh.rules === 1 ? "" : "s"} on step 6 name${sh.rules === 1 ? "s" : ""} the old codes` : ""].filter(Boolean).join(", and ");
+    sh.rules ? `${sh.rules} rule${sh.rules === 1 ? "" : "s"} on step 6 name${sh.rules === 1 ? "s" : ""} the old codes` : "",
+    sh.study ? `${sh.study} study period${sh.study === 1 ? "" : "s"} on step 6 name${sh.study === 1 ? "s" : ""} the old codes` : ""].filter(Boolean).join(", and ");
   return confirm(`This changes ${n} group code${n === 1 ? "" : "s"}: ${describeShift(sh)}. ${who}. Go on?`);
 }
-const shiftNote = sh => renumbered(sh).length && !(sh.students || sh.rules) ? ` Codes changed: ${describeShift(sh)}.` : "";
+const shiftNote = sh => renumbered(sh).length && !(sh.students || sh.rules || sh.study) ? ` Codes changed: ${describeShift(sh)}.` : "";
 function moveRows(lis, block) {
   lis = lis.filter(li => !otherRow(S.spec.lessons[li]));   /* another department's row stays where it is (it cannot be ticked) */
   if (!lis.length) { toast("Tick rows first."); return; }

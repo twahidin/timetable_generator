@@ -932,6 +932,27 @@ def the_kept_staff_page_holds_no_teacher_only_period():
         publish(); store.published()["views"].clear(); publish()      # the fake school again, no page kept from either
 
 @t
+def a_students_page_holds_only_their_own_study_period():
+    """/me for a student of a real published model: their own group's study period with nothing of the other groups'; the class timetable's page holds them all"""
+    from ttgen import export as X, reader
+    sp = secondary(); sp["school"].update(start_time="07:40", period_minutes=20, periods_per_day=26)
+    row = lambda name, cls, *gs: dict(_id=name, name=name, classes=cls, groups=list(gs), week="Both", days=["Tue"], times=["09:40", "10:40"])
+    sp["study_periods"] = [row("Quiet study", ["1A", "1B"], "G A", "G B"), row("Reading hour", ["1A"], "G B")]
+    reader.derive(sp); lv = sp["school"]["levels"][0]; days = list(sp["day_structure"][lv].keys())
+    L = [dict(id=1, d=0, p=sp["day_structure"][lv][days[0]].index("L"), n=1, level=lv, block="", classes=["1A"], subject=sp["lessons"][0]["subject"], group=X.ENTIRE, teachers=[TINA], room=sp["venues"][0]["room"], ext=False, rain="")]
+    m = X._model(sp, days, L); m["students"] = [dict(id="S001", name="Sam Student", cls="1A", level=lv, groups=["G A"])]
+    try:
+        with open(os.path.join(store.PUB, "model.pkl"), "wb") as f: pickle.dump(m, f)
+        store._cache.update(stamp=None, value=None); store.published()["views"].clear()
+        r = client(KINDS["personal student"][0]).get("/me"); text = r.get_data(as_text=True); assert r.status_code == 200, r.status_code
+        d = json.loads(re.search(r"<script>const DATA = (.*?);</script>", text, re.S).group(1).replace("<\\/", "</"))
+        assert d["study"] and all((x[3], x[8]) == ("Quiet study", {"1A": ["G A"]}) for x in d["study"]), d.get("study")
+        assert "Reading hour" not in text and "G B" not in text and "1B" not in json.dumps(d["study"])
+        r = client(KINDS["shared student"][0]).get("/timetable"); assert r.status_code == 200 and "Reading hour" in r.get_data(as_text=True)
+        assert client(KINDS["personal student"][0]).get("/pdf/me").data[:4] == b"%PDF"
+    finally: publish(); store.published()["views"].clear(); publish()
+
+@t
 def status_counts_typed_rules_and_choices():
     c = A.app.test_client(); assert c.post("/login", data={"code": CODES["COMMITTEE_CODE"]}).status_code == 302
     was = store.load_setup

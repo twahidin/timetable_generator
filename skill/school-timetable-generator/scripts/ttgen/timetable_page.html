@@ -71,6 +71,12 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 
 .cell.staff:hover{outline:2px solid color-mix(in srgb,#5B6677 50%,transparent)}
 .legend .sw.staff{background:#fff;border:1.5px solid #5B6677}
+.cell.study{--a:#8A94A3;background:#F4F6F8;border:1.5px dashed #8A94A3;cursor:default}   /* a study period: light grey with a dashed outline and dark text; in the dark theme a dark grey close to the card with light text, quieter than a lesson. On paper it follows the theme as a lesson does */
+.cell.study b,.cell.study .t{color:#1B2330}.cell.study .m{color:#4A5566}
+.dlist .it.study{--a:#8A94A3;background:#F4F6F8;border:1.5px dashed #8A94A3;cursor:default}.dlist .it.study b{color:#1B2330}.dlist .it.study span{color:#4A5566}
+.legend .sw.study{background:#F4F6F8;border:1.5px dashed #8A94A3}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .cell.study,:root:not([data-theme="light"]) .dlist .it.study,:root:not([data-theme="light"]) .legend .sw.study{--a:#8792A2;background:var(--soft);border-color:#8792A2}:root:not([data-theme="light"]) .cell.study b,:root:not([data-theme="light"]) .dlist .it.study b{color:var(--ink)}:root:not([data-theme="light"]) .cell.study .t,:root:not([data-theme="light"]) .cell.study .m,:root:not([data-theme="light"]) .dlist .it.study span{color:var(--sub)}}
+:root[data-theme="dark"] .cell.study,:root[data-theme="dark"] .dlist .it.study,:root[data-theme="dark"] .legend .sw.study{--a:#8792A2;background:var(--soft);border-color:#8792A2}:root[data-theme="dark"] .cell.study b,:root[data-theme="dark"] .dlist .it.study b{color:var(--ink)}:root[data-theme="dark"] .cell.study .t,:root[data-theme="dark"] .cell.study .m,:root[data-theme="dark"] .dlist .it.study span{color:var(--sub)}
 .cell:hover{filter:brightness(.97);z-index:2;outline:2px solid color-mix(in srgb,var(--a) 50%,transparent)}
 .cell.dim{opacity:.22;filter:grayscale(1)}
 .cell.x{opacity:.5;filter:grayscale(.7)}.cell.x b,.cell.x span{text-decoration:line-through}
@@ -194,6 +200,7 @@ const short = s => (D.subjects[s] || [s])[0];
 const colorOf = s => (D.subjects[s] || [s, 0])[1];
 const deptOf = s => (D.subjects[s] || [])[2] || "";   // an older page's data has no department
 let STAFF = D.staff || [], STAFF_LINES = D.staff_lines || {};   /* teacher-only periods: [teacher, day, first period or null, periods, name, place, from, to, starts before the day, ends after it, box start and end in minutes (its own, not cut to the day)]; the full page holds everyone's, a teacher's own page gets theirs by /api/timetable/my-periods */
+const STUDY = D.study || [];   /* study periods: [day, first period, periods, name, from, to, start and end in minutes, {class: its free groups, none = the whole class}, week and days with the times, the row's index]; absent when there are none */
 const pal = i => D.palette[i % D.palette.length];
 const untag = s => short(s).replace(/\s+(G[123]|Std|Fdn)$/, "");
 const tshort = ts => ts.map(t => (tIx.get(t) || {}).short || t).join(", ");
@@ -263,6 +270,15 @@ function codesFor(levels) {
 
 // ------------------------------------------------------------------ views
 function cellOf(xs, title, lines) { const x0 = xs[0], [a, b] = edge(x0.p, x0.n); return { d: x0.d, p: x0.p, n: x0.n, a, b, title, note: uniq(xs.map(x => x.note).filter(Boolean)).join(", "), lines: lines.filter(Boolean), color: colorOf(x0.subject), ext: xs.some(x => x.ext), sp: xs.some(x => SPECIAL.has(x.id)), id: x0.id, ix: xs.map(x => x.i) }; }
+/* the study boxes and legend lines of one timetable, as ttgen/export.py _study_boxes: mine = [[a row of STUDY, the free groups it is for]], none meaning the whole class; one line for each row, never counted */
+function addStudy(cells, legend, mine, named) {
+  const by = new Map();
+  mine.forEach(([r, gs]) => {
+    cells.push({ d: r[0], p: r[1], n: r[2], a: r[6], b: r[7], title: r[3], lines: named && gs.length ? [gs.join(", ")] : [], color: null, ext: false, id: null, study: true, time: `${r[4]}–${r[5]}`, start: r[4], ix: [] });
+    if (!by.has(r[10])) by.set(r[10], { r, gs: [] }); by.get(r[10]).gs.push(...gs);
+  });
+  [...by].sort((a, b) => a[0] - b[0]).forEach(([, { r, gs }]) => legend.push({ color: null, label: "", text: `${r[3]} · ${uniq(gs).join(", ") || "whole class"} · ${r[9]}`, study: true }));
+}
 function classView(c) {
   const info = cIx.get(c), rows = L.filter(x => x.classes.includes(c)), bg = {};
   rows.forEach(x => { if (x.block) (bg[x.block] = bg[x.block] || new Set()).add(x.group); });
@@ -282,6 +298,7 @@ function classView(c) {
   for (const [k, e] of ent) { if (k.startsWith("|")) legend.push({ color: colorOf(e.x.subject), label: short(e.x.subject), text: `${e.x.subject} · ${e.x.teachers.join(", ") || "-"} · ${common(e.rooms) || "-"}`, count: `${e.periods} periods` });
     else { const b = e.x.block || e.x.group; if (!blocks.has(b)) blocks.set(b, []); blocks.get(b).push(e); } }
   for (const [b, es] of blocks) legend.push({ color: colorOf(es[0].x.subject), label: blockLabel(b, info.level), count: `${Math.max(...es.map(e => e.periods))} periods`, text: es.map(e => `${short(e.x.subject)} ${e.x.group} (${tfull(e.x.teachers)}, ${common(e.rooms) || "-"})`).join("; ") });
+  addStudy(cells, legend, STUDY.filter(r => r[8][c]).map(r => [r, r[8][c]]), true);
   return { kind: "class", key: c, kicker: "Class", title: `Class ${c}`, sub: `${info.level} · home room ${info.home || "-"}${parentsLine(c)}`,
     stats: [], codes: (D.cgrid || {})[c] || codesFor([info.level]), cells, legend, lt: "Subjects, teachers and rooms", rows };
 }
@@ -321,9 +338,10 @@ function personalView(cls, groups, head) {
     for (const x of xs) { let e = ent.get(x.subject); if (!e) ent.set(x.subject, e = { x, periods: 0, rooms: [] }); e.periods += x.n; e.rooms.push(x.room); }
   }
   const lv = (cIx.get(cls) || {}).level;
+  const legend = [...ent.values()].map(e => ({ color: colorOf(e.x.subject), label: short(e.x.subject), text: `${e.x.subject} · ${e.x.group !== ENTIRE ? e.x.group : "with the class"} · ${e.x.teachers.join(", ") || "-"} · ${common(e.rooms) || "-"}`, count: `${e.periods} periods` }));
+  addStudy(cells, legend, STUDY.filter(r => r[8][cls] && !rows.some(x => x.d === r[0] && x.p < r[1] + r[2] && x.p + x.n > r[1])).map(r => [r, r[8][cls].filter(g => gs.has(g))]).filter(([r, own]) => own.length || !r[8][cls].length), false);   /* for the whole class or a group of theirs, and none of their own lessons is then */
   return Object.assign({ kind: "student", codes: (D.cgrid || {})[cls] || codesFor([lv]), cells, lt: "Subjects, teachers and rooms", rows,
-    stats: [[cls, "class"], [lv || "-", "level"], [groups.length, "groups"], [used.size, "periods a cycle"]],
-    legend: [...ent.values()].map(e => ({ color: colorOf(e.x.subject), label: short(e.x.subject), text: `${e.x.subject} · ${e.x.group !== ENTIRE ? e.x.group : "with the class"} · ${e.x.teachers.join(", ") || "-"} · ${common(e.rooms) || "-"}`, count: `${e.periods} periods` })) }, head);
+    stats: [[cls, "class"], [lv || "-", "level"], [groups.length, "groups"], [used.size, "periods a cycle"]], legend }, head);
 }
 const studentView = id => { const s = sIx.get(id); return personalView(s.cls, s.groups, { key: id, kicker: "Student", title: s.name, sub: `${s.id} · Class ${s.cls} · ${(cIx.get(s.cls) || {}).level || ""}${parentsLine(s.cls)}` }); };
 /* a room, the combined venues made with it and its own rooms, as exams/seating.py _related reads them: one space for exams */
@@ -394,8 +412,8 @@ function gridHTML(v) {
     if (v.only != null) h += ruler(""); else if (d % PER_WEEK === 0) h += ruler(WEEKS > 1 && wk ? `${wk.toUpperCase()} WEEK` : "");   /* an hour row above each week */
     for (const x of bandsOf(v, d)) if (x.b > a0 && x.a < b1) inner += `<div class="bk${x.b - x.a < 40 ? " v" : ""}" style="left:${pc(x.a)};width:${wd(x.a, x.b)}"><span>${esc(x.name)}</span></div>`;
     for (const c of v.cells.filter(c => c.d === d)) {
-      const [i, n] = ln.get(c) || [0, 1], [t, a] = c.exam || c.sp ? [] : pal(c.color);   /* an exam takes its colours from .cell.exam, a special lesson from .cell.sp */
-      inner += `<div class="cell${c.dim ? " dim" : ""}${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.sp ? " sp" : ""}${c.b - c.a < 40 ? " s" : ""}"${c.exam || c.staff ? "" : ` data-id="${c.id}"`} tabindex="0" style="left:${pc(c.a)};width:calc(${wd(c.a, c.b)} - 2px);top:calc(${+(i / n * 100).toFixed(3)}% + 2px);height:calc(${+(100 / n).toFixed(3)}% - 4px)${c.exam || c.staff || c.sp ? "" : `;--t:#${t};--a:#${a}`}" title="${esc((c.staff ? [c.title, c.time, ...c.lines] : [c.title, c.note, ...c.lines, c.when || when(c)].filter(Boolean)).join("\n"))}"><span class="t"><span class="tf">${esc(cellTime(c))}</span><span class="ts">${esc(cellStart(c))}</span></span><b>${esc(c.title)}</b>${c.note || c.lines.length ? `<span class="m">${c.note ? `<span class="nt">${esc(c.note)}</span>${c.lines.length && c.b - c.a >= 60 ? " · " : ""}` : ""}${c.note && c.b - c.a < 60 ? "" : esc(c.lines.join(" · "))}</span>` : ""}</div>`;
+      const [i, n] = ln.get(c) || [0, 1], [t, a] = c.exam || c.study || c.sp ? [] : pal(c.color);   /* an exam takes its colours from .cell.exam, a special lesson from .cell.sp */
+      inner += `<div class="cell${c.dim ? " dim" : ""}${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.study ? " study" : ""}${c.sp ? " sp" : ""}${c.b - c.a < 40 ? " s" : ""}"${c.exam || c.staff || c.study ? "" : ` data-id="${c.id}"`} tabindex="0" style="left:${pc(c.a)};width:calc(${wd(c.a, c.b)} - 2px);top:calc(${+(i / n * 100).toFixed(3)}% + 2px);height:calc(${+(100 / n).toFixed(3)}% - 4px)${c.exam || c.staff || c.study || c.sp ? "" : `;--t:#${t};--a:#${a}`}" title="${esc((c.staff || c.study ? [c.title, c.time, ...c.lines] : [c.title, c.note, ...c.lines, c.when || when(c)].filter(Boolean)).join("\n"))}"><span class="t"><span class="tf">${esc(cellTime(c))}</span><span class="ts">${esc(cellStart(c))}</span></span><b>${esc(c.title)}</b>${c.note || c.lines.length ? `<span class="m">${c.note ? `<span class="nt">${esc(c.note)}</span>${c.lines.length && c.b - c.a >= 60 ? " · " : ""}` : ""}${c.note && c.b - c.a < 60 ? "" : esc(c.lines.join(" · "))}</span>` : ""}</div>`;
     }
     h += `<div class="row"><div class="dl">${wk ? `<small>${esc(wk)}</small>` : ""}${esc(dn)}</div><div class="track" style="--h:${most[d] > 1 ? 48 * most[d] : 62}px">${inner}</div></div>`;
   }
@@ -413,8 +431,8 @@ function dayListHTML(v) {
   if (v.only == null) { const last = wk === WEEKS - 1 ? ND : (wk + 1) * PER_WEEK; let b = ""; for (let i = wk * PER_WEEK; i < last; i++) b += `<button data-pd="${i}"${on(i === d)}>${esc(weekDay(DAYS[i])[1])}</button>`; h += `<div class="seg pdy">${b}</div>`; }
   const items = dayItems(v, d).map(x => { const c = x.c;
     if (!c) return `<div class="tm q">${esc(cellTime(x))}</div><div class="bkr">${esc(x.name)}</div>`;
-    const [t, a] = c.exam || c.staff || c.sp ? [] : pal(c.color);   /* a special lesson takes its colours from .it.sp; an exam or event takes its colours from .it.exam, a teacher-only period from .it.staff (no lesson id: a tap opens nothing) */
-    return `<div class="tm">${esc(cellTime(c))}</div><div class="it${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.sp ? " sp" : ""}"${c.exam || c.staff ? "" : ` data-id="${esc(c.id)}" tabindex="0"${c.sp ? "" : ` style="--t:#${esc(t)};--a:#${esc(a)}"`}`}><b>${esc(c.title)}</b>${c.note ? `<span class="nt">${esc(c.note)}</span>` : ""}${c.lines.map(l => `<span>${esc(l).replace(/ · /g, "\u00a0· ")}</span>`).join("")}</div>`; }).join("");
+    const [t, a] = c.exam || c.staff || c.study || c.sp ? [] : pal(c.color);   /* a special lesson takes its colours from .it.sp; an exam or event takes its colours from .it.exam, a teacher-only period from .it.staff, a study period from .it.study (no lesson id: a tap opens nothing) */
+    return `<div class="tm">${esc(cellTime(c))}</div><div class="it${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.study ? " study" : ""}${c.sp ? " sp" : ""}"${c.exam || c.staff || c.study ? "" : ` data-id="${esc(c.id)}" tabindex="0"${c.sp ? "" : ` style="--t:#${esc(t)};--a:#${esc(a)}"`}`}><b>${esc(c.title)}</b>${c.note ? `<span class="nt">${esc(c.note)}</span>` : ""}${c.lines.map(l => `<span>${esc(l).replace(/ · /g, "\u00a0· ")}</span>`).join("")}</div>`; }).join("");
   return h + `<div class="dlist">${items || `<div class="empty">No lessons this day.</div>`}</div></div>`;
 }
 /* the list's buttons: set the day, the week (the same weekday) or Whole week, then draw the view again as it is now */
@@ -466,7 +484,7 @@ function dayChanged() {
 }
 function viewHTML(v, extra = "") {
   const nums = COMMITTEE || (LOAD && v.kind === "teacher"), stats = nums && v.stats.length ? `<div class="stats">${v.stats.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join("")}</div>` : "";
-  const leg = v.legend.map(e => { if (e.staff) return `<div><i class="sw staff"></i><span>${esc(e.text)}</span></div>`; const [t, a] = pal(e.color); return `<div><i class="sw" style="--t:#${t};--a:#${a}"></i><span><b>${esc(e.label)}</b> ${esc(e.text)}${nums && e.count ? esc(" · " + e.count) : ""}</span></div>`; }).join("");
+  const leg = v.legend.map(e => { if (e.staff || e.study) return `<div><i class="sw ${e.study ? "study" : "staff"}"></i><span>${esc(e.text)}</span></div>`; const [t, a] = pal(e.color); return `<div><i class="sw" style="--t:#${t};--a:#${a}"></i><span><b>${esc(e.label)}</b> ${esc(e.text)}${nums && e.count ? esc(" · " + e.count) : ""}</span></div>`; }).join("");
   return `<div class="card${S.whole && v.only == null ? " whole" : ""}"><div class="vhead"><div><h1><span class="kicker">${esc(v.kicker)}</span>${esc(v.title)}</h1><div class="sub">${esc(v.sub || "")}</div></div>${stats}</div>
     <div class="tools">${pdfLink(v)}<button data-act="print">Print</button><button data-act="csv">Download CSV</button>${MODE === "personal" ? "" : `<button data-act="link">Copy link</button>`}${extra}</div>
     ${v.onLine ? `<p class="onday">${esc(v.onLine)}</p>` : ""}
@@ -628,7 +646,7 @@ function drawLessonPage() {
       if (codes) for (let p = 0; p < NP;) { const ch = codes[p]; let q = p; while (q + 1 < NP && codes[q + 1] === ch) q++;
         if (BREAK[ch] || ch === ".") inner += `<i class="b" style="left:${p / NP * 100}%;width:${(q - p + 1) / NP * 100}%"></i>`; p = q + 1; }
       const on = k => !active || ids.has(k.id);
-      for (const k of v.cells.filter(k => k.d === d).sort((a, b) => on(a) - on(b))) { const [, a] = pal(k.color);   // a match is drawn last, over a lesson beside it
+      for (const k of v.cells.filter(k => k.d === d && !k.study).sort((a, b) => on(a) - on(b))) { const [, a] = pal(k.color);   // a match is drawn last, over a lesson beside it
         inner += `<i${on(k) ? "" : ` class="dim"`} style="left:${k.p / NP * 100}%;width:calc(${k.n / NP * 100}% - 1px)${on(k) ? `;background:#${a}` : ""}" title="${esc(`${k.title} · ${when(k)}`)}"></i>`; }
       h += `<div class="mrow${WEEKS > 1 && d % PER_WEEK === 0 && d ? " wk" : ""}">${inner}</div>`; }
     return `<a class="mcard" tabindex="0" data-go="classes" data-key="${esc(c.name)}" title="Open Class ${esc(c.name)}"><span class="mhead"><b>${esc(c.name)}</b><small>${active ? `${ids.size} ${ids.size === 1 ? "matches" : "match"}` : ""}</small></span>${h}</a>`; };

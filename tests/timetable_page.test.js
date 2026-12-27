@@ -126,6 +126,16 @@ const keys = h => [...h.matchAll(/data-key="([^"]+)"/g)].map(m => m[1]).join(","
 const names = (v, from, to) => [...v.split(from)[1].split(to)[0].matchAll(/data-key="([^"]+)"/g)].map(m => m[1]);
 let n = 0; const t = async (name, f) => { await f(); n++; };
 
+/* node timetable_page.test.js --views, asked by tests/test_study_periods.py: page data the server made comes in on stdin, and the study boxes and legend lines the page draws from it go out */
+function views(asked) {
+  const drawn = (P, v) => JSON.parse(P.run(`(v => JSON.stringify({ boxes: v.cells.filter(c => c.study).map(c => [c.d, c.p, c.n, c.title, c.lines]), lines: v.legend.filter(e => e.study).map(e => e.text) }))(${v})`));
+  return asked.map(({ data: real, classes, students }) => {
+    const P = boot({}, null, d => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, real); }), all = (keys, f) => Object.fromEntries(keys.map(k => [k, drawn(P, `${f}(${JSON.stringify(k)})`)]));
+    return { classes: all(classes, "classView"), students: all(students, "studentView") };
+  });
+}
+if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse(fs.readFileSync(0, "utf8"))))); return; }
+
 (async () => {
   await t("a class on a date: one day, lessons that don't happen crossed out, a shortened one says when it runs, the paper drawn", async () => {
     const P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY] }, APP);
@@ -521,6 +531,59 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     await S2.tick(); S2.run("S.pd = 0; redraw()");
     const S3 = boot({ "/api/published/exams": LIST, "/api/exams/my-duties": [200, { schedules: [], lessons: [] }], "/api/timetable/my-periods": [200, { staff: [BOX], lines: [] }] }, STAFF, cut);
     S3.run('show("teachers", "Mr Ben Ong")'); S3.run("S.pd = 1"); await S3.tick(); assert(list(S3.view()).includes(ITEM), "the fetch's own redraw draws the list too: " + list(S3.view()));
+  });
+
+  /* study periods: [day, first period, periods, name, from, to, start and end in minutes, who (class -> its free groups, none = the whole class), week and days with the times, the row's index] */
+  const STUDY = (who, d = 1, p = 6, n = 3, row = 0) => [d, p, n, "Self-study", "9.40", "10.40", 580, 640, who, "Odd Tue \u00b7 9.40 to 10.40", row];
+  const studyBoxes = (P, code) => JSON.parse(P.run(`JSON.stringify(${code}.cells.filter(c => c.study).map(c => [c.d, c.a, c.b, c.title, c.lines]))`));
+  const studyLines = (P, code) => JSON.parse(P.run(`JSON.stringify(${code}.legend.filter(e => e.study).map(e => e.text))`));
+  await t("a study period: a box on the class's timetable and its day list, one legend line for each row, no lesson id, nothing in the counts", async () => {
+    const P = boot({ "/api/published/exams": LIST }, APP, d => { d.study = [STUDY({ "3A": ["3XY1", "3XY2"], "3B": [] }), STUDY({ "3A": ["3XY2"] }, 6)]; }), Q = boot({ "/api/published/exams": LIST }, APP);
+    await P.tick(); await Q.tick();
+    assert.deepStrictEqual(studyBoxes(P, 'classView("3A")'), [[1, 580, 640, "Self-study", ["3XY1, 3XY2"]], [6, 580, 640, "Self-study", ["3XY2"]]]);
+    assert.deepStrictEqual(studyLines(P, 'classView("3A")'), ["Self-study \u00b7 3XY1, 3XY2 \u00b7 Odd Tue \u00b7 9.40 to 10.40"]);
+    assert.deepStrictEqual(studyLines(P, 'classView("3B")'), ["Self-study \u00b7 whole class \u00b7 Odd Tue \u00b7 9.40 to 10.40"]);
+    assert.strictEqual(P.run('JSON.stringify([classView("3A").stats, classView("3A").rows.length, classView("4A")])'), Q.run('JSON.stringify([classView("3A").stats, classView("3A").rows.length, classView("4A")])'));
+    P.run('show("classes", "3A")'); P.run("pickDay(1)"); const h = P.view(), g = grid(h), box = g.match(/<div class="cell study"[^>]*>.*?<\/div>/)[0];
+    assert.strictEqual(count(g, 'class="cell study"'), 2); assert(!box.includes("data-id") && !box.includes("--t:") && box.includes("<b>Self-study</b>") && box.includes("9.40\u201310.40") && box.includes("3XY1, 3XY2"), box);
+    assert(box.includes('title="Self-study\n9.40\u201310.40\n3XY1, 3XY2"'), box);
+    assert(list(h).includes('<div class="tm">9.40\u201310.40</div><div class="it study"><b>Self-study</b><span>3XY1, 3XY2</span></div>'), list(h));
+    assert.strictEqual(count(h, '<i class="sw study"></i><span>Self-study'), 1);
+    /* the dark theme, chosen or the system's: a dark grey box with the dashed outline and light text */
+    for (const [r, from] of [[':root[data-theme="dark"]', "\n"], [':root:not([data-theme="light"])', "\n@media (prefers-color-scheme:dark){"]]) {
+      const all = (...s) => s.map(x => `${r} ${x}`).join(",");
+      assert(PAGE.includes(from + all(".cell.study", ".dlist .it.study", ".legend .sw.study") + "{--a:#8792A2;background:var(--soft);border-color:#8792A2}" + all(".cell.study b", ".dlist .it.study b") + "{color:var(--ink)}"
+        + all(".cell.study .t", ".cell.study .m", ".dlist .it.study span") + "{color:var(--sub)}"), "dark: " + r);
+    }
+    assert(/\.cell\.study\{[^}]*background:#F4F6F8;border:1\.5px dashed #8A94A3/.test(PAGE) && /\.it\.study\{[^}]*background:#F4F6F8;border:1\.5px dashed #8A94A3/.test(PAGE), "light grey with a dashed outline in the light theme");
+    /* teachers, rooms and the lists are as they were */
+    for (const v of ['teacherView("Ms Grace Yeo")', 'roomView("3-02")']) assert.strictEqual(P.run(`JSON.stringify(${v})`), Q.run(`JSON.stringify(${v})`));
+    /* the Lessons tab: the box on the class grids, faded with a filter on; the one-page map holds lessons only */
+    P.run('show("lessons", null, { filters: { cls: "3A" } })'); const G = P.el("ltab").innerHTML; assert(G.includes('class="cell dim study"'), G);
+    for (const X of [P, Q]) X.run('S.lview = "page"; show("lessons", null, { filters: {} })');
+    assert.strictEqual(P.el("ltab").innerHTML, Q.el("ltab").innerHTML, "the one-page map is as it was");
+  });
+  await t("a study period on a student's timetable: only for their class and group, and not when their own lesson is then", async () => {
+    const at = (who, d, p, n) => async (cls, groups) => { const P = boot({ "/api/published/exams": LIST }, APP, x => { x.study = [STUDY(who, d, p, n)]; }); await P.tick(); const v = `personalView("${cls}", ${JSON.stringify(groups)}, {})`; return [studyBoxes(P, v), studyLines(P, v)]; };
+    const tue = at({ "3A": ["3XY1", "3XY2"] }, 1, 6, 3), box = [[1, 580, 640, "Self-study", []]];
+    assert.deepStrictEqual(await tue("3A", ["3XY1"]), [box, ["Self-study \u00b7 3XY1 \u00b7 Odd Tue \u00b7 9.40 to 10.40"]]);
+    assert.deepStrictEqual(await tue("3A", ["3CS1"]), [[], []], "another group"); assert.deepStrictEqual(await tue("3B", ["3XY1"]), [[], []], "another class");
+    assert.deepStrictEqual(await at({ "3A": [] }, 1, 6, 3)("3A", []), [box, ["Self-study \u00b7 whole class \u00b7 Odd Tue \u00b7 9.40 to 10.40"]]);
+    const mon = at({ "3A": ["3XY1"] }, 0, 8, 3);   /* Odd Mon: 3CS1 has periods 6 to 8 */
+    assert.deepStrictEqual(await mon("3A", ["3XY1", "3CS1"]), [[], []], "their own lesson then"); assert.strictEqual((await mon("3A", ["3XY1"]))[0].length, 1);
+    assert.strictEqual((await at({ "3A": ["3XY1"] }, 0, 9, 3)("3A", ["3XY1", "3CS1"]))[0].length, 1, "a lesson that ends as the box starts");
+    /* a student's own page, and one where the box is all there is */
+    const me = Object.assign({}, APP, { mode: "personal", tabs: [], exams: false, dates: false });
+    const M = boot({}, me, d => { d.students = [["3A-01", "Student 3A-01", "3A", ["3XY1"]]]; d.lessons = []; d.study = [STUDY({ "3A": ["3XY1"] })]; }); await M.tick();
+    assert(count(M.view(), 'class="cell study"') === 1 && !M.view().includes("No lessons.</div>\n") && count(M.view(), 'class="sw study"') === 1, M.view());
+  });
+  await t("a study period on a date with an exam over it: both are drawn, the box not crossed out", async () => {
+    const P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY] }, APP, d => { d.study = [[0, 1, 3, "Self-study", "8.00", "9.00", 480, 540, { "3A": [] }, "Odd Mon \u00b7 8.00 to 9.00", 0]]; });
+    await P.tick(); P.run('show("classes", "3A")'); await P.pick("2026-10-05");
+    for (const [part, c] of [[grid(P.view()), "cell"], [list(P.view()), "it"]]) assert(count(part, `class="${c} study"`) === 1 && count(part, `class="${c} exam"`) === 1, part);
+  });
+  await t("page data with no study key draws no study box", async () => {
+    const P = boot({ "/api/published/exams": LIST }, APP); await P.tick(); P.run('show("classes", "3A")'); assert(!P.view().includes("study"), P.view());
   });
 
   await t("the clock sums: times in minutes, breaks kept only before a later lesson, the page's span and hour marks", async () => {

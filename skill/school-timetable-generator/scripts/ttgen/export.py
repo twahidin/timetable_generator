@@ -19,6 +19,7 @@ from . import choices, parents as _parents
 from .report import LESSON_HEADERS, short_subject, clock
 from .spec import filled_lessons, renamed_teachers, renamed, double_days, order_days, periods_by_day, resolve_row, trim_day, venue_parts, single_rooms, clean_name, clean_rooms, whole as _whole, _as_text
 from .spec import _clock_min, staff_items, staff_rows, staff_people, staff_faults, staff_legend_line, staff_day_indexes, clock12
+from .study import study_cells, study_line, study_rows, study_when
 
 ENTIRE = "Entire Class"
 BREAK = {"F": "Assembly", "R": "Recess", "U": "Lunch"}
@@ -493,7 +494,30 @@ def _noted(xs, lines):
     """a lesson box's lines with the lesson's note first (Snack Break): the first line is the one a small box keeps"""
     return list(dict.fromkeys(x["note"] for x in xs if x.get("note"))) + [l for l in lines if l]
 
-def class_view(m, c):
+def _study_boxes(m, mine, named):
+    """(the boxes, their legend entries) for one timetable; mine = [(a study cell, the free groups it is for)], none meaning the whole class.
+    Never counted. One legend line for each row, with its groups over all its days; named: the box itself lists the groups"""
+    cells, by_row = [], {}
+    for c, groups in mine:
+        cells.append(dict(d=c["d"], p=c["p"], n=c["n"], title=c["name"], lines=[", ".join(groups)] if named and groups else [], color=None, ext=False, id=None, study=True,
+                          m0=c["m0"], m1=c["m1"], time=f"{c['t0']}–{c['t1']}", start=c["t0"]))
+        by_row.setdefault(c["row"], {}).update(dict.fromkeys(groups))
+    rows = study_rows(m["setup"]) if by_row else []
+    return cells, [dict(color=None, label="", text=study_line(rows[i], list(gs)), study=True) for i, gs in sorted(by_row.items())]
+
+def _own_study(m, cls, groups, lessons, study=None):
+    """[(study cell, the student's own groups it is for)] for a student of class cls: it is for the whole class or one of their groups, and none of
+    their own lessons (lessons) overlaps it"""
+    out = []
+    for c in study_cells(m) if study is None else study:
+        free = c["who"].get(cls)
+        if free is None or any(x["d"] == c["d"] and x["p"] < c["p"] + c["n"] and x["p"] + x["n"] > c["p"] for x in lessons): continue
+        own = [g for g in free if g in groups]
+        if own or not free: out.append((c, own))
+    return out
+
+def class_view(m, c, study=None):
+    """study: study_cells(m) when the caller has them already (all_views); so for student_view"""
     info = m["class_ix"][c]; rows = [x for x in m["lessons"] if c in x["classes"]]
     bgroups = collections.defaultdict(set)
     for x in rows:
@@ -535,6 +559,8 @@ def class_view(m, c):
         parts = [f"{abbrev(e['x']['subject'])} {e['x']['group']} ({', '.join(e['teachers'])}, {_common(e['rooms']) or '-'})" for e in es]
         legend.append(dict(color=_color(m, x["subject"]), label=block_label(b, info["level"]) or abbrev(x["subject"]),
                            text=f"{max(e['periods'] for e in es)} periods · " + "; ".join(parts)))
+    more = _study_boxes(m, [(s, s["who"][c]) for s in (study_cells(m) if study is None else study) if c in s["who"]], True)
+    cells += more[0]; legend += more[1]
     nper = len(used)
     stats = [(info["level"], "level"), (str(info["size"] or "-"), "students"), (info["home"] or "-", "home room"), (str(nper), "periods a cycle")]
     sub = f"{info['level']} · {info['size']} students · home room {info['home'] or '-'}"; pl = _parents_text(m, c)
@@ -622,7 +648,7 @@ def student_rows(m, cls, groups):
     gs = set(groups)
     return [x for x in m["lessons"] if ((x["group"] == ENTIRE and cls in x["classes"]) or (x["group"] != ENTIRE and x["group"] in gs)) and _for_student(x, cls)]
 
-def student_view(m, s):
+def student_view(m, s, study=None):
     rows = student_rows(m, s["cls"], s["groups"]); cells, ent, used = [], collections.OrderedDict(), set()
     for lid, xs in _by_id(rows).items():
         x0 = xs[0]; used |= {(x0["d"], q) for q in range(x0["p"], x0["p"] + x0["n"])}
@@ -633,6 +659,7 @@ def student_view(m, s):
     legend = [dict(color=_color(m, s_), label=abbrev(s_), text=f"{s_} · {e['x']['group'] if e['x']['group'] != ENTIRE else 'with the class'} · "
                                                              f"{', '.join(e['x']['teachers']) or '-'} · {_common(e['rooms']) or '-'} · {e['periods']} periods")
               for s_, e in ent.items()]
+    more = _study_boxes(m, _own_study(m, s["cls"], s["groups"], rows, study), False); cells += more[0]; legend += more[1]
     lv = m["class_ix"].get(s["cls"], {}).get("level") or s["level"]; pl = _parents_text(m, s["cls"])
     stats = [(s["cls"], "class"), (lv, "level"), (str(len(s["groups"])), "groups"), (str(len(used)), "periods a cycle")]
     return _look(m, dict(kind="students", key=s["id"], kicker="Student", title=s["name"], subtitle=f"{s['id']} · Class {s['cls']} · {lv}" + (f" · {pl}" if pl else ""), pdf_subtitle=f"{s['id']} · Class {s['cls']} · {lv}", parents_line=pl,
@@ -640,8 +667,9 @@ def student_view(m, s):
 
 def all_views(m, kind):
     if kind == "classes":
+        study = study_cells(m)   # once for the whole book
         for c in m["classes"]:
-            if any(c["name"] in x["classes"] for x in m["lessons"]): yield class_view(m, c["name"])
+            if any(c["name"] in x["classes"] for x in m["lessons"]): yield class_view(m, c["name"], study)
     elif kind == "teachers":
         busy = {t for x in m["lessons"] for t in x["teachers"]}
         for t in sorted(m["teachers"], key=lambda t: (str(t["dept"]).lower(), t["name"].lower())):
@@ -651,8 +679,8 @@ def all_views(m, kind):
         for r in m["rooms"]:
             if r["name"] in busy: yield room_view(m, r["name"])
     elif kind == "students":
-        order = {c["name"]: i for i, c in enumerate(m["classes"])}
-        for s in sorted(m["students"], key=lambda s: (order.get(s["cls"], 999), s["id"])): yield student_view(m, s)
+        order = {c["name"]: i for i, c in enumerate(m["classes"])}; study = study_cells(m)
+        for s in sorted(m["students"], key=lambda s: (order.get(s["cls"], 999), s["id"])): yield student_view(m, s, study)
 
 
 # ----------------------------------------------------------------------------------------------- PDF
@@ -677,6 +705,7 @@ def _hex(c):
 
 INK, SUB, MUTED, LINE, FAINT = "1B2330", "4A5566", "7A8494", "E3E7EC", "F6F7F9"
 STAFF_BOX, STAFF_LINE = "FFFFFF", "5B6677"   # a teacher-only period: white with a dark outline, unlike any subject
+STUDY_BOX, STUDY_LINE = "F4F6F8", "8A94A3"   # a study period: light grey with a dashed outline
 
 def _fit(text, font, size, maxw, minsize=5.0):
     from reportlab.pdfbase.pdfmetrics import stringWidth
@@ -715,7 +744,7 @@ def _look(m, v, print_subtitle):
     """what the printout reads besides the Excel file's keys: each cell's start and end in minutes, the plain subtitle, each legend entry without its periods"""
     NP = m["NP"]
     for c in v["cells"]:
-        if c.get("m0") is not None: c["a"], c["b"] = c["m0"], c["m1"]   # a teacher-only period is placed by its own minutes, its real start to its real end
+        if c.get("m0") is not None: c["a"], c["b"] = c["m0"], c["m1"]   # a teacher-only or study period is placed by its own minutes, its real start to its real end
         else: c["a"] = _mins(m, max(0, min(NP - 1, int(c["p"])))); c["b"] = _mins(m, max(1, min(NP, math.ceil(c["p"] + c["n"]))))
     v["print_subtitle"] = print_subtitle
     for e in v["legend"]: e["plain"] = _plain(e["text"])
@@ -920,16 +949,18 @@ def draw_page(c, m, v, page=None):
         lane, nl = lanes.get(id(cell), (0, 1))
         bh = rh / nl; x0 = X(cell["a"]) + 1; w = X(cell["b"]) - X(cell["a"]) - 2
         y0 = row_top(cell["d"]) - (lane + 1) * bh + 1; h = bh - 2
-        staff = bool(cell.get("staff"))
-        tint, acc = (STAFF_BOX, STAFF_LINE) if staff else PALETTE[cell["color"] % len(PALETTE)]
+        staff, study = bool(cell.get("staff")), bool(cell.get("study"))
+        tint, acc = (STUDY_BOX, STUDY_LINE) if study else (STAFF_BOX, STAFF_LINE) if staff else PALETTE[cell["color"] % len(PALETTE)]
         c.setFillColor(_hex(tint)); c.setStrokeColor(_hex(acc)); c.setLineWidth(1.0 if staff else 0.7)
+        if study: c.setDash(2.4, 1.6)
         c.roundRect(x0, y0, w, h, 2.2, stroke=1, fill=1)
-        c.setFillColor(_hex(acc)); c.rect(x0 + 0.35, y0 + 0.35, 1.8, h - 0.7, stroke=0, fill=1)
+        if study: c.setDash()
+        else: c.setFillColor(_hex(acc)); c.rect(x0 + 0.35, y0 + 0.35, 1.8, h - 0.7, stroke=0, fill=1)
         lines = _box_lines(cell, w, h)
         tot = sum(s * 1.16 for _, _, s, _ in lines); ty = y0 + h / 2 + tot / 2
         for i, (txt, f, s, col) in enumerate(lines):
             t2, s2 = (txt, s) if i == 0 else _fit(str(txt), f, s, w - 5.5, 4.4)   # the first line holds the time, already fitted by _box_lines: never cut here
-            ty -= s * 1.16; c.setFillColor(_hex(col)); c.setFont(f, s2); c.drawString(x0 + 3.6, ty + s * 0.22, t2)
+            ty -= s * 1.16; c.setFillColor(_hex(SUB if study and col == MUTED else col)); c.setFont(f, s2); c.drawString(x0 + 3.6, ty + s * 0.22, t2)
     # legend
     ly = leg_top
     c.setFillColor(_hex(INK)); c.setFont(B, 7.4); c.drawString(M, ly - 8, v["legend_title"])
@@ -937,8 +968,11 @@ def draw_page(c, m, v, page=None):
     for ci, col in enumerate(lay["cols"]):
         lx = M + ci * (lay["cw"] + 14); yy = ly - 14
         for e, lw, lines, hh in col:
-            tint, acc = (STAFF_BOX, STAFF_LINE) if e.get("staff") else PALETTE[e["color"] % len(PALETTE)]
-            c.setFillColor(_hex(tint)); c.setStrokeColor(_hex(acc)); c.setLineWidth(0.9 if e.get("staff") else 0.6); c.roundRect(lx, yy - size + 0.6, 5.6, 5.6, 1.2, stroke=1, fill=1)
+            tint, acc = (STUDY_BOX, STUDY_LINE) if e.get("study") else (STAFF_BOX, STAFF_LINE) if e.get("staff") else PALETTE[e["color"] % len(PALETTE)]
+            c.setFillColor(_hex(tint)); c.setStrokeColor(_hex(acc)); c.setLineWidth(0.9 if e.get("staff") else 0.6)
+            if e.get("study"): c.setDash(1.4, 1)
+            c.roundRect(lx, yy - size + 0.6, 5.6, 5.6, 1.2, stroke=1, fill=1)
+            if e.get("study"): c.setDash()
             c.setFillColor(_hex(INK)); c.setFont(B, size); c.drawString(lx + 9, yy - size + 1.2, e["label"])
             c.setFillColor(_hex(SUB)); c.setFont(R, size)
             for i, ln in enumerate(lines):
@@ -1029,6 +1063,7 @@ def write_excel(m, path, log=print):
     extfill = PatternFill("solid", fgColor=EXT[0]); brk = PatternFill("solid", fgColor="EDF0F3"); noschool = PatternFill("solid", fgColor="F7F8FA")
     hdrfill = PatternFill("solid", fgColor=NAVY); wrapc = Alignment(wrap_text=True, vertical="center", horizontal="center")
     staffbox = PatternFill("solid", fgColor="FFFFFF"); staffside = Side(style="thin", color=STAFF_LINE); staffborder = Border(left=Side(style="thick", color=STAFF_LINE), top=staffside, bottom=staffside, right=staffside)
+    studybox = PatternFill("solid", fgColor=STUDY_BOX); dash = Side(style="dashed", color=STUDY_LINE); studyborder = Border(left=dash, top=dash, bottom=dash, right=dash)
     borders = {a: Border(left=Side(style="thick", color=a), top=Side(style="thin", color="FFFFFF"), bottom=Side(style="thin", color="FFFFFF")) for _, a in PALETTE + [EXT]}
     links = collections.OrderedDict()
 
@@ -1059,17 +1094,20 @@ def write_excel(m, path, log=print):
                     if cs:
                         key = tuple(id(x) for x in cs); q = p
                         while q + 1 < NP and tuple(id(x) for x in at.get((d, q + 1), [])) == key: q += 1
-                        sp_ = [x for x in cs if x.get("staff")]; cs = [x for x in cs if not x.get("staff")] or sp_   # a teacher-only period beside a lesson: the lesson keeps its cell and the period's name is added to its text
+                        sp_ = [x for x in cs if x.get("staff") or x.get("study")]; cs = [x for x in cs if not (x.get("staff") or x.get("study"))] or sp_   # a teacher-only or study period beside a lesson: the lesson keeps its cell and the period's name is added to its text
                         if len(cs) == 1: txt = "\n".join([cs[0]["title"]] + cs[0]["lines"])
                         else: txt = "\n".join(f"{x['title']}" + (f" ({x['lines'][0]})" if x["lines"] else "") for x in cs)
                         if cs[0].get("staff"): c = ws.cell(rr, p + 2, txt); c.fill = staffbox; c.border = staffborder
+                        elif cs[0].get("study"):
+                            c = ws.cell(rr, p + 2, txt); c.fill = studybox
+                            for k in range(p, q + 1): ws.cell(rr, k + 2).border = studyborder   # a merged box takes its outline from each of its cells
                         else:
                             if sp_: txt += " / " + ", ".join(dict.fromkeys(x["title"] for x in sp_))
                             c = ws.cell(rr, p + 2, txt)
                             c.fill = extfill if any(x["ext"] for x in cs) else fills[cs[0]["color"] % len(PALETTE)]
                             c.border = borders[EXT[1] if any(x["ext"] for x in cs) else PALETTE[cs[0]["color"] % len(PALETTE)][1]]
                         c.font = XF(size=8); c.alignment = wrapc
-                        if kind == "classes" and cs[0]["lines"] and "groups" in cs[0]["lines"][-1]:
+                        if kind == "classes" and not cs[0].get("study") and cs[0]["lines"] and "groups" in cs[0]["lines"][-1]:
                             det = [f"{x['group']}: {x['subject']} - {', '.join(x['teachers'])} - {x['room']}" for x in m["lessons"] if x["id"] == cs[0]["id"] and v["key"] in x["classes"]]
                             c.comment = Comment("\n".join(det), "Timetable"); c.comment.width = 340; c.comment.height = 30 + 14 * len(det)
                         if q > p: _merge(ws, rr, p + 2, rr, q + 2)
@@ -1086,7 +1124,7 @@ def write_excel(m, path, log=print):
             ws.cell(lr, 1, v["legend_title"]).font = XF(bold=True, size=9, color=NAVY)
             for e in v["legend"]:
                 lr += 1
-                c = ws.cell(lr, 1, e["label"]); c.font = XF(bold=True, size=8); c.fill = staffbox if e.get("staff") else fills[e["color"] % len(PALETTE)]; c.alignment = Alignment(vertical="top", wrap_text=True)
+                c = ws.cell(lr, 1, e["label"]); c.font = XF(bold=True, size=8); c.fill = studybox if e.get("study") else staffbox if e.get("staff") else fills[e["color"] % len(PALETTE)]; c.alignment = Alignment(vertical="top", wrap_text=True)
                 c2 = ws.cell(lr, 2, e["text"]); c2.font = XF(size=8); c2.alignment = Alignment(wrap_text=True, vertical="top")
                 _merge(ws, lr, 2, lr, NP + 1)
                 ws.row_dimensions[lr].height = 12 * max(1, -(-len(e["text"]) // (NP * (6 if NP > 16 else 9))))
@@ -1181,6 +1219,12 @@ def html_data(m, view="full", student_id=None, app=None):
     if view == "full":   # teacher-only periods reach only the full page (the committee's and a teacher's code page); every other view holds none
         d["staff"] = [[c["teacher"], c["d"], c["p"], c["n"], c["name"], c["place"], c["t0"], c["t1"], c["before"], c["after"], c["m0"], c["m1"]] for c in staff_cells(m)]
         d["staff_lines"] = {t: staff_lines(m, t) for t in dict.fromkeys(c["teacher"] for c in staff_cells(m))}
+    # study periods: every view has them, a student's own page only theirs, naming their own class and groups; no key when there is none, so the page of a school without them is as it was
+    study = m["study"] if "study" in m else study_cells(m); rows = study_rows(m["setup"]) if study else []   # m["study"]: worked out before the students were taken out of a copy (options.page)
+    if view == "personal" and study:
+        me = next(x for x in m["students"] if x["id"] == student_id)
+        study = [dict(c, who={me["cls"]: own}) for c, own in _own_study(m, me["cls"], me["groups"], student_rows(m, me["cls"], me["groups"]), study)]
+    if study: d["study"] = [[c["d"], c["p"], c["n"], c["name"], c["t0"], c["t1"], c["m0"], c["m1"], c["who"], study_when(rows[c["row"]]), c["row"]] for c in study]
     if view in ("student", "staff", "personal"):
         d["teachers"] = [[t[0], t[1], "", ""] for t in d["teachers"]]
         d["subjects"] = {k: [v[0], v[1], ""] for k, v in d["subjects"].items()}   # a student's page has no Lessons tab: the department stays behind

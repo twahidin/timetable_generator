@@ -379,6 +379,7 @@ def suggest(m, spec, days, w, limit=3):
     there are none; blocked, when there are none, up to three single fixes that would settle it if they were allowed, as
     dict(text, why)"""
     if w.get("crit") == "noteacher": return dict(suggestions=[], none=NO_TEACHER, blocked=[])
+    if str(w.get("key") or "").startswith("rule:study-"): return dict(suggestions=[], none=NOTHING, blocked=[])   # no rule row to check a way against
     ctx, keep = fixes._ctx(m), {}; good, bad = _options(m, spec, days, w, ctx, keep)
     if not good and not bad: return dict(suggestions=[], none=NOTHING, blocked=[])
     out, seen, memo = [], set(), _before(m, spec, w)

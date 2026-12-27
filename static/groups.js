@@ -186,7 +186,7 @@ var Groups = (function () {
   /* how many rules on step 6 name the band */
   function bandRules(spec, block) { return rows(spec, "rules").filter(function (r) { return r && r.scope === "Block" && r.target === block; }).length; }
 
-  /* what a change would do to the codes: run it on a copy, compare by row id, count the students naming a changed code */
+  /* what a change would do to the codes: run it on a copy, compare by row id, count the students, the Group rules and the study periods naming a changed code */
   function shift(spec, fn) {
     var copy = JSON.parse(JSON.stringify(spec)), was = codes(spec);
     var before = {}; rows(spec, "lessons").forEach(function (x, i) { if (x && x._id) before[x._id] = was[i]; });
@@ -203,7 +203,9 @@ var Groups = (function () {
     });
     var students = rows(spec, "students").filter(function (s) { return s && (s.groups || []).some(function (g) { return old[g]; }); }).length;
     var rulesN = rows(spec, "rules").filter(function (r) { return r && r.scope === "Group" && old[r.target]; }).length;
-    return { changes: changes, students: students, rules: rulesN };
+    var gone = Object.create(null); Object.keys(old).forEach(function (c) { if (c.trim()) gone[c.trim()] = true; });   // step 6 holds a study period's codes trimmed
+    var study = rows(spec, "study_periods").filter(function (r) { return r && Array.isArray(r.groups) && r.groups.some(function (g) { return typeof g === "string" && gone[g.trim()]; }); }).length;
+    return { changes: changes, students: students, rules: rulesN, study: study };
   }
 
   /* ---- one code on two groups */

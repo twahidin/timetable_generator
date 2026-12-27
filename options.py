@@ -210,10 +210,11 @@ def page(oid, full, tabs=None):
     given tabs and no students; the classes, teachers, rooms, lessons, breaks and teacher-only periods stay, the planning data (allowances, class sizes, after-school marks, notes) does not.
     The cached model is never changed. Missing for no such option, ValueError(UNREADABLE) when it cannot be read."""
     from ttgen.export import render_html
+    from ttgen.study import study_cells
     e = get(oid); m = model(oid); name = e["name"]
     app = dict(mode="committee" if full else "teacher", tabs=None if full else tabs, pdf=False, files=[], home="/options", homeLabel="Back to the options",
                banner=f"Timetable option \u201c{name}\u201d. This is not the published timetable.", bannerKind="option", topbar=dict(area="options", page=""))
-    if not full: m = dict(m, students=[], checks=dict(m["checks"], problems=[]))   # shallow copies: the cached model is shared. The problems name students and give planning figures
+    if not full: m = dict(m, study=study_cells(m), students=[], checks=dict(m["checks"], problems=[]))   # shallow copies: the cached model is shared. The problems name students and give planning figures. The study periods come first: the students decide which groups are free
     return render_html(m, "full", app=app, title=f"Option \u00b7 {name} \u00b7 {m['school']['name']}")
 
 # ------------------------------------------------------------------------------------------------ two timetables side by side
@@ -261,7 +262,7 @@ def week_in(m, view, name):
     for c in v["cells"]:
         a, b = c.get("a"), c.get("b")
         if a is None or b is None or b <= a: continue
-        cells.append(dict(d=c["d"], m0=a, m1=b, kind="staff" if c.get("staff") else "lesson", title=str(c["title"]), detail=" · ".join(str(l) for l in c["lines"] if l)))
+        cells.append(dict(d=c["d"], m0=a, m1=b, kind="staff" if c.get("staff") or c.get("study") else "lesson", title=str(c["title"]), detail=" · ".join(str(l) for l in c["lines"] if l)))
     for d in range(m["ND"]):
         for a, b, what in _bands(m, v, d): cells.append(dict(d=d, m0=a, m1=b, kind="break", title=what, detail=""))
     return dict(days=list(m["days"]), cells=sorted(cells, key=lambda c: (c["d"], c["m0"], c["m1"])))
