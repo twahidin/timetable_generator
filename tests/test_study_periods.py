@@ -115,7 +115,12 @@ def one_warning_for_each_group_taken_out():
     w = ws[0]
     assert (w["kind"], w["strength"], w["crit"], w["group"]) == ("rule", "Prefer", "", "1A") and w["key"] == f"rule:study-s1:3|1A|G A|{TUE}"
     assert w["where"] == dict(cls="1A", day="Odd Tue", period=6, id=3, row="G A"), w["where"]
-    assert helper.suggest(m, sp, m["days"], w)["suggestions"] == []
+    # the helper has no ways for these: it says so, and tries nothing (a move can clear one, so "no fix settles this" would be wrong)
+    tried, was = [], (helper.chain, helper.fixes.judge)
+    helper.chain = helper.fixes.judge = lambda *a, **k: tried.append(a) or dict(state="no", why="x")
+    try: out = helper.suggest(m, sp, m["days"], w)
+    finally: helper.chain, helper.fixes.judge = was
+    assert out == dict(suggestions=[], none=helper.NOTHING, blocked=[]) and tried == [], (out, len(tried))
     two = school(dict(ONE, _id="s2")); two["study_periods"].append(dict(ONE, _id=None, name="Reading"))
     keys = [x["key"] for x in study.study_warnings(model_for(two, [WHOLE]), two)]
     assert keys == [f"rule:study-s2:1|1A||{TUE}", f"rule:study-1:1|1A||{TUE}"], keys

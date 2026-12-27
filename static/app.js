@@ -92,20 +92,22 @@ function working() {
 /* a redraw would take something from under the person: an open pop-up, the day grid being painted, or a box in the step
    with typing not yet committed */
 function canRedraw() {
-  if (!$("#pop").hidden || painting || (TB.due && TB.down)) return false;   // TB: a time box just left by a click that is not finished
+  if (!$("#pop").hidden || painting) return false;
   const a = document.activeElement;
+  if (TB.due && (TB.down || (a && a.type === "time"))) return false;   // TB: a time box just left by a click that is not finished, or for another time box
   const typing = a && $("#main").contains(a) && ((a.tagName === "INPUT" && ["text", "number", "time", "search"].includes(a.type)) || a.tagName === "TEXTAREA");
   return !(typing && a.value !== a.defaultValue);
 }
 /* step 6's time boxes (block-outs, teacher-only periods, study periods): change fires at the first digit typed, and a redraw
-   then would take the caret. The value is kept at once; the page is drawn when the box is left, after the click that left it */
+   then would take the caret. The value is kept at once; the page is drawn when the last time box is left, after the click that left
+   it (a redraw on the way into another time box would take the click's hours or minutes and shut its clock picker) */
 const TB = { due: null, down: false };   // due: the box whose redraw waits; down: the pointer is pressed
-const TB_BY = ["time", "sptime", "sttime", "add", "del", "stday", "spday", "stx", "spx", "stadd", "spadd"];   // what the focus is found again by
+const TB_BY = ["add", "del", "stday", "spday", "stx", "spx", "stadd", "spadd"];   // what the focus is found again by
 function timeKept(el) { save(); saveState(); TB.due = el; if (document.activeElement !== el) setTimeout(timeDraw, 0); }   // saveState: Undo, at the top, is ready without a redraw
 function timeDraw() {
   const a = document.activeElement;
   if (!TB.due || TB.down || a === TB.due) return;
-  if (a && $("#main").contains(a) && (a.tagName === "SELECT" || a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && ["text", "number", "search"].includes(a.type)))) return;   // an open list, or a caret in a box: drawn when that one is left
+  if (a && $("#main").contains(a) && (a.tagName === "SELECT" || a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && ["text", "number", "search", "time"].includes(a.type)))) return;   // an open list, a caret in a box or another time box: drawn when that one is left
   const by = a && a.dataset && TB_BY.find(k => a.dataset[k] !== undefined), key = by && `[data-${by}="${CSS.escape(a.dataset[by])}"]`;
   if (!tryHeld()) render();
   const to = key && $("#main").querySelector(key); if (to) to.focus({ preventScroll: true });
