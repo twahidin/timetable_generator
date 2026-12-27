@@ -549,8 +549,13 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
     assert(box.includes('title="Self-study\n9.40\u201310.40\n3XY1, 3XY2"'), box);
     assert(list(h).includes('<div class="tm">9.40\u201310.40</div><div class="it study"><b>Self-study</b><span>3XY1, 3XY2</span></div>'), list(h));
     assert.strictEqual(count(h, '<i class="sw study"></i><span>Self-study'), 1);
-    for (const sel of [".cell.study", ".dlist .it.study"]) assert(PAGE.includes(`:root[data-theme="dark"] ${sel}{`) && PAGE.includes(`:root:not([data-theme="light"]) ${sel},`), "the same in the dark theme: " + sel);
-    assert(/\.cell\.study\{[^}]*background:#F4F6F8;border:1\.5px dashed #8A94A3/.test(PAGE) && /\.it\.study\{[^}]*background:#F4F6F8;border:1\.5px dashed #8A94A3/.test(PAGE), "light grey with a dashed outline");
+    /* the dark theme, chosen or the system's: a dark grey box with the dashed outline and light text */
+    for (const [r, from] of [[':root[data-theme="dark"]', "\n"], [':root:not([data-theme="light"])', "\n@media (prefers-color-scheme:dark){"]]) {
+      const all = (...s) => s.map(x => `${r} ${x}`).join(",");
+      assert(PAGE.includes(from + all(".cell.study", ".dlist .it.study", ".legend .sw.study") + "{--a:#8792A2;background:var(--soft);border-color:#8792A2}" + all(".cell.study b", ".dlist .it.study b") + "{color:var(--ink)}"
+        + all(".cell.study .t", ".cell.study .m", ".dlist .it.study span") + "{color:var(--sub)}"), "dark: " + r);
+    }
+    assert(/\.cell\.study\{[^}]*background:#F4F6F8;border:1\.5px dashed #8A94A3/.test(PAGE) && /\.it\.study\{[^}]*background:#F4F6F8;border:1\.5px dashed #8A94A3/.test(PAGE), "light grey with a dashed outline in the light theme");
     /* teachers, rooms and the lists are as they were */
     for (const v of ['teacherView("Ms Grace Yeo")', 'roomView("3-02")']) assert.strictEqual(P.run(`JSON.stringify(${v})`), Q.run(`JSON.stringify(${v})`));
     /* the Lessons tab: the box on the class grids, faded with a filter on; the one-page map holds lessons only */

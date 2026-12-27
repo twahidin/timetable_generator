@@ -71,10 +71,12 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 
 .cell.staff:hover{outline:2px solid color-mix(in srgb,#5B6677 50%,transparent)}
 .legend .sw.staff{background:#fff;border:1.5px solid #5B6677}
-.cell.study,:root:not([data-theme="light"]) .cell.study,:root[data-theme="dark"] .cell.study{--a:#8A94A3;background:#F4F6F8;border:1.5px dashed #8A94A3;cursor:default}   /* a study period: light grey with a dashed outline in every theme, so its dark text always reads */
+.cell.study{--a:#8A94A3;background:#F4F6F8;border:1.5px dashed #8A94A3;cursor:default}   /* a study period: light grey with a dashed outline and dark text; in the dark theme a dark grey close to the card with light text, quieter than a lesson. On paper it follows the theme as a lesson does */
 .cell.study b,.cell.study .t{color:#1B2330}.cell.study .m{color:#4A5566}
-.dlist .it.study,:root:not([data-theme="light"]) .dlist .it.study,:root[data-theme="dark"] .dlist .it.study{--a:#8A94A3;background:#F4F6F8;border:1.5px dashed #8A94A3;cursor:default}.dlist .it.study b{color:#1B2330}.dlist .it.study span{color:#4A5566}
+.dlist .it.study{--a:#8A94A3;background:#F4F6F8;border:1.5px dashed #8A94A3;cursor:default}.dlist .it.study b{color:#1B2330}.dlist .it.study span{color:#4A5566}
 .legend .sw.study{background:#F4F6F8;border:1.5px dashed #8A94A3}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .cell.study,:root:not([data-theme="light"]) .dlist .it.study,:root:not([data-theme="light"]) .legend .sw.study{--a:#8792A2;background:var(--soft);border-color:#8792A2}:root:not([data-theme="light"]) .cell.study b,:root:not([data-theme="light"]) .dlist .it.study b{color:var(--ink)}:root:not([data-theme="light"]) .cell.study .t,:root:not([data-theme="light"]) .cell.study .m,:root:not([data-theme="light"]) .dlist .it.study span{color:var(--sub)}}
+:root[data-theme="dark"] .cell.study,:root[data-theme="dark"] .dlist .it.study,:root[data-theme="dark"] .legend .sw.study{--a:#8792A2;background:var(--soft);border-color:#8792A2}:root[data-theme="dark"] .cell.study b,:root[data-theme="dark"] .dlist .it.study b{color:var(--ink)}:root[data-theme="dark"] .cell.study .t,:root[data-theme="dark"] .cell.study .m,:root[data-theme="dark"] .dlist .it.study span{color:var(--sub)}
 .cell:hover{filter:brightness(.97);z-index:2;outline:2px solid color-mix(in srgb,var(--a) 50%,transparent)}
 .cell.dim{opacity:.22;filter:grayscale(1)}
 .cell.x{opacity:.5;filter:grayscale(.7)}.cell.x b,.cell.x span{text-decoration:line-through}
