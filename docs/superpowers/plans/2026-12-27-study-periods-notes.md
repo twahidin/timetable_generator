@@ -37,3 +37,10 @@ Also changed, because the browser check found it: a time could not be typed into
 - In a browser, on a scratch server with the sample school: adding a row, days, typed times (with real keys, Tab, a click from one time box into another and onto a day), taking a class off, Undo, removing the row, the two step 8 warnings, publishing, a class and a student at desktop width, the phone day list, light and dark. The classes and groups were chosen through the browser tool's form filling, not the open drop-down.
 
 Not tried in a browser: a student signed in with their own code, the Excel file opened in Excel, printing from the page, two people on step 6 at once, the clock picker, the step 5 message, the helper's sentence. The first, second, sixth and seventh have tests.
+
+## Tests
+
+All 113 test files pass on the final code, and the slow `--full` runs of smoke, fixes, combined and staff periods. Two slow runs fail, on `main` (7b66205) as well:
+
+- `test_helper.py --full`, on some runs: the timetable is solved afresh each time, and the helper can offer a swap of two lessons of the same subject and class, which does not clear the warning.
+- `test_typed.py --full`: the secondary sample's solve does not finish in the time given.
