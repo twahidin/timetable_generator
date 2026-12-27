@@ -51,6 +51,7 @@ def faults_say_what_is_wrong():
     assert f(days=["Tue", "Sat"]) == [(False, "Sat is not a weekday.")]
     assert f(name=" ") == [(True, "It has no name.")]
     assert f(name="x" * 61) == [(True, "Its name is longer than 60 letters.")] and f(name="x" * 60) == []
+    assert f(name="x" * 60 + " ") == [] and f(name=" " + "x" * 61) == [(True, "Its name is longer than 60 letters.")]
     assert f(classes=[]) == [(True, "No class is in it.")]
     assert f(classes=["9Z"]) == [(False, "9Z is not on step 2."), (True, "No class is in it.")]
     assert f(days=[]) == [(True, "It has no day.")]

@@ -38,7 +38,7 @@ def study_faults(spec, row):
     out += [(False, f"{x} is not a weekday.") for x in _slist(row.get("days")) if staff_day(x) is None]
     name = _sstr(row.get("name")).strip()
     if not name: out.append((True, "It has no name."))
-    if len(_sstr(row.get("name"))) > 60: out.append((True, "Its name is longer than 60 letters."))
+    if len(name) > 60: out.append((True, "Its name is longer than 60 letters."))
     if not have: out.append((True, "No class is in it."))
     if not staff_row_days(row): out.append((True, "It has no day."))
     (a, b), day = _minutes(row), _day(spec)

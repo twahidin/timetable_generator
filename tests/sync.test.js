@@ -49,7 +49,7 @@ for (const c of cases) {
 // constants and ids
 assert.deepStrictEqual(Sync.MERGE, { teachers: ["can_teach"], students: ["groups"] });
 assert.deepStrictEqual(Sync.LISTS, ["venues", "classes", "subjects", "teachers", "blocks", "lessons",
-  "rules", "staff_periods", "students", "combinations", "roles", "choices"]);
+  "rules", "staff_periods", "study_periods", "students", "combinations", "roles", "choices"]);
 assert(/^[a-z0-9]{10}$/.test(Sync.newId()));
 assert.notStrictEqual(Sync.newId(), Sync.newId());
 
@@ -63,6 +63,21 @@ assert.notStrictEqual(Sync.newId(), Sync.newId());
   assert.strictEqual(ops.length, 1); assert.deepStrictEqual([ops[0][0], ops[0][1], ops[0][2]._id], ["add", "staff_periods", row._id]);
   const next = copy(spec); next.staff_periods[0].place = "Hall";
   assert.deepStrictEqual(Sync.diff(spec, next), [["set", "staff_periods", row._id, "place", "Hall"]]);
+}
+passed++;
+
+// study periods are a list of their own too; a setup without the key is the same as one with an empty list
+{
+  assert.deepStrictEqual(Sync.diff({}, { study_periods: [] }), []);
+  assert.deepStrictEqual(Sync.diff({ study_periods: [] }, {}), []);
+  const row = { name: "Self-study", classes: ["1A"], groups: [], days: ["Tue"], times: ["09:40", "10:40"] };
+  const spec = { study_periods: [row] };
+  assert.strictEqual(Sync.ensureIds(spec), true);
+  const ops = Sync.diff({}, spec);
+  assert.strictEqual(ops.length, 1); assert.deepStrictEqual([ops[0][0], ops[0][1], ops[0][2]._id], ["add", "study_periods", row._id]);
+  const next = copy(spec); next.study_periods[0].groups = ["1EN1"];
+  assert.deepStrictEqual(Sync.diff(spec, next), [["set", "study_periods", row._id, "groups", ["1EN1"]]]);
+  assert.deepStrictEqual(Sync.diff(spec, { study_periods: [] }), [["del", "study_periods", row._id]]);
 }
 passed++;
 

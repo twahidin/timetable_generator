@@ -56,7 +56,7 @@ for case in CASES:
 # constants and ids
 assert sync.MERGE == {"teachers": ("can_teach",), "students": ("groups",)}
 assert sync.LISTS == ("venues", "classes", "subjects", "teachers", "blocks", "lessons",
-                      "rules", "staff_periods", "students", "combinations", "roles", "choices")
+                      "rules", "staff_periods", "study_periods", "students", "combinations", "roles", "choices")
 i = sync.new_id()
 assert len(i) == 10 and all(c in "abcdefghijklmnopqrstuvwxyz0123456789" for c in i)
 assert sync.new_id() != sync.new_id()
@@ -152,6 +152,24 @@ nxt = copy.deepcopy(spec); nxt["staff_periods"][0]["place"] = "Hall"
 assert sync.diff(spec, nxt) == [["set", "staff_periods", row["_id"], "place", "Hall"]]
 for op in (ops[0], ["set", "staff_periods", row["_id"], "place", "Hall"], ["del", "staff_periods", row["_id"]]):
     assert sync.head_may(spec, [op]) == "Department heads cannot change teacher-only periods.", op
+passed += 1
+
+# study periods are a list of their own too: add, set and del go by row, a setup without the key is the same as one with an
+# empty list, and a head may not touch them
+row = {"name": "Self-study", "classes": ["1A"], "groups": [], "days": ["Tue"], "times": ["09:40", "10:40"]}
+assert sync.diff({}, {"study_periods": []}) == [] and sync.diff({"study_periods": []}, {}) == []
+spec = {"study_periods": [row]}
+assert sync.ensure_ids(spec) is True and row["_id"]
+ops = sync.diff({}, spec)
+assert len(ops) == 1 and ops[0][:2] == ["add", "study_periods"] and ops[0][2]["_id"] == row["_id"], ops
+nxt = copy.deepcopy(spec); nxt["study_periods"][0]["groups"] = ["1EN1"]
+assert sync.diff(spec, nxt) == [["set", "study_periods", row["_id"], "groups", ["1EN1"]]]
+assert sync.diff(spec, {"study_periods": []}) == [["del", "study_periods", row["_id"]]]
+done = {}
+assert sync.apply(done, ops + sync.diff(spec, nxt)) == 0 and done == nxt
+assert sync.apply(done, [["del", "study_periods", row["_id"]]]) == 0 and done == {"study_periods": []}
+for op in (ops[0], ["set", "study_periods", row["_id"], "name", "Revision"], ["del", "study_periods", row["_id"]]):
+    assert sync.head_may(spec, [op]) == "Department heads cannot change study periods.", op
 passed += 1
 
 # choices are a list; ensure_ids links each to its rule by the rule's _id, and a head cannot touch them
