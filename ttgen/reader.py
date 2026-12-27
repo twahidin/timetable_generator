@@ -212,14 +212,19 @@ def read_template(path):
             a, b = periods_between(sc, x["From"], x["To"])
             rules.append(dict(scope="Teacher", target=str(x["Teacher"]), rule="Not available", week=x.get("Week") or "Both", day=x.get("Day") or "All",
                               **{"from": a, "to": b}, strength="Must", note=x.get("Reason"), times=[_clock(x["From"]), _clock(x["To"])]))
+    def _hhmm(v):
+        try: return _clock(v) if v not in (None, "") else None
+        except (TypeError, ValueError): return None
     staff_periods = []
     if "Teacher-only periods" in wb.sheetnames:
-        def _hhmm(v):
-            try: return _clock(v) if v not in (None, "") else None
-            except (TypeError, ValueError): return None
         for x in _table(wb["Teacher-only periods"], "Name")[1]:
             staff_periods.append(dict(name=str(x.get("Name") or "").strip(), all=_yes(x.get("All teachers")), depts=names_list(x.get("Departments")), teachers=names_list(x.get("Teachers")),
                                       week=str(x.get("Week") or "Both").strip(), days=[staff_day(d) or d for d in names_list(x.get("Days"))], times=[_hhmm(x.get("From")), _hhmm(x.get("To"))], place=str(x.get("Place") or "").strip()))
+    study_periods = []
+    if "Study periods" in wb.sheetnames:
+        for x in _table(wb["Study periods"], "Name")[1]:
+            study_periods.append(dict(name=str(x.get("Name") or "").strip(), classes=names_list(x.get("Classes")), groups=names_list(x.get("Teaching groups")),
+                                      week=str(x.get("Week") or "Both").strip(), days=[staff_day(d) or d for d in names_list(x.get("Days"))], times=[_hhmm(x.get("From")), _hhmm(x.get("To"))]))
     class_names = {c["class"] for c in classes}
     if "Fixed lessons" in wb.sheetnames:
         for x in _table(wb["Fixed lessons"], "Level", FIXED_COLS)[1]:
@@ -266,7 +271,7 @@ def read_template(path):
         while rows_ and not any(v not in ("", None) for v in rows_[-1]): rows_.pop()
         extra.append(dict(name=ws.title, rows=[[v if isinstance(v, (int, float, str)) else str(v) for v in row] for row in rows_]))
     out = dict(school=sc, day_structure=day_structure, venues=venues, classes=classes, subjects=subjects, teachers=teachers,
-               blocks=blocks, lessons=lessons, rules=rules, students=students, combinations=combinations, roles=roles, extra_sheets=extra, staff_periods=staff_periods,
+               blocks=blocks, lessons=lessons, rules=rules, students=students, combinations=combinations, roles=roles, extra_sheets=extra, staff_periods=staff_periods, study_periods=study_periods,
                choices=_read_choices(wb, sc, rules))
     if "Changed by hand" not in lh and PA.subjects(out): PA.adopt(out)   # an older workbook: teachers typed on a named subject's lessons are kept, not replaced
     return out
@@ -315,7 +320,7 @@ def _instead_row(x):
     return r
 
 KNOWN_SHEETS = {"README", "Settings", "Period times", "Day structure", "1 Venues", "2 Classes", "3 Subjects", "4 Teachers", "Roles", "5 Blocks", "6 Lessons",
-                "7 Rules", "More rules", "Choices", "Choices used", "Rule types", "Teacher availability", "Teacher-only periods", "Fixed lessons", "Students", "Combinations", "Lists"}
+                "7 Rules", "More rules", "Choices", "Choices used", "Rule types", "Teacher availability", "Teacher-only periods", "Study periods", "Fixed lessons", "Students", "Combinations", "Lists"}
 
 def _clock(t):
     m = _minutes(t); return f"{m // 60:02d}:{m % 60:02d}"

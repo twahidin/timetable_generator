@@ -917,6 +917,23 @@ def test_the_board_holds_the_teacher_only_periods_of_the_setup_and_nothing_else_
         assert c.put("/api/setup", json=dict(spec=SPEC, why="back")).status_code == 200; save_draft(ROWS)
     fresh(); assert draft.board()["staff"] == []
 
+def test_a_lesson_moved_onto_a_study_period_warns():
+    assert L1 == 1 and DAYS[4] == "Fri" and SPEC["school"]["start_time"] == "07:30" and int(SPEC["school"]["period_minutes"]) == 30   # period 1 is 8.00 to 8.30
+    study = [dict(_id="s1", name="Self-study", classes=[CLASSES[1]], groups=[], week="Both", days=["Fri"], times=["08:00", "08:30"])]
+    assert c.put("/api/setup", json=dict(spec=dict(SPEC, study_periods=study), why="a study period")).status_code == 200
+    sent, real = [], store.publish
+    try:
+        fresh(CLEAN); before = draft.info(); assert not [w for w in before["warnings"] if "Self-study" in w["text"]]
+        r = c.post("/api/draft/fix", json=move(2, (4, L1))); assert r.status_code == 200, r.get_json()
+        j = draft.info(); text = f"{CLASSES[1]} has {SUBJ2} on {DAYS[4]} period {L1} during Self-study (8.00 to 8.30)."
+        ws = [w for w in j["warnings"] if "Self-study" in w["text"]]
+        assert [w["text"] for w in ws] == [text] and ws[0]["crit"] == "" and not ws[0]["decision"] and j["critical"] == before["critical"] == 0, [w["text"] for w in j["warnings"]]
+        store.publish = lambda *a, **k: sent.append(k)
+        r = c.post("/api/draft/publish"); assert r.status_code == 200 and len(sent) == 1 and text in sent[0]["extra"]["left"], r.get_json()
+    finally:
+        store.publish = real
+        assert c.put("/api/setup", json=dict(spec=SPEC, why="back")).status_code == 200; save_draft(ROWS)
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for f in tests: f()

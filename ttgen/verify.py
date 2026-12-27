@@ -6,6 +6,7 @@ from collections import Counter
 from . import parents
 from .export import ENTIRE
 from .solver import rule_label
+from .study import study_warnings
 from .spec import whole as whole_n, clean_name, single_rooms, floating_recess, names_list, subject_test, teacher_depts as teacher_depts_of, typed_rules, clock12
 
 KINDS = ("clash", "deployment", "rule", "typed", "choice")
@@ -464,7 +465,7 @@ def choices_(m):
 def warnings(m, spec=None, touched=(), was=()):
     """every warning for the timetable m, in KINDS order, and the rules that could not be checked"""
     spec = spec or m["checked_setup"]; rule_ws, not_checked = rules(m, spec)
-    ws = clashes(m) + deployment(m, spec) + rule_ws + typed(spec, m.get("rule_report")) + typed_again(m, spec, touched, was) + choices_(m); seen = {}
+    ws = clashes(m) + deployment(m, spec) + rule_ws + study_warnings(m, spec) + typed(spec, m.get("rule_report")) + typed_again(m, spec, touched, was) + choices_(m); seen = {}
     for w in ws:   # several hits can share a key (two groups in one slot): a decision belongs to one warning, so each key is made unique
         seen[w["key"]] = n = seen.get(w["key"], 0) + 1
         if n > 1: w["key"] += f"#{n}"

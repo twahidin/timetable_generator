@@ -5,7 +5,7 @@ description: Generate a clash-free Singapore school timetable from a filled setu
 
 # School timetable generator
 
-Skill version: 2026-11.13 (the setup workbook's README names the version it was made for; if it names a newer one, ask for that skill; the last number counts up, so 2026-11.12 is newer than 2026-11.9). The Lessons sheet may have more than three Teacher columns; the "Changed by hand" column there and the form-teacher columns on the Classes sheet are the app's own and need nothing from you.
+Skill version: 2026-11.14 (the setup workbook's README names the version it was made for; if it names a newer one, ask for that skill; the last number counts up, so 2026-11.12 is newer than 2026-11.9). The Lessons sheet may have more than three Teacher columns; the "Changed by hand" column there and the form-teacher columns on the Classes sheet are the app's own and need nothing from you.
 
 Turns a filled **timetable setup workbook** into a timetable with no teacher, room or student in two places at once,
 then delivers it in three forms that always agree with each other:
@@ -21,7 +21,7 @@ subject-based banding) schools, and for any school that fills the same template.
 
 - The filled setup workbook (`.xlsx`). Its sheets, in order: `README`, `Settings`, `Period times`, `Day structure`,
   `1 Venues`, `2 Classes`, `3 Subjects`, `4 Teachers`, `Roles`, `5 Blocks`, `6 Lessons`, `Teacher availability`,
-  `Teacher-only periods`, `Fixed lessons`, `More rules`, `Rule types`, `Students`, `Combinations`, `Lists` (the current setup layout, from template v9 on; a school's
+  `Teacher-only periods`, `Study periods`, `Fixed lessons`, `More rules`, `Rule types`, `Students`, `Combinations`, `Lists` (the current setup layout, from template v9 on; a school's
   own notes sheet may follow `README`). Workbooks in the older layout (a `7 Rules` sheet) read too.
   The setup web app and the timetable pages call a block a **band** (a card on step 5, Teaching groups & deployment); the workbook keeps `5 Blocks` and
   the `Block` columns. When talking to the committee, say band.
@@ -154,6 +154,7 @@ one row per typed rule in the order `python -m ttgen check` lists them; Result i
 | 6 Lessons | group, or class for a whole-class subject | Level, Subject, Block (empty = whole class), Class 1-9, Teacher 1-3, Students, optional Periods / Code overrides; formulas show Group code, Periods, Doubles and Triples (or the lesson lengths in use), Room kind, Teacher periods, Check |
 | Teacher availability | block-out | Teacher, Week, Day (All or Mon-Fri), From, To (clock times; every period they overlap is blocked), Reason |
 | Teacher-only periods | a weekly period for teachers with no students | Name, All teachers, Departments, Teachers, Week, Days, From, To, Place. Every teacher it names is not available in the periods the times overlap, as a Must `Not available`; `ttgen` does this when it reads the setup. |
+| Study periods | time for students to study on their own, with no teacher and no room | Name, Classes, Teaching groups (empty = the whole class), Week, Days, From, To. It adds no lesson, rule or count, so place lessons as if it were not there; a lesson of those students at that time wins, and the app warns. |
 | Fixed lessons | lesson at a set time (optional) | Level (a level, or All), Class(es) or group (a class, a group code from 6 Lessons, or `Every class`: that subject for every class of the level, or of the whole school with Level All, such as whole-school CCE; one row per slot), Subject, Week, Day, Start period, Note |
 | More rules | any other constraint | Applies to (kind), Applies to, Subject (optional; for Only these subjects several, comma separated), Rule, Week, Day, From/To period, Number, Venues (for Only in venues: rooms, comma separated), Must/Prefer, In words (the sentence of a rule in words: Rule = In words) |
 | Students | student (recommended) | Student ID, Name, Level, Class, Combination, Choice 1-3, Merit, Groups (codes from 6 Lessons, comma separated), Source |
@@ -350,6 +351,7 @@ Use OR-Tools CP-SAT. Read the workbook's input cells yourself; do not rely on ca
       In 2026-11.11 the page the app publishes also has a `staff` mode: a teacher's own timetable and the classes.
       In 2026-11.12 the setup workbook has a `Teacher-only periods` sheet: weekly periods for teachers with no students, kept out of every lesson and count.
       In 2026-11.13 the check names a room, class or teacher name used on two rows of Venues, Classes or Teachers as Critical: rename or delete all but one before generating.
+      In 2026-11.14 the setup workbook has a `Study periods` sheet: time for students to study on their own, with no teacher and no room; it changes no lesson or count.
 
 ## Lessons learned
 

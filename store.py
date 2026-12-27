@@ -100,7 +100,7 @@ def setup_record():
     with _setup_lock: return _copy(_load())
 
 def _strip(x):
-    if isinstance(x, dict): return {k: _strip(v) for k, v in x.items() if not str(k).startswith("_") and k != "config_id" and not (k == "choices" and v == [])}   # no choices is the same as none saved
+    if isinstance(x, dict): return {k: _strip(v) for k, v in x.items() if not str(k).startswith("_") and k != "config_id" and not (k in ("choices", "study_periods") and v == [])}   # no choices, or no study periods, is the same as none saved
     if isinstance(x, list): return [_strip(i) for i in x]
     return x
 
