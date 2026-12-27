@@ -85,6 +85,38 @@ def a_suggestion_never_trades_one_warning_for_another():       # Review Focus 1
     assert all(len(s["disturbs"]) == 1 and s["disturbs"][0].startswith(f"Rule Class · {A} · Not in periods: ") and s["disturbs"][0].endswith("(Prefer)") for s in S), S
 
 @t
+def a_swap_with_another_lesson_of_the_same_subject_does_not_settle_a_rule_warning():
+    # a Prefer rule, so the swap is judged "prefer", not refused: the other Mathematics lesson would sit in period 1 and the same warning would stay
+    m, sp = model_with([lesson(1, 1, 1, 1, [A], "Mathematics", ENTIRE, ["Michelle Goh"], level=LV), lesson(2, 1, 5, 1, [A], "Mathematics", ENTIRE, ["Michelle Goh"], level=LV)],
+                       rules=[rule(A, "Not in periods", 1, 1, "Prefer")])
+    (w,) = verify.rules(m, sp)[0]; swap = dict(kind="swap", a=1, b=2); assert w["where"]["id"] == 1
+    c = helper.chain(m, sp, DAYS, [swap]); assert c["state"] == "prefer", c
+    (v,) = verify.rules(dict(m, lessons=c["lessons"]), sp)[0]; assert (v["key"], v["text"], v["where"]["id"]) == (w["key"], w["text"], 2)   # the same line, about the other lesson
+    assert not helper.settles(m, sp, DAYS, w, c["lessons"])
+    S = helper.suggest(m, sp, DAYS, w, limit=99)["suggestions"]; assert S and not [s for s in S if s["fixes"][-1]["kind"] == "swap"], [s["text"] for s in S]
+    for s in S: assert w["key"] not in {v["key"] for v in verify.rules(dict(m, lessons=helper.chain(m, sp, DAYS, s["fixes"])["lessons"]), sp)[0]}, s["text"]
+    # two lessons under one key (the same subject twice in one slot): moving the one the warning names still settles its warning
+    m, sp = model_with([lesson(1, 1, 1, 1, [A], "Mathematics", ENTIRE, ["Michelle Goh"], level=LV), lesson(2, 1, 1, 1, [A], "Mathematics", ENTIRE, ["Sabrina Koh"], level=LV)],
+                       rules=[rule(A, "Not in periods", 1, 1, "Prefer")])
+    ws = verify.rules(m, sp)[0]; assert len(ws) == 2 and ws[0]["key"] == ws[1]["key"]; w = next(w for w in ws if w["where"]["id"] == 2)
+    assert helper.settles(m, sp, DAYS, w, helper.chain(m, sp, DAYS, [dict(kind="move", id=2, d=1, p=6)])["lessons"])
+
+@t
+def a_swap_with_a_lesson_of_the_same_subject_that_differs_still_settles():
+    # by its teacher or its room; lessons of different lengths never swap (fixes.judge)
+    def swaps(m, sp):
+        (w,) = verify.rules(m, sp)[0]; assert w["where"]["id"] == 1
+        S = [s for s in helper.suggest(m, sp, DAYS, w, limit=99)["suggestions"] if s["fixes"] == [dict(kind="swap", a=1, b=2)]]
+        for s in S: assert not verify.rules(dict(m, lessons=helper.chain(m, sp, DAYS, s["fixes"])["lessons"]), sp)[0], s["text"]
+        return S
+    two = lambda **o: [dict(lesson(i, d, p, 1, [A], "Mathematics", ENTIRE, ["Michelle Goh"], level=LV), **o.get(f"x{i}", {})) for i, d, p in ((1, 1, 1), (2, 2, 1))]
+    # another teacher: only the first is not available on that day
+    m, sp = model_with(two(x2=dict(teachers=["Sabrina Koh"])), rules=[dict(rule("Michelle Goh", "Not available", 1, 1, "Prefer", "Teacher"), day=DAYS[1])]); assert len(swaps(m, sp)) == 1
+    # another room: the second is in the room allowed
+    rooms = [v["room"] for v in SP["venues"]][:2]
+    m, sp = model_with(two(x1=dict(room=rooms[0]), x2=dict(room=rooms[1])), rules=[dict(rule(A, "Only in venues", 1, 1, "Prefer"), day=DAYS[1], venues=[rooms[1]])]); assert len(swaps(m, sp)) == 1
+
+@t
 def missing_extra_and_venue():
     m, sp = model_with([lesson(1, 2, 5, 1, [A], "Music", ENTIRE, ["Umairah Tan"], room="Music Room", level=LV), lesson(2, 1, 6, 1, [A], "Other", ENTIRE, ["Umairah Tan"], level=LV)])
     ws = verify.deployment(m, sp); w = one_of(ws, "1A:Music:periods")
@@ -289,6 +321,7 @@ if "--full" in sys.argv:
     def every_warning_of_a_spoiled_timetable_is_answered_quickly_and_truly():
         m, sp, days = spoiled_primary(); ws = verify.warnings(m)["warnings"]; dep0 = {v["key"] for v in verify.deployment(m, sp)}
         assert {w["kind"] for w in ws} >= {"clash", "deployment"}, {w["kind"] for w in ws}
+        same = lambda found, w: sum(helper._base(v["key"]) == helper._base(w["key"]) for v in found)
         slow, offered, pairs = 0.0, 0, 0
         for w in ws:
             t0 = time.time(); out = helper.suggest(m, sp, days, w); dt = time.time() - t0; slow = max(slow, dt); assert dt < 2, (w["key"], dt)
@@ -298,7 +331,7 @@ if "--full" in sys.argv:
                 assert helper.chain(m, sp, days, s["fixes"])["state"] in ("ok", "prefer"), (w["key"], s["text"])
                 L = fixes.apply(m["lessons"], s["fixes"], sp, days); assert not L["problems"], L["problems"]
                 m2 = rebuilt(m, sp, days, L["lessons"])
-                assert w["key"] not in {x["key"] for x in verify.warnings(m2)["warnings"]}, (w["key"], s["text"])   # the full check agrees the warning is gone
+                assert same(verify.warnings(m2)["warnings"], w) < same(ws, w), (w["key"], s["text"])   # the full check agrees the warning is gone: fewer lines like it (two lessons under one key are two lines, #2 on the second)
                 assert not {v["key"] for v in verify.deployment(m2, sp)} - dep0 - {w["key"]}, (w["key"], s["text"])   # and no new step 5 difference
         print(f"  {len(ws)} warnings, {offered} suggestions ({pairs} pairs), the slowest {slow:.2f} s")
 
