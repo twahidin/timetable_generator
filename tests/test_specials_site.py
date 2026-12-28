@@ -38,6 +38,7 @@ def publish_main():
     store.write_json(os.path.join(store.PUB, "meta.json"), dict(school="Sample School", published_at="30 Sep 2026, 10:00", files=dict(books=dict(classes="classes.pdf"))))
     os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
     store.write_json(RS.PATH, dict(calendar=CAL))
+    store.save_student_note("")      # GOLDEN is from before the note under students' timetables (tests/test_student_note.py has the note)
     store._cache.update(stamp=None, value=None)
 
 publish_main()

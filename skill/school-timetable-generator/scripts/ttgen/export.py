@@ -516,6 +516,10 @@ def _own_study(m, cls, groups, lessons, study=None):
         if own or not free: out.append((c, own))
     return out
 
+def _student_note(m):
+    """the note under students' timetables (the app's Settings), for a class's or a student's view; {} when there is none"""
+    return dict(note=m["student_note"]) if m.get("student_note") else {}
+
 def class_view(m, c, study=None):
     """study: study_cells(m) when the caller has them already (all_views); so for student_view"""
     info = m["class_ix"][c]; rows = [x for x in m["lessons"] if c in x["classes"]]
@@ -565,7 +569,7 @@ def class_view(m, c, study=None):
     stats = [(info["level"], "level"), (str(info["size"] or "-"), "students"), (info["home"] or "-", "home room"), (str(nper), "periods a cycle")]
     sub = f"{info['level']} · {info['size']} students · home room {info['home'] or '-'}"; pl = _parents_text(m, c)
     return _look(m, dict(kind="classes", key=c, kicker="Class", title=f"Class {c}", subtitle=sub + (f" · {pl}" if pl else ""), pdf_subtitle=sub, parents_line=pl, stats=stats, codes=m["cgrid"].get(c) or _codes_for(m, [info["level"]]),
-                cells=cells, legend=legend, legend_title="Subjects, teachers and rooms", group=info["level"]), f"{info['level']} · home room {info['home'] or '-'}")
+                cells=cells, legend=legend, legend_title="Subjects, teachers and rooms", group=info["level"], **_student_note(m)), f"{info['level']} · home room {info['home'] or '-'}")
 
 def staff_cells(m, teacher=None):
     """the teacher-only periods as they fall on the model's days, from the setup kept in the model: one dict per item and per day,
@@ -663,7 +667,7 @@ def student_view(m, s, study=None):
     lv = m["class_ix"].get(s["cls"], {}).get("level") or s["level"]; pl = _parents_text(m, s["cls"])
     stats = [(s["cls"], "class"), (lv, "level"), (str(len(s["groups"])), "groups"), (str(len(used)), "periods a cycle")]
     return _look(m, dict(kind="students", key=s["id"], kicker="Student", title=s["name"], subtitle=f"{s['id']} · Class {s['cls']} · {lv}" + (f" · {pl}" if pl else ""), pdf_subtitle=f"{s['id']} · Class {s['cls']} · {lv}", parents_line=pl,
-                stats=stats, codes=m["cgrid"].get(s["cls"]) or _codes_for(m, [lv]), cells=cells, legend=legend, legend_title="Subjects, teachers and rooms", group=s["cls"]), f"{s['id']} · Class {s['cls']} · {lv}")
+                stats=stats, codes=m["cgrid"].get(s["cls"]) or _codes_for(m, [lv]), cells=cells, legend=legend, legend_title="Subjects, teachers and rooms", group=s["cls"], **_student_note(m)), f"{s['id']} · Class {s['cls']} · {lv}")
 
 def all_views(m, kind):
     if kind == "classes":
@@ -893,8 +897,12 @@ def draw_page(c, m, v, page=None):
     weeks = max(1, sc["weeks"]); per_week = ND // weeks
     foot = 20; gtop = H - 84 - xtra; hr = 14; wcol = 13 if sc["weeks"] > 1 else 0; dcol = 30
     min_rh = 27 if ND > 6 else 40
-    lay = _legend_layout(v, R, B, W - 2 * M, max_h=gtop - weeks * hr - ND * min_rh - 8 - foot - 6)
-    leg_top = foot + 6 + lay["h"]
+    ns = 7.4; nlh = ns * 1.28; nw = stringWidth("Note:", B, ns) + 4   # the note under the legend: whole, so the legend gets what is left
+    note = _wrap(v["note"], R, ns, W - 2 * M, first_width=W - 2 * M - nw) if v.get("note") else []
+    note_h = len(note) * nlh + 6 if note else 0
+    min_rh -= min(1.6, note_h / ND)   # one line of note comes off the day rows, which still hold their three lines, not off the legend's type
+    lay = _legend_layout(v, R, B, W - 2 * M, max_h=gtop - weeks * hr - ND * min_rh - 8 - foot - 6 - note_h)
+    leg_top = foot + 6 + lay["h"] + note_h
     gx = M + wcol + dcol; gw = W - M - gx
     rh = min(72, (gtop - weeks * hr - leg_top - 8) / ND)
     def row_top(d): return gtop - (d // per_week + 1) * hr - d * rh   # the top edge of day d's row
@@ -979,7 +987,10 @@ def draw_page(c, m, v, page=None):
                 c.drawString(lx + 9 + (lw if i == 0 else 0), yy - size + 1.2 - i * lh, ln)
             yy -= hh
     if lay.get("dropped"):
-        c.setFillColor(_hex(MUTED)); c.setFont(R, size); c.drawString(M, foot + 4, f"+ {lay['dropped']} more: see the Excel workbook or the HTML page.")
+        c.setFillColor(_hex(MUTED)); c.setFont(R, size); c.drawString(M, foot + 4 + note_h, f"+ {lay['dropped']} more: see the Excel workbook or the HTML page.")
+    if note:
+        y = leg_top - lay["h"] - ns - 3; c.setFillColor(_hex(INK)); c.setFont(B, ns); c.drawString(M, y, "Note:"); c.setFont(R, ns)
+        for i, ln in enumerate(note): c.drawString(M + (nw if i == 0 else 0), y - i * nlh, ln)
     # footer
     c.setStrokeColor(_hex(LINE)); c.setLineWidth(0.5); c.line(M, foot, W - M, foot)
     c.setFillColor(_hex(MUTED)); c.setFont(R, 6.2)
@@ -1225,6 +1236,7 @@ def html_data(m, view="full", student_id=None, app=None):
         me = next(x for x in m["students"] if x["id"] == student_id)
         study = [dict(c, who={me["cls"]: own}) for c, own in _own_study(m, me["cls"], me["groups"], student_rows(m, me["cls"], me["groups"]), study)]
     if study: d["study"] = [[c["d"], c["p"], c["n"], c["name"], c["t0"], c["t1"], c["m0"], c["m1"], c["who"], study_when(rows[c["row"]]), c["row"]] for c in study]
+    if m.get("student_note"): d["note"] = m["student_note"]   # shown under class and student timetables only; no key when there is none
     if view in ("student", "staff", "personal"):
         d["teachers"] = [[t[0], t[1], "", ""] for t in d["teachers"]]
         d["subjects"] = {k: [v[0], v[1], ""] for k, v in d["subjects"].items()}   # a student's page has no Lessons tab: the department stays behind

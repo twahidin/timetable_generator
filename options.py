@@ -215,7 +215,7 @@ def page(oid, full, tabs=None):
     app = dict(mode="committee" if full else "teacher", tabs=None if full else tabs, pdf=False, files=[], home="/options", homeLabel="Back to the options",
                banner=f"Timetable option \u201c{name}\u201d. This is not the published timetable.", bannerKind="option", topbar=dict(area="options", page=""))
     if not full: m = dict(m, study=study_cells(m), students=[], checks=dict(m["checks"], problems=[]))   # shallow copies: the cached model is shared. The problems name students and give planning figures. The study periods come first: the students decide which groups are free
-    return render_html(m, "full", app=app, title=f"Option \u00b7 {name} \u00b7 {m['school']['name']}")
+    return render_html(dict(m, student_note=store.student_note()), "full", app=app, title=f"Option \u00b7 {name} \u00b7 {m['school']['name']}")
 
 # ------------------------------------------------------------------------------------------------ two timetables side by side
 PUBLISHED = "published"

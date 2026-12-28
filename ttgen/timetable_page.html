@@ -115,6 +115,7 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .sw{flex:none;width:10px;height:10px;border-radius:3px;background:var(--t);border:1px solid var(--a);transform:translateY(1px)}
 .legend b{color:var(--ink);white-space:nowrap}
 .note{color:var(--muted);font-size:12px;margin-top:12px}
+.snote{margin:14px 0 0;padding-top:10px;border-top:1px solid var(--line);font-size:13px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere;break-inside:avoid}
 .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.filters label{display:flex;flex-direction:column;font-size:11px;color:var(--muted);gap:3px}
 .filters select,.filters input[type=search],.filters input[type=text]{padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);min-width:110px;max-width:220px}
 .filters .chk{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--sub);padding-bottom:6px}
@@ -200,6 +201,7 @@ const short = s => (D.subjects[s] || [s])[0];
 const colorOf = s => (D.subjects[s] || [s, 0])[1];
 const deptOf = s => (D.subjects[s] || [])[2] || "";   // an older page's data has no department
 let STAFF = D.staff || [], STAFF_LINES = D.staff_lines || {};   /* teacher-only periods: [teacher, day, first period or null, periods, name, place, from, to, starts before the day, ends after it, box start and end in minutes (its own, not cut to the day)]; the full page holds everyone's, a teacher's own page gets theirs by /api/timetable/my-periods */
+const NOTE = D.note || "";   /* the note under class and student timetables (the app's Settings) */
 const STUDY = D.study || [];   /* study periods: [day, first period, periods, name, from, to, start and end in minutes, {class: its free groups, none = the whole class}, week and days with the times, the row's index]; absent when there are none */
 const pal = i => D.palette[i % D.palette.length];
 const untag = s => short(s).replace(/\s+(G[123]|Std|Fdn)$/, "");
@@ -300,7 +302,7 @@ function classView(c) {
   for (const [b, es] of blocks) legend.push({ color: colorOf(es[0].x.subject), label: blockLabel(b, info.level), count: `${Math.max(...es.map(e => e.periods))} periods`, text: es.map(e => `${short(e.x.subject)} ${e.x.group} (${tfull(e.x.teachers)}, ${common(e.rooms) || "-"})`).join("; ") });
   addStudy(cells, legend, STUDY.filter(r => r[8][c]).map(r => [r, r[8][c]]), true);
   return { kind: "class", key: c, kicker: "Class", title: `Class ${c}`, sub: `${info.level} · home room ${info.home || "-"}${parentsLine(c)}`,
-    stats: [], codes: (D.cgrid || {})[c] || codesFor([info.level]), cells, legend, lt: "Subjects, teachers and rooms", rows };
+    stats: [], codes: (D.cgrid || {})[c] || codesFor([info.level]), cells, legend, lt: "Subjects, teachers and rooms", rows, note: NOTE };
 }
 function teacherView(t) {
   const info = tIx.get(t) || { name: t, short: t, dept: "" }, rows = L.filter(x => x.teachers.includes(t)), cells = [], per = {}, ent = new Map(); let total = 0;
@@ -340,7 +342,7 @@ function personalView(cls, groups, head) {
   const lv = (cIx.get(cls) || {}).level;
   const legend = [...ent.values()].map(e => ({ color: colorOf(e.x.subject), label: short(e.x.subject), text: `${e.x.subject} · ${e.x.group !== ENTIRE ? e.x.group : "with the class"} · ${e.x.teachers.join(", ") || "-"} · ${common(e.rooms) || "-"}`, count: `${e.periods} periods` }));
   addStudy(cells, legend, STUDY.filter(r => r[8][cls] && !rows.some(x => x.d === r[0] && x.p < r[1] + r[2] && x.p + x.n > r[1])).map(r => [r, r[8][cls].filter(g => gs.has(g))]).filter(([r, own]) => own.length || !r[8][cls].length), false);   /* for the whole class or a group of theirs, and none of their own lessons is then */
-  return Object.assign({ kind: "student", codes: (D.cgrid || {})[cls] || codesFor([lv]), cells, lt: "Subjects, teachers and rooms", rows,
+  return Object.assign({ kind: "student", codes: (D.cgrid || {})[cls] || codesFor([lv]), cells, lt: "Subjects, teachers and rooms", rows, note: NOTE,
     stats: [[cls, "class"], [lv || "-", "level"], [groups.length, "groups"], [used.size, "periods a cycle"]], legend }, head);
 }
 const studentView = id => { const s = sIx.get(id); return personalView(s.cls, s.groups, { key: id, kicker: "Student", title: s.name, sub: `${s.id} · Class ${s.cls} · ${(cIx.get(s.cls) || {}).level || ""}${parentsLine(s.cls)}` }); };
@@ -490,6 +492,7 @@ function viewHTML(v, extra = "") {
     ${v.onLine ? `<p class="onday">${esc(v.onLine)}</p>` : ""}
     ${v.noday ? `<div class="empty"><b>Not a school day.</b><br>${esc(v.noday)}</div>` : v.cells.length ? dayListHTML(v) + gridHTML(v) : `<div class="empty">No lessons.</div>`}
     <div class="legend"><h3>${esc(v.lt)}</h3>${leg}</div>
+    ${v.note ? `<p class="snote"><b>Note:</b> ${esc(v.note)}</p>` : ""}
     <div class="note">Striped bands are breaks. Click a lesson for every group, teacher and room in it.</div></div>`;
 }
 
