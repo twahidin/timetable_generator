@@ -401,7 +401,7 @@ def preview_page():
     if waiting: banner += " 1 lesson waiting in Not placed is not on it." if waiting == 1 else f" {waiting} lessons waiting in Not placed are not on it."
     if crit: banner += " " + critical_text(crit, critical_steps(j["warnings"]))
     app = dict(mode="committee", tabs=None, pdf=False, files=[], home="/", homeLabel="Back to the committee page", banner=banner, topbar=dict(area="committee", page=""))
-    return render_html(m, "full", app=app, title=f"Preview · {m['school']['name']} · {m['school']['timetable']}")
+    return render_html(dict(m, student_note=store.student_note()), "full", app=app, title=f"Preview · {m['school']['name']} · {m['school']['timetable']}")
 
 # ------------------------------------------------------------------------------------------------ the grid and the fixes
 

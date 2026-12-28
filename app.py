@@ -2760,6 +2760,8 @@ _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 class Refused(Exception):
     """one check's sentence: the whole change is refused and nothing is written"""
 
+NOTE_UNSAVED = "The note could not be saved. Try again."
+
 def _admin_off():
     """the admin calls are refused while SECRET_KEY is not set (accounts are off)"""
     return ({"error": NO_ACCOUNTS}, 403) if not accounts_on() else None
@@ -3746,6 +3748,33 @@ def admin_teachers_whole():
         _account_entry("teachers-whole", [], [dict(name="Teachers see the whole timetable", field="on", was=was, now=now)],
                        f"Teachers see the whole timetable: turned {'on' if on else 'off'}", by_=by_)
     return jsonify(_ways())
+
+@app.get("/api/admin/student-note")
+@need("admin")
+def admin_student_note():
+    stop = _admin_off()
+    return stop or jsonify(text=store.student_note(), most=store.NOTE_MOST)
+
+@app.post("/api/admin/student-note")
+@need("admin")
+def admin_student_note_save():
+    """the note under class and student timetables; no words = no note. The pages have it at once, the files to download are made again"""
+    stop = _admin_off()
+    if stop: return stop
+    by_, was = by(), store.student_note()
+    try:
+        text = _body().get("text")
+        if not isinstance(text, str): raise Refused(UNREAD_CHANGE)
+        now = store.save_student_note(text)
+    except (Refused, ValueError) as e: return {"error": str(e)}, 400
+    except OSError as e:
+        print(f"WARNING: the note under students' timetables could not be saved ({type(e).__name__})", file=sys.stderr, flush=True)
+        return {"error": NOTE_UNSAVED}, 500
+    if now != was:
+        _account_entry("student-note", [], [dict(name="Note under students' timetables", field="text", was=was, now=now)],
+                       "Changed the note under students' timetables" if now else "Removed the note under students' timetables", by_=by_)
+        if store.published(): students.schedule_files()
+    return jsonify(text=now, most=store.NOTE_MOST)
 
 @app.get("/api/admin/students")
 @need("admin")

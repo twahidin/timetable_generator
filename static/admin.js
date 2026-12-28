@@ -106,6 +106,7 @@
   async function loadStudents() { S.students = await api("/api/admin/students"); }
   function setWays(w) { S.ways = w; S.staffOff = !!(w && w.staff_codes && w.staff_codes.off != null); }
   async function loadWays() { setWays(await api("/api/admin/ways")); }
+  async function loadNote() { const d = await api("/api/admin/student-note"); S.snote = { saved: d.text, text: d.text, most: d.most, busy: false }; }
 
   async function reload(which) {
     try { await Promise.all([loadPeople(), which === "all" ? loadStudents() : null]); }
@@ -558,7 +559,24 @@
       <div class="tw ways"><table><thead><tr><th style="width:34%">Way to sign in</th><th>State</th><th></th></tr></thead><tbody>
       ${rows}</tbody></table></div>
       <div id="wbox" style="margin-top:10px">${waysBox()}</div>
-      <div class="w" style="margin-top:8px">"Used … times" counts sign-ins with the shared code in the last week, so you can see when it is safe to turn off.</div>${wholeBox(w)}`;
+      <div class="w" style="margin-top:8px">"Used … times" counts sign-ins with the shared code in the last week, so you can see when it is safe to turn off.</div>${wholeBox(w)}${noteBox()}`;
+  }
+  function noteBox() {   /* the typed words live in S.snote, so a redraw of the tab keeps them */
+    const n = S.snote; if (!n) return "";
+    return `<div class="tw ways" style="margin-top:18px"><table><thead><tr><th><label for="snote">Note under students' timetables</label></th></tr></thead><tbody>
+      <tr><td><textarea id="snote" rows="4" maxlength="${n.most}" style="width:100%;box-sizing:border-box;font:inherit;line-height:1.5;padding:8px 10px;border:1px solid var(--line);border-radius:8px">${esc(n.text)}</textarea>
+      <div style="margin-top:8px"><button class="small" data-act="snotesave"${n.busy || n.text === n.saved ? " disabled" : ""}>Save the note</button></div></td></tr></tbody></table></div>
+      <div class="w" style="margin-top:8px">Shown after "Note:" at the bottom of every class and student timetable, on screen and in the PDFs. Leave the box empty for no note. No need to publish again; the class and student books take a few minutes to follow.</div>`;
+  }
+  async function saveNote() {
+    const n = S.snote; if (!n || n.busy) return;
+    n.busy = true; $('[data-act="snotesave"]').disabled = $("#snote").readOnly = true;   /* nothing typed is lost to the answer */
+    try {
+      const d = await api("/api/admin/student-note", { text: n.text });
+      n.saved = d.text; n.text = d.text; note(d.text ? "The note is saved." : "The note is removed.", false);
+    } catch (e) { if (!S.out) note(e.message, true); }
+    n.busy = false;
+    drawWaysFocus("#snote");
   }
   function wholeBox(w) {
     const r = AdminView.wholeRow(w);
@@ -634,9 +652,9 @@
     if (tab === S.tab) return;
     S.tab = tab; S.menu = null; S.once = null; S.confirmReset = null; S.rename = null; S.staffAsk = false; S.wslip = null; note(null);
     if (tab === "staff") skeleton();
-    if (tab === "ways") { S.ways = null; }
+    if (tab === "ways") { S.ways = null; S.snote = null; }
     drawAll();
-    if (tab === "ways") { try { await loadWays(); } catch (e) { if (!S.out) note(e.message, true); } if (onWays()) drawWays(); }
+    if (tab === "ways") { try { await Promise.all([loadWays(), loadNote()]); } catch (e) { if (!S.out) note(e.message, true); } if (onWays()) drawWays(); }
   }
 
   /* ---------------------------------------------------------------- events */
@@ -693,6 +711,7 @@
     else if (a === "whole") turnWhole(t.dataset.off !== "1");
     else if (a === "staffcodes") turnStaff(t.dataset.off === "1");
     else if (a === "mkslips") previewWays();
+    else if (a === "snotesave") saveNote();
     else if (a === "wslipgo") printWays();
     else if (a === "wslipno") { S.wslip = null; drawWays(); const b = $('[data-act="mkslips"]'); if (b) b.focus(); }
   });
@@ -728,7 +747,8 @@
   });
 
   document.addEventListener("input", e => {
-    if (e.target.id === "uname2" && S.rename) S.rename.value = e.target.value;   /* kept through a redraw of the panel */
+    if (e.target.id === "snote" && S.snote) { S.snote.text = e.target.value; const b = $('[data-act="snotesave"]'); if (b) b.disabled = S.snote.busy || S.snote.text === S.snote.saved; }
+    else if (e.target.id === "uname2" && S.rename) S.rename.value = e.target.value;   /* kept through a redraw of the panel */
     else if (e.target.id === "q") { S.q = e.target.value; drawTable(); }
     else if (e.target.id === "sq") { S.sq = e.target.value; const q = S.sq.trim().toLowerCase(), all = S.students || []; drawStudentRows(all.filter(s => !q || `${s.id} ${s.name} ${s.class}`.toLowerCase().includes(q)), all.length); }
   });
