@@ -6460,6 +6460,7 @@ WORK_SET_W = "Work for 2A Science P2 on Wed 14 Oct (08:30): {}. Send more, or pr
 SET_ROWS, LAST_SET_ROWS = [["Next"], ["Later for all the rest"]], [["Next"]]
 OPEN_MINE = [["Open in the app"]]
 LINE = "a line"
+AK._sleep = lambda seconds: None            # the wait before a question that did not go is sent again
 
 def sent_text(n, m, tail=""): return f"✅ Sent to the relief team: {n}, {m}." + (f" {tail}" if tail else "")      # nothing is said of an officer on Telegram
 def keyboard(markup):
@@ -7213,6 +7214,72 @@ def text_where_a_button_is_needed_is_asked_again():
         assert heard(EVE, lambda: reply_to(EVE, asking_of(EVE)["question"], "p. 5"))[0][0] == WORK_SET_2.format(SET_) and tap(EVE, "Next")[0][0] == WORK_5
         assert photo(EVE, "A1", media_group_id="g", reply_to_message=dict(message_id=asking_of(EVE)["question"]))[0][0] == WORK_SET_5.format(SET_FILE) and photo(EVE, "A2", media_group_id="g", reply_to_message=dict(message_id=3)) == [], "an album goes on whatever it replies to"
 
+def dropping(*kinds, after=5):
+    """tg.call with the next sendMessages failing, one kind each, and the ones after them going out; a list of what was sent for"""
+    real, left, tried = tg.call, list(kinds), []
+    def call(method, params=None, **kw):
+        if method != "sendMessage": return real(method, params, **kw)
+        tried.append(params["text"])
+        return dict(ok=False, result=None, kind=left.pop(0), retry_after=after) if left else real(method, params, **kw)
+    return call, tried
+@t
+def a_question_that_fails_to_go_is_sent_again_by_itself():
+    """the kind of fault seen on 29 Dec 2026: Whole day was pressed, Reason? was not there, and nothing was said"""
+    for kinds in (["unsure"], ["network"], ["slow"], ["network", "unsure"]):
+        with school(EVE, ROSA):
+            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); u = tapping(EVE, "Whole day"); call, tried = dropping(*kinds)
+            with stand_in(tg, "call", call): assert heard(EVE, lambda: hook(u)) == [(REASON, REASON_ROWS)], kinds
+            assert tried == [REASON] * (len(kinds) + 1) and type(asking_of(EVE)["question"]) is int, "its id is noted, so nothing is asked twice"
+            assert tap(EVE, "Personal - Medical Leave / Hospitalisation Leave") == [(WHO_IS, LINE)], "its buttons work"
+@t
+def a_question_that_never_goes_says_how_to_go_on():
+    for kinds, times in ((["network"] * 3, 3), (["unsure"] * 3, 3), (["refused"], 1), (["slow"], 1)):       # refused: the same again would be too; slow for a minute: not waited for
+        with school(EVE):
+            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); u = tapping(EVE, "Whole day"); call, tried = dropping(*kinds, after=60)
+            with stand_in(tg, "call", call): assert heard(EVE, lambda: hook(u)) == [(AK.NOT_SEEN, None)], (kinds, tried)
+            assert tried == [REASON] * times + [AK.NOT_SEEN], (kinds, tried)
+            assert says(EVE, "hi") == [(REASON, REASON_ROWS)], "as it says"
+    with school(EVE):                                                                      # the bot is blocked: nothing more is tried
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); u = tapping(EVE, "Whole day"); call, tried = dropping("blocked")
+        with stand_in(tg, "call", call): assert heard(EVE, lambda: hook(u)) == []
+        assert tried == [REASON]
+@t
+def a_question_and_its_advice_both_lost_still_lets_a_line_go_on():
+    with school(EVE):
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); u = tapping(EVE, "Whole day"); call, tried = dropping(*["network"] * 4)
+        with stand_in(tg, "call", call): assert heard(EVE, lambda: hook(u)) == []
+        assert tried == [REASON] * 3 + [AK.NOT_SEEN] and says(EVE, "hi") == [(REASON, REASON_ROWS)]
+@t
+def either_copy_of_a_question_that_came_twice_is_one_answer():
+    """the first copy came after all, though Telegram never said so"""
+    for pressed in (0, 1):
+        with school(EVE):
+            relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); u, real, ids = tapping(EVE, "Whole day"), tg.call, []
+            def call(method, params=None, **kw):
+                r = real(method, params, **kw)
+                if method != "sendMessage": return r
+                ids.append(r["result"]["message_id"])
+                return dict(ok=False, result=None, kind="unsure", retry_after=None) if len(ids) == 1 else r
+            with stand_in(tg, "call", call): assert heard(EVE, lambda: hook(u)) == [(REASON, REASON_ROWS)] * 2
+            data = board(EVE)[1]["Others"]; on = lambda n: callback(data, dict(message_id=n, date=1, chat=dict(id=CHATS[EVE], type="private"), text=REASON))
+            assert heard(EVE, lambda: hook(on(ids[pressed]))) == [(SAY_WHY, LINE)] and asking_of(EVE)["step"] == "why"
+            assert heard(EVE, lambda: hook(on(ids[1 - pressed]))) == [] and answers()[-1] == (bot.OLD_BUTTON, True) and asking_of(EVE)["step"] == "why", "the other is an old button"
+@t
+def a_question_is_not_sent_again_once_the_conversation_has_moved_on():
+    with school(EVE):                                                                      # it had come after all, and was answered while the next try waited
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); u = tapping(EVE, "Whole day"); call, tried = dropping("unsure")
+        def answered_meanwhile(s):
+            t_ = next(x[2] for row in asking_of(EVE)["rows"] for x in row if x[1] == "Other")
+            hook(callback("b:" + t_, dict(message_id=9001, date=1, chat=dict(id=CHATS[EVE], type="private"), text=REASON)))
+        with stand_in(tg, "call", call), stand_in(AK, "_sleep", answered_meanwhile): assert heard(EVE, lambda: hook(u)) == [(SAY_WHY, LINE)]
+        assert tried == [REASON, SAY_WHY] and asking_of(EVE)["step"] == "why"
+    with school(EVE):                                                                      # a line meanwhile had it asked again: one copy, not two
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); u = tapping(EVE, "Whole day"); call, tried = dropping("network")
+        with stand_in(tg, "call", call), stand_in(AK, "_sleep", lambda s: say(EVE, "hello?")): assert heard(EVE, lambda: hook(u)) == [(REASON, REASON_ROWS)]
+        assert type(asking_of(EVE)["question"]) is int
+    with school(EVE):                                                                      # cancelled meanwhile
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); u = tapping(EVE, "Whole day"); call, tried = dropping("network")
+        with stand_in(tg, "call", call), stand_in(AK, "_sleep", lambda s: say(EVE, "/cancel")): assert heard(EVE, lambda: hook(u)) == [(NOTHING_SENT, None)]
 @t
 def a_question_that_may_not_have_come_is_asked_again():
     """what is typed is never taken for the answer to a question the person may not have seen"""

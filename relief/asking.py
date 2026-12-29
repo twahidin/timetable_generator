@@ -35,9 +35,12 @@ as the page's form does it, and marked (set_via); then, with nothing held, what 
 answered, each file is fetched, saved and put on its lessons, and the person is told what was sent and which files could not be. A
 failure after the save loses files at most.
 
+A question that did not go, or may not have, is sent again at once, a few times (_send_question); when none is known to have come, the
+person is told to type anything (NOT_SEEN), which has it asked again.
+
 The typed reason is in the talk and the absence alone: never said back, logged, in the history or in a message. Failures are logged to
 "relief.telegram" by their kind alone."""
-import datetime, functools, json, logging, re, secrets
+import datetime, functools, json, logging, re, secrets, time
 
 from accounts import hub as _hub
 from relief import absences as _absences
@@ -75,6 +78,8 @@ NOT_ATTACHED = "{name} could not be attached: add it in the app."
 NOT_TAKEN = "That was not attached to any lesson: add it in the app."
 NOT_SENT = "Your request for relief was not sent. Send /relief to start again."
 CANCELLED = "Cancelled: nothing was sent."
+NOT_SEEN = "If you cannot see my next question, type anything here and I will ask it again."
+WAITS, LONGEST = (1, 3), 15      # seconds before a question that did not go is sent again, each time; no more tries once it has taken LONGEST
 MINUTES = 30
 DAYS, AHEAD = 10, 60                             # the school days offered, and how many days after today they are looked for in
 MATCHES, SHOWN = 8, 30                           # the names offered; the lessons listed before Send
@@ -362,13 +367,42 @@ def _on_way(q):
 def _keys(rows): return [[dict(text=label, callback_data="b:" + token) for label, _, token in row] for row in rows]
 
 
+def _sleep(seconds): time.sleep(seconds)
+
+
+def _still_to_come(chat, d):
+    """the conversation is at the question of d, and no other copy of it has come since"""
+    now = _current(chat, d["key"])
+    return now is not None and (type(now["question"]) is not int or now["question"] == d["question"])
+
+
+def _send_question(chat, d):
+    """the question sent, and again after each of WAITS while it did not go or may not have (its copies have the same buttons, so any
+    of them will do); not when Telegram refused it, asks for a longer wait, or the conversation has moved on -> the last answer"""
+    began = time.monotonic()
+    send = lambda: bot.reply(chat, d["ask"], buttons=_keys(d["rows"]), ask=not d["rows"])
+    r = send()
+    for wait in WAITS:
+        if r["ok"] or r["kind"] not in ("network", "unsure", "slow"): break
+        if r["kind"] == "slow": wait = max(wait, r["retry_after"] or 0)
+        if time.monotonic() - began + wait > LONGEST: break
+        _sleep(wait)
+        if not _still_to_come(chat, d): break
+        r = send()
+    return r
+
+
 def _put_question(chat, d):
-    """the question, asked (again) -> whether it surely came; if not, what is typed next is not its answer"""
-    r = bot.reply(chat, d["ask"], buttons=_keys(d["rows"]), ask=not d["rows"])
+    """the question, asked (again) -> whether it surely came; if not, what is typed next is not its answer, and the person is told how
+    to go on"""
+    r = _send_question(chat, d)
+    if not r["ok"] and not _still_to_come(chat, d): return False            # nothing to note: it has moved on, or another copy came
     n = r["result"].get("message_id") if r["ok"] and isinstance(r["result"], dict) else None
     try:
         then, now = _asked_by(chat, d["key"], (n if type(n) is int else None) if r["ok"] else False)
-        if not r["ok"]: return False
+        if not r["ok"]:
+            if r["kind"] != "blocked": bot.reply(chat, NOT_SEEN)
+            return False
         if then in ("off", "over") and d["rows"]: tg.call("editMessageReplyMarkup", dict(chat_id=chat, message_id=n), timeout=bot.TIMEOUT)
         if then in ("again", "over"): _reask(chat, now, ())
         elif not then: _redraw(chat, d["key"], (d["ask"], d["rows"]))

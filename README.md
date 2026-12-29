@@ -86,6 +86,8 @@ Telegram card.
   none. `/relief` asks for relief on Telegram with the
   app's own questions, work and files included; a lesson takes as many messages as wanted (a text, then a file) until
   **Next**; All Relief Requests then says "asked on Telegram".
+  A question that does not go is sent again by itself a few times; if it still does not, the bot says to type anything, which has
+  it asked again.
 - **Reporting officers** are told who is away and when, with the kind of reason alone; the Ask for relief form and
   `/relief` say when the reporting officer is not on Telegram, so the teacher tells them.
 - **The relief team** gets the morning message (06:30, a setting; not a member away the whole day) with everything
