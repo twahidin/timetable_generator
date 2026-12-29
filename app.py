@@ -5388,6 +5388,8 @@ def events_who(id):
 startup_log()
 try: import names_clean; names_clean.run()                      # once: the files saved before names were left out lose them (a clean cut short finishes in the background)
 except Exception as e: print("warning: the clean of student names did not finish (" + type(e).__name__ + ")", file=sys.stderr, flush=True)
+try: import notes_clean; notes_clean.run()                      # once, after that: a student's name in the setup's notes sheet
+except Exception as e: print("warning: the clean of the notes sheet did not finish (" + type(e).__name__ + ")", file=sys.stderr, flush=True)
 move_relief_lists()
 try: students.resume_files()                                     # the files to download, if a restart found them behind a student change or made by an older look of the printouts
 except Exception as e: print("warning: the files to download were not resumed (" + type(e).__name__ + ")", file=sys.stderr)
