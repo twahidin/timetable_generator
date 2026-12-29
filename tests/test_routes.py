@@ -175,11 +175,14 @@ GUARDS = {
     "admin_shared_off": ('admin',),
     "admin_staff_codes": ('admin',),
     "admin_staff_slips": ('admin',),
+    "admin_student_names": ('admin',),
+    "admin_student_names_read": ('admin',),
     "admin_students": ('admin',),
     "admin_teachers_whole": ('admin',),
     "admin_student_note": ('admin',), "admin_student_note_save": ('admin',),
     "admin_ways": ('admin',),
     "api_blank": ('committee',),
+    "api_student_names": ('setup', 'admin'),
     "api_compare": ('committee',),
     "api_compare_xlsx": ('committee',),
     "api_history": ('history', 'history.dept', 'history.own'),
@@ -534,7 +537,7 @@ PLAN_ENDPOINTS = ("plan_web.page", "plan_web.start", "plan_web.talks", "plan_web
 
 # every admin API route: the Admin extra (a committee member signed in with their password); the first admin: the committee; the
 # admin page: an admin, or the committee (sent to the first admin while there is none, else told it is an admin's)
-ADMIN_ENDPOINTS = ("admin_people", "admin_person", "admin_bulk", "admin_reset", "admin_remove", "admin_ways", "admin_shared_off", "admin_students", "admin_staff_codes", "admin_teachers_whole", "admin_student_note", "admin_student_note_save", "admin_staff_slips", "admin_hub", "admin_hub_change")
+ADMIN_ENDPOINTS = ("admin_people", "admin_person", "admin_bulk", "admin_reset", "admin_remove", "admin_ways", "admin_shared_off", "admin_students", "admin_staff_codes", "admin_teachers_whole", "admin_student_note", "admin_student_note_save", "admin_staff_slips", "admin_student_names", "admin_student_names_read", "admin_hub", "admin_hub_change")
 
 @t
 def the_guards_are_the_brief_s_table():
@@ -911,7 +914,7 @@ def the_kept_staff_page_holds_no_teacher_only_period():
         store._cache.update(stamp=None, value=None); assert store.published()["views"] == {}
     def data(r):
         assert r.status_code == 200, r.status_code; text = r.get_data(as_text=True)
-        return text, json.loads(re.search(r"<script>const DATA = (.*?);</script>", text, re.S).group(1).replace("<\\/", "</"))
+        return text, json.loads(re.search(r"<script>const DATA = (.*?), NAMES = /\*__NAMES__\*/null;[^<]*</script>", text, re.S).group(1).replace("<\\/", "</"))
     P.update(lambda d: [d["people"].setdefault(n, {}).update(group="teacher", added=True, username=n.split()[2].lower(), pw=PW_HASH) for n in (TA, TB)])
     admin = client(KINDS["admin by password"][0])
     try:
@@ -947,7 +950,7 @@ def a_students_page_holds_only_their_own_study_period():
         with open(os.path.join(store.PUB, "model.pkl"), "wb") as f: pickle.dump(m, f)
         store._cache.update(stamp=None, value=None); store.published()["views"].clear()
         r = client(KINDS["personal student"][0]).get("/me"); text = r.get_data(as_text=True); assert r.status_code == 200, r.status_code
-        d = json.loads(re.search(r"<script>const DATA = (.*?);</script>", text, re.S).group(1).replace("<\\/", "</"))
+        d = json.loads(re.search(r"<script>const DATA = (.*?), NAMES = /\*__NAMES__\*/null;[^<]*</script>", text, re.S).group(1).replace("<\\/", "</"))
         assert d["study"] and all((x[3], x[8]) == ("Quiet study", {"1A": ["G A"]}) for x in d["study"]), d.get("study")
         assert "Reading hour" not in text and "G B" not in text and "1B" not in json.dumps(d["study"])
         r = client(KINDS["shared student"][0]).get("/timetable"); assert r.status_code == 200 and "Reading hour" in r.get_data(as_text=True)

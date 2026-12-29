@@ -106,7 +106,7 @@ function boot(answers, app, tweak, narrow, opt = {}) {   /* opt.day: the device 
   ctx.dlg = reg.get("dlg");
   vm.createContext(ctx);
   const d = data(app); if (tweak) tweak(d);   /* tweak: the data as the server cuts it for this view */
-  vm.runInContext(`const DATA = ${JSON.stringify(d)};`, ctx);
+  vm.runInContext(`const DATA = ${JSON.stringify(d)}, NAMES = null;`, ctx);
   const shown = [];   /* opt.views: the app put static/myviews.js before the page's script; the tab's own drawing is tests/myviews.test.js's */
   if (opt.views) { vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "static", "myviews.js"), "utf8"), ctx); ctx.MyViews.show = (box, page) => { shown.push(page); box.innerHTML = "<div>My views here</div>"; }; }
   if (opt.hash) loc.hash = opt.hash;

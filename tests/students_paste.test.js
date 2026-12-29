@@ -38,4 +38,55 @@ t("one code per column: a spaced code in its own cell", () => {
   assert.deepStrictEqual(groups("S1\tAna Lim\t1A\t1MLP/HMP 1\t1ELP", "Student ID\tName\tClass\tGroup 1\tGroup 2"), [["1MLP/HMP 1", "1ELP"]]);
 });
 
+const SENT = "Zyxwvqponm";
+t("a Name column is left out: no student has a name, and the count says how many were left", () => {
+  const r = readStudents("ID\tName\tClass\tGroups\nS1\tAna " + SENT + "\t1A\t1ELP\nS2\tBen Koh\t1B\t1EMP");
+  assert.ok(!r.error, r.error);
+  assert.strictEqual(r.left_out_names, 2);
+  r.students.forEach(s => assert.ok(!("name" in s), "a student has a name key: " + JSON.stringify(s)));
+  assert.ok(!JSON.stringify(r).includes(SENT), "the sentinel name is in what was read");
+  assert.deepStrictEqual(r.students.map(s => s.id), ["S1", "S2"]);
+  assert.deepStrictEqual(r.issues, []);
+});
+
+t("no Name column: nothing was left out", () => {
+  const r = readStudents("Student ID\tClass\tGroups\nS1\t1A\t1ELP");
+  assert.strictEqual(r.left_out_names, 0); assert.deepStrictEqual(r.students.map(s => s.id), ["S1"]);
+});
+
+t("no ID column: every row has the issue and no ID is made up", () => {
+  const r = readStudents("Name\tClass\tGroups\nAna Lim\t1A\t1ELP\nBen Koh\t1B\t1EMP");
+  assert.ok(!r.error, r.error);
+  assert.deepStrictEqual(r.issues, ["Row 1: no Student ID.", "Row 2: no Student ID."]);
+  r.students.forEach(s => { assert.ok(!s.id, "an ID was made up: " + s.id); assert.ok(!("name" in s)); });
+});
+
+t("a row with an empty ID cell has the issue; the others do not", () => {
+  const r = readStudents("Student ID\tClass\tGroups\nS1\t1A\t1ELP\n\t1A\t1EMP");
+  assert.deepStrictEqual(r.issues, ["Row 2: no Student ID."]);
+});
+
+t("no header row naming the columns: nothing is read, the first row must name them", () => {
+  const MSG = "The first row must name the columns, and one must be Student ID.";
+  for (const first of ["S001, 1A, 1ELP", SENT + ", 1A, 1ELP"]) {
+    const r = readStudents(first + "\nS002, 1B, 1EMP");
+    assert.strictEqual(r.error, MSG); assert.ok(!r.students);
+  }
+});
+
+// stuApply: the line about names left out describes only the paste just read
+const stuApply = (() => {
+  const S = { spec: { students: [] }, stu: {} }, els = { "#stuMsg": { textContent: "" }, "#stuPaste": { value: "" } }, toasts = [];
+  const f = new Function("S", "$", "toast", "confirm", "readStudents", "pubHasStudents", "unpick", "save", "render", "stuKey", "PUB_KEEPS", "PUB_REPLACE",
+    block("function stuApply") + "\nreturn stuApply;")(S, q => els[q], m => toasts.push(m), () => true, readStudents, () => false, () => {}, () => {}, () => {}, s => s.id, "", "");
+  return { run: (mode, text) => { els["#stuPaste"].value = text; f(mode); return els["#stuMsg"].textContent; }, S, toasts };
+})();
+t("the names line shows after a paste that had names, and is gone after a refused paste", () => {
+  assert.strictEqual(stuApply.run("replace", "ID\tName\tClass\tGroups\nS1\tAna Lim\t1A\t1ELP"), "Names were left out: the site reads them from the hub.");
+  assert.strictEqual(stuApply.run("replace", "S1, 1A, 1ELP\nS2, 1B, 1EMP"), "");   /* no header row */
+  assert.strictEqual(stuApply.run("replace", "ID\tName\tClass\tGroups\nS1\tAna Lim\t1A\t1ELP"), "Names were left out: the site reads them from the hub.");
+  assert.strictEqual(stuApply.run("replace", "Name\tClass\tGroups\nAna Lim\t1A\t1ELP"), "");   /* a row with no ID */
+  assert.strictEqual(stuApply.run("replace", "ID\tClass\tGroups\nS1\t1A\t1ELP"), "");   /* a paste with no names */
+});
+
 console.log(`students_paste: ${n} passed`);

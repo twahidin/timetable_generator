@@ -3,6 +3,9 @@ import math
 
 from exams import days as _days
 from exams import papers as _papers
+import student_names
+
+NO_NAMES = "Seat by name needs the student names from the hub. Pick another order."
 
 
 def sittings(sched) -> list:
@@ -144,7 +147,6 @@ def _layout(room, sids, students, seating, order_key):
 def seat(sitting, students, rooms, sched, model, pins) -> dict:
     seating = sched.get("seating") or {}
     spacing = seating.get("spacing", "every")
-    names = {s["id"]: s for s in model.get("students") or []}
     homes = {c["name"]: c.get("home") for c in model.get("classes") or []}
     by_room = {r["name"]: r for r in rooms}
     put = {r["name"]: [] for r in rooms}
@@ -202,7 +204,8 @@ def seat(sitting, students, rooms, sched, model, pins) -> dict:
 
     rule = seating.get("order", "class")
     if rule == "name":
-        key = lambda sid: (names[sid]["name"], sid)
+        names = student_names.get()    # with no names read this is the ID, so a remake of an exam seated by name still works
+        key = lambda sid: ((names.get(sid) or sid).casefold(), names.get(sid) or sid, sid)
     else:
         key = lambda sid: (students[sid]["cls"] or "", sid)
     result, unseated = {}, list(left)

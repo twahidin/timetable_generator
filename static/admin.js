@@ -103,7 +103,11 @@
     for (const n of [...S.ticked]) if (!person(n)) S.ticked.delete(n);
     if (S.sel && !person(S.sel)) closePanel();
   }
-  async function loadStudents() { S.students = await api("/api/admin/students"); }
+  /* the list (IDs and classes) and, once, the names for it: they are held in memory here and nowhere else, and a failed names answer only means "not read" */
+  async function loadStudents() {
+    const [list, nm] = await Promise.all([api("/api/admin/students"), api("/api/student-names?for=admin").catch(() => null)]);
+    S.students = list; S.names = nm && nm.ready && nm.names && typeof nm.names === "object" ? nm.names : {}; S.namesReady = !!(nm && nm.ready);
+  }
   function setWays(w) { S.ways = w; S.staffOff = !!(w && w.staff_codes && w.staff_codes.off != null); }
   async function loadWays() { setWays(await api("/api/admin/ways")); }
   async function loadNote() { const d = await api("/api/admin/student-note"); S.snote = { saved: d.text, text: d.text, most: d.most, busy: false }; }
@@ -516,18 +520,18 @@
 
   /* ---------------------------------------------------------------- students and ways in */
   function drawStudents() {
-    const q = S.sq.trim().toLowerCase(), all = S.students || [];
-    const list = all.filter(s => !q || `${s.id} ${s.name} ${s.class}`.toLowerCase().includes(q));
-    $("#view").innerHTML = `<div class="row" style="margin:0 0 10px"><input type="search" id="sq" placeholder="Search an ID, name or class" aria-label="Search students" value="${esc(S.sq)}" autocomplete="off" style="min-width:220px">
+    const named = !!S.namesReady;
+    $("#view").innerHTML = `<div class="row" style="margin:0 0 10px"><input type="search" id="sq" placeholder="${named ? "Search an ID, name or class" : "Search an ID or class"}" aria-label="Search students" value="${esc(S.sq)}" autocomplete="off" style="min-width:220px">
       <span class="w" id="sn"></span><span style="margin-left:auto"></span><button type="button" class="filebtn" data-act="slipsstu">Print code slips</button></div>
       <div class="tw"><div id="stbl"></div></div>`;
-    drawStudentRows(list, all.length);
+    drawStudentRows();
   }
-  function drawStudentRows(list, total) {
-    $("#sn").textContent = `${list.length} of ${total}`;
-    const shownRows = list.slice(0, 500);
-    $("#stbl").innerHTML = `<table><thead><tr><th>ID</th><th>Name</th><th>Class</th></tr></thead><tbody>${shownRows.map(s => `<tr><td>${esc(s.id)}</td><td>${esc(s.name)}</td><td>${esc(s.class)}</td></tr>`).join("")
-      || `<tr><td colspan="3" class="w" style="padding:14px">${total ? "No one matches." : "No students list is published yet."}</td></tr>`}</tbody></table>${list.length > shownRows.length ? `<div class="w" style="padding:8px">Showing the first 500. Search to narrow it.</div>` : ""}`;
+  function drawStudentRows() {   /* the table from what is in memory and the search box: no request */
+    const total = (S.students || []).length, v = AdminView.studentRows(S.students, S.names, S.namesReady, S.sq), named = v.named;
+    $("#sn").textContent = `${v.rows.length} of ${total}`;
+    const shownRows = v.rows.slice(0, 500);
+    $("#stbl").innerHTML = `<table><thead><tr><th>ID</th>${named ? "<th>Name</th>" : ""}<th>Class</th></tr></thead><tbody>${shownRows.map(s => `<tr><td>${esc(s.id)}</td>${named ? `<td>${s.name ? esc(s.name) : `<span class="w">${esc(AdminView.NO_NAME)}</span>`}</td>` : ""}<td>${esc(s.class)}</td></tr>`).join("")
+      || `<tr><td colspan="${named ? 3 : 2}" class="w" style="padding:14px">${total ? "No one matches." : "No students list is published yet."}</td></tr>`}</tbody></table>${v.rows.length > shownRows.length ? `<div class="w" style="padding:8px">Showing the first 500. Search to narrow it.</div>` : ""}${named ? `<div class="w" style="padding:8px">Names are kept in the hub and cannot be changed here.</div>` : ""}`;
   }
 
   const SHARED_NAMES = AdminView.SHARED_NAMES;
@@ -549,6 +553,38 @@
       <div class="go"><button type="button" class="primary" data-act="wslipgo" ${m.lines && m.count && !m.busy ? "" : "disabled"}>Print</button><button type="button" data-act="wslipno"${m.busy ? " disabled" : ""}>Cancel</button></div></div>`;
   }
 
+  /* ---------------------------------------------------------------- the Student names card (Settings tab): one look when the tab opens, one read per press, never a poll */
+  function fmtReadAt(ts) {   /* the time of the last read in this browser's clock: "10:42 am", with the day when it was not today */
+    if (!ts) return "";
+    const d = new Date(ts * 1000), tm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return dayStart(d).getTime() === dayStart(new Date()).getTime() ? tm : `${d.getDate()} ${MONTHS[d.getMonth()]}, ${tm}`;
+  }
+  function namesCardHtml() {
+    const nc = S.nc || {}, v = AdminView.namesCard(nc.d, nc.d ? fmtReadAt(nc.d.read_at_ts) : "");
+    const line = l => `<p class="${l.bad ? "bad" : ""}">${esc(l.text)}</p>`;
+    let h = `<h2>Student names</h2>`;
+    if (!nc.d) h += `<p class="w">${nc.fail ? "" : "Looking…"}</p>`;
+    if (v.off) h += `<p>${esc(v.off)}</p><ol>${v.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol>`;
+    h += v.lines.map(line).join("");
+    if (nc.fail) h += `<p class="bad">${esc(nc.fail)}</p>`;
+    if (nc.d && nc.d.set_up) h += `<div class="go"><button type="button" data-act="namesread"${nc.busy ? " disabled" : ""}>Read again now</button>${nc.busy ? ` <span class="w" role="status">Reading from the hub…</span>` : ""}</div>`;
+    if (v.clean) h += `<div class="sum">${v.clean.lines.map(x => `<p>${esc(x)}</p>`).join("")}${v.clean.left.length ? `<p>These files may still hold a name:</p><ul>${v.clean.left.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
+    return h;
+  }
+  function drawNamesCard() {
+    const el = $("#namescard"); if (!el) return;
+    const had = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.act === "namesread";
+    el.innerHTML = namesCardHtml();
+    if (had) { const b = $('[data-act="namesread"]', el); if (b) b.focus(); }
+  }
+  async function loadNames(post) {
+    S.nc = S.nc || {}; S.nc.fail = null; S.nc.busy = !!post; drawNamesCard();
+    try { S.nc.d = await api(post ? "/api/admin/student-names/read" : "/api/admin/student-names", post ? {} : undefined); }
+    catch (e) { S.nc.fail = S.out ? null : e.message; }   /* the last good answer stays on the card */
+    S.nc.busy = false;
+    drawNamesCard();
+  }
+
   function drawWays() {
     const w = S.ways;
     if (!w) { $("#view").innerHTML = `<p class="muted">Loading…</p>`; return; }
@@ -559,7 +595,9 @@
       <div class="tw ways"><table><thead><tr><th style="width:34%">Way to sign in</th><th>State</th><th></th></tr></thead><tbody>
       ${rows}</tbody></table></div>
       <div id="wbox" style="margin-top:10px">${waysBox()}</div>
-      <div class="w" style="margin-top:8px">"Used … times" counts sign-ins with the shared code in the last week, so you can see when it is safe to turn off.</div>${wholeBox(w)}${noteBox()}`;
+      <div class="w" style="margin-top:8px">"Used … times" counts sign-ins with the shared code in the last week, so you can see when it is safe to turn off.</div>${wholeBox(w)}${noteBox()}
+      <div class="side" id="namescard" style="margin-top:14px"></div>`;
+    drawNamesCard();
   }
   function noteBox() {   /* the typed words live in S.snote, so a redraw of the tab keeps them */
     const n = S.snote; if (!n) return "";
@@ -652,8 +690,9 @@
     if (tab === S.tab) return;
     S.tab = tab; S.menu = null; S.once = null; S.confirmReset = null; S.rename = null; S.staffAsk = false; S.wslip = null; note(null);
     if (tab === "staff") skeleton();
-    if (tab === "ways") { S.ways = null; S.snote = null; }
+    if (tab === "ways") { S.ways = null; S.snote = null; S.nc = null; }
     drawAll();
+    if (tab === "ways") { loadNames(false); }
     if (tab === "ways") { try { await Promise.all([loadWays(), loadNote()]); } catch (e) { if (!S.out) note(e.message, true); } if (onWays()) drawWays(); }
   }
 
@@ -689,6 +728,7 @@
     else if (a === "apply") applyMenu();
     else if (a === "slips") printSlips(slipsUrl(ticks()), ticks().length);
     else if (a === "slipsall") printSlips(slipsUrl(null), 0);
+    else if (a === "namesread") { if (!(S.nc && S.nc.busy)) loadNames(true); }
     else if (a === "slipsstu") printSlips("/api/code-slips.pdf", 0);
     else if (a === "addopen") drawAdd(true);
     else if (a === "addno") drawAdd(false);
@@ -750,7 +790,7 @@
     if (e.target.id === "snote" && S.snote) { S.snote.text = e.target.value; const b = $('[data-act="snotesave"]'); if (b) b.disabled = S.snote.busy || S.snote.text === S.snote.saved; }
     else if (e.target.id === "uname2" && S.rename) S.rename.value = e.target.value;   /* kept through a redraw of the panel */
     else if (e.target.id === "q") { S.q = e.target.value; drawTable(); }
-    else if (e.target.id === "sq") { S.sq = e.target.value; const q = S.sq.trim().toLowerCase(), all = S.students || []; drawStudentRows(all.filter(s => !q || `${s.id} ${s.name} ${s.class}`.toLowerCase().includes(q)), all.length); }
+    else if (e.target.id === "sq") { S.sq = e.target.value; drawStudentRows(); }
   });
 
   document.addEventListener("focusout", e => {   /* a redraw held back while the until date was typed */

@@ -13,7 +13,8 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
-import access, checks, compare, draft, history, hubrooms, options, personal, putback, refit, refit_plan, store, students, sync, timetables, typed, versions
+import access, checks, compare, draft, history, hubrooms, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
+import names_clean   # report() only: the clean itself is started at the bottom of this file
 from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
 from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
@@ -481,8 +482,8 @@ def _hub_student(user):
     spaces aside), and they get what their personal code gives, their own timetable. Nothing links them: the school
     puts the hub usernames in the Student ID column. A student never reaches the staff link below, whatever their name"""
     pub = store.published()
-    want = "".join(user["username"].split()).upper()
-    sid = next((x["id"] for x in pub["model"]["students"] if want and "".join(str(x["id"]).split()).upper() == want), None) if pub else None
+    want = student_names.key(user["username"])       # the one way an ID is compared, as the names read from the hub are
+    sid = next((x["id"] for x in pub["model"]["students"] if want and student_names.key(x["id"]) == want), None) if pub else None
     if sid is None:
         _record_signin(False, "hub", reason="a student who is not in the published timetable", student=True)
         return _form_page("Your timetable", "", HUB_NO_STUDENT, tail=""), 404
@@ -974,11 +975,15 @@ def build():
 def import_xlsx():
     f = request.files.get("file")
     if not f: return {"error": "No file."}, 400
-    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
-        f.save(tmp.name); path = tmp.name
-    try: spec = read_template(path)
-    except Exception as e: return {"error": f"That does not look like a setup workbook from this app ({e})."}, 400
+    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp: path = tmp.name
+    try:
+        f.save(path)
+        try: spec = read_template(path)
+        except Exception as e: return {"error": f"That does not look like a setup workbook from this app ({e})."}, 400
+        try: nonames.clean_files(path, None)   # a student with no ID is refused; the file loses its student names
+        except ValueError as e: return {"error": str(e)}, 400
     finally: os.unlink(path)
+    nonames.strip_spec(spec)   # the browser is never sent a student's name
     return jsonify(spec)
 
 def unfilled_rows(spec):
@@ -1055,7 +1060,8 @@ def put_setup():
     body = body if isinstance(body, dict) else {}
     spec, why = (body, "Saved") if "school" in body else (body.get("spec"), str(body.get("why") or "Saved")[:80])
     if not isinstance(spec, dict) or "school" not in spec: return {"error": "No setup data sent."}, 400
-    return store.replace_setup(spec, why, by=by())
+    try: return store.replace_setup(spec, why, by=by())
+    except ValueError as e: return {"error": str(e)}, 400
 
 def _changes_reply(since, client, upto=None):
     return {**store.changes_since(since, client, upto), "others": store.seen(client)}
@@ -1280,6 +1286,7 @@ def restore_setup():
     body = request.get_json(force=True, silent=True)
     try: return store.restore(str((body or {}).get("id") or ""), by=by())
     except KeyError: return {"error": "That copy is not there any more."}, 404
+    except ValueError as e: return {"error": str(e)}, 400
 
 @app.get("/api/past-setups")
 @need("committee")
@@ -1287,7 +1294,7 @@ def past_setups():
     """earlier copies to restore emptied student groups and band classes from: who has groups and which bands have
     classes in each (the editor fills only what is empty now)"""
     return {"copies": [dict(id=x["id"], what=x["what"], when=x["when"],
-                            groups={str(s.get("id") or s.get("name") or "").strip(): s["groups"] for s in x["spec"].get("students") or [] if s.get("groups")},
+                            groups={str(s.get("id") or "").strip(): s["groups"] for s in x["spec"].get("students") or [] if s.get("groups")},
                             classes={b["block"]: b["classes"] for b in x["spec"].get("blocks") or [] if b.get("block") and b.get("classes")})
                        for x in store.past_setups()[:12]]}
 
@@ -1303,10 +1310,12 @@ def _save_uploads(work):
     elif not is_db(tp): raise ValueError("Send the setup workbook too (only a timetable database from this app can come alone).")
     return sp, tp
 
-def _uploaded_timetable(work):
-    """the files sent with the request, read against their own setup: (setup path or None, timetable path, export model)"""
+def _uploaded_timetable(work, keep_names=False):
+    """the files sent with the request, read against their own setup: (setup path or None, timetable path, export model). The files lose their
+    student names first (a student with no ID is a ValueError) unless keep_names: /api/export keeps nothing"""
     from ttgen.export import model_from_files
     sp, tp = _save_uploads(work)
+    if not keep_names: nonames.clean_files(sp, tp)
     try: m = model_from_files(sp, tp)
     except Exception as e: raise ValueError(f"Could not read the files: {e}")
     if not m["lessons"]: raise ValueError("The timetable has no lessons.")
@@ -1331,7 +1340,7 @@ def export_printouts():
     from ttgen.export import export_all, safe_name
     work = tempfile.mkdtemp(prefix="tt-")
     try:
-        try: _, _, m = _uploaded_timetable(work)
+        try: _, _, m = _uploaded_timetable(work, keep_names=True)
         except ValueError as e: return {"error": str(e)}, 400
         base = safe_name(f"{m['school']['name']} {m['school']['timetable']}")
         out = os.path.join(work, "out", base)
@@ -1945,7 +1954,7 @@ def _option_page(title, text):
 def option_page(oid):
     """one timetable option in the published look, under its own banner: the whole page for the timetable committee, and for a reader with only the tick every class,
     teacher and room but no students and no planning data"""
-    try: return Response(options.page(oid, has("options.manage"), tabs=[t for t in TABS["teacher"] if t != "students"]), mimetype="text/html")
+    try: return _no_store(Response(options.page(oid, has("options.manage"), tabs=[t for t in TABS["teacher"] if t != "students"], names=names_block), mimetype="text/html"))   # may carry the names
     except options.Missing as e: return _option_page("No such option", str(e)), 404
     except ValueError as e:
         if str(e) != options.UNREADABLE: raise   # a fault elsewhere is a fault, not an unreadable file
@@ -2161,7 +2170,8 @@ def codes_csv():
     pub = store.published()
     if not pub: abort(404)
     if not access.personal_codes_on(): return NO_PERSONAL, 409
-    return Response(store.codes_csv(pub["model"]), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="personal timetable codes.csv"'})
+    r = Response(store.codes_csv(student_names.join(pub["model"])), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="personal timetable codes.csv"'})   # names put on as it is made; never saved
+    return _no_store_if_named(r, (s["id"] for s in pub["model"]["students"]))
 
 @app.get("/api/code-slips.pdf")
 @need("committee")
@@ -2171,9 +2181,9 @@ def code_slips():
     if not pub: abort(404)
     if not access.personal_codes_on(): return NO_PERSONAL, 409
     buf = io.BytesIO()
-    code_slips_pdf(pub["model"], {s["id"]: access.personal_code(s["id"]) for s in pub["model"]["students"]}, request.host_url.rstrip("/") + "/student", buf)
+    code_slips_pdf(student_names.join(pub["model"]), {s["id"]: access.personal_code(s["id"]) for s in pub["model"]["students"]}, request.host_url.rstrip("/") + "/student", buf)   # names put on as it is made; never saved
     buf.seek(0)
-    return send_file(buf, as_attachment=True, download_name="timetable code slips.pdf", mimetype="application/pdf")
+    return _no_store_if_named(send_file(buf, as_attachment=True, download_name="timetable code slips.pdf", mimetype="application/pdf"), (s["id"] for s in pub["model"]["students"]))
 
 # ------------------------------------------------------------------------------------------------ staff: a student's forgotten code
 CODES_HINT = "Pick the class, then press Show code beside the student. Each look-up is recorded."
@@ -2191,14 +2201,16 @@ def _codes_page(cls=None, shown=None, msg=""):
     classes = sorted({str(x.get("cls", "")) for x in students})
     box = ""
     if shown:
-        box = f"""<div class="notes"><p><strong>{esc(shown["name"])}</strong> ({esc(shown["cls"])})</p>
+        box = f"""<div class="notes"><p><strong>{esc(student_names.name(str(shown["id"])))}</strong> ({esc(shown["cls"])})</p>
 <p>Code: <strong>{esc(access.personal_code(shown["id"]))}</strong></p></div>"""
     links = " ".join(f'<a href="/student-codes?cls={urllib.parse.quote(c, safe="")}">{esc(c)}</a>' for c in classes)
     rows = ""
     if cls is not None:
-        mine = sorted((x for x in students if str(x.get("cls", "")) == cls), key=lambda x: (str(x.get("name", "")).lower(), str(x.get("id", ""))))
+        names = student_names.get()    # read once for the whole list
+        mine = [x for x in students if str(x.get("cls", "")) == cls]
+        mine.sort(key=(lambda x: (str(names.get(str(x.get("id", ""))) or x.get("id", "")).casefold(), str(x.get("id", "")))) if names else (lambda x: str(x.get("id", ""))))   # by name, ties by ID; by ID when no names are read
         if not mine: msg = msg or CODES_EMPTY_CLASS
-        rows = "".join(f"""<form class="srow" method="post" action="/student-codes"><span>{esc(x.get("name", ""))}</span><input type="hidden" name="id" value="{esc(x.get("id", ""))}">
+        rows = "".join(f"""<form class="srow" method="post" action="/student-codes"><span>{esc(names.get(str(x.get("id", ""))) or x.get("id", ""))}</span><input type="hidden" name="id" value="{esc(x.get("id", ""))}">
 <button type="submit">Show code</button></form>""" for x in mine)
     return _form_page("Student codes", f"{box}<p class='classes'>{links}</p><div class='students'>{rows}</div>", msg, CODES_HINT, tail="", bar=bar)
 
@@ -2217,7 +2229,7 @@ def student_codes_show():
     if not st:
         r = Response(_codes_page(msg=CODES_NO_STUDENT) if pub and access.personal_codes_on() else _codes_page(), status=404 if pub and access.personal_codes_on() else 200, mimetype="text/html")
     else:
-        try: history.add({"kind": "look", "where": "Student codes", "text": f"Looked up the code of {st['name']} ({st['cls']})", "people": [], **by()})
+        try: history.add({"kind": "look", "where": "Student codes", "text": f"Looked up the code of {st['id']} ({st['cls']})", "people": [], **by()})
         except Exception as e: print(f"WARNING: a code look-up could not be recorded in the history ({type(e).__name__})", file=sys.stderr, flush=True)
         r = Response(_codes_page(str(st["cls"]), st), mimetype="text/html")
     r.headers["Cache-Control"] = "no-store"
@@ -2392,6 +2404,39 @@ def _me_text(me):
     return json.dumps(me, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "\\u003c!--")
 
 
+_NAMES_MARK = "/*__NAMES__*/null"
+
+def names_block(text, ids):
+    """the page's second data block: replaces /*__NAMES__*/null with {Student ID: name} for these IDs from student_names.get(), as the page is asked for. The
+    names are put in the text sent and never kept: not in a kept page, a cache, a file or a log line. "</", "<!--" and the two line separators are escaped
+    as the page's data is. No name read, or none for these IDs: text as it is (the page shows the IDs)"""
+    names = student_names.get()
+    if not names or _NAMES_MARK not in text: return text
+    pick = {i: names[i] for i in dict.fromkeys(str(x) for x in ids) if names.get(i)}
+    if not pick: return text
+    js = json.dumps(pick, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "\\u003c!--").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    head, _, tail = text.rpartition(_NAMES_MARK)   # the last one: the page's own data comes before it, and a name in that data cannot be taken for it
+    return head + js + tail
+
+def _no_store(r):
+    r.headers["Cache-Control"] = "private, no-store"
+    return r
+
+def _no_store_if_named(r, ids):
+    """r as it is, or for the one who asked and no cache when it carries a name read from the hub for any of these IDs"""
+    names = student_names.get()
+    return _no_store(r) if names and any(names.get(str(i)) for i in ids) else r
+
+def _no_store_if_read(r):
+    """r as it is, or for the one who asked and no cache when names are read from the hub (a file that puts a name on every student it lists)"""
+    return _no_store(r) if student_names.get() else r
+
+def _with_names(text, ids):
+    """a Response for a page that may carry names: names in it make it for the one who asked and no cache"""
+    named = names_block(text, ids)
+    r = Response(named, mimetype="text/html")
+    return _no_store(r) if named != text else r
+
 NO_OWN = "You have no lessons on the published timetable, so there is no timetable of your own to show."
 
 @app.get("/timetable/mine")
@@ -2450,13 +2495,15 @@ def timetable(mine=False):
         mark = '"me":' + json.dumps(_ME)
         if text.count(mark) != 1: abort(500)
         text = text.replace(mark, '"me":' + _me_text(me))
-    return Response(_with_lines(text, _timetable_lines(book, pub, on)), mimetype="text/html")
+    text = _with_lines(text, _timetable_lines(book, pub, on))
+    if r in ("staff", "student"): return Response(text, mimetype="text/html")   # no student rows on these pages
+    return _with_names(text, [x["id"] for x in pub["model"].get("students") or []])   # the committee's and a teacher's code page: every student; asked for now, never put in pub["views"]
 
 @app.get("/draft/preview")
 @need("committee")
 def draft_preview_page():
     """the draft as the published page would show it, before it is published (step 8's Preview, and the School calendar's)"""
-    try: return Response(draft.preview_page(), mimetype="text/html")
+    try: return _no_store(Response(draft.preview_page(names=names_block), mimetype="text/html"))   # may carry the names: for the committee who asked, no cache
     except draft.NoDraft:
         return page("Preview", "<main class='login'><h1>Nothing to preview</h1><p class='muted'>There is no draft. Upload the timetable on step 8 first.</p><p><a href='/'>Back to the committee page</a></p></main>"), 404
     except LookupError:
@@ -2475,11 +2522,13 @@ def me():
     own = _own_on(pub, shown, on)
     if own: app_cfg["on"] = own
     if _laid_stamp(pub, shown) is not None: app_cfg["laid"] = _laid_stamp(pub, shown)   # as /timetable's
-    return Response(_with_lines(render_html(shown["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, shown, on, base="/me", cls=next(x["cls"] for x in pub["model"]["students"] if x["id"] == sid))), mimetype="text/html")
+    return _with_names(_with_lines(render_html(shown["model"], "personal", student_id=sid, app=app_cfg), _timetable_lines(pub, shown, on, base="/me", cls=next(x["cls"] for x in pub["model"]["students"] if x["id"] == sid))), [sid])   # this one student only
 
-def _pdf(m, v, name):
+def _pdf(m, v, name, named=()):
+    """a PDF as a download (named: the student IDs whose names it carries, which make it for the one who asked and no cache)"""
     from ttgen.export import pdf_bytes, safe_name
-    return send_file(io.BytesIO(pdf_bytes(m, v)), as_attachment=True, download_name=safe_name(name) + ".pdf", mimetype="application/pdf")
+    name = re.sub(r"[\s\x00-\x1f\x7f\u2028\u2029]+", " ", str(name)).strip()   # one clean line: a header cannot hold a line break
+    return _no_store_if_named(send_file(io.BytesIO(pdf_bytes(m, v)), as_attachment=True, download_name=safe_name(name) + ".pdf", mimetype="application/pdf"), named)
 
 @app.get("/pdf/me")
 @need("own")
@@ -2490,7 +2539,8 @@ def pdf_me():
     m = _shown(pub)[0]["model"]   # the timetable in use on ?on= (today when absent)
     s = next((x for x in m["students"] if x["id"] == sid), None)
     if not s: abort(404)
-    return _pdf(m, student_view(m, s), f"{s['name']} timetable")
+    s = dict(s, name=student_names.name(str(sid)))   # this student's own name only, put on as it is made
+    return _pdf(m, student_view(m, s), f"{s['name']} timetable", [sid])
 
 @app.get("/pdf/custom")
 @need("timetable")
@@ -2507,7 +2557,7 @@ def pdf_custom():
 @app.get("/pdf/<kind>/<path:key>")
 @need("timetable")
 def pdf_one(kind, key):
-    from ttgen.export import class_view, teacher_view, room_view, student_view
+    from ttgen.export import class_view, teacher_view, room_view, student_view, student_label
     pub = store.published()
     if not pub: abort(404)
     if shared() == "student" and kind != "classes": abort(403)   # the shared student code: class timetables only
@@ -2518,7 +2568,8 @@ def pdf_one(kind, key):
     if kind == "rooms" and key in m["room_ix"]: return _pdf(m, room_view(m, key), f"Room {key}")
     if kind == "students":
         s = next((x for x in m["students"] if x["id"] == key), None)
-        if s: return _pdf(m, student_view(m, s), f"{s['id']} {s['name']}")
+        if s: s = dict(s, name=student_names.name(key))   # this one student's name, put on as it is made; never saved
+        if s: return _pdf(m, student_view(m, s), student_label(s), [key])
     abort(404)
 
 @app.get("/files/<what>")
@@ -3782,7 +3833,67 @@ def admin_students():
     stop = _admin_off()
     if stop: return stop
     pub = store.published()
-    return jsonify([{"id": s.get("id"), "name": s.get("name"), "class": s.get("cls")} for s in ((pub or {}).get("model") or {}).get("students") or []])
+    return jsonify([{"id": s.get("id"), "class": s.get("cls")} for s in ((pub or {}).get("model") or {}).get("students") or []])   # IDs only: the page asks /api/student-names for names, once
+
+def _names_card(status):
+    """the Admin card's answer: the counts and the fixed error sentence of student_names.status(), when the last read was (also as seconds, for the browser's own
+    clock) and what the one-off clean did (relative paths only). Never the hub's address, the key or a name"""
+    try: ts = time.mktime(time.strptime(status["read_at"], "%Y-%m-%d %H:%M")) if status.get("read_at") else None
+    except (TypeError, ValueError, OverflowError): ts = None
+    m = names_clean.report()
+    clean = None
+    if isinstance(m, dict) and m.get("state") in ("running", "listing", "done"):
+        n = m.get("changed")
+        clean = dict(state=m["state"], at=str(m.get("at") or ""), changed=n if isinstance(n, int) and not isinstance(n, bool) else 0,
+                     left=[x for x in m.get("left") or [] if isinstance(x, str)] if isinstance(m.get("left"), list) else [], listed=m.get("listed") is not False)
+    return _no_store(jsonify(dict(status, read_at_ts=ts, clean=clean)))
+
+def _published_student_ids():
+    pub = store.published()
+    return {str(s.get("id") or "").strip() for s in ((pub or {}).get("model") or {}).get("students") or []} - {""}
+
+@app.get("/api/admin/student-names")
+@need("admin")
+def admin_student_names():
+    """the Admin page's Student names card: whether names are being read, what is wrong when not, and what the one-off clean did. Looking starts a first read"""
+    stop = _admin_off()
+    if stop: return stop
+    student_names.get()   # status() only reads what is there: a first visit starts the read (and waits for it, at most a few seconds)
+    return _names_card(student_names.status(_published_student_ids()))
+
+@app.post("/api/admin/student-names/read")
+@need("admin")
+def admin_student_names_read():
+    """the button Read again now: read from the hub now (bounded) -> the same answer"""
+    stop = _admin_off()
+    if stop: return stop
+    student_names.refresh()
+    return _names_card(student_names.status(_published_student_ids()))
+
+ONLY_NAMES = "Only the timetable committee, a head or an admin can see student names here."
+NAMES_FOR = ("setup", "admin")
+
+@app.get("/api/student-names")
+@need("setup", "admin")
+def api_student_names():
+    """{names: {Student ID: name}, ready}: the names of the students the caller could already see listed on a page, read from the hub as it is asked and
+    never kept. ?for=setup: the saved setup's students (the setup right); ?for=admin: the published students (the admin right); neither: the lists of
+    every right the caller holds. Never every name in the hub: it may hold people who are not on the site. The guard turns away anyone with neither right (signed out,
+    a teacher, a student) as it does on every route: 401 "Please sign in again."; a ?for= the caller lacks the right for is 403"""
+    want = request.args.get("for")
+    if want is not None and want not in NAMES_FOR: return {"error": "Ask for the setup list or the admin list."}, 400
+    kinds = [k for k in NAMES_FOR if want in (None, k) and has(k)]
+    if not kinds: return {"error": ONLY_NAMES}, 403
+    ids = set()
+    if "setup" in kinds:
+        spec, _ = store.load_setup()
+        ids |= {str(s.get("id") or "").strip() for s in (spec or {}).get("students") or [] if isinstance(s, dict)}
+    if "admin" in kinds:
+        pub = store.published()
+        ids |= {str(s.get("id") or "").strip() for s in ((pub or {}).get("model") or {}).get("students") or []}
+    ids.discard("")
+    names = student_names.as_dict(ids)
+    return _no_store(jsonify(names=names, ready=student_names.ready()))
 
 def _first_page(msg="", form=True, name="", username=""):
     f = ""
@@ -4065,7 +4176,7 @@ def _relief_sync(pub, s=None):
 
 def _exam_view(pub, sched):
     model, cal = pub["model"], _exam_cal(pub)
-    by_id = {x["id"]: x for x in model.get("students") or []}
+    by_id = {x["id"]: x for x in student_names.join(model)["students"]}   # names put on as the answer is made; never saved
     papers = sched.get("papers") or []
     levels, classes = set(sched.get("levels") or []), set(sched.get("classes") or [])
     mine = {x["id"] for x in model.get("students") or [] if exams_papers._student_level(model, x) in levels or x.get("cls") in classes}
@@ -4074,7 +4185,8 @@ def _exam_view(pub, sched):
                 made=sched.get("made"), students={i: [by_id[i]["name"], by_id[i]["cls"]] for i in sids if i in by_id},
                 counts={p.get("id"): len(exams_papers.who_sits(p, model)) for p in papers}, periods=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(model)],
                 rooms=exams_settings.load(pub)["rooms"], students_missing=not model.get("students"), levels=list(model.get("levels") or []),
-                rooms_by_key=_exam_rooms_by_key(pub, cal, sched), stale=exams_make.stale(sched, exams_settings.load(pub), model))
+                rooms_by_key=_exam_rooms_by_key(pub, cal, sched), stale=exams_make.stale(sched, exams_settings.load(pub), model),
+                names_ready=student_names.ready())
 
 def _exam_rooms_by_key(pub, cal, sched):
     """for each sitting, every exam room with its seats and what keeps it busy then (empty text: free); a room another
@@ -4297,7 +4409,9 @@ def exams_papers_upload(id):
 
 def _exam_view_reply(pub, sched):
     """the view as JSON; a schedule the code cannot read answers 400 with a sentence, never 500"""
-    try: return jsonify(_exam_view(pub, sched))
+    try:
+        v = _exam_view(pub, sched)
+        return _no_store(jsonify(v)) if v["names_ready"] else jsonify(v)    # names in it make it for the one who asked and no cache
     except ValueError as e: return {"error": str(e)}, 400
     except BAD_INPUT + (IndexError,): return {"error": exams_schedules.WRONG}, 400
 
@@ -4329,6 +4443,7 @@ def _exam_changed(id, change, what, words):
 def _exam_make(pub, s, b):
     model, cal = pub["model"], _exam_cal(pub)
     if not model.get("students"): return {"error": NO_STUDENTS}, 409
+    if (s.get("seating") or {}).get("order") == "name" and not student_names.ready(): return {"error": exams_seating.NO_NAMES}, 400
     errors = exams_papers.check(s, model, cal, exams_settings.load(pub)["rules"])["errors"]
     if errors: return {"error": f"Fix the paper times first: {errors[0]}"}, 400
     only = b.get("only")
@@ -4410,9 +4525,9 @@ def exams_print(id, what):
     if exams_make.stale(s, exams_settings.load(pub), pub["model"]): return {"error": exams_make.STALE}, 409
     from ttgen.export import safe_name
     buf = io.BytesIO()
-    exams_printouts.pdf(what, pub, _exam_cal(pub), s, exams_settings.load(pub), buf)
+    exams_printouts.pdf(what, pub, _exam_cal(pub), s, exams_settings.load(pub), buf)   # names put on as it is made; never saved
     buf.seek(0)
-    return send_file(buf, as_attachment=False, download_name=safe_name(f"{s.get('name')} {exams_printouts.TITLES[what]}") + ".pdf", mimetype="application/pdf")
+    return _no_store_if_read(send_file(buf, as_attachment=False, download_name=safe_name(f"{s.get('name')} {exams_printouts.TITLES[what]}") + ".pdf", mimetype="application/pdf"))
 
 @app.get("/api/day")
 @need("timetable")
@@ -4466,9 +4581,9 @@ def exams_published_print(id, what):
     if site is None or site.get("kind") == "event": abort(404)
     from ttgen.export import safe_name
     buf = io.BytesIO()
-    exams_printouts.pdf(what, pub, _exam_cal(pub), site, exams_settings.load(pub), buf)
+    exams_printouts.pdf(what, pub, _exam_cal(pub), site, exams_settings.load(pub), buf)   # names put on as it is made; never saved
     buf.seek(0)
-    return send_file(buf, as_attachment=False, download_name=safe_name(f"{site.get('name')} {exams_printouts.TITLES[what]}") + ".pdf", mimetype="application/pdf")
+    return _no_store_if_read(send_file(buf, as_attachment=False, download_name=safe_name(f"{site.get('name')} {exams_printouts.TITLES[what]}") + ".pdf", mimetype="application/pdf"))
 
 @app.get("/api/exams/my-duties")
 @need("timetable")
@@ -4538,8 +4653,8 @@ def exams_download(id):
     if not s.get("made"): return {"error": "Press Make first."}, 409
     if exams_make.stale(s, exams_settings.load(pub), pub["model"]): return {"error": exams_make.STALE}, 409
     from ttgen.export import safe_name
-    return send_file(io.BytesIO(exams_printouts.xlsx(pub, _exam_cal(pub), s, exams_settings.load(pub))), as_attachment=True,
-                     download_name=safe_name(s.get("name")) + ".xlsx", mimetype=XLSX)
+    return _no_store_if_read(send_file(io.BytesIO(exams_printouts.xlsx(pub, _exam_cal(pub), s, exams_settings.load(pub))), as_attachment=True,
+                                       download_name=safe_name(s.get("name")) + ".xlsx", mimetype=XLSX))   # names put on as it is made; never saved
 
 def _exam_candidates(pub, s, key, room, approved=False):
     """(the duty, who may stand in for it) for the duty of one sitting room, read from the copy s; (None, None) if it is not there"""
@@ -5271,6 +5386,8 @@ def events_who(id):
     except ValueError as e: return {"error": str(e)}, 400
 
 startup_log()
+try: import names_clean; names_clean.run()                      # once: the files saved before names were left out lose them (a clean cut short finishes in the background)
+except Exception as e: print("warning: the clean of student names did not finish (" + type(e).__name__ + ")", file=sys.stderr, flush=True)
 move_relief_lists()
 try: students.resume_files()                                     # the files to download, if a restart found them behind a student change or made by an older look of the printouts
 except Exception as e: print("warning: the files to download were not resumed (" + type(e).__name__ + ")", file=sys.stderr)

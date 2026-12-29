@@ -39,7 +39,7 @@ def t(f):
     publish(); f(); COUNT += 1
     return f
 
-def note_of(r): return json.loads(r.get_data(as_text=True).split("const DATA = ", 1)[1].split(";</script>", 1)[0]).get("note")
+def note_of(r): return json.loads(r.get_data(as_text=True).split("const DATA = ", 1)[1].split(", NAMES = ", 1)[0]).get("note")
 
 class Rec:
     def __init__(self): self.calls = []

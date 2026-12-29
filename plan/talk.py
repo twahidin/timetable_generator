@@ -23,6 +23,7 @@ from plan import facts as _facts
 from plan import steps as _steps
 from plan.names import Names
 from plan.steps import Refused
+import student_names
 
 log = logging.getLogger("plan")
 
@@ -73,19 +74,31 @@ def _fault(e):
     log.error("plan.talk fault %s at %s", type(e).__name__, frames)
 
 
+NO_NAMES = "Plan with AI cannot start: the site has not read the student names, so it could not hide one typed here."
+
+
 def _hidden_line(n) -> str:
     return f"{n} more {'point' if n == 1 else 'points'} with extra time: see the Papers tab."
 
 
 def _names(env, pub) -> Names:
-    return Names(pub, env.people(), ((pub or {}).get("model") or {}).get("students"))
+    model = (pub or {}).get("model") or {}              # the published students hold IDs only: the names to hide are read from the hub as the list is made, never kept
+    read = student_names.get()
+    return Names(pub, env.people(), [dict(s, name=read.get(s.get("id")) or s.get("name") or s.get("id")) for s in model.get("students") or []] if model.get("students") else model.get("students"))
 
 
 def _stamp(pub) -> tuple:
     """what a talk's names and checks were made from: (the published time, a hash of the published students); a student
-    saved on the Students step moves the second and not the first"""
+    saved on the Students step moves the second and not the first, and so does a change of the names read from the hub"""
     import students                                     # here: it reads the store, which plan does not need otherwise
-    return _make.published_at(pub or {}), students.people_stamp(pub)
+    return _make.published_at(pub or {}), students.people_stamp(pub) + ":" + student_names.stamp()   # the names read from the hub count too: a new name is a new list to hide
+
+
+def _need_names(pub):
+    """Refused(NO_NAMES) when the published timetable has students and their names are not read: a name typed here could
+    not be hidden from the AI. Checked at the start of a talk and on every message and paste after it"""
+    if ((pub or {}).get("model") or {}).get("students") and not student_names.ready():
+        raise Refused(NO_NAMES)
 
 
 def _exam_of(env, id):
@@ -130,6 +143,7 @@ def open(owner, env, exam=None) -> Talk:
         if s is None:
             raise Refused(GONE)
     pub = env.pub()
+    _need_names(pub)
     talk = Talk(owner, _names(env, pub), _stamp(pub))
     if s is not None:
         talk.exam, talk.last_rev = s["id"], _schedules.rev_of(s)
@@ -261,6 +275,7 @@ def say(talk, env, text, pick=None, call=None):
     if len(words) > LIMITS["typed"]:
         raise Refused(TOO_LONG)
     env.may()                                           # a right that ended is refused before anything is sent
+    _need_names(env.pub())                              # on every message, before the names list is rebuilt or anything is sent
     with talk.lock:
         if talk.closed:
             raise Refused(LOST)
@@ -502,6 +517,7 @@ def paste(talk, env, text=None, filename=None, data=None, call=None):
     """the agreed list of papers, pasted (text) or given as a file (filename, data): its job starts on its own thread and
     paste returns at once (plan/listjob.py). Refused with a sentence when it cannot start"""
     from plan import listjob
+    _need_names(env.pub())
     listjob.paste(talk, env, text=text, filename=filename, data=data, call=call)
 
 

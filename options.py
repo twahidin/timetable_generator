@@ -2,7 +2,7 @@
 never against the live setup. A folder holds timetable.sqlite, setup.xlsx (only when the setup workbook came with it) and option.json.
 Nothing here touches the live setup, the draft, the saved versions or the published timetable. One RLock guards every write and the folder listing."""
 import os, re, secrets, shutil, sys, tempfile, threading, time
-import store, draft, versions, timetables
+import store, draft, versions, timetables, nonames
 from ttgen.export import model_from_files
 from ttgen.database import is_db, read_db, write_db
 
@@ -98,6 +98,7 @@ def add_files(setup_path, timetable_path, name, source, by):
     """keep a timetable (a Lessons workbook with its setup workbook, or a database) as an option, read against its own setup. ValueError with a sentence when refused;
     a refused add leaves no folder behind. A database sent alone that holds its setup is copied as it is (sent with a setup workbook, the workbook is its setup: read with it, written with it inside, and kept as setup.xlsx)."""
     name = _name(name)
+    nonames.clean_files(setup_path, timetable_path)   # the files lose their student names before any is kept (a student with no ID: ValueError)
     with _lock:
         if len(_all()) >= MAX: raise ValueError(FULL)
         oid = secrets.token_hex(6); tmp = _dir(oid) + ".new"
@@ -204,18 +205,19 @@ def model(oid):
         for k in list(_models)[:-4]: _models.pop(k, None)
     return m
 
-def page(oid, full, tabs=None):
+def page(oid, full, tabs=None, names=None):
     """one option as the published timetable page shows it, as HTML, under a purple banner that says it is not the published timetable. full (the timetable committee):
     everything, as the committee's preview. Not full (a reader with only the tick): the page of a member of staff who sees the whole timetable, in mode teacher with the
     given tabs and no students; the classes, teachers, rooms, lessons, breaks and teacher-only periods stay, the planning data (allowances, class sizes, after-school marks, notes) does not.
-    The cached model is never changed. Missing for no such option, ValueError(UNREADABLE) when it cannot be read."""
+    The cached model is never changed. names(text, ids) puts the students' names in as the page is asked for. Missing for no such option, ValueError(UNREADABLE) when it cannot be read."""
     from ttgen.export import render_html
     from ttgen.study import study_cells
     e = get(oid); m = model(oid); name = e["name"]
     app = dict(mode="committee" if full else "teacher", tabs=None if full else tabs, pdf=False, files=[], home="/options", homeLabel="Back to the options",
                banner=f"Timetable option \u201c{name}\u201d. This is not the published timetable.", bannerKind="option", topbar=dict(area="options", page=""))
     if not full: m = dict(m, study=study_cells(m), students=[], checks=dict(m["checks"], problems=[]))   # shallow copies: the cached model is shared. The problems name students and give planning figures. The study periods come first: the students decide which groups are free
-    return render_html(dict(m, student_note=store.student_note()), "full", app=app, title=f"Option \u00b7 {name} \u00b7 {m['school']['name']}")
+    text = render_html(dict(m, student_note=store.student_note()), "full", app=app, title=f"Option \u00b7 {name} \u00b7 {m['school']['name']}")
+    return names(text, [x["id"] for x in m["students"]]) if names else text   # names(text, ids): the app's names_block, given by the route; none for a reader with only the tick (no students above)
 
 # ------------------------------------------------------------------------------------------------ two timetables side by side
 PUBLISHED = "published"

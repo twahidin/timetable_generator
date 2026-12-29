@@ -2,7 +2,8 @@
 (a Railway volume, so they survive redeploys)."""
 import collections, copy, csv, datetime, io, json, os, pickle, shutil, sys, threading, time
 from ttgen.export import model_from_files, export_all, LOOK
-import sync
+import sync, nonames
+from ttgen.database import is_db
 from ttgen import parents
 from access import personal_code, personal_codes_on, norm
 
@@ -71,7 +72,7 @@ def _load():
     x = read_json(SETUP_FILE)
     if not x or not x.get("spec"): return _setup
     _setup.update(spec=x["spec"], saved_at=x.get("saved_at"), ts=x.get("ts") or 0, v=x.get("v") or 0, replaced_v=x.get("replaced_v") or 0)
-    fixed = sync.ensure_ids(_setup["spec"])
+    fixed = sync.ensure_ids(_setup["spec"]) | bool(nonames.strip_spec(_setup["spec"]))   # a setup saved before: no student name stays on the disk
     if parents.derive(_setup["spec"]) or fixed or not _setup["v"]:    # a made row's id needs the class's and the subject's ids
         _setup["v"] += 1
         _write_setup()
@@ -116,6 +117,9 @@ def load_setup():
 def replace_setup(spec, why, by=None):
     """the whole setup replaced (a save of everything, an imported workbook, a restore): everyone fetches it again"""
     with _setup_lock:
+        n = nonames.no_id(spec)
+        if n: raise ValueError(nonames.no_id_text(n))   # nothing is changed: not even a restore point
+        nonames.strip_spec(spec)
         if _load(): restore_point("Before: " + why, by)
         sync.ensure_ids(spec); parents.derive(spec)
         _setup.update(spec=spec, v=_setup.get("v", 0) + 1)
@@ -168,6 +172,21 @@ def _student_ids(ops):
         if isinstance(i, str) and i and i not in out: out.append(i)
     return out
 
+def _unnamed(ops):
+    """(the operations with no student name, and for each the index of the operation it came from): an operation that only
+    set a student's name is dropped, so the indexes after it move"""
+    kept, at = [], []
+    for i, op in enumerate(ops):
+        out = nonames.strip_ops([op]) if isinstance(op, list) else [op]
+        kept += out; at += [i] * len(out)
+    return kept, at
+
+def _needs_id(op):
+    """an add of a student row, or a set of a student's id, that leaves the Student ID empty (after trimming)"""
+    if not (isinstance(op, list) and len(op) > 2 and op[1] == "students"): return False
+    if op[0] == "add": return isinstance(op[2], dict) and not str(op[2].get("id") or "").strip()
+    return op[0] == "set" and len(op) > 4 and op[3] == "id" and not str(op[4] if op[4] is not None else "").strip()
+
 class Refused(Exception):
     """a change the caller's check turned down; the message is a sentence for the person"""
 
@@ -185,6 +204,7 @@ def apply_changes(ops, client, check=None, since=None, filter=None, by=None, tag
     tag: a dict added to each kind-"setup" entry of the applied operations (not to refused entries or the app's follow-ups)
     told: a dict that, when operations were applied, gets the batch id ("batch") and the student rows they named
     ("students": [(before, after)], deep copies; None for a row added or deleted)"""
+    ops, at = _unnamed(ops)    # no student name goes into the log, the history or a refused line; `at` maps back to the caller's indexes
     with _setup_lock:
         cur = _load()
         if not cur: raise LookupError("no setup")
@@ -192,12 +212,17 @@ def apply_changes(ops, client, check=None, since=None, filter=None, by=None, tag
         if check:
             why = check(cur["spec"], ops)
             if why: raise Refused(why)
-        refused = []; all_ops = ops
-        if filter: ops, refused = filter(cur["spec"], ops)
+        all_ops = ops
+        keep = [i for i, op in enumerate(ops) if not _needs_id(op)]
+        refused = [(i, nonames.NEED_ID) for i in range(len(ops)) if i not in keep]
+        ops = [all_ops[i] for i in keep]
+        if filter:
+            ops, more = filter(cur["spec"], ops)
+            refused = sorted(refused + [(keep[i], why) for i, why in more])
         by = _by(by)
         if not ops:
             _record(_refused_entries(cur["spec"], all_ops, refused, by, cur["v"]))
-            return cur["v"], refused, None
+            return cur["v"], [(at[i], why) for i, why in refused], None
         import history
         if datetime.datetime.now().timestamp() - _last_point[0] > POINT_EVERY or _risky(ops): restore_point("While working", history.by_of(None, "app"))   # taken by the app itself
         batch = "b" + os.urandom(4).hex()
@@ -231,7 +256,7 @@ def apply_changes(ops, client, check=None, since=None, filter=None, by=None, tag
                 except Exception as e: _warn(e)
         _stamp(); _write_setup()
         _record(entries)
-        return cur["v"], refused, mine
+        return cur["v"], [(at[i], why) for i, why in refused], mine
 
 def changes_since(since, client, upto=None):
     """what other clients changed after version since; a reset when the log no longer reaches back that far.
@@ -398,10 +423,12 @@ def publish(setup_xlsx, timetable_path, run_id=None, source=None, log=print, spe
     or the skill made (it holds its setup). source names a timetable made outside the app (the file it came from).
     spec: the setup to check it against (the file's own setup then only lends its configuration id); extra: more for meta.json;
     edit: applied to the lessons read from the file (the draft's fixes)."""
+    nonames.clean_files(setup_xlsx, timetable_path)   # the files copied into the folder lose their student names (a student with no ID: ValueError)
     with _publishing:
         tmp, old = PUB + ".new", PUB + ".old"
         shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
         m = model_from_files(setup_xlsx, timetable_path, spec=spec, edit=edit); m["fixes"] = (extra or {}).get("fixes") or []; m["student_note"] = student_note()
+        nonames.clean_model(m)   # the published model names a student by ID alone, and so do the files made from it
         log("Making the Excel workbook, the timetable finder, the PDFs and the timetable database...")
         out = export_all(m, tmp, log=lambda *a: None)
         if setup_xlsx: shutil.copy(setup_xlsx, os.path.join(tmp, "setup.xlsx"))
@@ -447,6 +474,7 @@ def swap_model(model, **meta):
     meta0 = _published_meta(meta_path)
     tmp, swapped = os.path.join(PUB, "model.pkl.tmp"), False
     try:
+        nonames.clean_model(model)
         with open(tmp, "wb") as f: pickle.dump(model, f)
         os.replace(tmp, os.path.join(PUB, "model.pkl")); swapped = True
         write_json(meta_path, {**meta0, **meta})
@@ -475,6 +503,8 @@ def remake_files():
             if not os.path.exists(meta_path): return None
             meta0 = _published_meta(meta_path, need_at=True)   # unreadable or with no published_at: stop, nothing written
             with open(os.path.join(PUB, "model.pkl"), "rb") as f: m = pickle.load(f)   # its own copy: export_all may change it
+        old_pairs = nonames._pairs(m.get("students"))   # the names a legacy model holds, read before they are taken off: the kept timetable workbook is scrubbed with them
+        legacy = nonames.clean_model(m) > 0       # a model published before names were left out: the files made from it, and its copy, are cleaned
         m["student_note"] = note = student_note()
         tmp, old = PUB + ".files", PUB + ".old"
         shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
@@ -491,6 +521,12 @@ def remake_files():
                     shutil.rmtree(tmp, ignore_errors=True); return True   # a publish made its own files
                 for f in os.listdir(PUB):         # what the export does not make: the model, the setup and the timetable it was published from
                     if f in ("model.pkl", "setup.xlsx") or f.startswith("timetable."): shutil.copy(os.path.join(PUB, f), os.path.join(tmp, f))
+                if legacy:                        # the copies are the old ones, with names: made clean here (the model may be newer than m, so it is read again)
+                    for f in os.listdir(tmp):
+                        if f == "setup.xlsx" or f.startswith("timetable."): (nonames.clean_db(os.path.join(tmp, f)) if is_db(os.path.join(tmp, f)) else nonames.clean_workbook(os.path.join(tmp, f), old_pairs))
+                    with open(os.path.join(tmp, "model.pkl"), "rb") as f: newer = pickle.load(f)
+                    nonames.clean_model(newer)
+                    with open(os.path.join(tmp, "model.pkl"), "wb") as f: pickle.dump(newer, f)
                 behind = _turns["swap"] != turns["swap"] or meta.get("students_at") != meta0.get("students_at") or student_note() != note
                 write_json(os.path.join(tmp, "meta.json"), {**meta, "files": files, "files_at": now(), "files_behind": behind, "files_look": LOOK, "files_note": note})
                 with _lock:
@@ -506,9 +542,15 @@ def remake_files():
             raise
 
 def codes_csv(model):
+    """Class, Student ID, Name, Personal code: one row a student. The names are on the model given (student_names.join) and the file is made for one
+    request, never kept. The Name cell is empty when no name is known (never the ID again);
+    a name that begins with = + - @ or a tab gets an apostrophe first, so Excel never reads it as a formula (names come from a sheet others type in)"""
+    def own(s):
+        n = str(s.get("name") or "").strip()
+        return "" if not n or n == str(s["id"]).strip() else ("'" + n if n[:1] in "=+-@\t\r" else n)    # the value written is the one looked at
     buf = io.StringIO(); w = csv.writer(buf)
-    w.writerow(["Class", "Student ID", "Name", "Personal code"])
     order = {c["name"]: i for i, c in enumerate(model["classes"])}
-    for s in sorted(model["students"], key=lambda s: (order.get(s["cls"], 999), s["id"])):
-        w.writerow([s["cls"], s["id"], s["name"], personal_code(s["id"])])
-    return "﻿" + buf.getvalue()
+    studs = sorted(model["students"], key=lambda s: (order.get(s["cls"], 999), s["id"]))
+    w.writerow(["Class", "Student ID", "Name", "Personal code"])
+    for s in studs: w.writerow([s["cls"], s["id"], own(s), personal_code(s["id"])])
+    return "\ufeff" + buf.getvalue()

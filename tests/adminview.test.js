@@ -170,4 +170,130 @@ t("slipsSaved: what the message line says once the two files are saved", () => {
   assert.strictEqual(AdminView.slipsSaved(1), "Sign-in slips for 1 staff are saved: sign-in slips.pdf to print, and sign-in slips.csv for a mail merge.");
 });
 
+/* the Students tab: names joined in memory from GET /api/student-names (the list itself carries IDs only) */
+const STUS = [{ id: "S10", class: "1B" }, { id: "S2", class: "1A" }, { id: "S3", class: "1A" }, { id: "S1", class: "1A" }];
+const NM = { S10: "ann bee", S2: "Ann Bee", S1: "Ödön Kis" };
+t("studentRows: with names read, sorted by name (locale-aware, ties by ID), a student the hub lacks shows the muted mark", () => {
+  const r = AdminView.studentRows(STUS, NM, true, "");
+  assert.strictEqual(r.named, true);
+  assert.deepStrictEqual(r.rows.map(x => x.id), ["S2", "S10", "S1", "S3"]);   // "Ann Bee" and "ann bee" tie (the ID breaks it, S2 before S10), then Ödön; S3 has no name and goes last
+  assert.deepStrictEqual(r.rows.map(x => x.name), ["Ann Bee", "ann bee", "Ödön Kis", ""]);
+  assert.strictEqual(AdminView.NO_NAME, "no name in the hub");
+});
+t("studentRows: names not read (not ready): no Name column, sorted by ID, a name in the answer is not used", () => {
+  const r = AdminView.studentRows(STUS, NM, false, "");
+  assert.strictEqual(r.named, false);
+  assert.deepStrictEqual(r.rows.map(x => x.id), ["S1", "S2", "S3", "S10"]);
+  assert.ok(r.rows.every(x => x.name === ""));
+});
+t("studentRows: search matches the ID, the name (only while names are read) and the class", () => {
+  const ids = (q, ready) => AdminView.studentRows(STUS, NM, ready, q).rows.map(x => x.id);
+  assert.deepStrictEqual(ids("ödön", true), ["S1"]);
+  assert.deepStrictEqual(ids("ödön", false), []);
+  assert.deepStrictEqual(ids("  ANN ", true), ["S2", "S10"]);
+  assert.deepStrictEqual(ids("1b", true), ["S10"]);
+  assert.deepStrictEqual(ids("s3", true), ["S3"]);
+});
+t("studentRows: an ID is looked up as trimmed text and the answer's names are left as they were", () => {
+  const nm = { S1: "Kim" }; const r = AdminView.studentRows([{ id: " S1 ", class: "1A" }], nm, true, "");
+  assert.strictEqual(r.rows[0].name, "Kim"); assert.deepStrictEqual(nm, { S1: "Kim" });
+});
+t("studentRows: nothing in the list is an own property of the names object (an ID like constructor has no name)", () => {
+  const r = AdminView.studentRows([{ id: "constructor", class: "1A" }, { id: "toString", class: "1A" }], {}, true, "");
+  assert.deepStrictEqual(r.rows.map(x => x.name), ["", ""]);
+});
+
+/* the Students tab as admin.js draws it (drawStudentRows, run as written with the page around it stubbed) */
+const fs = require("fs"), path = require("path");
+const adminSrc = fs.readFileSync(path.join(__dirname, "../static/admin.js"), "utf8");
+const fnSrc = head => { const at = adminSrc.indexOf("  function " + head + "("); assert.ok(at >= 0, head + " not found in static/admin.js"); return adminSrc.slice(at, adminSrc.indexOf("\n  }\n", at) + 5); };
+const drawn = (S) => {
+  const els = { "#sn": { textContent: "" }, "#stbl": { innerHTML: "" } };
+  const esc = x => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  new Function("S", "AdminView", "$", "esc", fnSrc("drawStudentRows") + "\ndrawStudentRows();")(S, AdminView, q => els[q], esc);
+  return { count: els["#sn"].textContent, html: els["#stbl"].innerHTML };
+};
+const HOSTILE = "Zyxwvqponm <img src=x onerror=alert(1)> & \"q\"";
+t("the Students tab with names read: a Name column, the muted mark, the note under the table, a name escaped", () => {
+  const { count, html } = drawn({ students: STUS, names: { S2: HOSTILE, S1: "Ödön Kis" }, namesReady: true, sq: "" });
+  assert.strictEqual(count, "4 of 4");
+  assert.ok(html.includes("<th>Name</th>") && html.includes('<span class="w">no name in the hub</span>'), html);
+  assert.ok(html.includes("Names are kept in the hub and cannot be changed here."), html);
+  assert.ok(!html.includes("<img") && html.includes("&lt;img src=x onerror=alert(1)&gt; &amp; &quot;q&quot;"), html);
+  assert.ok(html.indexOf("Ödön") < html.indexOf("&lt;img") && html.indexOf("&lt;img") < html.indexOf(">S3<"), "sorted by name, the one with no name last");
+});
+t("the Students tab with names not read: no Name column, no mark, no note", () => {
+  const { html } = drawn({ students: STUS, names: {}, namesReady: false, sq: "" });
+  assert.ok(!html.includes("Name") && !html.includes("no name in the hub") && !html.includes("the hub"), html);
+  assert.ok(html.indexOf(">S1<") < html.indexOf(">S2<") && html.indexOf(">S2<") < html.indexOf(">S10<"), "by ID");
+});
+t("the Students tab: a search that matches no one, and no list published", () => {
+  assert.ok(drawn({ students: STUS, names: NM, namesReady: true, sq: "zzz" }).html.includes('colspan="3" class="w" style="padding:14px">No one matches.'));
+  assert.ok(drawn({ students: [], names: {}, namesReady: true, sq: "" }).html.includes("No students list is published yet."));
+});
+t("admin.js keeps names in memory only: no storage, and no name goes into a request body", () => {
+  const lines = adminSrc.split("\n");
+  assert.ok(lines.filter(l => /localStorage|sessionStorage/.test(l)).every(l => !/S\.names|S\.students|namesReady/.test(l)), "a name is stored");
+  assert.ok(lines.filter(l => /JSON\.stringify|body:/.test(l)).every(l => !/S\.names|namesReady/.test(l)), "a name is sent");
+});
+
+
+/* the Student names card (Settings tab): its words from AdminView.namesCard, drawn as admin.js writes it (namesCardHtml, run as written) */
+const SH = "Sheet" + "Zyxwvqponm", KEYV = "Key" + "Zyxwvqponm", TABV = "Tab" + "Zyxwvqponm", NAMEV = "Kim Zyxwvqponm";
+const CARD = o => Object.assign({ set_up: true, read_at: "2026-12-18 10:42", read_at_ts: 1766000000, names: 1246, missing: 0, twice: 0, no_id: 0, error: null, clean: null }, o || {});
+const cardHtml = (nc) => {
+  const esc = x => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  return new Function("S", "AdminView", "esc", "fmtReadAt", fnSrc("namesCardHtml") + "\nreturn namesCardHtml();")({ nc }, AdminView, esc, () => "10:42 am");
+};
+t("the card, not set up: the sentence and the four steps, with the hub's variables", () => {
+  const v = AdminView.namesCard(CARD({ set_up: false, names: 0, read_at: null, read_at_ts: null }), "");
+  assert.strictEqual(v.off, "Student names are not set up. The site shows Student IDs until this is done.");
+  assert.strictEqual(v.steps.length, 4); assert.deepStrictEqual(v.lines, []);
+  const all = v.steps.join(" ");
+  for (const w of ["HUB_API_URL", "HUB_API_KEY", "TIMETABLE_APP_KEY", "hub username", "Student ID"]) assert.ok(all.includes(w), w);
+  const html = cardHtml({ d: CARD({ set_up: false }) });
+  assert.ok(html.includes("Student names are not set up.") && html.split("<li>").length === 5 && !html.includes("Read again now"), html);
+});
+t("the card, set up: the count with the time, one line for each non-zero count, the button", () => {
+  let v = AdminView.namesCard(CARD(), "10:42 am");
+  assert.deepStrictEqual(v.lines, [{ text: "1,246 names read from the hub at 10:42 am." }]);
+  v = AdminView.namesCard(CARD({ missing: 3, twice: 2, no_id: 1 }), "10:42 am");
+  assert.deepStrictEqual(v.lines.map(l => l.text), ["1,246 names read from the hub at 10:42 am.", "3 students on the site have no name in the hub.", "2 Student IDs are in the hub twice; the first is used.", "1 students in the hub have no Student ID."]);
+  const html = cardHtml({ d: CARD({ missing: 3 }) });
+  assert.ok(html.includes("1,246 names read from the hub at 10:42 am.") && html.includes('data-act="namesread">Read again now</button>') && !html.includes("<ol>"), html);
+});
+t("the card: no names and no error warns; an error shows its sentence and keeps the last good count; busy disables the button", () => {
+  let v = AdminView.namesCard(CARD({ names: 0 }), "10:42 am");
+  assert.ok(v.lines.some(l => l.bad && l.text === "No names were read. Check that the hub has active students."), JSON.stringify(v.lines));
+  v = AdminView.namesCard(CARD({ names: 0, error: "The hub does not give student names yet." }), "10:42 am");
+  assert.ok(!v.lines.some(l => /No names were read/.test(l.text)) && v.lines.some(l => l.bad && l.text === "The hub does not give student names yet."));
+  v = AdminView.namesCard(CARD({ error: "The hub refused this site's key." }), "10:42 am");
+  assert.strictEqual(v.lines[0].text, "1,246 names read from the hub at 10:42 am."); assert.strictEqual(v.lines[1].text, "The hub refused this site's key.");
+  v = AdminView.namesCard(CARD({ read_at: null, read_at_ts: null, names: 0 }), "");
+  assert.ok(v.lines.length === 1 && /not been read yet|No names have been read/.test(v.lines[0].text) && !v.lines[0].bad);
+  assert.ok(cardHtml({ d: CARD(), busy: true }).includes('data-act="namesread" disabled>Read again now</button>'));
+  assert.ok(cardHtml({ d: CARD(), fail: "The server could not be reached. Try again." }).includes("The server could not be reached."));
+});
+t("the card: the clean, in each state", () => {
+  assert.strictEqual(AdminView.namesCard(CARD({ clean: null }), "x").clean, null);
+  for (const s of ["running", "listing"]) assert.deepStrictEqual(AdminView.namesCard(CARD({ clean: { state: s, at: "a", changed: 1, left: [], listed: true } }), "x").clean, { lines: ["Old saved copies are being cleaned of names."], left: [] });
+  let c = AdminView.namesCard(CARD({ clean: { state: "done", at: "1 Dec 2026, 09:05", changed: 7, left: ["setup_history/a.json"], listed: true } }), "x").clean;
+  assert.deepStrictEqual(c, { lines: ["Old saved copies were cleaned of names on 1 Dec 2026, 09:05: 7 files changed."], left: ["setup_history/a.json"] });
+  c = AdminView.namesCard(CARD({ clean: { state: "done", at: "a", changed: 0, left: [], listed: false } }), "x").clean;
+  assert.deepStrictEqual(c.lines, ["Old saved copies were cleaned of names on a: 0 files changed.", "The final check for left-over names could not be run."]);
+  const html = cardHtml({ d: CARD({ clean: { state: "done", at: "a", changed: 2, left: ["x/<b>.json"], listed: true } }) });
+  assert.ok(html.includes("These files may still hold a name:") && html.includes("<li>x/&lt;b&gt;.json</li>") && !html.includes("<b>.json"), html);
+  assert.ok(!cardHtml({ d: CARD({ clean: { state: "done", at: "a", changed: 2, left: [], listed: true } }) }).includes("may still hold"));
+});
+t("the card: every text from the server is escaped, and no key, sheet, tab or name is on the card", () => {
+  const html = cardHtml({ d: CARD({ error: HOSTILE, clean: { state: "done", at: HOSTILE, changed: 1, left: [HOSTILE], listed: true } }), fail: HOSTILE });
+  assert.ok(!html.includes("<img") && html.includes("&lt;img src=x onerror=alert(1)&gt;"), html);
+  for (const d of [CARD(), CARD({ set_up: false }), CARD({ names: 0, missing: 5, twice: 1, no_id: 2, error: "The hub refused this site's key." })])
+    for (const bad of [SH, KEYV, TABV, NAMEV]) assert.ok(!cardHtml({ d }).includes(bad) && !JSON.stringify(AdminView.namesCard(d, "t")).includes(bad));
+});
+t("admin.js: the card asks once when the Settings tab opens and once for each press (no timer)", () => {
+  assert.ok(/loadNames\(false\)/.test(adminSrc) && (adminSrc.match(/loadNames\(/g) || []).length === 3, "the definition, the tab opening and the button");
+  assert.ok(!/setInterval|setTimeout\([^)]*loadNames/.test(adminSrc));
+});
+
 console.log(`adminview: ${n} passed`);

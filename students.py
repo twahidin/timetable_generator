@@ -12,17 +12,18 @@ _files = dict(last=0.0, pending=False, running=False)   # the last change, a rem
 _files_lock = threading.Lock()
 
 def key(row):
-    return str(row.get("id") or row.get("name") or "").strip()
+    """a student's key: their Student ID alone, as trimmed text"""
+    return str(row.get("id") or "").strip()
 
 def record(row):
     """what a full publish makes of one setup row (ttgen/export.py _model)"""
-    return dict(id=str(row.get("id") or row.get("name")), name=str(row.get("name") or row.get("id")), cls=str(row.get("class") or ""),
+    return dict(id=key(row), name=key(row), cls=str(row.get("class") or ""),
                 level=str(row.get("level") or ""), groups=[str(g) for g in row.get("groups") or []])
 
 def why_not(row, model, counts):
     """why this setup row cannot follow onto the published model, or None when it can"""
     k = key(row)
-    if not k: return "no student ID or name"
+    if not k: return "no Student ID"
     if counts.get(k, 0) > 1: return "this ID is on the list twice"
     cls = str(row.get("class") or "")
     if not cls.strip(): return "no class"
@@ -43,11 +44,11 @@ def touched(pairs):
 
 def _text(updated, removed, left, held):
     out = []
-    if len(updated) == 1: out.append(f"Published timetable updated for {updated[0]['name']} ({updated[0]['id']}).")
+    if len(updated) == 1: out.append(f"Published timetable updated for {updated[0]['id']}.")
     elif updated: out.append(f"Published timetable updated for {len(updated)} students.")
-    if len(removed) == 1: out.append(f"{removed[0]['name']} ({removed[0]['id']}) removed from the published timetable.")
+    if len(removed) == 1: out.append(f"{removed[0]['id']} removed from the published timetable.")
     elif removed: out.append(f"{len(removed)} students removed from the published timetable.")
-    if len(left) == 1: out.append(f"Published timetable not changed for {left[0]['name']} ({left[0]['id']}): {left[0]['why']}.")
+    if len(left) == 1: out.append(f"Published timetable not changed for {left[0]['id']}: {left[0]['why']}.")
     elif left: out.append(f"Published timetable not changed for {len(left)} students: their groups or classes are not on it.")
     if held == 1: out.append("1 student stays on the published timetable until Update the published timetable is pressed.")
     elif held: out.append(f"{held} students stay on the published timetable until Update the published timetable is pressed.")
@@ -208,7 +209,7 @@ def _setup_students():
     return None if spec is None else spec.get("students") or []
 
 def _left(k, row, why):
-    return dict(id=k, name=str(row.get("name") or ""), why=why)
+    return dict(id=k, name=k, why=why)
 
 def _counts(waiting, extra):
     return dict(change=sum(1 for w in waiting if w[3] is not None), add=sum(1 for w in waiting if w[3] is None), remove=len(extra))
@@ -227,8 +228,8 @@ def status():
                     counts=dict(NO_COUNTS), can_update=False, files_behind=bool(pub["meta"].get("files_behind")), no_setup=True)
     rows_now, left, waiting, extra = _compare(model, setup_rows)
     differ = ([dict(_left(k, r, w), kind="left") for k, r, w in left]
-              + [dict(id=k, name=str(r.get("name") or ""), why="not updated yet", kind="waiting") for k, r, rec, i in waiting]
-              + [dict(id=str(model["students"][i]["id"]), name=str(model["students"][i]["name"]), why="on the published timetable but not on this list", kind="extra") for i in extra])
+              + [dict(id=k, name=k, why="not updated yet", kind="waiting") for k, r, rec, i in waiting]
+              + [dict(id=str(model["students"][i]["id"]), name=str(model["students"][i]["id"]), why="on the published timetable but not on this list", kind="extra") for i in extra])
     counts = _counts(waiting, extra)
     return dict(published=True, at=pub["meta"].get("published_at"), stamp=stamp_, students=len(model["students"]), listed=len(rows_now),
                 same=len(rows_now) - len(left) - len(waiting), differ=differ[:10], differ_n=len(differ), counts=counts,
@@ -272,10 +273,10 @@ def catch_up(by=None):
         return _result(updated, added, [], [_left(k, r, w) for k, r, w in left], 0, text)
 
 def people_stamp(pub):
-    """names the published students (ID, name, class, groups): a short hash that moves with any student change; "" when
+    """names the published students (ID, class, groups): a short hash that moves with any student change; "" when
     nothing is published"""
     if not pub: return ""
-    rows = sorted([str(s.get("id")), str(s.get("name")), str(s.get("cls")), sorted(str(g) for g in s.get("groups") or [])] for s in (pub.get("model") or {}).get("students") or [])
+    rows = sorted([str(s.get("id")), str(s.get("cls")), sorted(str(g) for g in s.get("groups") or [])] for s in (pub.get("model") or {}).get("students") or [])
     return hashlib.sha1(json.dumps(rows).encode()).hexdigest()[:12]
 
 def stamp(pub):

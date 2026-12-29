@@ -739,7 +739,8 @@
   const madeOf = () => (S.view && S.view.made) || null;
   const seatsOf = key => ((madeOf() || {}).seats || {})[key] || {};
   const stuOf = sid => ((S.view && S.view.students) || {})[sid] || null;
-  const nameOf = sid => { const x = stuOf(sid); return x ? x[0] : sid; };
+  const nameOf = sid => { const x = stuOf(sid); return (x && x[0]) || sid; };   /* no name known: the ID */
+  const SEAT_NO_NAMES = "Seat by name needs the student names from the hub. Pick another order.";
   const sittingKeys = () => Object.keys((S.view && S.view.rooms_by_key) || {});
   const printLink = (what, label) => (S.view && S.view.stale) ? `<button type="button" class="small" disabled title="Press Make again first">${esc(label)}</button>`
     : `<a class="ghost filebtn small" href="/api/exams/${esc(S.id)}/print/${what}.pdf" target="_blank" rel="noopener">${esc(label)}</a>`;
@@ -842,7 +843,7 @@
       }).join("");
       return `<div class="line"><b>${esc(label)}</b><span class="seg wrap" role="group" aria-label="${esc(label)}">${btns}</span></div>`;
     }).join("");
-    return `<div class="panel form"><h3 style="margin-top:0">How to seat</h3>${rows}<p class="muted small" style="margin:0">A change is used when you press Make again.</p></div>`;
+    return `<div class="panel form"><h3 style="margin-top:0">How to seat</h3>${rows}${st.order === "name" && !(S.view && S.view.names_ready) ? `<p class="flag small" role="status">${esc(SEAT_NO_NAMES)}</p>` : ""}<p class="muted small" style="margin:0">A change is used when you press Make again.</p></div>`;
   }
 
   function curSit() {
@@ -853,9 +854,9 @@
   function seatGrid(key, room) {
     const rs = ((S.view.rooms || {})[room]) || {}, list = seatsOf(key)[room] || [];
     const cls = uniq(list.map(([sid]) => (stuOf(sid) || [])[1]));
-    const cell = (sid, seat) => { const x = stuOf(sid) || [sid, "?"]; return `<span class="seat ${clsColour(cls, x[1])}" title="${esc(seat + ": " + x[1] + " " + x[0])}">${esc(x[1])}<br>${esc(sid)}</span>`; };
+    const cell = (sid, seat) => { const x = stuOf(sid) || [sid, "?"]; return `<span class="seat ${clsColour(cls, x[1])}" title="${esc(seat + ": " + x[1] + " " + (x[0] || sid))}">${esc(x[1])}<br>${esc(sid)}</span>`; };
     if (!rs.rows || !rs.cols) {
-      const rows = list.slice().sort((a, b) => Number(a[1]) - Number(b[1])).map(([sid, seat]) => `<tr><td>${esc(seat)}</td><td>${esc((stuOf(sid) || [])[1] || "")}</td><td>${esc(sid)}</td><td>${esc(nameOf(sid))}</td></tr>`).join("");
+      const rows = list.slice().sort((a, b) => Number(a[1]) - Number(b[1])).map(([sid, seat]) => `<tr><td>${esc(seat)}</td><td>${esc((stuOf(sid) || [])[1] || "")}</td><td>${esc(sid)}</td><td>${esc(nameOf(sid) === sid ? "" : nameOf(sid))}</td></tr>`   /* no name known: the ID is in its own column already */).join("");
       return `<p class="muted small">This room has no seat layout in Exam settings, so the seats are a numbered list.</p><div class="tablewrap"><table><thead><tr><th>Seat</th><th>Class</th><th>Student ID</th><th>Name</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
     const at2 = {}; list.forEach(([sid, seat]) => { at2[seat] = sid; });
@@ -875,7 +876,7 @@
     for (const list of Object.values(seatsOf(key))) for (const [sid] of list) { const x = stuOf(sid); if (x) (all[x[1]] = all[x[1]] || []).push(sid); }
     const classes = Object.keys(all).sort();
     const cur = classes.includes(S.mvCls) ? S.mvCls : (classes[0] || "");
-    const mine = (all[cur] || []).slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    const mine = (all[cur] || []).slice().sort((a, b) => String(nameOf(a)).localeCompare(String(nameOf(b))));
     return { classes, cur, mine, stu: mine.includes(S.mvStu) ? S.mvStu : (mine[0] || "") };
   }
 

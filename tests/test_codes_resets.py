@@ -165,14 +165,14 @@ def student_codes_by_class():
     h = c.get("/student-codes").data.decode()
     assert CODES_HINT in h and ">1A<" in h and ">2B<" in h and access.personal_code("S001") not in h
     h = c.get("/student-codes?cls=1A").data.decode()
-    assert "Sam Student" in h and "Kim &lt;b&gt;" in h and "Lee" not in h and access.personal_code("S001") not in h
+    assert "Sam Student" not in h and "Kim" not in h and "S001" in h and "S/2 'x'" in h and "S003" not in h and access.personal_code("S001") not in h
     n = len(H.read(kinds=["look"], limit=100))
     r = c.post("/student-codes", data=dict(id="S001")); h = r.data.decode()
     code = access.personal_code("S001"); SECRETS.append(code)
     assert r.status_code == 200 and code in h and r.headers["Cache-Control"] == "no-store"
     assert access.personal_code("S/2 'x'") not in h                # only the one asked for
     e = H.read(kinds=["look"], limit=1)[0]
-    assert len(H.read(kinds=["look"], limit=100)) == n + 1 and e["text"] == "Looked up the code of Sam Student (1A)" and e["who"] == ALICE
+    assert len(H.read(kinds=["look"], limit=100)) == n + 1 and e["text"] == "Looked up the code of S001 (1A)" and e["who"] == ALICE
     r = c.post("/student-codes", data=dict(id="S/2 'x'")); assert r.status_code == 200 and access.personal_code("S/2 'x'") in r.data.decode()
     SECRETS.append(access.personal_code("S/2 'x'"))
 

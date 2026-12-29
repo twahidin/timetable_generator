@@ -369,7 +369,7 @@ def render_slot():
     m, base = sample_model(), dict(mode="committee", tabs=None)
     on = E.render_html(m, "full", app=dict(base, topbar=dict(area="timetable", page="")))
     assert on.count('id="topbar"') == 1 and on.index("<body>" + SLOT + '\n<header class="top">') == on.index("<body>"), on[on.index("<body>"):][:400]
-    strip = lambda s: re.sub(r"<script>const DATA = .*?;</script>", "", s, flags=re.S)
+    strip = lambda s: re.sub(r"<script>const DATA = .*?, NAMES = /\*__NAMES__\*/null;[^<]*</script>", "", s, flags=re.S)
     off = E.render_html(m, "full", app=base)
     assert strip(on).replace(SLOT, "", 1) == strip(off)       # outside the page's data, the slot is the only change
     for page in (off, E.render_html(m), E.render_html(m, "personal", student_id="S001"), E.render_html(m, "full", app=dict(base, topbar=None))):

@@ -1,5 +1,5 @@
 """Plain-assert tests for exams: .venv/bin/python tests/test_exams.py"""
-import os, re, secrets, sys, tempfile, time
+import contextlib, io, json, os, re, secrets, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
 KEY = secrets.token_hex(16)
@@ -998,6 +998,44 @@ def _exam(c):
     assert {p["subject"] for p in s["papers"]} >= {"English", "Pure Chemistry"}, s["papers"]
     return s
 
+@contextlib.contextmanager
+def _names_read(given):
+    """the hub's names read for the block: {Student ID: name}; None: set up but the hub cannot be read; nothing is fetched from the hub"""
+    import student_names as N
+    old = (N.fetch, {k: os.environ.get(k) for k in ("HUB_API_URL", "HUB_API_KEY")})
+    os.environ.update(HUB_API_URL="https://hub.invalid", HUB_API_KEY="k" * 32)
+    def down(): raise RuntimeError("down")
+    N.fetch = (lambda: [["Student ID", "Name"]] + [[k, v] for k, v in given.items()]) if given is not None else down
+    N._reset()
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            N.refresh()
+            yield N
+    finally:
+        N.fetch = old[0]
+        for k, v in old[1].items():
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v
+        N._reset()
+
+@t
+def seat_by_name_needs_the_names_and_other_orders_work():
+    _reset(); _cal(); _rooms_saved()
+    with published(_PUB):
+        c = committee()
+        s = _exam(c)
+        times = {"English": "07:50", "Pure Chemistry": "10:00"}
+        s["papers"] = [dict(p, date="2026-10-05", start=times[p["subject"]]) for p in s["papers"] if p["subject"] in times]
+        s["seating"] = dict(s.get("seating") or {}, order="name")
+        assert c.put("/api/exams/" + s["id"], json=s).status_code == 200
+        assert not A.student_names.ready()
+        r = c.post(f"/api/exams/{s['id']}/make", json={})
+        assert r.status_code == 400 and r.get_json() == {"error": "Seat by name needs the student names from the hub. Pick another order."}, r.data
+        s["seating"]["order"] = "class"
+        assert c.put("/api/exams/" + s["id"], json=s).status_code == 200
+        assert c.post(f"/api/exams/{s['id']}/make", json={}).status_code == 200
+    _reset()
+
 @t
 def create_fill_make_view():
     _reset(); _cal(); _rooms_saved()
@@ -1016,7 +1054,7 @@ def create_fill_make_view():
         v = c.get(f"/api/exams/{s['id']}/view").get_json()
         assert v["summary"]["counts"]["papers"] == 2 and v["summary"]["counts"]["unseated"] == 0, v["summary"]["counts"]
         assert v["made"] and v["students_missing"] is False and "Hall" in v["rooms"]
-        assert v["students"] and all(k.startswith("3") for k in v["students"]) and v["students"]["3A-01"] == ["Student 3A-01", "3A"], list(v["students"])[:3]
+        assert v["students"] and all(k.startswith("3") for k in v["students"]) and v["students"]["3A-01"] == ["3A-01", "3A"], list(v["students"])[:3]   # no names read: the ID
         assert not any(k.startswith("4") for k in v["students"]) and 30 <= len(v["students"]) <= 60
         assert c.get(f"/api/exams/{s['id']}").get_json()["made"] is not None
         key = "2026-10-05 07:50"; room = next(iter(v["made"]["seats"][key]))
@@ -1139,6 +1177,84 @@ def _made_exam(c, mutate=None):
 
 import exams.printouts as PR  # noqa: E402
 
+@contextlib.contextmanager
+def _drawn():
+    """every string the PDF code draws while the block runs (a PDF's text is a font subset and cannot be searched in its bytes)"""
+    from reportlab.pdfgen import canvas
+    seen, undo = [], []
+    for nm in ("drawString", "drawCentredString", "drawRightString"):
+        orig = getattr(canvas.Canvas, nm)
+        def wrap(self, x, y, text, *a, _o=orig, **k):
+            seen.append(str(text)); return _o(self, x, y, text, *a, **k)
+        setattr(canvas.Canvas, nm, wrap); undo.append((nm, orig))
+    try: yield seen
+    finally:
+        for nm, orig in undo: setattr(canvas.Canvas, nm, orig)
+
+SENT = "Zyxwvqponm"
+
+@t
+def exam_pages_and_files_carry_names_as_made_and_the_saved_ones_do_not():
+    import tempfile as _tf
+    from no_names_scan import scan
+    old_dir = _tf.tempdir; _tf.tempdir = mine = tempfile.mkdtemp(); _reset(); _cal(); _rooms_saved()
+    try:
+        with published(_PUB):
+            c = committee(); s = _made_exam(c); url = f"/api/exams/{s['id']}"
+            with _names_read({"3A-01": SENT + " Ada", "3A-02": SENT + " Bo"}):
+                r = c.get(url + "/view"); v = r.get_json()
+                assert v["names_ready"] is True and v["students"]["3A-01"] == [SENT + " Ada", "3A"] and v["students"]["3A-03"][0] == "3A-03", list(v["students"].items())[:3]
+                assert r.headers["Cache-Control"] == "private, no-store"
+                for what in ("seating", "attendance", "classes"):
+                    with _drawn() as seen:
+                        r = c.get(f"{url}/print/{what}.pdf")
+                    assert r.status_code == 200 and any(SENT in x for x in seen), (what, seen[:10]); assert r.headers["Cache-Control"] == "private, no-store", what
+                with _drawn() as seen: assert c.get(f"{url}/print/doors.pdf").status_code == 200
+                import openpyxl
+                r = c.get(url + "/download.xlsx"); wb = openpyxl.load_workbook(io.BytesIO(r.data))
+                assert SENT + " Ada" in [x.value for row in wb["Seats"].iter_rows() for x in row] and r.headers["Cache-Control"] == "private, no-store"
+                assert scan(DATA) == [], scan(DATA)    # the schedule, its seats, the history: IDs only
+                site = c.get(url).get_json(); assert SENT not in json.dumps(site)
+            with _names_read(None):    # set up, the hub cannot be read: IDs, every route 200
+                r = c.get(url + "/view"); v = r.get_json(); assert r.status_code == 200 and v["names_ready"] is False and v["students"]["3A-01"] == ["3A-01", "3A"]
+                for what in ("seating", "attendance", "classes", "doors"):
+                    with _drawn() as seen: r = c.get(f"{url}/print/{what}.pdf")
+                    assert r.status_code == 200 and "3A-01" in " ".join(seen), what
+                    if what == "attendance": assert not any("3A-01" in x and x != "3A-01" for x in seen), [x for x in seen if "3A-01" in x]    # the ID once
+                    if what == "classes": assert "3A-01" in seen and not any(x.startswith("3A-01  ") for x in seen)
+                wb = openpyxl.load_workbook(io.BytesIO(c.get(url + "/download.xlsx").data))
+                assert all(not row[5].value for row in list(wb["Seats"].iter_rows())[1:]), "no name read: an empty Name cell beside the ID, not the ID twice"
+            assert not [p for p in os.listdir(mine) if p.startswith("tmp")], os.listdir(mine)
+    finally: _tf.tempdir = old_dir
+    _reset()
+
+@t
+def seat_order_by_name_follows_the_names_and_the_saved_seats_are_ids():
+    from no_names_scan import scan
+    _reset(); _cal(); _rooms_saved()
+    def order(c, sid_):
+        made = c.get(f"/api/exams/{sid_}").get_json()["made"]["seats"]
+        return [sid for rooms in made.values() for room, rows in rooms.items() for sid, seat in sorted(rows, key=lambda r: PR._seat_key(r[1]))]
+    with published(_PUB):
+        c = committee(); s = _exam(c)
+        times = {"English": "07:50", "Pure Chemistry": "10:00"}
+        s["papers"] = [dict(p, date="2026-10-05", start=times[p["subject"]]) for p in s["papers"] if p["subject"] in times]
+        s["seating"] = dict(s.get("seating") or {}, order="name", home_rooms=False)
+        assert c.put("/api/exams/" + s["id"], json=s).status_code == 200
+        ids = [x["id"] for x in _PUB["model"]["students"] if x["cls"] == "3A"][:4]
+        given = {ids[0]: SENT + " Zed", ids[1]: SENT + " Amy", ids[2]: SENT + " Mia"}      # the fourth has no name: seated by its ID
+        with _names_read(given):
+            assert c.post(f"/api/exams/{s['id']}/make", json={}).status_code == 200
+            got = list(dict.fromkeys(i for i in order(c, s["id"]) if i in ids))
+            assert [i for i in got if i in given] == [ids[1], ids[2], ids[0]], got
+            assert scan(DATA) == [], scan(DATA)
+        with _names_read(None):     # a remake of an exam whose stored order is "name" with no names reads: by ID, never an error
+            r = c.post(f"/api/exams/{s['id']}/make", json={}); assert r.status_code == 400 and r.get_json() == {"error": SE.NO_NAMES}
+            key = next(iter(c.get(f"/api/exams/{s['id']}").get_json()["made"]["seats"])); room = next(iter(c.get(f"/api/exams/{s['id']}").get_json()["made"]["seats"][key]))
+            assert c.post(f"/api/exams/{s['id']}/use-anyway", json=dict(key=key, room=room)).status_code == 200
+            got = list(dict.fromkeys(i for i in order(c, s["id"]) if i in ids)); assert got == sorted(got), got
+    _reset()
+
 @t
 def printout_titles_use_the_page_words():
     import io
@@ -1199,10 +1315,8 @@ def printouts_and_excel():
         assert {x.value for x in wb["Lessons"]["A"][1:]} <= {"No relief needed", "Backup needed", "Runs as usual"} and wb["Lessons"].max_row > 1
         assert [x.value for x in wb["Papers"][1]][0] == "Level"
         assert not [1 for ws in wb for row in ws.iter_rows() for x in row if isinstance(x.value, str) and x.value[:1] in "=+-@\t\r"]
-        import copy
-        pub = copy.deepcopy(_PUB); pub["model"]["students"][0]["name"] = "=SUM(1)"
-        first = pub["model"]["students"][0]["id"]
-    with published(pub):
+        first = _PUB["model"]["students"][0]["id"]
+    with published(_PUB), _names_read({first: "=SUM(1)"}):
         c = committee()
         assert c.post(f"/api/exams/{s['id']}/make", json={}).status_code == 200
         wb = openpyxl.load_workbook(io.BytesIO(c.get(f"/api/exams/{s['id']}/download.xlsx").data))

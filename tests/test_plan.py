@@ -11,6 +11,8 @@ sys.path.insert(0, ROOT)
 from exams import fake as F  # noqa: E402
 from relief.pick import HONORIFICS  # noqa: E402
 from plan import names  # noqa: E402
+import student_names  # noqa: E402
+student_names.ready = lambda: True    # the talk tests below take the names as read; the two tests on NO_NAMES put it back
 
 def raises(exc, f, text=None):
     try: f()
@@ -3312,6 +3314,45 @@ def plan_with_ai_is_off_without_an_ai_on_the_server():
     same(T._talks, talks)
 
 @t
+def a_talk_does_not_start_while_the_student_names_are_not_read_but_does_with_no_students():
+    fresh(); no_schedules(); w_records()
+    assert W_PUB["model"]["students"]
+    ready = student_names.ready
+    student_names.ready = lambda: False
+    try:
+        with ai_on(Script()):
+            r = w_person(UNA).post("/api/plan/talks", json={}); assert r.status_code >= 400, r.status_code
+            assert r.get_json() == {"error": T.NO_NAMES}, r.get_json()
+        same(T.NO_NAMES, "Plan with AI cannot start: the site has not read the student names, so it could not hide one typed here.")
+        raises(T.Refused, lambda: a_talk(), T.NO_NAMES)
+        bare = F.sample_pub(); bare["model"]["students"] = []
+        T.open("p2", FakeEnv(pub=bare))                                # no students: nothing to hide, it starts
+    finally: student_names.ready = ready
+
+@t
+def a_message_is_refused_when_the_timetable_now_has_students_and_the_names_are_not_read():
+    fresh()
+    ready = student_names.ready
+    bare = F.sample_pub(); bare["model"]["students"] = []
+    full = F.sample_pub(); assert full["model"]["students"]
+    name = full["model"]["students"][0]["name"]
+    calls = []
+    def model(*a, **k): calls.append(a); raise AssertionError("the model was called")
+    try:
+        student_names.ready = lambda: False
+        env = FakeEnv(pub=bare); talk = T.open("p3", env)             # no students: it starts
+        env._pub = full                                               # published again, now with students
+        raises(T.Refused, lambda: T.say(talk, env, f"Seat {name} at the front", call=model), T.NO_NAMES)
+        same((calls, talk.working, talk.lines, talk.messages), ([], False, [], []))
+        raises(T.Refused, lambda: T.paste(talk, env, text=f"{name}"), T.NO_NAMES)
+        student_names.ready = lambda: True                            # names read: the same talk goes on
+        env2 = FakeEnv(pub=full); talk2 = T.open("p4", env2)
+        student_names.ready = lambda: False                           # and then they are gone
+        raises(T.Refused, lambda: T.say(talk2, env2, f"Seat {name} at the front", call=model), T.NO_NAMES)
+        same((calls, talk2.working, talk2.messages), ([], False, []))
+    finally: student_names.ready = ready
+
+@t
 def the_start_lists_what_the_chat_may_change_for_whoever_may_change_exams():
     fresh(); no_schedules(); w_records()
     a = XS.save(XS.new("exam", "Prelims 2026", ["Sec 4"], "2026-10-05", "2026-10-06", UNA, pub=W_PUB), W_PUB, CAL, UNA)
@@ -4686,6 +4727,24 @@ def a_student_change_gives_an_open_talk_fresh_names_without_a_published_again_li
     assert "Devi" not in sent and "Nair" not in sent, sent              # the new student is known: the name does not go out
     assert "The timetable was published again: codes and checks are fresh." not in texts(talk, "sys"), texts(talk, "sys")
     assert not any("codes of people start again" in u for u in user_texts(call.sent[0])), user_texts(call.sent[0])
+
+@t
+def a_name_read_from_the_hub_is_hidden_though_the_published_student_holds_the_id_only():
+    fresh(); no_schedules()
+    env, talk = a_talk()
+    sid = "CT269901"
+    pub = dict(env._pub); pub["model"] = dict(pub["model"], students=pub["model"]["students"] + [dict(id=sid, name=sid, cls="3A", level="Sec 3", groups=[])])
+    env._pub = pub                                                      # as the site keeps a student: the ID in the name's place
+    get = student_names.get
+    student_names.get = lambda: student_names.Names({sid.lower(): "Qadira Zulqarnain"})   # the hub's username is in small letters
+    try:
+        call = answer(talk, env, "Is Qadira Zulqarnain sitting it?", reply(say("ok")))
+        sent = user_texts(call.sent[0])[-1]
+        assert "Qadira" not in sent and "Zulqarnain" not in sent, sent
+        before = T._stamp(pub)
+        student_names.get = lambda: student_names.Names({sid.lower(): "Qadira Binte Zulqarnain"})
+        assert T._stamp(pub) != before                                  # a name changed in the hub is a new list to hide
+    finally: student_names.get = get
 
 @t
 def a_new_student_whose_id_moves_a_code_is_told_to_the_ai():

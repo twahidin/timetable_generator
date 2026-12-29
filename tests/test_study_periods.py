@@ -173,7 +173,7 @@ def the_check_still_passes():
 @t
 def the_skill_names_the_sheet_and_the_version():
     s = open(os.path.join(ROOT, "skill/school-timetable-generator/SKILL.md"), encoding="utf-8").read()
-    assert S.SKILL_VERSION == "2026-11.14" and "Skill version: 2026-11.14" in s and "`Study periods`" in s and "| Study periods |" in s
+    assert S.SKILL_VERSION == "2026-12.1" and "Skill version: 2026-12.1" in s and "`Study periods`" in s and "| Study periods |" in s
     assert "Study periods" in open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
 
 # ---- the box on class and student timetables

@@ -169,7 +169,7 @@ def row_label_every_section():
     spec = samples.secondary(); sync.ensure_ids(spec)
     spec["roles"] = [{"role": "Head of Department", "_id": "r1"}]
     for sec, f in (("venues", "room"), ("classes", "class"), ("subjects", "subject"), ("teachers", "name"),
-                   ("blocks", "block"), ("students", "name"), ("roles", "role")):
+                   ("blocks", "block"), ("students", "id"), ("roles", "role")):
         row = spec[sec][0]
         assert H.row_label(sec, row) == row[f], (sec, H.row_label(sec, row))
     c = spec["combinations"][0]

@@ -14,7 +14,7 @@ def with_typed():
 
 @t
 def the_rule_type_exists():
-    assert S.TYPED == "In words" and S.SKILL_VERSION == "2026-11.14"
+    assert S.TYPED == "In words" and S.SKILL_VERSION == "2026-12.1"
     row = next(r for r in S.RULE_TYPES if r[0] == "In words"); assert row[1] == "School, Level, Class, Subject, Room, Teacher" and row[2] == "N" and row[3] == "N"
     assert S.typed_rules(with_typed())[0][0] == 1 and S.typed_rules(with_typed())[1][0] == 2
     assert S.typed_label(1, TYPED) == "T1 · Must · Sec 1 · No PE in the first period"
@@ -27,7 +27,7 @@ def a_typed_rule_round_trips_through_the_workbook():
         wb = openpyxl.load_workbook(p); ws = wb["More rules"]
         assert "In words" in [ws.cell(r, 13).value for r in range(1, 8)]   # the header row is within the sheet's first rows
         assert any(ws.cell(r, 13).value == "No PE in the first period" for r in range(1, 40))
-        assert "2026-11" in str(wb["README"]["A4"].value)
+        assert "2026-12" in str(wb["README"]["A4"].value)
         back = reader.read_template(p); got = [r for r in back["rules"] if r.get("rule") == "In words"]
         assert [(r["scope"], r["target"], r["text"], r["strength"]) for r in got] == [("Level", "Sec 1", "No PE in the first period", "Must"), ("Class", "1A", "", "Prefer")], got
 
@@ -90,7 +90,7 @@ def the_database_carries_the_rule_report():
 @t
 def the_skill_says_its_version_and_asks_for_the_report():
     md = open(os.path.join(ROOT, "skill", "school-timetable-generator", "SKILL.md"), encoding="utf-8").read()
-    assert "Skill version: 2026-11" in md and "Rule report" in md and "In words" in md and "Not met" in md
+    assert "Skill version: 2026-12" in md and "Rule report" in md and "In words" in md and "Not met" in md
 
 @t
 def rule_report_rows_forgive_a_title_row_t_numbers_and_header_variants():

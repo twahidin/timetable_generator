@@ -174,7 +174,7 @@ html:has(#topbar){scroll-padding-top:var(--tb-h,52px)}   /* a box brought into v
   <section id="view"></section>
 </main>
 <dialog id="dlg"><div class="dh"><div id="dlgT"></div><button class="btn" onclick="dlg.close()">Close</button></div><div class="db" id="dlgB"></div></dialog>
-<script>const DATA = /*__DATA__*/null;</script>
+<script>const DATA = /*__DATA__*/null, NAMES = /*__NAMES__*/null;   /* {Student ID: name} put in when a page is asked for (the site never saves it); null: each student's own name in DATA */</script>
 <script>
 "use strict";
 const D = DATA, $ = (s, el = document) => el.querySelector(s);
@@ -194,7 +194,7 @@ const PNAME = D.parents_name || "Form teachers";
 const parentsLine = c => { const ps = (cIx.get(c) || {}).parents || []; return ps.length ? ` · ${PNAME}: ${ps.join(", ")}` : ""; };
 const TCH = D.teachers.map(r => ({ name: r[0], short: r[1], dept: r[2], allowance: r[3] }));
 const ROOMS = D.rooms.map(r => ({ name: r[0], kind: r[1], cap: r[2], equipment: r[3] || [], config: r[4] || "", parts: r[5] || [] }));   // an older page's data has three elements; a combined venue lists its rooms in the sixth
-const STU = D.students.map(r => ({ id: String(r[0]), name: r[1], cls: r[2], groups: r[3] }));
+const STU = D.students.map(r => ({ id: String(r[0]), name: (NAMES && NAMES[String(r[0])]) || r[1], cls: r[2], groups: r[3] }));   /* NAMES: the names read for this page; else the row's own */
 const cIx = new Map(CLS.map(c => [c.name, c])), tIx = new Map(TCH.map(t => [t.name, t])), rIx = new Map(ROOMS.map(r => [r.name, r])), sIx = new Map(STU.map(s => [s.id, s])), singles = n => (rIx.get(n) || {}).parts && rIx.get(n).parts.length ? rIx.get(n).parts : [n];   // the single rooms a venue stands for
 const uniq = a => [...new Set(a)];
 const short = s => (D.subjects[s] || [s])[0];
@@ -517,7 +517,7 @@ function listItems(tab) {
   if (tab === "classes") return CLS.filter(c => busyClasses.has(c.name)).map(c => ({ key: c.name, label: c.name, small: c.home, group: c.level }));
   if (tab === "teachers") return TCH.filter(MINE).sort((a, b) => String(a.dept || "~").localeCompare(String(b.dept || "~")) || a.name.localeCompare(b.name)).map(t => ({ key: t.name, label: t.name, small: t.short !== t.name ? t.short : "", group: t.dept || (MODE === "staff" ? "" : "Other") }));
   if (tab === "rooms") return ROOMS.filter(r => busyRooms.has(r.name)).map((r, i) => [r, i]).sort((a, b) => String(a[0].kind).localeCompare(String(b[0].kind)) || a[1] - b[1]).map(([r]) => r).map(r => ({ key: r.name, label: r.name, small: "", group: r.kind || "Other" }));
-  if (tab === "students") return STU.map(s => ({ key: s.id, label: s.name, small: s.id, group: s.cls }));
+  if (tab === "students") return STU.map(s => ({ key: s.id, label: s.name, small: s.name === s.id ? "" : s.id, group: s.cls }));
   return [];
 }
 function renderTabs() { $("#tabs").innerHTML = TABS.map(([k, n, c]) => `<button class="${S.tab === k ? "on" : ""}" data-tab="${k}">${n}${c !== "" ? `<span class="n">${c}</span>` : ""}</button>`).join(""); }
@@ -882,7 +882,7 @@ const INDEX = [
   ...CLS.filter(c => busyClasses.has(c.name)).map(c => ({ t: "classes", k: c.name, label: c.name, s: `${c.name} ${c.level}`, type: "Class" })),
   ...TCH.filter(MINE).map(t => ({ t: "teachers", k: t.name, label: t.name, s: `${t.name} ${t.short} ${t.dept}`, type: "Teacher" })),
   ...ROOMS.filter(r => busyRooms.has(r.name)).map(r => ({ t: "rooms", k: r.name, label: r.name, s: `${r.name} ${r.kind}`, type: "Room" })),
-  ...STU.map(s => ({ t: "students", k: s.id, label: `${s.name} (${s.id})`, s: `${s.name} ${s.id} ${s.cls}`, type: "Student" })),
+  ...STU.map(s => ({ t: "students", k: s.id, label: s.name === s.id ? s.id : `${s.name} (${s.id})`, s: `${s.name} ${s.id} ${s.cls}`, type: "Student" })),
   ...uniq(L.map(x => x.subject)).map(s => ({ t: "lessons", f: { subject: s }, label: s, s: `${s} ${short(s)}`, type: "Subject" })),
   ...uniq(L.filter(x => x.group !== ENTIRE).map(x => x.group)).map(g => ({ t: "lessons", f: { group: g }, label: g, s: g, type: "Group" })),
   ...uniq(L.map(x => x.block).filter(Boolean)).map(b => ({ t: "lessons", f: { block: b }, label: b, s: b, type: "Band" }))];

@@ -246,7 +246,7 @@ async function head({ views = [], depts = ["MA"], tweak, get, hash = "#views" } 
   p.puts = () => p.calls.filter(c => c.method === "PUT").map(c => c.body.views);
   const d = Object.assign(school(), { app: { mode: "teacher", tabs: ["classes", "teachers", "lessons", "free"], views: true, dates: false, exams: false } });
   if (tweak) tweak(d);
-  p.run("myviews.js"); p.eval(`const DATA = ${JSON.stringify(d)};`); p.eval(SCRIPT);
+  p.run("myviews.js"); p.eval(`const DATA = ${JSON.stringify(d)}, NAMES = null;`); p.eval(SCRIPT);
   await p.settle();
   p.names = () => p.all(".mv-rows .mv-nm").map(e => p.text(e));
   p.blocks = () => p.all(".mv-x").map(e => (e.classes().includes("pale") ? "grey " : "") + p.text(e));

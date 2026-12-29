@@ -545,7 +545,7 @@ def test_a_reader_page_holds_nothing_of_the_students():
     m = direct_model(rows); p = os.path.join(tempfile.mkdtemp(), "own.sqlite"); write_db(m, p, spec=spec)
     e = options.add_files(None, p, "Clash", "own.sqlite", "T"); om = options.model(e["id"]); first = spec["students"][0]
     mine = READER.get(f"/options/{e['id']}").get_data(as_text=True); boss = c.get(f"/options/{e['id']}").get_data(as_text=True)
-    assert "students have two lessons at the same time, e.g. " in boss and f"{first['id']} {first['name']}" in boss and "periods timetabled" in boss
+    assert "students have two lessons at the same time, e.g. " in boss and first['id'] in boss and "periods timetabled" in boss and A.sample("primary")["students"][0]["name"] not in boss and A.sample("primary")["students"][0]["name"] not in mine
     assert any("two lessons at the same time" in x for x in om["checks"]["problems"]), "the fixture must make the clash"
     for s in om["students"]: assert s["id"] not in mine and s["name"] not in mine, s
     assert "periods timetabled" not in mine and "two lessons at the same time" not in mine
@@ -793,7 +793,7 @@ def test_a_reader_without_the_students_sees_the_same_study_boxes():
     sp["study_periods"] = [dict(_id="s1", name="Self-study", classes=["1A"], groups=["G A"], week="Both", days=["Tue"], times=["09:40", "10:40"])]
     reader.derive(sp); days = list(sp["day_structure"]["Sec 1"]); odd, even = days.index("Odd Tue"), days.index("Even Tue")
     m = export._model(sp, days, [dict(id=1, d=odd, p=6, n=1, level="Sec 1", block="", classes=["1A"], subject="Science", group="SCI 1", teachers=[], room="", ext=False, rain="")])
-    keys, whole = set(m), copy.deepcopy(m["students"]); data = lambda h: json.loads(re.search(r"<script>const DATA = (.*?);</script>", h, re.S).group(1).replace("<\\/", "</"))
+    keys, whole = set(m), copy.deepcopy(m["students"]); data = lambda h: json.loads(re.search(r"<script>const DATA = (.*?), NAMES = /\*__NAMES__\*/null;[^<]*</script>", h, re.S).group(1).replace("<\\/", "</"))
     with patched(options, "get", lambda oid: dict(name="Plan A")), patched(options, "model", lambda oid: m):
         full, tick = data(options.page("x", True)), data(options.page("x", False, tabs=["classes"]))
     assert [r[0] for r in full["study"]] == [even] and tick["study"] == full["study"], (full["study"], tick.get("study"))
