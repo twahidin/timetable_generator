@@ -51,10 +51,10 @@ then (cover.back_to_open, cover.was_away) and the cover is open or waiting again
 on (NEW_WAIT); in the team's window alone and claimed once as late is; never of a lesson of today found before that day's
 morning time (the morning message counts it). The teacher who was away hears gone, as anyone told of a relief no longer theirs.
 covered:{absent}:{ckey}:{ack at}, Who covers you, to the teacher who is away, once an acknowledgement of a lesson of theirs: it names
-the relief teacher, whom they may see in the app from then on; never of a backup (exams), nor when the teacher who is away is the
+the relief teacher, whom they may see in the app since it was sent out (cover.named); never of a backup (exams), nor when the teacher who is away is the
 relief teacher. A relief moved and acknowledged by another is told anew; one moved before it went is dropped. It is made, and goes,
 only from the earliest send-out time to before the evening work time (work_eve), on any day (GATES: _covered_may); one acknowledged
-outside that is told at the next earliest send-out time, if it is still so then (the app shows the name from the acknowledgement on).
+outside that is told at the next earliest send-out time, if it is still so then (the app shows the name all the while).
 unlinked:{name}:{date}:{member}, the blocked-bot alert, to each of the team but name, once: Telegram refused a message to name
 because they blocked the bot, and the sender unlinked them and noted it (links.note_alert, one a person a day, with what was
 refused in plain words: refused); made only in the first team window at or after it was found (hours.team_window: at once in it,
@@ -171,12 +171,13 @@ _log = logging.getLogger("relief.telegram")
 
 
 # ---- the texts (the plan's messages)
-def relief_text(day, lesson, periods, time, room, absent, work, ask=True):
+def relief_text(day, lesson, periods, time, room, absent, work, ask=True, combined=""):
     """work: the lesson's dict(text, link, files); with a link or files and no text, it is not said that none is set. Files are not
     sent on Telegram: they are downloaded in Reliefs I'm covering. ask: its teacher may ask to change (else whom to contact is said)"""
     text, link, files = work.get("text"), work.get("link"), work.get("files")
     lines = [f"🔔 Relief for you · {day}", " · ".join(v for v in (lesson, periods, time) if v)]
     if room: lines.append(f"Room {room}")
+    if combined: lines.append(f"Combine with your {combined}: this class joins yours there.")
     lines.append(f"For {absent}")
     if text: lines.append(f"Work from {absent}: {text}")
     elif not (link or files): lines.append(NO_WORK)
@@ -198,11 +199,12 @@ def repeat_text(day, lesson, periods, time, room, absent, today):
     return "\n".join([head] + ([what] if what else []) + [f"For {absent}. The work is in the app."])
 
 
-def planned_text(days, away, by, n):
-    """n: how many of its lessons will be covered (none: not said)"""
+def planned_text(days, away, by, n, alone=0):
+    """n: how many of its lessons will be covered (none: not said); alone: how many are self-study, with no relief teacher"""
     lines = ["📋 Relief planned for you", f"{days} · {away}", f"Planned by {by}"]
     if n: lines.append(f"{n} {'lesson' if n == 1 else 'lessons'} will be covered.")
-    return "\n".join(lines + ["Please acknowledge and set work for the relief teachers."])
+    if alone: lines.append(f"{alone} {'lesson is' if alone == 1 else 'lessons are'} self-study, with no relief teacher.")
+    return "\n".join(lines + ["Please acknowledge and set work for the " + ("relief teachers." if n or not alone else "class.")])
 
 
 def remind_text(days):
@@ -237,6 +239,15 @@ def changed_text(by, days, away, added, gone, again):
 
 def notneeded_text(by, lesson, periods, day):
     return f"🚫 Relief not needed · {day}\n{lesson} · {periods}\nMarked by {by}."
+
+
+def selfstudy_text(by, lesson, periods, day):
+    """to the absent teacher: the class works on its own"""
+    return f"📖 Self-study · {day}\n{lesson} · {periods}\nNo relief teacher: the class works on its own. Set by {by}.\nPlease set work for them in the app, in My absences."
+
+
+def planner_selfstudy_text(by, absent, lesson, periods, day):
+    return f"📖 Self-study · {day}\n{absent} · {lesson} · {periods}\nNo relief teacher: the class works on its own. Set by {by}."
 
 
 def planner_changed_text(by, absent, days, away, added, gone):
@@ -288,7 +299,10 @@ def work_text(day, lessons):
     """Please set work, to the teacher who is away: lessons, those of day without work (past five, the first five and how many more)"""
     items, n = [f"{words.class_group(x)} {words.periods_text(x)}" for x in lessons], len(lessons)
     listed = ", ".join(items[:5]) + (f" and {n - 5} more" if n > 5 else "")
-    return f"✏️ Please set work · {day}\n" + (f"{n} lessons have" if n != 1 else "1 lesson has") + f" no work yet: {listed}.\nSet it in the app, in My absences. Your relief teacher sees it there."
+    alone = sum(_absences.self_study(x) for x in lessons)
+    sees = "" if alone == n else " Your relief teacher sees it there."
+    return f"✏️ Please set work · {day}\n" + (f"{n} lessons have" if n != 1 else "1 lesson has") + f" no work yet: {listed}.\nSet it in the app, in My absences.{sees}" \
+        + (" A self-study class has no relief teacher: tell the class what to do." if alone else "")
 
 
 def _from(start):
@@ -345,6 +359,11 @@ def _stopped(links, x):
 def _to_cover(links, r):
     """how many lessons of the absence are to be covered: needed, and not stopped as far as is known"""
     return sum(1 for x in r.get("lessons") or [] if x.get("needed") and not _stopped(links, x))
+
+
+def _alone(links, r):
+    """how many lessons of the absence are self-study, and not stopped as far as is known"""
+    return sum(1 for x in r.get("lessons") or [] if _absences.self_study(x) and not _stopped(links, x))
 
 
 def _waiting_today(r, today, now, bnds, links):
@@ -562,10 +581,11 @@ def _planned(w, r):
     exams would make it again), and the reminder: never for an absence with no lesson to cover, or sent at or after the time the
     reminder goes (remind_at on the school day before; today or not)"""
     out, ref, days, n = [], dict(id=r["id"]), words.days(r), _to_cover(w.links, r)
+    alone = _alone(w.links, r)
     if _since(w, r.get("at")):
         buttons = [[dict(text=SET_WORK, url=w.base + "/relief#mine")]] + ([] if r.get("exams") else [[dict(text=NOT_NEEDED, what="cancel", id=r["id"])]])
-        out.append(_item(f"planned:{r['id']}", r["teacher"], "planned", planned_text(days, words.away(r), r.get("by"), n), buttons, ref=ref))
-    if n and _fill.nudge(r, w.pub, w.settings, w.now, w.today):
+        out.append(_item(f"planned:{r['id']}", r["teacher"], "planned", planned_text(days, words.away(r), r.get("by"), n, alone), buttons, ref=ref))
+    if (n or alone) and _fill.nudge(r, w.pub, w.settings, w.now, w.today):
         first, at = min([x["date"] for x in r.get("lessons") or []] or r["dates"]), _time(r.get("at"))
         remind = _fill.due_at(w.settings.get("calendar") or {}, ((w.pub or {}).get("model") or {}).get("days") or [], first,
                               (w.settings.get("times") or {}).get("remind_at"), today=datetime.date.min)
@@ -593,9 +613,9 @@ def _has_work(x):
 
 
 def _no_work(r, date, now, bnds, links):
-    """the lessons of the absence on date (ISO) that still want work, in period order: needed, not stopped as far as is known, not
+    """the lessons of the absence on date (ISO) that still want work, in period order: needed (or self-study), not stopped as far as is known, not
     over (a cover of it still to end), with no text, link or file"""
-    return sorted((x for x in r.get("lessons") or [] if x.get("date") == date and x.get("needed") and not _has_work(x) and not _stopped(links, x)
+    return sorted((x for x in r.get("lessons") or [] if x.get("date") == date and (x.get("needed") or _absences.self_study(x)) and not _has_work(x) and not _stopped(links, x)
                    and not all(_fill._ended(x, c, now, bnds) for c in _cover.covers(x))), key=lambda x: int(x["p"]))
 
 
@@ -695,7 +715,7 @@ def _planner_notneeded(w, r):
         ends = _ends(x, x, w.bnds)
         if ends <= w.now: continue
         out.append(_item(f"notneeded:{r['id']}:{x['key']}:{nn['at']}:{name}", name, "notneeded",
-                         planner_notneeded_text(nn["by"], r["teacher"], words.class_group(x), words.periods_text(x), words.day(x["date"])),
+                         (planner_selfstudy_text if _absences.self_study(x) else planner_notneeded_text)(nn["by"], r["teacher"], words.class_group(x), words.periods_text(x), words.day(x["date"])),
                          ref=dict(id=r["id"], key=x["key"], at=nn["at"], ends=ends.isoformat())))
     return out
 
@@ -711,7 +731,7 @@ def _notneeded(w, r):
         ends = _ends(x, x, w.bnds)
         if ends <= w.now: continue
         out.append(_item(f"notneeded:{r['id']}:{x['key']}:{nn['at']}", r["teacher"], "notneeded",
-                         notneeded_text(nn["by"], words.class_group(x), words.periods_text(x), words.day(x["date"])),
+                         (selfstudy_text if _absences.self_study(x) else notneeded_text)(nn["by"], words.class_group(x), words.periods_text(x), words.day(x["date"])),
                          ref=dict(id=r["id"], key=x["key"], at=nn["at"], ends=ends.isoformat())))
     return out
 
@@ -759,7 +779,8 @@ def _relief(w, r, x, c, ckey):
     ref = dict(id=r["id"], absent=r["teacher"], ckey=ckey, approved_at=at, who=who, lesson=lesson, periods=periods, start=start, day=day,
                date=x["date"], ends=_ends(x, c, w.bnds).isoformat())
     yield _item(_relief_key_for(w.told, ref), who, "relief",
-                relief_text(day, lesson, periods, f"{start}–{end}" if start and end else "", x.get("room"), r["teacher"], x.get("work") or {}, _may_ask(w)),
+                relief_text(day, lesson, periods, f"{start}–{end}" if start and end else "", _cover.room(x, c), r["teacher"], x.get("work") or {}, _may_ask(w),
+                            words.class_group(c["combined"]) if c.get("combined") else ""),
                 _answers(r, x, ckey, who, w.base, _may_ask(w)), [], ref)
 
 
@@ -793,7 +814,7 @@ def _repeats(w, r, x, c, ckey):
         acked, ref = _cover.state(r, x, c) == "acknowledged", item["ref"]
         if acked:
             (s, e), today = words.times(w.pub, x, c), w.today.isoformat() == x["date"]
-            text = repeat_text(ref["day"], ref["lesson"], ref["periods"], f"{s}–{e}" if s and e else "", x.get("room"), r["teacher"], today)
+            text = repeat_text(ref["day"], ref["lesson"], ref["periods"], f"{s}–{e}" if s and e else "", _cover.room(x, c), r["teacher"], today)
             buttons, files = [[dict(text=OPEN, url=w.base + "/relief#covering")]], []
         else: text, buttons, files = item["text"], item["buttons"], item["files"]
         yield _item(f"{item['key']}:{name}", item["name"], "repeat", text, buttons, files, dict(ref, repeat=name, acked=acked))
@@ -1272,9 +1293,9 @@ def _absence_now(ref, acknowledged_too=True):
 
 
 def _remind_true(ref, name):
-    """the absence is still to come, not answered, and has a lesson to cover"""
-    r = _absence_now(ref)
-    return r is not None and _to_cover(_exams()[2], r) > 0
+    """the absence is still to come, not answered, and has a lesson to cover or left as self-study"""
+    r, links = _absence_now(ref), _exams()[2]
+    return r is not None and _to_cover(links, r) + _alone(links, r) > 0
 
 
 def _work_true(ref, name):

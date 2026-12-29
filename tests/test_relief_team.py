@@ -1674,7 +1674,7 @@ def rt(f):
         store.published = old; FL.SYNC = False; FL.ON = False; PK.CALL = None; PK._seen.clear()
 
 ROW = {"id", "ckey", "key", "split", "absent", "classes", "subject", "group", "room", "p", "n", "start", "end", "work_set", "state", "pick",
-       "approved", "ack", "change", "stale", "over_now", "nobody", "warn", "stopped", "duty", "told", "linked", "out", "goes_at", "sent_out", "asked_after", "planned_by", "away", "over"}   # over: the lesson has ended (relief piece 2)
+       "approved", "ack", "change", "stale", "over_now", "nobody", "warn", "stopped", "duty", "told", "linked", "out", "goes_at", "sent_out", "asked_after", "planned_by", "away", "over", "combined"}   # over: the lesson has ended (relief piece 2)
 
 class app_logged:
     """the records the app's logger gets in a block"""
@@ -1710,7 +1710,7 @@ def today_lists_covers_in_time_order_with_counts_and_no_reason():
                       start="10:30", end="11:30", work_set=True, state="approved",
                       pick=dict(who=SAM, by="planner", reason=f"Planned by {GRACE} on Mon 12 Oct."), approved=dict(by=TEAMER, at=NOW),
                       ack=None, change=None, stale=True, over_now=False, nobody=False, warn=STALE.format(name=SAM), stopped="", duty="", told=None, linked=False,
-                      out="unsent", goes_at=None, sent_out=None, asked_after=None, planned_by=None, away=None, over=False), r5
+                      out="unsent", goes_at=None, sent_out=None, asked_after=None, planned_by=None, away=None, over=False, combined=None), r5
     r2, r6 = rows[1], rows[4]
     assert (r2["state"], r2["pick"]["who"], r2["pick"]["by"], r2["stale"], r2["over_now"], r2["work_set"]) == ("approved", FLEX, "team", False, True, False), r2
     assert (r6["id"], r6["state"], r6["pick"], r6["approved"], r6["over_now"], r6["warn"]) == (
@@ -1846,7 +1846,7 @@ def the_team_approves_changes_splits_and_keeps_through_the_api():
                    ("joined", TEAMER, fri + "1A Art on Fri 16 Oct joined again"),
                    ("kept", TEAMER, HEAD + f"{SAM} kept for 1A Science P6–P7 on Tue 13 Oct")], got
 
-COVER = {"id", "ckey", "date", "start", "end", "p", "n", "classes", "subject", "group", "room", "absent", "work", "state", "ack", "change", "stopped"}
+COVER = {"id", "ckey", "date", "start", "end", "p", "n", "classes", "subject", "group", "room", "absent", "work", "state", "ack", "change", "stopped", "combined"}
 def sent(i, ckey): return CV.send_out(i, ckey, cov(i, ckey)[2]["relief"], TEAMER, PUB, ST)     # the approval sent out to its teacher by the team
 
 @rt
@@ -1870,7 +1870,7 @@ def covering_lists_only_approved_and_never_the_reason():
     assert all(set(c) == COVER for c in got["covers"]), [set(c) ^ COVER for c in got["covers"]]
     assert got["covers"][0] == dict(id=i, ckey=K5, date="2026-10-13", start="10:30", end="11:30", p=5, n=2, classes=["1A"], subject="Science",
                                     group="", room="R1", absent=EVE, work=dict(text="Read p.4", link="https://x.test/a", files=[f]),
-                                    state="approved", ack=None, change=None, stopped=""), got["covers"][0]
+                                    state="approved", ack=None, change=None, stopped="", combined=""), got["covers"][0]
     text = r.get_data(as_text=True)
     for secret in ("A private matter", "Other", "Quiet please", "Medical", GRACE, "Planned by", "history", "reason", "remarks", "reporting_officer", "pick"):
         assert secret not in text, secret
@@ -1994,7 +1994,7 @@ def the_relief_teacher_can_open_the_work_file():
     no(maya.get(url(g)), 403, NOT_YOURS)
 
 @rt
-def the_absent_teacher_sees_the_name_only_once_acknowledged():
+def the_absent_teacher_sees_the_name_once_it_is_sent_out():
     fresh()
     eve, grace, team = staff(EVE), staff(GRACE), staff(TEAMER)
     i = absent_waiting(by=GRACE, lessons=[dict(key=K5, relief=SAM)])["id"]           # the planner's choice, waiting
@@ -2014,10 +2014,15 @@ def the_absent_teacher_sees_the_name_only_once_acknowledged():
         g5, g2 = lesson(c, K5), lesson(c, K2)
         assert (g5["relief"], g5["planned"], g5["covers"][0]["planned"], g2["relief"], g2["planned"]) == (SAM, SAM, SAM, FLEX, None), (g5, g2)
         assert g2["pick"]["by"] == "ai" and g2["history"], g2
-    CV.approve(i, K5, SAM, TEAMER, PUB, ST); sent(i, K5)
-    e5 = lesson(eve, K5)                                                      # approved and sent out: not named until Mr Sam Tan acknowledges
+    CV.approve(i, K5, SAM, TEAMER, PUB, ST)
+    e5 = lesson(eve, K5)                                                      # approved, not sent out: not named yet
     assert (e5["relief"], e5["relief_by"]) == (None, None) and e5["covers"][0]["state"] == "approved" and e5["covers"][0]["relief"] is None and "pick" not in e5, e5
     assert SAM not in eve.get(f"/api/relief/absences/{i}").get_data(as_text=True) + eve.get("/api/relief/absences/mine").get_data(as_text=True)
+    sent(i, K5)
+    for url in (None, "/api/relief/absences/mine"):                           # sent out: named, before Mr Sam Tan acknowledges
+        e5 = lesson(eve, K5, url)
+        assert e5["relief"] == SAM and e5["covers"] == [dict(ckey=K5, p=5, n=2, start="10:30", end="11:30", state="approved", relief=SAM, told=True)] and not {"pick", "history", "change", "planned"} & set(e5), e5
+    assert "told" not in lesson(grace, K5)["covers"][0]
     assert lesson(grace, K5)["planned"] is None
     no(grace.put(lesson_url(i, K5, "relief"), json=dict(relief=MAYA)), 400, AB.APPROVED_ALREADY)   # the planner no longer changes it (Ruling 11)
     CV.acknowledge(i, K5, SAM)
@@ -2038,6 +2043,9 @@ def the_absent_teacher_sees_the_name_only_once_acknowledged():
     e2 = lesson(eve, K2)
     assert [p.get("relief") for p in e2["parts"]] == [None, None] and not any({"pick", "history", "change"} & set(p) for p in e2["parts"]), e2["parts"]
     assert "history" not in e2 and [c["state"] for c in e2["covers"]] == ["open", "waiting"]
+    CV.approve(i, K2 + "#1", GRACE, TEAMER, PUB, ST); assert [p.get("relief") for p in lesson(eve, K2)["parts"]] == [None, None]
+    sent(i, K2 + "#1"); e2 = lesson(eve, K2)
+    assert [p.get("relief") for p in e2["parts"]] == [None, GRACE] == [c["relief"] for c in e2["covers"]] and not any({"pick", "history", "change"} & set(p) for p in e2["parts"]), e2
 
 LOAD = {"name", "depts", "fat", "teaching", "relief", "exams", "week", "term", "changes"}
 
@@ -2227,7 +2235,7 @@ def a_split_lesson_reads_its_parts_in_the_record_and_the_sheet():
         got = ok(staff(EVE).get(url))
         rec = got if "lessons" in got else next(v for v in got["absences"] if v["id"] == i)
         parts = next(x for x in rec["lessons"] if x["key"] == K2)["parts"]
-        assert [(p["ckey"], p["p"], p["relief"]) for p in parts] == [(K2 + "#0", 2, None), (K2 + "#2", 3, None), (K2 + "#1", 4, None)], (url, parts)   # approved, not acknowledged: no name yet
+        assert [(p["ckey"], p["p"], p["relief"]) for p in parts] == [(K2 + "#0", 2, None), (K2 + "#2", 3, None), (K2 + "#1", 4, None)], (url, parts)   # approved, not sent out: no name yet
         assert not any({"pick", "history", "change"} & set(p) for p in parts), parts
     assert AB._lesson(AB.load(i), K2)["parts"] == stored and "ckey" not in stored[0], "sending never changes the record"
     assert next(v for v in ok(team.get("/api/relief/absences"))["absences"] if v["id"] == i)["cover"] == dict(total=4, approved=1, waiting=1, open=2)

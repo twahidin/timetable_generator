@@ -19,11 +19,11 @@
   const HOURS_UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early.";
   const mods = {};
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays, hoursCount, coverCount, HOURS_UNREAD };
+  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays, hoursCount, coverCount, HOURS_UNREAD, SELF_STUDY: "Self-study, no relief teacher", selfStudy: x => !x.needed && !!x.not_needed && x.not_needed.self_study === true };
 
   /* The relief line of a lesson to cover, read cover by cover (x.covers, in time order, never x.parts[i]): the relief teacher
      once approved (approved, acknowledged or asked to change) and the name is sent ("Being arranged" while it is not: the absent
-     teacher sees it once that teacher has acknowledged), the planner's own choice still waiting ("Planned: name, waiting for the
+     teacher sees it once the relief is sent out, with told until it is acknowledged: whether that teacher has it yet), the planner's own choice still waiting ("Planned: name, waiting for the
      relief team"), else "The relief team will assign". The app's own pick is never shown as a relief. */
   const SENT = ["approved", "acknowledged", "change"];
   function approvedOf(x) { return (x.covers || []).filter(c => SENT.includes(c.state) && c.relief); }
@@ -32,7 +32,7 @@
     const split = covers.length > 1;
     return covers.map(c => {
       const at = split ? `<span class="muted">P${Number(c.p) + 1}${Number(c.n) > 1 ? `–P${Number(c.p) + Number(c.n)}` : ""}</span> ` : "";
-      if (SENT.includes(c.state) && c.relief) return `<div>${at}Relief: <b>${esc(c.relief)}</b></div>`;
+      if (SENT.includes(c.state) && c.relief) return `<div>${at}Relief: <b>${esc(c.relief)}</b>${c.combined ? ` <span class="muted">· combined with ${esc(c.combined)}</span>` : ""}${typeof c.told === "boolean" ? ` <span class="muted">· ${c.told ? "not acknowledged yet" : "not told yet"}</span>` : ""}</div>`;
       if (SENT.includes(c.state)) return `<div>${at}<span class="muted">Being arranged</span></div>`;
       if (c.planned) return `<div>${at}Planned: <b>${esc(c.planned)}</b>, waiting for the relief team</div>`;
       return `<div>${at}<span class="muted">The relief team will assign</span></div>`;
@@ -173,9 +173,9 @@
       return d.get(x.key);
     }
 
-    function changedWork(r, k, w) {   /* a draft that differs from the saved work, on a lesson that still needs relief, today or later */
+    function changedWork(r, k, w) {   /* a draft that differs from the saved work, on a lesson that still needs relief (or is self-study), today or later */
       const x = lessonOf(r, k), s = (x && x.work) || {}, ids = f => (f || []).map(o => o.id).join(" ");
-      return !!(x && x.needed && x.date >= RF.today() && (w.text !== (s.text || "") || w.link !== (s.link || "") || ids(w.files) !== ids(s.files)));
+      return !!(x && (x.needed || R.selfStudy(x)) && x.date >= RF.today() && (w.text !== (s.text || "") || w.link !== (s.link || "") || ids(w.files) !== ids(s.files)));
     }
 
     function dirtyOf(r) {
@@ -223,7 +223,9 @@
       const stop = x.stopped && !r.cancelled ? `<div class="ab-changed">${esc("Not happening: " + x.stopped)}</div>` : "";   /* an approved exam or event stops it */
       const head = `<div class="rf-head"><div><b>${esc(RF.title(x))}</b> <span class="muted">· ${esc(RF.when(x))}</span></div>${side ? `<div class="rf-side small">${side}</div>` : ""}</div>`;
       let body;
-      if (!x.needed) {
+      if (R.selfStudy(x)) {   /* the class works on its own: work can still be set for it */
+        body = `<div class="ab-nn"><span class="muted">${esc(R.SELF_STUDY)}${x.not_needed.by ? esc(` · set by ${who(x.not_needed.by)}`) : ""}</span>${now && !r.cancelled && !x.over ? `<button type="button" class="small" data-act="needed" ${M.busy.has(r.id) ? "disabled" : ""}>Relief needed after all</button>` : ""}</div>${now && !r.cancelled && !x.stopped ? workEdit(r, x, i) : workRead(r, x)}`;
+      } else if (!x.needed) {
         const nn = x.not_needed || {}, line = nn.by === "app" ? `${nn.why}: no relief needed` : (nn.why ? `Relief not needed: ${nn.why}` : "Relief not needed");
         body = `<div class="ab-nn"><span class="muted">${esc(line)}</span>${now && !r.cancelled && !x.over ? `<button type="button" class="small" data-act="needed" ${M.busy.has(r.id) ? "disabled" : ""}>Needed after all</button>` : ""}</div>`;   /* over: nothing more is marked */
       } else body = now ? workEdit(r, x, i) : workRead(r, x);
@@ -246,7 +248,7 @@
       return `<div class="rf-work"><label class="small muted" for="${esc(id)}-t">Work for this lesson</label>
         <textarea id="${esc(id)}-t" class="wrapbox" data-w="text" rows="2" maxlength="2000" placeholder="What the class does in this lesson">${esc(d.text)}</textarea>
         <input type="url" data-w="link" maxlength="500" value="${esc(d.link)}" placeholder="A link, if any (SLS, Google Drive): https://…" aria-label="A link for this lesson">
-        <div class="rf-files">${files}<button type="button" class="small" data-act="addfile" ${up ? "disabled" : ""}>Add a file</button><input type="file" data-w="file" multiple accept="${RF.KINDS.join(",")}" hidden>${asking || x.over ? "" : `<button type="button" class="small ab-nn-btn" data-act="nn-ask">Relief not needed</button>`}</div>
+        <div class="rf-files">${files}<button type="button" class="small" data-act="addfile" ${up ? "disabled" : ""}>Add a file</button><input type="file" data-w="file" multiple accept="${RF.KINDS.join(",")}" hidden>${asking || x.over || !x.needed ? "" : `<button type="button" class="small ab-nn-btn" data-act="nn-ask">Relief not needed</button>`}</div>
         <div class="rf-err${e && !e.bad ? " say" : ""}" role="status">${e ? esc(e.text) : ""}</div></div>${nn}`;
     }
 

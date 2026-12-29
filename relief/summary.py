@@ -72,7 +72,8 @@ def _ack(w, x, c, state):
 
 
 def _relief(w, r, x, c):
-    """cover c of lesson x as a relief that counts, or None; ahead: it reached its teacher before the lesson's date"""
+    """cover c of lesson x as a relief that counts, or None; ahead: it reached its teacher before the lesson's date; a class taken in with
+    the relief teacher's own is a row that adds no periods (n 0), as everywhere relief is counted"""
     state = _cover.state(r, x, c)
     if state not in APPROVED: return None
     _when(c["approved"]["at"])                  # an approval whose time cannot be read is passed over
@@ -80,7 +81,7 @@ def _relief(w, r, x, c):
     p, n, who, absent = int(c["p"]), int(c.get("n") or 1), c["relief"], r["teacher"]
     if p < 0 or n < 1 or not isinstance(who, str) or not isinstance(absent, str): raise ValueError("not a relief")
     how, ack = _ack(w, x, c, state)
-    return dict(date=x["date"], p=p, n=n, who=who, absent=absent, lesson=f"{words.class_group(x)} {words.periods_text(c)}",
+    return dict(date=x["date"], p=p, n=0 if c.get("combined") else n, who=who, absent=absent, lesson=f"{words.class_group(x)} {words.periods_text(c)}" + (" (combined)" if c.get("combined") else ""),
                 ahead=_fill._when(_cover.goes_at(c, x, w.settings, w.pub)).date().isoformat() < x["date"], how=how, ack=ack)
 
 
@@ -131,7 +132,7 @@ def week(pub, settings, records, monday, now, links=None):
     def by(key):
         out = collections.Counter()
         for v in reliefs: out[key(v)] += v["n"]
-        return out
+        return +out          # a class taken in with their own adds none: nobody is listed with 0
 
     def dept(v): return next(iter((people.get(v["absent"]) or {}).get("depts") or []), NO_DEPT)
     periods, how, ahead, days = sum(v["n"] for v in reliefs), by(lambda v: v["how"]), by(lambda v: v["ahead"]), by(lambda v: w.days[v["date"]])

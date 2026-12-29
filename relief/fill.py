@@ -206,7 +206,7 @@ def _run(ids, date, call, now):
         who = c["relief"] if into == "pick" else _cover.new_pick(c)["who"]
         try:
             if not _cover.stale(pub, settings, records, r, x, c, into=into, links=links): continue
-            _cover.drop(id, ckey, _cover.NOT_FREE.format(name=who), who=who, into=into)     # not if a planner chose again meanwhile
+            _cover.drop(id, ckey, _cover.not_free(c, who), who=who, into=into)     # not if a planner chose again meanwhile
         except Exception as e:
             _log.warning("a waiting pick was not checked: %s", type(e).__name__); continue
         records = _absences.all_records()

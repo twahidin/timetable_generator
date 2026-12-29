@@ -9,7 +9,9 @@
    more that is not approved: the person chooses after which period); Join again (a split lesson none of whose parts is
    approved); Keep (on a request to change, where Approve reads "Approve the new pick"); Relief not needed (on every row not cancelled
    nor stopped whose lesson is not over (the row's over), "for the whole lesson" on a part of a split one: it ends every part), which opens a reason line (optional) with
-   Mark relief not needed and Back, one at a time as Split's is; the row then leaves the list, so what was done is said above the rows. At the top: Approve all waiting,
+   Mark relief not needed and Back, one at a time as Split's is;
+   Combine (the list of who teaches another class then and could take this one in with it, Relief.combineList; chosen and approved as Change
+   does); Self-study (a box as Relief not needed's: the class works on its own, no relief teacher, and its row stays, with Relief needed after all); a row marked not needed leaves the list, so what was done is said above the rows. At the top: Approve all waiting,
    Send out all approved and Fill now. While the server says picks are being made (filling), the day is read again every 3 seconds, only while
    this tab is on screen. After every action the day is read again; a refusal shows the server's sentence beside its row.
    The page opens on the day the server says (no date asked: today, or the next school day once today's cut-off has come), and its
@@ -37,7 +39,7 @@
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent, say = R.say;
   const $ = (s, el = document) => el.querySelector(s);
-  const EVERY = 3000, SENT = ["approved", "acknowledged", "change"];
+  const EVERY = 3000, SENT = ["approved", "acknowledged", "change"], OFF = ["cancelled", "stopped", "self-study"];   /* OFF: nothing to cover */
   const READS = 5;   /* how often the day is read again by itself for what is being sent */
   /* top: the lines above the rows ({text, bad, fill}); msg: a line beside a row (row key -> {text, bad}); busy: rows with
      a step on its way; all: Approve all, Fill now or Remind all on its way; open: the row whose "free then" list is open, free: each
@@ -45,9 +47,9 @@
      step was taken on whose teacher is not told yet; reads: how often the day was read again for what is being sent; said: what came
      of that; lines, acts: the lines above the rows and the buttons at the top as drawn; date: the day shown, empty until the first
      answer (the page asks for none: the server says which day it opens on); hours: the times of the last answer (its hours); nn: the
-     row whose Relief not needed box is open, nnWhy: what is typed in it */
+     row whose Relief not needed box is open, nnWhy: what is typed in it, alone: the box is Self-study's */
   const T = { pane: null, date: "", want: "", hours: null, data: null, err: null, seq: 0, loading: false, timer: 0, wait: 0, top: [], msg: new Map(),
-              busy: new Set(), all: false, open: null, free: new Map(), split: null, nn: null, nnWhy: "", bot: false, follow: new Set(), reads: 0, said: "", lines: "", acts: "" };
+              busy: new Set(), all: false, open: null, free: new Map(), split: null, nn: null, nnWhy: "", alone: false, bot: false, follow: new Set(), reads: 0, said: "", lines: "", acts: "" };
 
   const rid = r => r.id + "\n" + r.ckey;
   const rows = () => (T.data && Array.isArray(T.data.rows) ? T.data.rows : []);
@@ -106,6 +108,7 @@
   function pickLines(r) {
     const filling = !!(T.data && T.data.filling), warn = r.warn ? `<div class="td-warn">${esc(r.warn)}</div>` : "";
     const picking = `<span class="td-busy">Being picked…</span>`;
+    if (r.state === "self-study") return `<span class="muted">No relief teacher: the class works on its own.</span>`;
     if (r.state === "cancelled" || r.state === "stopped") return `<span class="muted">${r.pick ? esc(r.pick.who) : "—"}</span>`;
     if (r.state === "open") return warn || (filling ? picking : `<span class="muted">Not picked yet.</span>`);   /* warn: nobody free, or only people over a limit */
     const p = r.pick || {};
@@ -117,7 +120,8 @@
         : `<div class="td-new">${filling ? picking : `<span class="muted">No new pick yet.</span>`}</div>`;
       return first + next;
     }
-    return `<div><b>${esc(p.who)}</b>${r.over_now ? ` <span class="mark">over a limit</span>` : ""}</div>${byLine(p)}${warn}`;
+    const both = r.combined ? `<div class="small td-both">${esc(`Combined with ${r.combined.what}`)}</div>` : "";
+    return `<div><b>${esc(p.who)}</b>${r.over_now ? ` <span class="mark">over a limit</span>` : ""}</div>${both}${byLine(p)}${warn}`;
   }
 
   const planned = r => (r.planned_by ? `Planned by ${r.planned_by} · ` : "");   /* a head's own choice, approved and sent out when it was planned */
@@ -135,6 +139,7 @@
       case "acknowledged": return c(`✓ Acknowledged${r.ack && clock(r.ack.at) ? ` ${clock(r.ack.at)}` : ""}`, "st-ok");
       case "change": return c(`Asked to change${r.change && clock(r.change.at) ? ` ${clock(r.change.at)}` : ""}`, "st-blue");
       case "cancelled": return c("The absence is cancelled", "st-off");
+      case "self-study": return c("Self-study", "st-off") + (r.self_study && r.self_study.by ? `<div class="small muted">${esc(`by ${r.self_study.by}${clock(r.self_study.at) ? `, ${clock(r.self_study.at)}` : ""}`)}</div>` : "");
       case "stopped": return c("Not happening", "st-off") + (r.stopped ? `<div class="small muted">${esc(r.stopped)}</div>` : "");
       default: return c(String(r.state || ""), "");
     }
@@ -147,7 +152,8 @@
     if (r.state === "waiting" && !r.stale) out.push(b("approve", "Approve", "primary"));
     if (r.state === "approved" && sentOut(r) === "unsent" && !r.stale) out.push(b("send-out", "Send out", "primary"));
     if (r.state === "change" && r.change && r.change.pick && !r.change.stale) out.push(b("approve", "Approve the new pick", "primary"));
-    const listOpen = T.open === k;
+    if (r.state === "self-study") return r.over ? "" : `<div class="bar td-btns">${b("needed", "Relief needed after all")}</div>`;
+    const both = T.open === k && !!(T.free.get(k) || {}).combine, listOpen = T.open === k && !both;
     out.push(b(listOpen ? "close" : "free", listOpen ? "Close the list" : r.state === "open" ? "Choose" : "Change", "", ` aria-expanded="${listOpen ? "true" : "false"}"`));
     if (bot() && r.state === "approved" && r.linked && sentOut(r) === "sent") out.push(b("remind", "Remind"));   /* after Change, where the focus goes when Approve is gone */
     if (r.state === "change" && r.pick) out.push(b("keep", `Keep ${r.pick.who}`));
@@ -156,7 +162,9 @@
       out.push(b(on ? "split-off" : "split", "Split", "", ` aria-expanded="${on ? "true" : "false"}"`));
     }
     if (r.split && !rows().some(o => o.id === r.id && o.key === r.key && SENT.includes(o.state))) out.push(b("join", "Join again"));
-    const nn = T.nn === k;
+    out.push(b(both ? "close" : "combine", both ? "Close the list" : "Combine", "", ` aria-expanded="${both ? "true" : "false"}" title="Give this class to a teacher who teaches another class then"`));
+    const nn = T.nn === k && !T.alone, alone = T.nn === k && T.alone;
+    if (!r.over) out.push(b(alone ? "nn-off" : "alone", r.split ? "Self-study for the whole lesson" : "Self-study", "", ` aria-expanded="${alone ? "true" : "false"}"`));
     if (!r.over) out.push(b(nn ? "nn-off" : "nn", r.split ? "Relief not needed for the whole lesson" : "Relief not needed", "", ` aria-expanded="${nn ? "true" : "false"}"`));   /* over: nothing more is marked */
     return `<div class="bar td-btns">${out.join("")}</div>`;
   }
@@ -168,6 +176,12 @@
       <button type="button" class="small primary" data-td="nn-go"${off}>Mark relief not needed</button><button type="button" class="small" data-td="nn-off"${off}>Back</button></div>`;
   }
 
+  function aloneHTML(r) {   /* Self-study asked again before it is done: the relief teacher, when there is one, is let go and told */
+    const off = T.busy.has(rid(r)) || T.all ? " disabled" : "", has = rows().filter(o => o.id === r.id && o.key === r.key && SENT.includes(o.state) && o.pick).map(o => o.pick.who);
+    return `<div class="td-split td-nn" role="group" aria-label="${esc(`Self-study for ${lessonName(r)}`)}"><span class="small">${esc(`The class works on its own, with no relief teacher.${r.split ? ` This is for every part of ${RF.title(r)}.` : ""}${has.length ? ` ${[...new Set(has)].join(" and ")} will no longer take it.` : ""}`)}</span>
+      <button type="button" class="small primary" data-td="alone-go"${off}>Mark as self-study</button><button type="button" class="small" data-td="nn-off"${off}>Back</button></div>`;
+  }
+
   function splitHTML(r) {   /* "Split after P3": the second part starts at the next period (0-based at = the 1-based period before it) */
     const p = Number(r.p) || 0, n = Number(r.n) || 1, off = T.busy.has(rid(r)) || T.all ? " disabled" : "", opts = [];
     for (let k = p + 1; k < p + n; k++) opts.push(`<button type="button" class="small" data-td="split-go" data-at="${k}"${off}>Split after P${k}</button>`);
@@ -177,8 +191,9 @@
 
   function freeArea(r) {
     const k = rid(r), s = T.free.get(k) || {}, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
-    if (s.loading) return `<div class="pl-list"><p class="small muted">Finding who is free…</p></div>`;
-    if (s.err) return `<div class="pl-list"><p>${say(s.err)}</p><div class="bar"><button type="button" class="small" data-td="free">Try again</button>${close}</div></div>`;
+    if (s.loading) return `<div class="pl-list"><p class="small muted">${s.combine ? "Finding who teaches then…" : "Finding who is free…"}</p></div>`;
+    if (s.err) return `<div class="pl-list"><p>${say(s.err)}</p><div class="bar"><button type="button" class="small" data-td="${s.combine ? "combine" : "free"}">Try again</button>${close}</div></div>`;
+    if (s.combine) return R.combineList({ data: s.data, x: Object.assign({}, r, { date: T.date }), chosen: r.combined && r.pick && !r.stale ? r.pick.who : "", busy: !!s.busy || T.busy.has(k) || T.all });
     return R.freeList(freeOpts(r, s));
   }
 
@@ -192,10 +207,10 @@
     const k = rid(r), m = T.msg.get(k), under = [];
     if (m) under.push(`<div class="bar">${say(m)}</div>`);
     if (T.split === k && Number(r.n) >= 2) under.push(splitHTML(r));
-    if (T.nn === k) under.push(nnHTML(r));
+    if (T.nn === k) under.push(T.alone ? aloneHTML(r) : nnHTML(r));
     if (T.open === k) under.push(freeArea(r));
     const work = r.work_set ? `<span class="td-yes">work set</span>` : `<span class="td-no">no work yet</span>`;
-    return `<div class="td-row${r.state === "cancelled" || r.state === "stopped" ? " off" : ""}${r.state === "change" ? " ask" : ""}" role="listitem" data-id="${esc(r.id)}" data-ckey="${esc(r.ckey)}">
+    return `<div class="td-row${OFF.includes(r.state) ? " off" : ""}${r.state === "change" ? " ask" : ""}" role="listitem" data-id="${esc(r.id)}" data-ckey="${esc(r.ckey)}">
       <div class="td-when"><b>${esc(RF.periods(r))}</b>${r.start ? `<div class="small muted">${esc(RF.time(r))}</div>` : ""}</div>
       <div class="td-lesson"><b>${esc(RF.title(r))}</b>${r.room ? ` <span class="small muted">· ${esc(r.room)}</span>` : ""}
         <div class="small">for ${esc(r.absent)}${r.duty ? ` <span class="muted">(${esc(r.duty)})</span>` : ""} · ${work}</div>${r.split ? `<div class="small muted">part of a split lesson</div>` : ""}</div>
@@ -214,7 +229,7 @@
   }
 
   function paintHead() {
-    const t = RF.today(), d = T.date, live = rows().filter(r => r.state !== "cancelled" && r.state !== "stopped"), away = new Set(live.map(r => r.absent)).size;
+    const t = RF.today(), d = T.date, live = rows().filter(r => !OFF.includes(r.state)), away = new Set(live.map(r => r.absent)).size;
     $("#tdTitle", T.pane).textContent = !d || d === t ? "Relief today" : `Relief on ${day(d)}`;
     const when = !d ? "" : d === t ? `Today, ${day(d)}` : d === RF.addDays(t, 1) ? `Tomorrow, ${day(d)}` : day(d), h = T.hours;
     $("#tdSub", T.pane).textContent = [when, T.data ? `${R.plural(away, "teacher")} away` : "", past() ? "past: shown as it was" : "", h && h.past_cut_off ? `After ${h.cut_off} the page opens on the next school day` : ""].filter(Boolean).join(" · ");
@@ -373,7 +388,7 @@
     T.said = !bot() ? "" : rows().filter(r => was.has(rid(r)) && r.state === "approved" && !isComing(r)).map(r => `${r.pick ? `${r.pick.who}, ` : ""}${lessonName(r)}: ${told(r)}`).join(". ");
     for (const k of [...T.follow]) { const r = findRow(k); if (!r || r.state !== "approved" || sentOut(r) !== "sent" || !untold(r)) T.follow.delete(k); }   /* held: it goes later, nothing to wait for */
     for (const [k, m] of [...T.msg]) if (!findRow(k)) { T.msg.delete(k); T.top.push(m); }   /* its row is gone (split, joined): said above the rows */
-    const live = k => { const r = findRow(k); return r && r.state !== "cancelled" && r.state !== "stopped"; };
+    const live = k => { const r = findRow(k); return r && !OFF.includes(r.state); };
     if (T.open && !live(T.open)) T.open = null;
     if (T.split && !live(T.split)) T.split = null;
     if (T.nn && (!live(T.nn) || findRow(T.nn).over)) T.nn = null;   /* over meanwhile: its box closes */
@@ -394,14 +409,14 @@
     if (f && !focusNow()) refocus(f, true);
   }
 
-  async function openFree(k) {
+  async function openFree(k, combine) {   /* combine: who teaches then, in place of who is free */
     const r = findRow(k);
     if (!r) return;
-    const s = { loading: true, err: null, data: null, teaching: false, busy: false };
+    const s = { loading: true, err: null, data: null, teaching: false, busy: false, combine: !!combine };
     T.open = k; T.split = null; T.nn = null; T.free.set(k, s); T.msg.delete(k);
     paintRows();
     focusIn(k, '[data-td="close"]');
-    const res = await R.api(`/api/relief/absences/${enc(r.id)}/covers/${enc(r.ckey)}/free`);
+    const res = await R.api(`/api/relief/absences/${enc(r.id)}/covers/${enc(r.ckey)}/${combine ? "combine" : "free"}`);
     if (T.free.get(k) !== s) return;   /* opened again since */
     s.loading = false;
     if (res.ok) s.data = res.data; else s.err = { text: res.error, bad: true, status: res.status };
@@ -409,16 +424,17 @@
   }
 
   function closeFree(k) {
+    const both = !!(T.free.get(k) || {}).combine;
     T.open = null;
     paintRows();
-    if (k) focusIn(k, '[data-td="free"]');
+    if (k) focusIn(k, `[data-td="${both ? "combine" : "free"}"]`);
   }
 
   async function choose(k, name) {   /* Change: the cover to this person, approved at once */
     const r = findRow(k), s = T.free.get(k);
     if (!r || !name) return;
     if (s) s.busy = true;
-    await act(k, "PUT", `/api/relief/absences/${enc(r.id)}/covers/${enc(r.ckey)}/relief`, { relief: name }, () => {
+    await act(k, "PUT", `/api/relief/absences/${enc(r.id)}/covers/${enc(r.ckey)}/relief`, s && s.combine ? { relief: name, combine: true } : { relief: name }, () => {
       T.open = null; T.free.delete(k);
       return `${name} chosen and approved: press Send out to tell them.`;
     }, false, false);
@@ -549,6 +565,7 @@
         act(k, "POST", `${cover}/send-out`, { who: (r.pick && r.pick.who) || "", approved_at: (r.approved && r.approved.at) || null }, () => "Sent out.");
         return;
       case "free": openFree(k); return;
+      case "combine": openFree(k, true); return;
       case "close": case "pl-close": closeFree(k); return;
       case "pl-choose": choose(k, b.dataset.name || ""); return;
       case "pl-teaching": { const s = T.free.get(k); if (s) { s.teaching = !s.teaching; paintRows(); focusIn(k, '[data-pl="teaching"]'); } return; }
@@ -569,8 +586,11 @@
         return;
       }
       case "join": act(k, "POST", `${lesson}/join`, {}, () => `${RF.title(r)}: joined again as one lesson.`); return;
-      case "nn": T.nn = k; T.nnWhy = ""; T.split = null; T.open = null; T.msg.delete(k); paintRows(); focusIn(k, '[data-td="nn-why"]'); return;
-      case "nn-off": T.nn = null; paintRows(); focusIn(k, '[data-td="nn"]'); return;
+      case "alone": T.nn = k; T.alone = true; T.split = null; T.open = null; T.msg.delete(k); paintRows(); focusIn(k, '[data-td="alone-go"]'); return;
+      case "alone-go": act(k, "POST", `${lesson}/self-study`, {}, () => { T.nn = null; return `${RF.title(r)}: self-study, no relief teacher.`; }, true, false); return;
+      case "needed": act(k, "POST", `${lesson}/needed`, {}, () => `${RF.title(r)}: relief needed again.`, true, false); return;
+      case "nn": T.nn = k; T.alone = false; T.nnWhy = ""; T.split = null; T.open = null; T.msg.delete(k); paintRows(); focusIn(k, '[data-td="nn-why"]'); return;
+      case "nn-off": T.nn = null; paintRows(); focusIn(k, `[data-td="${T.alone ? "alone" : "nn"}"]`); return;
       case "nn-go": notNeeded(k, r); return;
     }
   }
