@@ -48,7 +48,7 @@ def days(pub, settings, records, names, date, skip=None, links=None):
         for x in r.get("lessons") or []:
             if not x.get("needed") or _free._iso(x["date"]) != iso: continue
             for i, c in enumerate(_cover.covers(x)):
-                who = [n for n in _cover.booked(c) if n in people]
+                who = [n for n in _cover.counted(c) if n in people]      # a class taken in with their own: that lesson is there already
                 if not who or (skip and r.get("teacher") == skip[0] and _cover.cover_key(x, i) == skip[1]) or _cover.stopped(links, x): continue
                 for n in who:
                     put(n, "relief", c["p"], c.get("n") or 1, classes=list(x.get("classes") or []), subject=x.get("subject") or "",

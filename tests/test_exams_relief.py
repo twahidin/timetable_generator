@@ -669,7 +669,7 @@ def own_absence_takes_over():
         AB.set_work(b["id"], DKEY, dict(text="Do page 5", link="", files=[], known=[]), DANIEL)
         j = ok(staff(DANIEL).post("/api/relief/absences", json=dict(dates=[ISO], reason="Medical", reporting_officer=GRACE, lessons=[])))
         x = next(x for x in j["lessons"] if x["key"] == DKEY)
-        assert x["needed"] is True and x["relief"] is None and x["work"]["text"] == "Do page 5", "the absent teacher sees a name once approved"
+        assert x["needed"] is True and x["relief"] == CHLOE and x["work"]["text"] == "Do page 5", "the absent teacher sees a name once it is sent out, as a head's choice is at once"
         x = next(x for x in AB.load(j["id"])["lessons"] if x["key"] == DKEY)
         assert x["relief"] == CHLOE and x["relief_by"] == GRACE, x
         gone = AB.load(b["id"])
@@ -1839,7 +1839,7 @@ def the_shortlist_leaves_out_reliefs_of_stopped_lessons():
 def the_pages_offer_nothing_for_a_stopped_lesson():
     js = {f: open(os.path.join(ROOT, "static", f), encoding="utf-8").read() for f in ("relief.js", "relief-plan.js", "relief-inbox.js", "relief-today.js")}
     assert "!x.changed && !x.stopped && x.date" in js["relief-plan.js"] and "x.needed && !x.stopped && !r.cancelled" in js["relief.js"]
-    assert "x.needed && !x.stopped)" in js["relief-inbox.js"] and 'r.state !== "cancelled" && r.state !== "stopped"; };' in js["relief-today.js"]
+    assert "x.needed && !x.stopped)" in js["relief-inbox.js"] and 'OFF = ["cancelled", "stopped", "self-study"]' in js["relief-today.js"] and "return r && !OFF.includes(r.state); };" in js["relief-today.js"]
 
 @t
 def a_stopped_lesson_is_not_split_or_joined_by_the_team():

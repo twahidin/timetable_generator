@@ -60,7 +60,7 @@
   function item(c) {
     return `<div class="rl cv${c.date < RF.today() || c.stopped ? " cv-past" : ""}" data-id="${esc(c.id)}" data-ckey="${esc(c.ckey)}" tabindex="-1">
       <div class="rf-head"><div><b>${esc(RF.title(c))}</b> <span class="muted">· ${esc(RF.when(c))}</span></div><div class="rf-side small">${chip(c)}</div></div>
-      <div class="small">${esc(c.absent)}'s class</div>
+      <div class="small">${esc(c.absent)}'s class</div>${c.combined ? `<div class="small"><b>${esc(`Combine it with your own class then: ${c.combined}.`)}</b> They join yours there.</div>` : ""}
       ${work(c)}${acts(c)}</div>`;
   }
 

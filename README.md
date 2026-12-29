@@ -32,9 +32,21 @@ relief requests on the Relief home, in tabs that show only to those who may use 
   sheet for a range of dates (every absence with lessons then; never the reason). A bar beside each name on the list
   shows the periods they have left: their allowance less their lessons, other duties and relief in the two weeks (an Odd
   week and the Even week after it). The app's own picks use the same order.
+  Two other ways to settle a lesson: **Combine with another class** and **Self-study** (below).
 - **The relief team:** **All Relief Requests**: every absence, who sent it and how, the acknowledgement, the work,
   the relief chosen or open, cancellations, and what is new since they last looked, with **Edit** on each request that is
   still to come (below, "Changing a request").
+
+**Combining classes and self-study** are for the relief team (**Combine** and **Self-study** on a row of Today's Relief
+Assignments) and for heads (Relief Planning, and an absence opened from Planned by me).
+- **Combine** lists the teachers who teach another class through the whole of that lesson: the same band first, then the same
+  subject and level, then the rest, each with their class, room, how many students the two classes make and the seats of the room
+  (said when they may not all fit, never refused). The one chosen takes the class in with their own, in their own room; they are told
+  and acknowledge as for any relief, and it adds nothing to their relief count. The app never combines classes by itself. For part of a
+  lesson, split it first. If the teacher is away, or no longer teaches then, the row says they can no longer take both classes.
+- **Self-study** means no relief teacher: the class works on its own. The lesson stays on the day's list and on the relief sheet as
+  "Self-study, no relief teacher", the absent teacher is told and can still set work for it, and **Relief needed after all** undoes it.
+  A lesson that already has a relief teacher lets them go, and they are told.
 
 The tabs are in three groups, and people see the ones they can use: **For me** (My absences, Ask for relief, Reliefs I'm covering,
 Scheduled hours), **Daily relief** (Today's Relief Assignments, All Relief Requests, Planned Relief Assignments) and **Planning and
@@ -99,8 +111,9 @@ A line the bot does not read (not a button, code, command or answer) is answered
 
 Nothing reaches a relief teacher before the relief team approves it and sends it out, or a head chooses them when
 planning, in the app or on Telegram, and nothing reaches them on Telegram outside school hours. The AI picks as soon as a
-request is in, for any date. The teacher who is away sees the relief teacher's name once it is acknowledged ("Being
-arranged" before that). The times are in **Relief settings**; `docs/DEPLOY.md` (section 6, "When messages go") has what
+request is in, for any date. The teacher who is away sees the relief teacher's name in My absences once it is sent
+out, with "not acknowledged yet" until that teacher acknowledges ("not told yet" when it was sent out outside school hours and has
+not reached them; "Being arranged" before it is sent out, and while the relief teacher asks to change). The times are in **Relief settings**; `docs/DEPLOY.md` (section 6, "When messages go") has what
 goes when. The published timetable on a date, with the relief in it, comes later.
 
 **Changing a request.** The absent teacher (on My absences, **Change dates or times**), the head who planned it (on
@@ -746,6 +759,7 @@ node tests/publishview.test.js          # what publishing shows, and the terms i
 node tests/publish_moved.test.js        # the committee page: old links, step 8's button
 node tests/relief_settings.test.js      # relief: the Telegram card in Relief settings
 node tests/relief_summary.test.js       # relief: the weekly summary
+node tests/relief_combine.test.js       # relief: Combine and Self-study on the pages
 node tests/relief_inbox.test.js         # relief: All Relief Requests, how an absence was asked for
 node tests/relief_ahead.test.js         # relief: Planned Relief Assignments, the days after today
 node tests/relief_change.test.js        # relief: changing a request's dates or times, the Edit view
@@ -755,6 +769,7 @@ node tests/relief_change.test.js        # relief: changing a request's dates or 
 .venv/bin/python tests/test_typed.py     # the typed request: reading the words, matching names, the ways
 .venv/bin/python tests/test_relief.py    # relief: personal teacher codes, people, settings, calendar, routes
 .venv/bin/python tests/test_relief_requests.py  # relief requests: lessons, the free-then list, absences, work files, routes
+.venv/bin/python tests/test_relief_combine.py   # relief: combining a class with another, and self-study
 .venv/bin/python tests/test_relief_change.py    # relief: changing a request, its preview and save routes
 .venv/bin/python tests/test_relief_inschool.py  # relief: scheduled hours, the rules, the record and the CSV form
 .venv/bin/python tests/test_relief_inweb.py  # relief: scheduled hours, the routes and the report for HODs
@@ -789,6 +804,7 @@ and an earlier copy is kept. **Save to file** and **Load from file**, on step 7,
 | `static/relief.html`, `static/relief-settings.html` | the Relief home (`relief.js`: My absences, Ask for relief; `relief-plan.js`: Relief Planning, Planned by me; `relief-day.js`: a free teacher's day on the "free then" list; `relief-hours.js`: Scheduled hours; `relief-inbox.js`: All Relief Requests; `relief-ahead.js`: Planned Relief Assignments; `relief-telegram.js`: Link Telegram; `relief-summary.js`: Weekly summary; `relief-form.js`: shared) and the Relief settings page, with their scripts |
 | `tests/test_relief.py` | relief: codes, people, calendar, settings and the routes |
 | `tests/test_relief_requests.py` | relief requests: lessons, the free-then list, absences, files and their routes |
+| `tests/test_relief_combine.py`, `tests/relief_combine.test.js` | relief: combining a class with one a teacher teaches then (`relief/combine.py`), and self-study |
 | `tests/test_relief_inschool.py`, `tests/test_relief_inweb.py` | relief: teachers' scheduled hours, the rules and the routes |
 | `tests/test_relief_telegram.py` | relief on Telegram, on the server: no network, and never a real token |
 | `tests/relief_*.test.js`, `tests/dom.js` | relief's page scripts, run with Node in a small stand-in for the browser |

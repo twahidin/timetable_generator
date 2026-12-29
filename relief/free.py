@@ -26,8 +26,8 @@ def _overlap(p, n, q, m):
 
 
 def relief_periods(records, name, dates, skip=None, links=None):
-    """periods of covers (a whole lesson, or each part of a split one by its own n) that book name (cover.booked: its relief,
-    or the new pick of a request to change waiting for the team), of lessons still needed, in an absence not cancelled, on
+    """periods of covers (a whole lesson, or each part of a split one by its own n) that count for name (cover.counted: its relief,
+    unless they take the class in with their own, or the new pick of a request to change waiting for the team), of lessons still needed, in an absence not cancelled, on
     one of dates (dates or ISO strings); skip = (absent teacher, cover key) leaves that one cover out; with links a lesson
     an approved exam or event stops (links.stopped) takes nobody's time"""
     want = {_iso(d) for d in dates}
@@ -39,7 +39,7 @@ def relief_periods(records, name, dates, skip=None, links=None):
             if (x.get("relief") != name and not x.get("change") if not parts else all(c.get("relief") != name and not c.get("change") for c in parts)): continue
             if not x.get("needed") or _iso(x["date"]) not in want or _cover.stopped(links, x): continue
             for i, c in enumerate(_cover.covers(x)):
-                if name not in _cover.booked(c): continue
+                if name not in _cover.counted(c): continue
                 if skip and r.get("teacher") == skip[0] and _cover.cover_key(x, i) == skip[1]: continue
                 total += int(c.get("n") or 1)
     return total

@@ -8333,13 +8333,6 @@ def the_report_and_remind_count_only_what_reached_its_teacher():
         assert skips(remind(listed(i, K2))) == [(K2, MAYA, "Nobody to remind.")]
 
 @t
-def the_absent_teacher_sees_the_name_once_acknowledged():
-    with school(SAM):
-        i = absent(); give(i, K5, SAM); mine_ = lambda: next(c for x in call(EVE, "get", f"/api/relief/absences/{i}")["lessons"] for c in x["covers"] if c["ckey"] == K5)
-        assert mine_()["relief"] is None and mine_()["state"] == "approved"
-        on_cover(SAM, i, K5, "acknowledge"); assert mine_()["relief"] == SAM
-
-@t
 def on_telegram_approve_then_send_out():
     with school(SAM, MAYA, TEAM):
         i = told_ask(); press(TEAM, "approve")                                             # the new pick Maya (the app's own pick would be Mr Hugo Ong)
@@ -8358,6 +8351,17 @@ def relief_as(case, i=None):
     if case == "legacy": change_record(i, lambda r: [x.pop("sent_out") for x in r["lessons"] if x["key"] == K5])
     if case == "held": at("23:00")
     return i
+@t
+def the_absent_teacher_sees_the_name_once_sent_out():
+    with school(SAM):
+        i = absent(); CV.change(i, K5, SAM, TEAM, SCHOOL, rs()); mine_ = lambda: next(c for x in call(EVE, "get", f"/api/relief/absences/{i}")["lessons"] for c in x["covers"] if c["ckey"] == K5)
+        assert mine_()["relief"] is None and mine_()["state"] == "approved"
+        out(i, K5); assert (mine_()["relief"], mine_()["state"], mine_()["told"]) == (SAM, "approved", True)
+        on_cover(SAM, i, K5, "acknowledge"); assert mine_()["relief"] == SAM and "told" not in mine_()
+    for case, seen in (("unsent", (None, None)), ("held", (SAM, False)), ("reached", (SAM, True)), ("legacy", (SAM, True))):    # held: sent out at night, its teacher hears in the morning
+        with school(SAM):
+            i = relief_as(case); assert (mine_()["relief"], mine_().get("told")) == seen, case
+            if case == "held": at("06:45", day=13); assert mine_()["told"] is True
 def no_longer(i, case):
     """Sam's relief of K5, told him, approved again so that it has not reached him: unsent, or held (sent out at 21:00, the clock left there)"""
     if case == "held": at("21:00")
@@ -8379,14 +8383,14 @@ def on_the_page_a_relief_is_its_teachers_once_it_has_reached_them():
             else: assert on_cover(SAM, i, K5, "ask-change", dict(why="A meeting"))["state"] == "change" and on_cover(SAM, i, K5, "acknowledge")["state"] == "acknowledged", case
 
 @t
-def the_absent_teacher_sees_who_covers_only_once_they_have_acknowledged():
+def the_absent_teacher_sees_who_covers_only_once_it_is_sent_out():
     def cover_(i): return next(c for x in call(EVE, "get", f"/api/relief/absences/{i}")["lessons"] for c in x["covers"] if c["ckey"] == K5)
     def lesson_(i): return next(x for r in call(EVE, "get", "/api/relief/absences/mine")["absences"] for x in r["lessons"] if x["key"] == K5)
     for case, there in REACHED.items():
         with school(SAM, TEAM):
             i = relief_as(case)
-            assert (cover_(i)["state"], cover_(i)["relief"], lesson_(i)["relief"], lesson_(i)["relief_by"]) == ("approved", None, None, None), case
-            assert SAM not in json.dumps(call(EVE, "get", f"/api/relief/absences/{i}")) + json.dumps(call(EVE, "get", "/api/relief/absences/mine")), case
+            assert (cover_(i)["state"], cover_(i)["relief"], lesson_(i)["relief"], lesson_(i)["relief_by"]) == ("approved", *((None,) * 3 if case == "unsent" else (SAM, SAM, TEAM))), case
+            assert (SAM in json.dumps(call(EVE, "get", f"/api/relief/absences/{i}")) + json.dumps(call(EVE, "get", "/api/relief/absences/mine"))) == (case != "unsent"), case
             assert next(x for x in call(HUGO, "get", f"/api/relief/absences/{i}")["lessons"] if x["key"] == K5)["relief"] == SAM, "the planner sees it as it is"
             if not there: continue
             CV.ask_change(i, K5, "A meeting", SAM); assert (cover_(i)["state"], cover_(i)["relief"], lesson_(i)["relief"]) == ("change", None, None), case
@@ -8849,7 +8853,7 @@ def a_head_cannot_choose_again_once_the_teachers_own_absence_took_the_lesson_ove
             assert absences.load(j) == before and covered(j, K5)[2]["relief"] == SAM and covering_of(MAYA) == [] and covering_of(SAM) == [K5]
             assert swept() == 0 and len(outs()) == n and told_of(name=MAYA) == [], "nobody new is told"
             seen = next(x for x in call(EVE, "get", f"/api/relief/absences/{j}")["lessons"] if x["key"] == K5)
-            assert (seen["relief"], seen["covers"][0]["relief"]) == ((SAM, SAM) if ack else (None, None)), seen
+            assert (seen["relief"], seen["covers"][0]["relief"]) == (SAM, SAM), seen
 
 @t
 def every_change_of_relief_by_choose_is_approved_anew_or_waiting_clean():

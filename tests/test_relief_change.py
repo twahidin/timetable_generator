@@ -324,10 +324,10 @@ def an_added_lesson_held_by_a_backup_moves_in():
     assert y["relief"] == SAM and y["approved"], y
     i = absent()["id"]
     p = plan(i, ["2026-10-13", "2026-10-16"])
-    assert keys(p["added"]) == [KF] and p["added"][0]["backup_cover"] == dict(relief=SAM, state="approved"), p["added"]
+    assert keys(p["added"]) == [KF] and p["added"][0]["backup_cover"] == dict(relief=SAM, state="approved", named=True), p["added"]
     r, p = change(i, ["2026-10-13", "2026-10-16"])
     x = AB._lesson(r, KF)
-    assert "backup_cover" not in x and p["added"][0]["backup_cover"] == dict(relief=SAM, state="approved"), "the plan's word is never saved"
+    assert "backup_cover" not in x and p["added"][0]["backup_cover"] == dict(relief=SAM, state="approved", named=True), "the plan's word is never saved"
     assert keys(p["added"]) == [KF] and x["relief"] == SAM and x["approved"] == y["approved"] and x["sent_out"] == y["sent_out"], x
     assert x["history"] == y["history"], x
     o = AB.load(b["id"])
@@ -344,7 +344,7 @@ def a_backup_with_more_lessons_keeps_the_others():
     i = absent(dates=("2026-10-16",))["id"]           # her own absence of Fri took KF over already
     assert keys(AB.load(b["id"])["lessons"]) == [K2, K5, K8], AB.load(b["id"])["lessons"]
     q = plan(i, ["2026-10-13", "2026-10-16"])
-    assert [x.get("backup_cover") for x in q["added"]] == [dict(relief=None, state="open"), dict(relief=None, state="open"), None], q["added"]
+    assert [x.get("backup_cover") for x in q["added"]] == [dict(relief=None, state="open", named=False), dict(relief=None, state="open", named=False), None], q["added"]
     r, p = change(i, ["2026-10-13", "2026-10-16"], [0, 4])
     o = AB.load(b["id"])
     assert keys(p["added"]) == [K2] and keys(r["lessons"]) == [K2, KF], r
@@ -533,15 +533,17 @@ def an_added_shared_lesson_says_who_is_there():
     assert keys(got["added"]) == [K2, K5, K8], got["added"]
 
 @rt
-def the_absent_teacher_alone_sees_no_name_before_it_is_acknowledged():
+def the_absent_teacher_alone_sees_no_name_before_it_is_sent_out():
     fresh()
-    i = absent(by=GRACE, lessons=[dict(key=K5, relief=SAM)])["id"]
-    eve = staff(EVE)
+    i = absent_waiting(by=GRACE, lessons=[dict(key=K5, relief=SAM)])["id"]
+    eve = staff(EVE); CV.approve(i, K5, SAM, TEAMER, PUB, ST)
     got = preview(eve, i, ["2026-10-13", "2026-10-16"], [5, 11])
-    assert lines(got, "kept") == ["a relief teacher stays (approved)", "relief not needed"], got["kept"]
+    assert lines(got, "kept") == ["a relief teacher stays (approved)", "relief not needed"] and SAM not in json.dumps(got), "no name anywhere in the answer"
+    CV.send_out(i, K5, SAM, TEAMER, PUB, ST)
+    got = preview(eve, i, ["2026-10-13", "2026-10-16"], [5, 11])
+    assert lines(got, "kept") == ["Mr Sam Tan stays (approved)", "relief not needed"], got["kept"]
     got = preview(eve, i, ["2026-10-13"], [0, 4])                              # K5 goes: its relief has reached Mr Sam Tan
-    assert lines(got, "gone") == ["a relief teacher is told the relief is no longer needed", "relief was not needed"], got["gone"]     # K8: Mr Busy Chan is there
-    assert SAM not in json.dumps(got), "no name anywhere in the answer"
+    assert lines(got, "gone") == ["Mr Sam Tan is told the relief is no longer needed", "relief was not needed"], got["gone"]     # K8: Mr Busy Chan is there
     assert lines(preview(staff(GRACE), i, ["2026-10-13"], [0, 4]), "gone")[0] == "Mr Sam Tan is told the relief is no longer needed"
     CV.acknowledge(i, K5, SAM)
     got = preview(eve, i, ["2026-10-13", "2026-10-16"], [5, 11])
@@ -577,7 +579,7 @@ def every_kind_of_line_reads_as_it_should():
     CV.send_out(i, K2 + "#0", FLEX, TEAMER, PUB, ST)
     got = preview(grace, i, ["2026-10-13"], [5, 11])
     assert lines(got, "gone") == ["P3: Mr Flex Ng is told the relief is no longer needed; P4–P5: nobody was approved yet"], got["gone"]
-    assert lines(preview(eve, i, ["2026-10-13"], [5, 11]), "gone") == ["P3: a relief teacher is told the relief is no longer needed; P4–P5: nobody was approved yet"]
+    assert lines(preview(eve, i, ["2026-10-13"], [5, 11]), "gone") == ["P3: Mr Flex Ng is told the relief is no longer needed; P4–P5: nobody was approved yet"]
     # an exam or event stops a lesson
     class Stops:
         def stopped(s, x): return "5A is on Sec 1 Art Exam" if x.get("key") == K8 else ""
@@ -607,7 +609,7 @@ def an_added_lesson_held_by_a_backup_says_it_moves_in():
     assert lines(preview(team, i, ["2026-10-13", "2026-10-16"]), "added") == ["moves in from the exam or event cover"]        # nobody chosen there yet
     AB.choose(b["id"], KF, SAM, GRACE, PUB)
     assert lines(preview(team, i, ["2026-10-13", "2026-10-16"]), "added") == ["moves in from the exam or event cover with Mr Sam Tan (approved)"]
-    assert lines(preview(eve, i, ["2026-10-13", "2026-10-16"]), "added") == ["moves in from the exam or event cover with a relief teacher (approved)"]
+    assert lines(preview(eve, i, ["2026-10-13", "2026-10-16"]), "added") == ["moves in from the exam or event cover with Mr Sam Tan (approved)"]
     CV.acknowledge(b["id"], KF, SAM)
     assert lines(preview(eve, i, ["2026-10-13", "2026-10-16"]), "added") == ["moves in from the exam or event cover with Mr Sam Tan (acknowledged)"]
     CV.ask_change(b["id"], KF, "A parents' meeting", SAM)
@@ -661,7 +663,7 @@ def the_absent_teacher_gets_her_own_view_from_a_save():
     i = absent(by=GRACE, lessons=[dict(key=K5, relief=SAM)], remarks="Quiet please")["id"]
     eve = staff(EVE)
     got = ok(eve.post(save_url(i), json=dict(dates=["2026-10-13"], periods=[5, 11], why="", shown=shown(preview(eve, i, ["2026-10-13"], [5, 11])))))
-    assert "remarks" not in got and next(x for x in got["lessons"] if x["key"] == K5)["relief"] is None, got     # as _out sends it to her
+    assert "remarks" not in got and next(x for x in got["lessons"] if x["key"] == K5)["relief"] == SAM, got     # as _out sends it to her (a head's choice is sent out at once)
 
 @rt
 def who_may_preview_and_save():

@@ -49,18 +49,18 @@ t("no bot connected: as the page was, whatever the rows say", async () => {
   for (const more of [{ telegram: false }, { telegram: undefined }, { telegram: null }, { telegram: "yes" }, { telegram: 1 }])
     for (const x of [null, "sent", "unsure", "queued", "failed", "dropped"]) {
       const p = await today(day([row({ told: x && told(x) }), maya({ linked: false })], more)), what = JSON.stringify([more, x]);
-      assert.strictEqual(p.state(), `Approved: they see it in ${SEES} ${BY} Change Relief not needed`, what); assert.deepStrictEqual(p.acts(), ["Approve all waiting (off)", "Send out approved (off)", "Fill now", "Refresh"], what);
+      assert.strictEqual(p.state(), `Approved: they see it in ${SEES} ${BY} Change Combine Self-study Relief not needed`, what); assert.deepStrictEqual(p.acts(), ["Approve all waiting (off)", "Send out approved (off)", "Fill now", "Refresh"], what);
       await p.tick(60000); assert.strictEqual(p.reads(), 1, "nothing is read again"); assert.ok(!p.text("#pane-today").includes("Telegram") && !p.text("#pane-today").includes("Remind") && !p.text("#pane-today").includes("ent"  + " 07"), what);
     }
 });
 t("what was said of an approved relief, before who approved it", async () => {
   const cases = [[told("sent"), "Sent 07:20"], [told("sent", "2026-10-12T15:00:00+08:00"), "Sent Mon 12 Oct, 15:00"], [told("unsure"), "May not have been sent: remind them"], [told("queued"), "Being sent…"], [told("failed"), "Could not be sent: remind them"],
     [null, "Not sent yet"], [undefined, "Not sent yet"], [told("dropped"), "Not sent yet"], [told("odd"), "Not sent yet"], [told("sent", null), "Sent"]];
-  for (const [x, line] of cases) { const p = await today(day([row({ told: x })])); assert.strictEqual(p.state(), `Approved ${line} ${BY} Change Remind Relief not needed`); }
+  for (const [x, line] of cases) { const p = await today(day([row({ told: x })])); assert.strictEqual(p.state(), `Approved ${line} ${BY} Change Remind Combine Self-study Relief not needed`); }
   for (const [x, line] of [[null, NOT_ON], [told("dropped"), NOT_ON], [told("queued"), NOT_ON], [told("unsure"), NOT_ON], [told("failed"), NOT_ON], [told("sent"), "Sent 07:20 · not on Telegram now"]]) {
-    const p = await today(day([row({ told: x, linked: false })])); assert.strictEqual(p.state(), `Approved ${line} ${BY} Change Relief not needed`);
+    const p = await today(day([row({ told: x, linked: false })])); assert.strictEqual(p.state(), `Approved ${line} ${BY} Change Combine Self-study Relief not needed`);
   }
-  const p = await today(day([row({ approved: null })])); assert.strictEqual(p.state(), "Approved Sent 07:20 Change Remind Relief not needed");
+  const p = await today(day([row({ approved: null })])); assert.strictEqual(p.state(), "Approved Sent 07:20 Change Remind Combine Self-study Relief not needed");
 });
 t("on a date past, only what is so", async () => {
   const YESTERDAY = "2026-10-12", lines = [[told("sent"), true, "Sent 07:20"], [told("unsure"), true, "May not have been sent"], [told("queued"), true, "Being sent…"], [told("failed"), true, "Could not be sent"], [null, true, "Not sent"], [told("dropped"), true, "Not sent"],
@@ -542,14 +542,14 @@ t("no line above the rows when nothing is held, and none about the cut-off on an
 });
 t("a sent row says what it said, with no line of the new states", async () => {
   const p = await today(day([row({ out: "sent" })], { hours: HOURS }));
-  assert.strictEqual(p.state(), `Approved Sent 07:20 ${BY} Change Remind Relief not needed`);
+  assert.strictEqual(p.state(), `Approved Sent 07:20 ${BY} Change Remind Combine Self-study Relief not needed`);
 });
 t("a row not sent out has Send out, Change and no Remind, whether a bot is connected or not", async () => {
   for (const telegram of [true, false]) {
     const p = await today(day([row({ out: "unsent", told: null })], { telegram }));
-    assert.strictEqual(p.state(), `Approved Approved · not sent out ${BY} Send out Change Relief not needed`);
+    assert.strictEqual(p.state(), `Approved Approved · not sent out ${BY} Send out Change Combine Self-study Relief not needed`);
     const h = await today(day([row({ out: "held", goes_at: "2026-10-13T06:45:00+08:00", told: null })], { telegram }));
-    assert.strictEqual(h.state(), `Approved Will be sent at 06:45 ${BY} Change Relief not needed`);
+    assert.strictEqual(h.state(), `Approved Will be sent at 06:45 ${BY} Change Combine Self-study Relief not needed`);
   }
 });
 t("a day with a next school day that is not tomorrow is named by its day; no next day, no button", async () => {
@@ -571,11 +571,11 @@ t("the page opens on the server's date, and Refresh keeps the date shown", async
 /* ---- Send-out, Task 8 ---- */
 t("a head's own choice: Planned by them before its line, and no Send out", async () => {
   const p = await today(day([row({ planned_by: TEAM })]));
-  assert.strictEqual(p.state(), `Approved Planned by ${TEAM} · Sent 07:20 ${BY} Change Remind Relief not needed`); assert.strictEqual(p.btn("Send out"), null);
+  assert.strictEqual(p.state(), `Approved Planned by ${TEAM} · Sent 07:20 ${BY} Change Remind Combine Self-study Relief not needed`); assert.strictEqual(p.btn("Send out"), null);
   const h = await today(day([row({ planned_by: TEAM, out: "held", goes_at: "2026-10-13T06:45:00+08:00", told: null })], { hours: HOURS }));
-  assert.strictEqual(h.state(), `Approved Planned by ${TEAM} · Will be sent at 06:45 ${BY} Change Relief not needed`);
+  assert.strictEqual(h.state(), `Approved Planned by ${TEAM} · Will be sent at 06:45 ${BY} Change Combine Self-study Relief not needed`);
   const q = await today(day([row({ planned_by: TEAM })], { telegram: false }));
-  assert.strictEqual(q.state(), `Approved: they see it in ${SEES} Planned by ${TEAM} ${BY} Change Relief not needed`);
+  assert.strictEqual(q.state(), `Approved: they see it in ${SEES} Planned by ${TEAM} ${BY} Change Combine Self-study Relief not needed`);
   const n = await today(day([row()])); assert.ok(!n.state().includes("Planned by"), "the team's own: no such line");
   assert.ok(p.text("#pane-today").includes("Nothing reaches a relief teacher until the relief team approves it and sends it out, or a head chooses them when planning."));
 });

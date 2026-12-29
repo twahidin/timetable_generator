@@ -353,6 +353,7 @@ GUARDS = {
     "relief_web.planned": ('relief',),
     "relief_web.planned_csv": ('relief',),
     "relief_web.relief": ('relief',),
+    "relief_web.combine": ('relief',), "relief_web.cover_combine": ('relief',), "relief_web.self_study": ('relief',),
     "relief_web.school_days": ('relief',),
     "relief_web.seen": ('relief',),
     "relief_web.upload": ('relief',),
@@ -727,13 +728,13 @@ def no_account_field_reaches_a_page_that_is_not_the_admin_page():
 PLAN_ONLY = "Only management and the relief team plan relief for a colleague."
 CHOOSE_ONLY = "Only management and the relief team choose relief teachers."
 TEAM_ONLY = "Only the relief team can open this."
-RELIEF_INSIDE = {("GET", "/api/relief/free"): ("relief.plan", CHOOSE_ONLY), ("GET", "/api/relief/absences/planned"): ("relief.plan", PLAN_ONLY),
+RELIEF_INSIDE = {("GET", "/api/relief/free"): ("relief.plan", CHOOSE_ONLY), ("GET", "/api/relief/combine"): ("relief.plan", CHOOSE_ONLY), ("GET", "/api/relief/absences/planned"): ("relief.plan", PLAN_ONLY),
                  ("GET", "/api/relief/planned.csv"): ("relief.plan", PLAN_ONLY), ("GET", "/api/relief/absences"): ("relief.team", TEAM_ONLY),
                  ("POST", "/api/relief/absences/seen"): ("relief.team", TEAM_ONLY)}
 # relief stage 3: the relief team's routes (Today, approving, changing, splitting, Fill now, the load tracker)
 _X, _K = "abcdef123456", urllib.parse.quote("2026-10-13/Even Tue/5/2/1A/Science/", safe="")
 RELIEF_INSIDE.update({(m, u): ("relief.team", TEAM_ONLY) for m, u in (
-    ("GET", "/api/relief/today"), ("GET", "/api/relief/ahead"), ("POST", f"/api/relief/absences/{_X}/covers/{_K}/approve"), ("POST", "/api/relief/today/approve-all"),
+    ("GET", f"/api/relief/absences/{_X}/covers/{_K}/combine"), ("GET", "/api/relief/today"), ("GET", "/api/relief/ahead"), ("POST", f"/api/relief/absences/{_X}/covers/{_K}/approve"), ("POST", "/api/relief/today/approve-all"),
     ("PUT", f"/api/relief/absences/{_X}/covers/{_K}/relief"), ("GET", f"/api/relief/absences/{_X}/covers/{_K}/free"),
     ("POST", f"/api/relief/absences/{_X}/lessons/{_K}/split"), ("POST", f"/api/relief/absences/{_X}/lessons/{_K}/join"),
     ("POST", f"/api/relief/absences/{_X}/covers/{_K}/keep"), ("POST", "/api/relief/today/fill"), ("GET", "/api/relief/load"),

@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import store
 from accounts import people as _accounts
+from relief import combine as _combine    # it reads free, as this module does
 from relief import cover as _cover        # cover imports this module too: neither reads the other's names at import
 from relief import files as _files
 from relief import free as _free
@@ -39,6 +40,8 @@ SAY_WHY = "Say why in a line."
 WHY_LONG = "Keep the reason under 200 characters."
 PAST_LESSON = "This lesson is in the past."
 PAST_ABSENCE = "This absence is in the past."
+SELF_STUDY = "Self-study"
+CHOOSE_ONLY = "Only management and the relief team choose relief teachers."
 ACKED = "This was acknowledged already."
 NO_NEED = "This lesson does not need relief."
 APPROVED_ALREADY = "This lesson's relief is approved already: ask the relief team to change it."
@@ -53,7 +56,7 @@ NOTHING = "Nothing changes: choose other dates or times."
 LOOKED = "The request has changed since you looked: look again before saving."
 CHANGED_WHY = "The request changed."     # the history line of a relief a change ends, when no reason is given
 MAX_DATES, MAX_TEXT, MAX_LINK = 20, 2000, 500
-COVER = ("relief", "relief_by", "pick", "approved", "sent_out", "ack", "change", "history", "parts")     # a lesson's cover (relief.cover), moved whole
+COVER = ("relief", "relief_by", "pick", "approved", "sent_out", "ack", "change", "history", "parts", "combined")     # a lesson's cover (relief.cover), moved whole
 
 
 def _path(id):
@@ -135,13 +138,19 @@ def _iso_dates(v, today):
     return sorted(out)
 
 
+def self_study(x):
+    """the lesson has no relief teacher and the class works on its own (set_self_study): it is not needed, and stays on the day's list"""
+    nn = x.get("not_needed") if isinstance(x, dict) else None
+    return not x.get("needed") and isinstance(nn, dict) and nn.get("self_study") is True
+
+
 def _no_overlap(records, teacher, lessons):
-    """refuse when another absence of the teacher, not cancelled, has a needed lesson overlapping one of lessons (dicts with ISO
+    """refuse when another absence of the teacher, not cancelled, has a needed (or self-study) lesson overlapping one of lessons (dicts with ISO
     dates); a backup (exams) never refuses: the teacher's own absence takes its lessons over (_take_over)"""
     for r in records:
         if r.get("cancelled") or r.get("exams") or r.get("teacher") != teacher: continue
         for old in r["lessons"]:
-            if not old.get("needed"): continue
+            if not old.get("needed") and not self_study(old): continue
             for x in lessons:
                 if x["date"] == old["date"] and _free._overlap(x["p"], x["n"], old["p"], old["n"]):
                     raise ValueError(f"{r['by']} has already sent an absence for {teacher} on {_say(datetime.date.fromisoformat(x['date']))}.")
@@ -221,13 +230,16 @@ def new(data, pub, by, how, may_choose=False, links=None) -> dict:
             else:
                 needed = a.get("needed") is not False
                 not_needed = None if needed else dict(by=by, why="Not needed")
+            if a.get("self_study") is True:
+                if not may_choose: raise ValueError(CHOOSE_ONLY)
+                needed, not_needed = False, dict(by=by, why=SELF_STUDY, self_study=True)
             built.append(dict(x, date=x["date"].isoformat(), needed=needed, not_needed=not_needed, relief=None, relief_by=None,
                               work=dict(text="", link="", files=[]), _ask=a, _stopped=bool(stopped)))
-        something_to_cover(teacher, dates, periods, [x["needed"] or x["_stopped"] for x in built], links)
-        _no_overlap(records, teacher, [x for x in built if x["needed"]])
+        something_to_cover(teacher, dates, periods, [x["needed"] or x["_stopped"] or self_study(x) for x in built], links)
+        _no_overlap(records, teacher, [x for x in built if x["needed"] or self_study(x)])
         pending = dict(teacher=teacher, dates=[d.isoformat() for d in dates], periods=periods, cancelled=None, lessons=[])
         if not may_choose and any(x["needed"] and not x["_stopped"] and x["_ask"].get("relief") for x in built):
-            raise ValueError("Only management and the relief team choose relief teachers.")     # before free_then: no probing who is free
+            raise ValueError(CHOOSE_ONLY)     # before free_then: no probing who is free
         moving = _moving(records, teacher, built)
         for o, moved in moving:
             for x in built:
@@ -237,9 +249,7 @@ def new(data, pub, by, how, may_choose=False, links=None) -> dict:
             name = x["_ask"].get("relief")
             if name and x["needed"] and not x["_stopped"]:          # nobody is chosen for a lesson that does not happen (as choose)
                 lesson = dict(x, date=datetime.date.fromisoformat(x["date"]))
-                free = _free.free_then(pub, settings, records + [pending], lesson, teacher, links=links)
-                if name not in [p["name"] for g in free["groups"] for p in g["people"]]:
-                    raise ValueError(f"{name} is not free for {' and '.join(x['classes'])} {x['subject']} then.")
+                x["combined"] = _can_take(pub, settings, records + [pending], lesson, teacher, name, x["_ask"].get("combine") is True, links)
                 x["relief"], x["relief_by"] = name, by
                 chosen[x["key"]] = name
             pending["lessons"].append(x)
@@ -253,10 +263,23 @@ def new(data, pub, by, how, may_choose=False, links=None) -> dict:
         backups = _take_over(moving, r)
         if how == "planned":      # a head's own choice is approved and sent out at once; one asked by the teacher waits for the team
             for x in r["lessons"]:
-                if x["key"] in chosen and x.get("relief") == chosen[x["key"]] and not x.get("approved"): _cover.chose(r, x, x, x["relief"], by, r["at"])
+                if x["key"] in chosen and x.get("relief") == chosen[x["key"]] and not x.get("approved"): _cover.chose(r, x, x, x["relief"], by, r["at"], x.get("combined"))
         _save(r)
         for o in backups: _save(o)      # after the absence: a lesson is never left in neither
     return r
+
+
+def _can_take(pub, settings, records, x, absent, name, combine, links):
+    """name may be chosen for lesson x (its date a date): free then -> None, or, with combine, teaching another class then and able
+    to take this one in with it -> that lesson (combine.find); else refused"""
+    what = f"{' and '.join(x['classes'])} {x['subject']}"
+    if combine:
+        got = _combine.find(pub, settings, records, x, x, x["key"], absent, name, links=links) if isinstance(name, str) else None
+        if got is None: raise ValueError(f"{name} cannot take {what} in with their own class then.")
+        return got
+    free = _free.free_then(pub, settings, records, x, absent, links=links)
+    if name not in [p["name"] for g in free["groups"] for p in g["people"]]: raise ValueError(f"{name} is not free for {what} then.")
+    return None
 
 
 def set_via(id, via):
@@ -304,9 +327,10 @@ def _move_cover(o, y, r, x):
     """the cover of the backup o's lesson y becomes that of lesson x of the new absence r: its relief and how far that has
     gone (COVER), with its history. A planner's choice in r replaces a pick still waiting (written down as dropped; new
     refused one against an approved relief of someone else, or a split lesson: _may_replace); a lesson r says needs no relief ends
-    the cover, as not_needed does"""
+    the cover, as not_needed does. A lesson the team or a head left as self-study stays so, unless r chooses a relief teacher for it"""
+    if self_study(y) and x["needed"] and not x.get("relief"): x["needed"], x["not_needed"] = False, copy.deepcopy(y["not_needed"])
     for c in _cover.covers(y): _cover._settle(o, c)       # a planner's choice gets its pick and history line as o dated it
-    chosen = (x["relief"], x["relief_by"]) if x["needed"] and x.get("relief") and not y.get("approved") else None
+    chosen = (x["relief"], x["relief_by"], x.get("combined")) if x["needed"] and x.get("relief") and not y.get("approved") else None
     x.update({k: copy.deepcopy(y[k]) for k in COVER if k in y})
     if not x["needed"]:
         why = x.get("not_needed") or {}
@@ -314,15 +338,15 @@ def _move_cover(o, y, r, x):
     elif chosen:
         if x.get("relief") and x["relief"] != chosen[0]: _cover._log(x, "dropped", x["relief"], r["by"], r["at"])
         x.update(_cover.OPEN)
-        x["relief"], x["relief_by"] = chosen
+        x["relief"], x["relief_by"], x["combined"] = chosen
 
 
 def _moving(records, teacher, lessons):
-    """[(backup, {key: its lesson})]: the needed lessons of the teacher's backups that are among lessons (a new absence's)"""
+    """[(backup, {key: its lesson})]: the needed (and self-study) lessons of the teacher's backups that are among lessons (a new absence's)"""
     keys, out = {x["key"] for x in lessons}, []
     for o in records:
         if o.get("cancelled") or not o.get("exams") or o.get("teacher") != teacher: continue
-        moved = {y["key"]: y for y in o.get("lessons") or [] if isinstance(y, dict) and y.get("needed") and y.get("key") in keys}
+        moved = {y["key"]: y for y in o.get("lessons") or [] if isinstance(y, dict) and (y.get("needed") or self_study(y)) and y.get("key") in keys}
         if moved: out.append((o, moved))
     return out
 
@@ -438,7 +462,7 @@ def plan_change(r, data, pub, records, links, now) -> dict:
     lesson's needed: True): they are needed. -> dict(dates, periods, kept, added, gone, earlier, unchanged, blocked, chosen):
     kept, the record's lessons dated today or later that stay (in the new choice, or started: a started lesson is never
     dropped); added, the lessons only in the new choice, built as new builds them (needed unless one of its other teachers is
-    there; one a backup of the teacher holds carries backup_cover: dict(relief, state), its relief there and cover.state's word,
+    there; one a backup of the teacher holds carries backup_cover: dict(relief, state, named), its relief there, cover.state's word and cover.named,
     as it moves in with it); gone, the record's lessons that go; earlier, how many of its lessons are dated before today (they
     stay, unlisted); dates, the new dates with every date of the record before today (a day with no lesson left keeps its date)
     and those of the lessons that stay because they started; periods, the new periods;
@@ -481,7 +505,7 @@ def plan_change(r, data, pub, records, links, now) -> dict:
                           work=dict(text="", link="", files=[]), _stopped=bool(stopped)))
     blocked = ""
     try:
-        something_to_cover(teacher, dates, periods, [x.get("needed") or bool(_cover.stopped(links, x)) for x in kept]
+        something_to_cover(teacher, dates, periods, [x.get("needed") or self_study(x) or bool(_cover.stopped(links, x)) for x in kept]
                            + [x["needed"] or x["_stopped"] for x in added], links)
     except ValueError:
         if not any(x.get("others") and not x["needed"] for x in added): raise
@@ -491,7 +515,7 @@ def plan_change(r, data, pub, records, links, now) -> dict:
     by_key = {x["key"]: x for x in added}
     for o, moved in _moving(records, teacher, [x for x in added if x["needed"]]):     # as change moves them in (_take_over)
         for key, y in moved.items():
-            by_key[key]["backup_cover"] = dict(relief=y.get("relief"), state=_cover.state(o, y, y))
+            by_key[key]["backup_cover"] = dict(relief=y.get("relief"), state="self-study" if self_study(y) else _cover.state(o, y, y), named=_cover.named(o, y, y))
     out_dates = sorted({d.isoformat() for d in dates} | {str(d) for d in r.get("dates") or [] if str(d) < today.isoformat()}
                        | {str(x["date"]) for x in earlier} | {str(x["date"]) for x in kept if x["key"] not in mine})
     kept.sort(key=_order); added.sort(key=_order); gone.sort(key=_order)
@@ -549,7 +573,7 @@ def change(id, data, by, pub, *, team=False, links=None, shown=None):
         again = r.get("how") == "planned" and by != r["teacher"] and bool(needed) and bool(r.get("acknowledged"))
         r.setdefault("changes", []).append(dict(at=at, by=by, why=why, dates=list(p["dates"]), periods=p["periods"], before=before,
                                                 added=added, gone=gone, again=again, chosen=p["chosen"],
-                                                added_needed=[x["key"] for x in needed], gone_needed=[x["key"] for x in p["gone"] if x.get("needed")]))
+                                                added_needed=[x["key"] for x in needed if x["needed"]], gone_needed=[x["key"] for x in p["gone"] if x.get("needed")]))
         r["changed_at"] = at
         if again: r["acknowledged"] = None
         _save(r)
@@ -693,6 +717,23 @@ def not_needed(id, key, why, by, *, team=False, pub=None):
     return r
 
 
+def set_self_study(id, key, by, *, team=False, pub=None):
+    """no relief teacher: the class works on its own, and the lesson stays on the day's list, saying so. As not_needed (its relief
+    ends); needed_again undoes it. The caller checks the relief.plan right"""
+    with _LOCK:
+        r = _editable(id)
+        _may_change(r, by, team)
+        x = _lesson(r, key)
+        _past(x)
+        _not_over(pub, x)
+        if self_study(x): return r                 # already: nobody is told twice
+        now = _now()
+        _cover.clear(r, x, by, SELF_STUDY, now)
+        x["needed"], x["not_needed"], x["relief"], x["relief_by"] = False, dict(by=by, why=SELF_STUDY, at=now, self_study=True), None, None
+        _save(r)
+    return r
+
+
 def needed_again(id, key, by, *, team=False, pub=None):
     """the lesson needs relief again (one the app marked, a co-teacher being there, too); refused once it is over (OVER)"""
     with _LOCK:
@@ -730,7 +771,7 @@ def may_choose_again(r, x, me, pub) -> bool:
     except (KeyError, TypeError, ValueError): return False
 
 
-def choose(id, key, relief_name, by, pub, links=None):
+def choose(id, key, relief_name, by, pub, links=None, combine=False):
     """the planner's choice; relief_name None or "" takes it off; the caller checks the relief.plan right. On a planned absence
     the choice is approved and sent out at once by the planner (cover.chose); on a teacher's own it is a pick waiting for the
     relief team, as before, with no approval, send out, acknowledgement or request to change left on it. Allowed while nobody
@@ -739,7 +780,8 @@ def choose(id, key, relief_name, by, pub, links=None):
     nothing, so nobody is told twice); refused once the team has split the
     lesson (IS_SPLIT) and once its first period has begun (STARTED). Taking an approved choice off writes it down as dropped
     and the cover goes back to open, for the AI to pick and the team to approve. A lesson an approved exam or event stops
-    (links.stopped) gets no relief teacher (taking one off still works)"""
+    (links.stopped) gets no relief teacher (taking one off still works). combine: relief_name teaches another class then and takes this one in with
+    it (_can_take)"""
     pub = _pub(pub)
     with _LOCK:
         r = _editable(id)
@@ -759,12 +801,10 @@ def choose(id, key, relief_name, by, pub, links=None):
                 for gone in _cover.booked(x): _cover._log(x, "dropped", gone, by, now)
             x.update(_cover.OPEN)
         else:
-            free = _free.free_then(pub, _settings.load(pub), all_records(), dict(x, date=datetime.date.fromisoformat(x["date"])), r["teacher"], links=links)
-            if relief_name not in [p["name"] for g in free["groups"] for p in g["people"]]:
-                raise ValueError(f"{relief_name} is not free for {' and '.join(x['classes'])} {x['subject']} then.")
+            co = _can_take(pub, _settings.load(pub), all_records(), dict(x, date=datetime.date.fromisoformat(x["date"])), r["teacher"], relief_name, combine, links)
             if r.get("how") == "planned":
-                if relief_name == x.get("relief") and _cover.planned_by(x) == by: return r    # chosen already: nothing new to tell
-                _cover.chose(r, x, x, relief_name, by, now)
+                if relief_name == x.get("relief") and _cover.planned_by(x) == by and co == (x.get("combined") or None): return r    # chosen already: nothing new to tell
+                _cover.chose(r, x, x, relief_name, by, now, co)
                 _save(r)
                 return r
             if x.get("relief"):
@@ -772,7 +812,7 @@ def choose(id, key, relief_name, by, pub, links=None):
                 if x["relief"] != relief_name: _cover._log(x, "dropped", x["relief"], by, now)   # the waiting pick it replaces
             pick = dict(who=relief_name, by="planner", reason=_cover.PLANNED.format(by=by, date=_say(datetime.date.fromisoformat(now[:10]))), at=now)
             x.update(_cover.OPEN)            # a waiting pick: no approval, send out, acknowledgement or request to change of another stays on it
-            x["relief"], x["relief_by"], x["pick"] = relief_name, by, pick
+            x["relief"], x["relief_by"], x["pick"], x["combined"] = relief_name, by, pick, co
             _cover._log(x, "pick", relief_name, "planner", now, pick["reason"])
         _save(r)
     return r

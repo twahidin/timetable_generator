@@ -62,7 +62,7 @@ def _span(p, n):
 
 
 def _given(records, names, dates, skip, links=None):
-    """{name: [(ISO date, p, n)]}: the covers that book each of names (cover.booked) on dates, of lessons still needed (and,
+    """{name: [(ISO date, p, n)]}: the covers that count for each of names (cover.counted) on dates, of lessons still needed (and,
     with links, not stopped) in absences not cancelled, less the cover skip = (absent teacher, cover key); counted as
     free.relief_periods counts them"""
     want = {_free._iso(d) for d in dates}
@@ -76,7 +76,7 @@ def _given(records, names, dates, skip, links=None):
             iso = _free._iso(x["date"])
             if iso not in want or _cover.stopped(links, x): continue
             for i, c in enumerate(_cover.covers(x)):
-                held = [w for w in _cover.booked(c) if w in out]
+                held = [w for w in _cover.counted(c) if w in out]
                 if not held or (r.get("teacher") == skip[0] and _cover.cover_key(x, i) == skip[1]): continue
                 for w in held: out[w].append((iso, int(c["p"]), int(c.get("n") or 1)))
     return out
