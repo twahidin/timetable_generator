@@ -29,6 +29,7 @@
       case "acknowledged": return ["✓ Acknowledged", "st-ok"];
       case "change": return ["Asked to change", "st-blue"];
       case "stopped": return ["Not happening", "st-off", r.stopped];
+      case "self-study": return ["Self-study", "st-off", "No relief teacher: the class works on its own"];
       default: return null;
     }
   }
@@ -40,7 +41,7 @@
       return `${who ? `<s class="muted">${esc(who)}</s>` : `<span class="muted">—</span>`}${np ? `<div><b>${esc(`New pick: ${np}`)}</b></div>` : ""}${planned}`;
     }
     if (r.state === "open" || r.state === "cancelled" || !who) return `<span class="muted">—</span>`;
-    return `<b>${esc(who)}</b>${planned}`;
+    return `<b>${esc(who)}</b>${r.combined ? `<div class="small">${esc(`Combined with ${r.combined.what}`)}</div>` : ""}${planned}`;
   }
 
   function row(r) {

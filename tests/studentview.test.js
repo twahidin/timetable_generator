@@ -373,7 +373,7 @@ const names = (reply, sh = { shown: "students" }, S0 = {}) => {
   const S = Object.assign({ practice: false, stuOpen: null }, S0), G = sh;
   const fetch = async (url, o) => { calls.push(url); if (reply instanceof Error) throw reply; return reply; };
   const body = line("stuKey") + "\n" + line("stuNames") + "\n" + line("NO_NAME_MARK") + "\n" + line("stuNameOf") + "\n" + line("stuNameTh") + "\n" + line("stuNameTd") + "\n" +
-    line("stuHit") + "\n" + line("stuNameNote") + "\n" + asyncFn("stuNamesLoad") + "\nreturn { stuNames, stuNameTh, stuNameTd, stuHit, stuNameNote, stuNamesLoad };";
+    line("stuHit") + "\n" + line("stuNameNote") + "\n" + line("stuNewIds") + "\n" + asyncFn("stuNamesLoad") + "\nreturn { stuNewIds, stuNames, stuNameTh, stuNameTd, stuHit, stuNameNote, stuNamesLoad };";
   const api = new Function("S", "G", "esc", "fetch", "render", "document", body)(S, G, esc0, fetch, () => renders.push(1), { getElementById: id => els[id] || null });
   return { api, calls, renders, els, S };
 };
@@ -397,6 +397,10 @@ ta("names_read: a Name cell, the muted mark for an ID the hub lacks, the note, a
 });
 ta("names_asked_once_and_never_for_practice_or_after_a_refusal", async () => {
   const a = names(ok({ names: { S1: "Ana" }, ready: true })); await a.api.stuNamesLoad(); await a.api.stuNamesLoad(); assert.strictEqual(a.calls.length, 1);
+  await a.api.stuNamesLoad(true); assert.strictEqual(a.calls.length, 2, "asked again when a save brings a new Student ID");
+  const early = names(ok({ names: { S1: "Ana" }, ready: true })); await early.api.stuNamesLoad(true); assert.strictEqual(early.calls.length, 0, "not before the step was opened");
+  assert.ok(a.api.stuNewIds([["add", "students", { id: "S2" }, ""]]) && a.api.stuNewIds([["set", "students", "x", "id", "S3"]]));
+  assert.ok(!a.api.stuNewIds([["set", "students", "x", "class", "1A"], ["add", "teachers", {}, ""], ["del", "students", "x"]]));
   const p = names(ok({ names: { S1: "Ana" }, ready: true }), { shown: "students" }, { practice: true }); await p.api.stuNamesLoad(); assert.strictEqual(p.calls.length, 0);
   const no = names({ ok: false, status: 403, json: async () => ({ error: "x" }) }); await no.api.stuNamesLoad(); assert.strictEqual(no.api.stuNames.ready, false); assert.strictEqual(no.renders.length, 0);
   const down = names(new Error("offline")); await down.api.stuNamesLoad(); assert.strictEqual(down.api.stuNames.ready, false);

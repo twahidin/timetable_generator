@@ -204,11 +204,13 @@ def _dep_keys(m, spec, lessons, K):
 
 def _before(m, spec, w):
     """what settles reads of the timetable as it is, worked out once per warning: the deployment warning keys, the setup
-    with only the warning's rule row, the teacher or class of a clash and the slots it names"""
+    with only the warning's rule row and how many warnings of that row share the warning's key, the teacher or class of a
+    clash and the slots it names"""
     kind, key = w.get("kind"), _base(w.get("key")); out = dict(dep=set(_dep_all(m, spec)), dk=_dep_parts(key)[0] if kind == "deployment" else None)
     if kind == "rule":
         i, r = _rule_row(spec, key)
         out["sp"] = None if i is None else dict(spec, rules=[r if j == i else {"rule": "In words"} for j, r in enumerate(spec.get("rules") or [])])
+        out["n"] = 0 if i is None else sum(v["key"] == key for v in verify.rules(m, out["sp"])[0])   # the lessons under the warning's key now
     if kind == "clash":
         who, teacher = _clash_who(w); out.update(who=who, teacher=teacher, named=_clash_slots(m, w, who) if who else None)
     return out
@@ -228,6 +230,7 @@ def settles(m, spec, days, w, lessons, memo=None):
         if b["sp"] is None: return False
         ws, s = verify.rules(dict(m, lessons=lessons), b["sp"])[0], fixes._subject(w)
         if any((fixes._subject(v) == s) if isinstance(s, tuple) else v["key"] == key for v in ws): return False
+        if isinstance(s, tuple) and sum(v["key"] == key for v in ws) >= max(1, b["n"]): return False   # another lesson alike took its place: the same line stays
     elif kind == "clash":
         if b["who"] is None: return False
         over, named = _overlaps(lessons, b["who"], b["teacher"]), b["named"]
@@ -379,6 +382,7 @@ def suggest(m, spec, days, w, limit=3):
     there are none; blocked, when there are none, up to three single fixes that would settle it if they were allowed, as
     dict(text, why)"""
     if w.get("crit") == "noteacher": return dict(suggestions=[], none=NO_TEACHER, blocked=[])
+    if str(w.get("key") or "").startswith("rule:study-"): return dict(suggestions=[], none=NOTHING, blocked=[])   # no rule row to check a way against
     ctx, keep = fixes._ctx(m), {}; good, bad = _options(m, spec, days, w, ctx, keep)
     if not good and not bad: return dict(suggestions=[], none=NOTHING, blocked=[])
     out, seen, memo = [], set(), _before(m, spec, w)

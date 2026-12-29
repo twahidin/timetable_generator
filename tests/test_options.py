@@ -783,6 +783,23 @@ def test_a_teachers_own_name_cannot_blank_the_published_page():
     for name in ("Tara Teacher", "O'Neil & Co", "陈老师", "a < b"):   # ordinary names: the bytes are as before
         assert A._me_text(name) == J.dumps(name, ensure_ascii=False).replace("</", "<\\/"), name
 
+def test_a_reader_without_the_students_sees_the_same_study_boxes():
+    """a group is free by its listed students: the page made without them has the committee's boxes, and names none of them"""
+    import copy, json
+    from ttgen import export, reader
+    from ttgen.samples import secondary
+    sp = secondary(); sp["school"].update(start_time="07:40", period_minutes=20, periods_per_day=26)
+    sp["students"] = [dict(id="X1", name="Pupil One", level="Sec 1", groups=["G A", "SCI 1"], **{"class": "1A"})]
+    sp["study_periods"] = [dict(_id="s1", name="Self-study", classes=["1A"], groups=["G A"], week="Both", days=["Tue"], times=["09:40", "10:40"])]
+    reader.derive(sp); days = list(sp["day_structure"]["Sec 1"]); odd, even = days.index("Odd Tue"), days.index("Even Tue")
+    m = export._model(sp, days, [dict(id=1, d=odd, p=6, n=1, level="Sec 1", block="", classes=["1A"], subject="Science", group="SCI 1", teachers=[], room="", ext=False, rain="")])
+    keys, whole = set(m), copy.deepcopy(m["students"]); data = lambda h: json.loads(re.search(r"<script>const DATA = (.*?), NAMES = /\*__NAMES__\*/null;[^<]*</script>", h, re.S).group(1).replace("<\\/", "</"))
+    with patched(options, "get", lambda oid: dict(name="Plan A")), patched(options, "model", lambda oid: m):
+        full, tick = data(options.page("x", True)), data(options.page("x", False, tabs=["classes"]))
+    assert [r[0] for r in full["study"]] == [even] and tick["study"] == full["study"], (full["study"], tick.get("study"))
+    assert tick["students"] == [] and "Pupil One" not in json.dumps(tick)
+    assert set(m) == keys and m["students"] == whole, "the cached model is as it was"
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
     for f in tests: f()

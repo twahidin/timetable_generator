@@ -8,7 +8,7 @@
   const DAYS = [["Mon", "Monday"], ["Tue", "Tuesday"], ["Wed", "Wednesday"], ["Thu", "Thursday"], ["Fri", "Friday"]];
   const FIXED = "Always true, whatever the rules say: only teachers free at that time · never someone away that day · nothing reaches a relief teacher until the relief team approves it and sends it out, or a head chooses them when planning.";
   const NAMES = "Write people by their full name. The app replaces names with labels before the rules go to the AI.";
-  const S = { data: null, f: null, dirty: false, busy: false, msg: "", bad: false, open: null, q: "" };
+  const S = { data: null, f: null, dirty: false, busy: false, msg: "", bad: false, open: null, q: "", hold: false, scrolled: false };   /* hold: a publish is running, so nothing is typed or saved */
 
   const clone = x => JSON.parse(JSON.stringify(x));
   const listOf = key => S.f.limits.never;   /* the only list kept on this page: the never list */
@@ -95,24 +95,49 @@
       <div class="line">Weekly summary on <select data-t="weekly_day" aria-label="Weekly summary day">${DAYS.map(([v, l]) => opt(v, T.weekly_day, l)).join("")}</select> at ${t("weekly_at")}</div>`;
   }
 
+  function asking() {
+    return `<div class="line"><label><input type="checkbox" data-ask="1"${S.f.ask_change === true ? " checked" : ""}> Let relief teachers ask to change</label></div>
+      <div class="small muted">Ticked: they get Request to change, in the app and on Telegram. Not ticked: they are told to contact the relief team directly. Requests already made stay for you to settle.</div>`;
+  }
+
+  function whatsapp() {
+    return `<textarea class="wrapbox" data-wa="1" maxlength="2000" rows="14" style="width:100%" aria-label="Message for WhatsApp">${esc(S.f.whatsapp)}</textarea>
+      <div class="small muted">Copied with one button on Today's Relief Assignments. {date} becomes the day of the relief, {name} who is on duty. Leave it empty and save to have the first wording back.</div>`;
+  }
+
+  /* a button for each year whose dates are known, and what it did: part is "Terms" or "Holidays" */
+  const sgButtons = part => SgCalendar.years(S.data.today).map(y => `<button type="button" class="small add" data-act="sg${part}" data-year="${y}">+ Add MOE's ${y} ${part.toLowerCase()}</button>`).join(" ");
+  const sgSaid = part => `<div class="muted small" id="sg${part}Said" role="status">${esc((S.sg || {})[part] || "")}</div>`;
+  function sgFill(part, year) {   /* MOE's and MOM's dates for the year, beside the rows there; nothing is saved until Save */
+    const C = S.f.calendar, r = SgCalendar.fill(C, year, S.data.primary === true), n = r["added" + part], key = part.toLowerCase(), out = SgCalendar.YEARS[year].terms.length - r.addedTerms;
+    C[key] = r[key];
+    const said = !n ? part === "Terms" ? `Nothing added: the terms here already cover MOE's ${year} terms or overlap them.` : `MOE's ${year} holidays are already here.`
+      : part === "Terms" ? `${n} term${n === 1 ? "" : "s"} of ${year} added. ${out ? `${out} left out: ${out === 1 ? "its" : "their"} dates overlap a term here. ` : ""}${S.data.weeks === 2 ? "Choose Odd or Even for each, then save." : "Look through them, then save."} A school used for the SEC written examinations ends its last term on ${SgCalendar.YEARS[year].venue_end}.`
+      : `${n} holiday${n === 1 ? "" : "s"} of ${year} added. Look through them, then save. School vacations need no row: they fall outside the terms.`;
+    S.sg = Object.assign({}, S.sg, { [part]: said });
+    if (n) redraw(`[data-act="sg${part}"]`); else { render(); $(`[data-act="sg${part}"]`).focus(); }
+  }
+
   function calendar() {
     const C = S.f.calendar, two = S.data.weeks === 2;
-    const terms = C.terms.map((tm, i) => `<tr><td><input data-term="name" data-i="${i}" value="${esc(tm.name)}" placeholder="Term ${i + 1}" aria-label="Term name"></td>
-      <td><input type="date" data-term="start" data-i="${i}" value="${esc(tm.start)}" aria-label="First day"></td>
-      <td><input type="date" data-term="end" data-i="${i}" value="${esc(tm.end)}" aria-label="Last day"></td>
-      ${two ? `<td><select data-term="starts_as" data-i="${i}" aria-label="Starts as">${opt("", tm.starts_as || "", "Choose")}${opt("Odd", tm.starts_as || "", "Odd")}${opt("Even", tm.starts_as || "", "Even")}</select></td>` : ""}
+    const terms = C.terms.map((tm, i) => `<tr><td data-label="Name"><input data-term="name" data-i="${i}" value="${esc(tm.name)}" placeholder="Term ${i + 1}" aria-label="Term name"></td>
+      <td class="d" data-label="First day"><input type="date" data-term="start" data-i="${i}" value="${esc(tm.start)}" aria-label="First day"></td>
+      <td class="d" data-label="Last day"><input type="date" data-term="end" data-i="${i}" value="${esc(tm.end)}" aria-label="Last day"></td>
+      ${two ? `<td class="w" data-label="Starts as"><select data-term="starts_as" data-i="${i}" aria-label="Starts as">${opt("", tm.starts_as || "", "Choose")}${opt("Odd", tm.starts_as || "", "Odd")}${opt("Even", tm.starts_as || "", "Even")}</select></td>` : ""}
+      <td class="b" data-label="Room booking"><input type="checkbox" data-term="open" data-i="${i}"${tm.open === true ? " checked" : ""} aria-label="Open for room booking"></td>
       <td class="x"><button type="button" class="small danger" data-unterm="${i}" title="Take this term off" aria-label="Take this term off">✕</button></td></tr>`).join("");
-    const hols = C.holidays.map((h, i) => `<tr><td><input data-hol="name" data-i="${i}" value="${esc(h.name)}" placeholder="e.g. Deepavali" aria-label="Holiday name"></td>
-      <td><input type="date" data-hol="start" data-i="${i}" value="${esc(h.start)}" aria-label="First day"></td>
-      <td><input type="date" data-hol="end" data-i="${i}" value="${esc(h.end)}" aria-label="Last day"></td>
+    const hols = C.holidays.map((h, i) => `<tr><td data-label="Name"><input data-hol="name" data-i="${i}" value="${esc(h.name)}" placeholder="e.g. Deepavali" aria-label="Holiday name"></td>
+      <td class="d" data-label="First day"><input type="date" data-hol="start" data-i="${i}" value="${esc(h.start)}" aria-label="First day"></td>
+      <td class="d" data-label="Last day"><input type="date" data-hol="end" data-i="${i}" value="${esc(h.end)}" aria-label="Last day"></td>
       <td class="x"><button type="button" class="small danger" data-unhol="${i}" title="Take this holiday off" aria-label="Take this holiday off">✕</button></td></tr>`).join("");
-    const cols = two ? 5 : 4;
-    return `<h3>Terms</h3><div class="tablewrap cal"><table><thead><tr><th>Name</th><th>First day</th><th>Last day</th>${two ? `<th title="The week of the term's first day">Starts as</th>` : ""}<th></th></tr></thead>
+    const cols = two ? 6 : 5;
+    return `<div id="publish"></div><h3 class="next">Terms</h3><div class="tablewrap cal"><table><thead><tr><th>Name</th><th>First day</th><th>Last day</th>${two ? `<th title="The week of the term's first day">Starts as</th>` : ""}<th>Room booking</th><th></th></tr></thead>
       <tbody>${terms || `<tr><td class="empty" colspan="${cols}">No terms yet.</td></tr>`}</tbody></table></div>
-      <button type="button" class="small add" data-act="addTerm">+ Add a term</button>
+      <div class="muted small">Teachers can book rooms on the hub only in a term that is ticked. Tick a term once its timetable is published.</div>
+      <button type="button" class="small add" data-act="addTerm">+ Add a term</button> ${sgButtons("Terms")}${sgSaid("Terms")}
       <h3 class="next">Holidays and no-school days</h3><div class="tablewrap cal"><table><thead><tr><th>Name</th><th>First day</th><th>Last day</th><th></th></tr></thead>
       <tbody>${hols || `<tr><td class="empty" colspan="4">No holidays yet.</td></tr>`}</tbody></table></div>
-      <button type="button" class="small add" data-act="addHoliday">+ Add a holiday</button><span class="muted small"> A holiday of one day needs only its first day.</span>`;
+      <button type="button" class="small add" data-act="addHoliday">+ Add a holiday</button> ${sgButtons("Holidays")}<span class="muted small"> A holiday of one day needs only its first day.</span>${sgSaid("Holidays")}`;
   }
 
   function codes() {
@@ -126,7 +151,7 @@
   function barInner() {
     const st = S.f, d = S.data;
     const saved = st.saved_at ? `Saved by ${esc(st.saved_by)}, ${esc(st.saved_at)}` : S.dirty ? "" : "Not saved yet.";
-    const btn = d.can_save ? `<button type="button" class="primary" data-act="save" ${S.busy ? "disabled" : ""}>${S.busy ? "Saving…" : "Save"}</button>`
+    const btn = d.can_save ? `<button type="button" class="primary" data-act="save" ${S.busy || S.hold ? "disabled" : ""}>${S.busy ? "Saving…" : "Save"}</button>`
       : `<span class="muted">Only the timetable committee and the relief team can change relief settings.</span>`;
     return `${btn}${saved ? `<span class="muted small">${saved}</span>` : ""}${S.dirty ? `<span class="dirty">Changes not saved.</span>` : ""}${S.msg ? `<span class="msg ${S.bad ? "bad" : "ok"}" role="status">${esc(S.msg)}</span>` : ""}`;
   }
@@ -138,7 +163,7 @@
     $("#main").innerHTML = `<div class="card">
       ${missing.length ? `<p class="notice">No longer on the timetable: ${esc(missing.join(", "))}. Saving removes them.</p>` : ""}
       ${bar("first")}
-      <fieldset id="form" ${d.can_save ? "" : "disabled"}>
+      <fieldset id="form" ${d.can_save && !S.hold ? "" : "disabled"}>
       ${setting("Management", "", readOnly(d.lists.management, "Management") + changeNote())}
       ${setting("Relief team", `<span>They can change these settings.</span>`, readOnly(d.lists.team, "Relief team") + changeNote())}
       ${setting("Other staff (no lessons)", `<span>Staff who are not on the timetable but take part in relief. Each gets a personal code.</span>`, readOnly(d.lists.added, "Other staff") + changeNote())}
@@ -147,11 +172,29 @@
       ${setting("Checked limits", `<span>The app checks these itself.</span>`, limits())}
       ${setting("Reporting officer", "", `Is told on Telegram, when they have linked it, when someone who names them asks for relief.`)}
       ${setting("Times", "", times())}
+      ${setting("If they cannot take a relief", "", asking())}
+      ${setting("Message for WhatsApp", `<span>What the team posts every morning.</span>`, whatsapp())}
       ${setting("School calendar", `<span>So the app knows which day of the timetable each date is.</span>`, calendar())}
       ${d.can_codes ? setting("Personal codes", "", codes()) : ""}
       </fieldset>
       <div style="margin-top:14px">${bar("last")}</div></div>`;
     fitAll();
+    mountPublish(d.published, d.settings.calendar.terms, d.today);
+  }
+
+  /* the Published timetable part (static/publish-box.js): it draws itself in its place. It waits while anything here is not saved, and the form
+     waits while it publishes, so the settings can be read again after a publish with nothing typed lost */
+  function mountPublish(published, terms, today) {
+    PublishBox.mount($("#publish"), { published, terms, today, dirty: S.dirty, onPublished: read, onBusy(on) {
+      S.hold = on; const form = $("#form"); if (form) form.disabled = on || !S.data.can_save; paintBars();
+    } });
+    if (!S.scrolled && location.hash === "#publish") $("#publish").scrollIntoView();
+    S.scrolled = true;
+  }
+
+  function firstPublish() {   /* nothing is published, so there are no settings yet: the committee's page is the part that publishes */
+    $("#main").innerHTML = `<div class="card"><div id="publish"></div></div>`;
+    mountPublish(null, [], "");
   }
 
   function fail(text) {
@@ -161,11 +204,11 @@
   /* textareas grow with their words where the browser cannot size them itself */
   const SIZES = typeof CSS !== "undefined" && CSS.supports && CSS.supports("field-sizing", "content");
   function fit(el) { if (SIZES || !el) return; el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px"; }
-  function fitAll() { document.querySelectorAll("textarea[data-rule]").forEach(fit); }
+  function fitAll() { document.querySelectorAll("textarea[data-rule],textarea[data-wa]").forEach(fit); }
 
   /* ---------------------------------------------------------------- changes */
   function changed() {
-    S.dirty = true;
+    S.dirty = true; PublishBox.setDirty(true);
     S.msg = ""; S.bad = false;
     paintBars();
   }
@@ -199,9 +242,10 @@
     if (ds.up !== undefined) { move(f.rules, Number(ds.up), -1); redraw(`[data-up="${Number(ds.up) - 1}"]`); return; }
     if (ds.down !== undefined) { move(f.rules, Number(ds.down), 1); redraw(`[data-down="${Number(ds.down) + 1}"]`); return; }
     if (ds.unrule !== undefined) { f.rules.splice(Number(ds.unrule), 1); redraw(); return; }
-    if (ds.act === "addTerm") { f.calendar.terms.push({ name: "", start: "", end: "", starts_as: null }); redraw(`[data-term="name"][data-i="${f.calendar.terms.length - 1}"]`); return; }
+    if (ds.act === "addTerm") { f.calendar.terms.push({ name: "", start: "", end: "", starts_as: null, open: false, id: null }); redraw(`[data-term="name"][data-i="${f.calendar.terms.length - 1}"]`); return; }
     if (ds.unterm !== undefined) { f.calendar.terms.splice(Number(ds.unterm), 1); redraw(); return; }
     if (ds.act === "addHoliday") { f.calendar.holidays.push({ name: "", start: "", end: "" }); redraw(`[data-hol="name"][data-i="${f.calendar.holidays.length - 1}"]`); return; }
+    if (ds.act === "sgTerms" || ds.act === "sgHolidays") { sgFill(ds.act.slice(2), Number(ds.year)); return; }
     if (ds.unhol !== undefined) { f.calendar.holidays.splice(Number(ds.unhol), 1); redraw(); return; }
   }
 
@@ -212,9 +256,11 @@
     const num = x => x === "" ? null : Number(x);
     if (ds.fat) { f.fat_role = v; $("#fatCount").innerHTML = fatCount(); changed(); return; }
     if (ds.rule !== undefined) { f.rules[Number(ds.rule)] = v; fit(el); changed(); return; }
+    if (ds.wa) { f.whatsapp = v; fit(el); changed(); return; }
+    if (ds.ask) { f.ask_change = el.checked; changed(); return; }
     if (ds.lim) { f.limits[ds.lim] = num(v); changed(); return; }
     if (ds.t) { f.times[ds.t] = ds.t === "report_every" ? num(v) : v; changed(); return; }
-    if (ds.term) { f.calendar.terms[i][ds.term] = ds.term === "starts_as" ? (v || null) : v; changed(); return; }
+    if (ds.term) { f.calendar.terms[i][ds.term] = ds.term === "open" ? el.checked : ds.term === "starts_as" ? (v || null) : v; changed(); return; }
     if (ds.hol) { f.calendar.holidays[i][ds.hol] = v; changed(); return; }
   }
 
@@ -230,7 +276,7 @@
 
   /* ---------------------------------------------------------------- the server */
   async function save() {
-    if (S.busy || !S.data.can_save) return;
+    if (S.busy || S.hold || !S.data.can_save) return;
     S.busy = true; S.msg = ""; S.bad = false; paintBars();
     let r, j = {};
     try {
@@ -242,7 +288,7 @@
     S.busy = false;
     if (r.status === 401) { location.href = "/login"; return; }
     if (!r.ok) { S.bad = true; S.msg = j.error || "Nothing was saved. Try again."; paintBars(); return; }
-    S.data = j; S.f = clone(j.settings); S.dirty = false; S.bad = false; S.msg = "Saved."; S.open = null; S.q = "";
+    S.data = j; S.f = clone(j.settings); S.dirty = false; S.bad = false; S.msg = "Saved."; S.sg = null; S.open = null; S.q = "";
     render();
   }
 
@@ -265,12 +311,15 @@
     say("");
   }
 
-  async function start() {
+  const committee = PublishBox.start();   /* asked at once, beside the settings */
+
+  async function read() {   /* the settings as they are now: when the page opens, and after a publish */
     let r, j = {};
     try { r = await fetch("/api/relief/settings", { cache: "no-store" }); j = await r.json().catch(() => ({})); }
-    catch (err) { fail("Could not reach the server. Check the connection and try again."); return; }
+    catch (err) { if (!S.data) fail("Could not reach the server. Check the connection and try again."); return; }
     if (r.status === 401) { location.href = "/login"; return; }
-    if (!r.ok) { fail(j.error || "Something went wrong."); return; }
+    if (r.status === 409 && !S.data && await committee) { firstPublish(); return; }
+    if (!r.ok) { if (!S.data) fail(j.error || "Something went wrong."); return; }
     S.data = j; S.f = clone(j.settings);
     render();
   }
@@ -445,6 +494,6 @@
   document.addEventListener("input", onInput);
   document.addEventListener("keydown", onKey);
   window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
-  start();
+  read();
   tgRead();
 })();

@@ -15,7 +15,13 @@
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .relief .who{margin:0 0 10px}
 .relief h2{margin:0 0 14px}
-nav.rtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+nav.rtabs{display:flex;flex-direction:column;gap:10px;margin:0 0 14px}   /* one group a row; its name shows only when there is more than one */
+.rgroup{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 10px;align-items:center}
+.rg-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.rg-name{font-size:12.5px;font-weight:600;color:var(--muted)}
+nav.rtabs.one .rgroup{display:block}
+nav.rtabs.one .rg-name{display:none}
+@media (max-width:760px){.rgroup{grid-template-columns:minmax(0,1fr)}}
 nav.rtabs button{background:var(--glass);font-weight:500}
 nav.rtabs button .n,nav.rtabs button.on .n{background:var(--warn);color:#fff;border-radius:999px;padding:0 6px;font-size:11px;font-weight:700}
 nav.rtabs button .n:empty{display:none}
@@ -31,6 +37,7 @@ nav.rtabs button .n:empty{display:none}
 .line input[type=date]{min-width:150px}
 .rf-file button{border:0;background:transparent;padding:0 6px;border-radius:999px;line-height:1.5;color:var(--muted);box-shadow:none}
 .rf-file button:hover:not(:disabled){background:rgba(27,35,48,.08);color:var(--warn);box-shadow:none}
+.reason-pick{width:100%;max-width:440px}
 .reason-line{margin-top:8px;width:100%;max-width:440px}
 /* a lesson, with its work */
 .rl{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;background:var(--panel)}
@@ -159,12 +166,45 @@ a.filebtn.small{padding:3px 8px;font-size:12.5px}
 .pl-list .tier{font-size:11.5px;font-weight:700;color:var(--navy);margin:12px 0 4px;text-transform:uppercase;letter-spacing:.04em}
 .cand{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:4px 12px;align-items:center;padding:6px 8px;border-radius:8px}
 .cand:nth-child(even){background:#fafbfc}
-.cand.dim>:not(button){opacity:.55}
+.cand.dim>:not(button):not(.day-full){opacity:.55}
+/* each free teacher's day (relief-day.js): a strip on one scale for all, and the day in words when it is pressed */
+.cand.has-day,.cand.day-scale{grid-template-columns:minmax(30%,1fr) minmax(110px,280px) 84px 92px 96px}   /* on a narrower page the strip gives way first */
+.cand.has-day>button:not(.day-strip),.cand.has-day>.chip{justify-self:end}
+.cand.day-scale{padding-top:0;padding-bottom:0;background:none}
+.day-ticks{grid-column:2;position:relative;height:13px;font-size:10px;color:var(--muted)}
+.day-ticks i{position:absolute;top:0;font-style:normal;border-left:1px solid var(--line);padding-left:2px;line-height:13px}
+button.day-strip{position:relative;display:block;width:100%;height:22px;padding:0;border:1px solid var(--line);border-radius:5px;background:#fff;box-shadow:none;overflow:hidden}
+button.day-strip:hover:not(:disabled),button.day-strip[aria-expanded="true"]{border-color:var(--accent)}
+button.day-strip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.day-b{position:absolute;top:0;bottom:0;box-sizing:border-box;border-right:1px solid #fff}
+.day-b.k-lesson{background:#8fa9c9}.day-b.k-relief{background:#b592dc}.day-b.k-duty{background:#e8a94c}.day-b.k-staff{background:#7cbcc4}
+.day-b.k-off,.day-b.k-away{background:repeating-linear-gradient(45deg,#d5d9df 0 3px,#f1f3f5 3px 6px)}
+.day-b.k-notin{background:repeating-linear-gradient(135deg,#6b7480 0 2px,#fff 2px 7px)}   /* not in school: thin dark lines the other way, far apart, so it is not off or away in grey either */
+.day-b.k-now{background:#bfe8cd;border:2px solid var(--ok)}
+.day-key{display:flex;gap:4px 14px;flex-wrap:wrap;margin:8px 0 6px}
+.day-key .day-b{position:static;display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px}
+.day-key .k-now{border:2px solid var(--ok)}
+.day-full{grid-column:1 / -1;border:1px solid var(--line);border-radius:8px;background:#fff;padding:10px 12px;margin:4px 0 6px;font-size:13px}
+.day-full ul{list-style:none;margin:8px 0;padding:0}
+.day-full li{display:grid;grid-template-columns:96px 66px minmax(0,1fr);gap:8px;padding:3px 6px;border-left:3px solid transparent}
+.day-full li.k-lesson{border-color:#8fa9c9}.day-full li.k-relief{border-color:#b592dc}.day-full li.k-duty{border-color:#e8a94c}.day-full li.k-staff{border-color:#7cbcc4}
+.day-full li.k-off,.day-full li.k-away{border-color:#c3c9d1}
+.day-full li.k-notin{border-color:#6b7480;border-left-style:dashed}
+.day-full li.k-free{color:var(--muted)}
+.day-full li.k-now{border-color:var(--ok);background:var(--ok-bg)}
+.day-now{color:var(--ok);margin-left:4px}
+.day-w{overflow-wrap:anywhere}
 .cand.on{background:var(--ok-bg)}
 .cand-n{white-space:nowrap}
+.cand-left{line-height:1.25;min-width:72px}.cand-left.none{color:var(--warn)}
+.left-bar{display:block;height:7px;margin-bottom:3px;border-radius:4px;background:#e3e8ee;overflow:hidden}
+.left-bar i{display:block;height:100%;border-radius:4px;background:var(--ok)}
 .fat{display:inline-block;background:#f1eafb;color:#6b3fa0;border-radius:4px;padding:0 6px;font-size:11px;font-weight:600;white-space:nowrap}
 .why{font-size:12px;color:var(--muted)}
 .mark{display:inline-block;font-size:11.5px;color:#9a5b00;background:#fff4e0;border-radius:4px;padding:0 5px}
+input.pl-find{display:block;width:100%;max-width:440px;margin:8px 0;box-sizing:border-box}
+.pl-none{margin:8px 0 4px}
+.pl-not{margin:8px 0;padding:6px 8px;border-radius:8px;background:#fafbfc;color:var(--muted);overflow-wrap:anywhere}
 .pl-teaching{margin:4px 0 0;color:var(--muted)}
 .pl-foot{margin-top:8px}
 .linkish{border:0;background:transparent;padding:0;color:var(--accent);text-decoration:underline;box-shadow:none;font:inherit;border-radius:0}
@@ -178,6 +218,15 @@ table.rtable td.act{text-align:right;white-space:nowrap}
 table.rtable tr.off td{opacity:.62}
 table.rtable tr.new td{background:#f3f8ff}
 table.inbox{min-width:860px}
+table.inbox tbody tr{cursor:pointer}
+table.inbox tbody tr:hover td{background:rgba(37,99,235,.06)}
+.in-days{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.in-days button{white-space:nowrap}
+.in-more summary{cursor:pointer;font-size:12.5px;color:var(--accent)}
+/* the message for WhatsApp, on Today's Relief Assignments */
+.td-day .td-wa{margin-left:auto}
+.wa{border:1px solid var(--line);border-radius:10px;background:#fafbfc;padding:10px 12px;margin:10px 0}
+.wa textarea{width:100%;margin:8px 0 0;font:inherit;line-height:1.45}
 /* Planned Relief Assignments */
 .ah-day{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0 6px}
 .ah-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -250,10 +299,42 @@ table.sm-table{min-width:620px}
 .cv-asked{margin-top:8px;color:#1d4ed8}
 .cv.cv-past{background:#f7f8fa}
 .cv:focus{outline:2px solid rgba(37,99,235,.35);outline-offset:2px}
+/* Scheduled hours: a row for each weekday and each different date (relief-hours.js) */
+.sh h3{margin:18px 0 6px;font-size:14px}
+.sh h2:focus{outline:none}
+.sh-form{border:0;margin:0;padding:0;min-width:0}   /* a fieldset is otherwise never narrower than its longest line */
+.sh-form:disabled{opacity:.62}
+.sh-note{overflow-wrap:anywhere}
+p.sh-note{margin:6px 0}
+.sh-two{display:inline-flex;align-items:center;gap:8px;margin:0 0 6px}
+.sh-h{font-weight:600;color:var(--navy);margin:12px 0 4px}
+.sh-row{display:grid;grid-template-columns:84px 160px minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.sh-read .sh-row{grid-template-columns:84px minmax(0,1fr)}
+.sh-day{font-weight:600}
+.sh-times{display:flex;gap:8px;align-items:center}
+.sh-row .sh-x{grid-column:4}
+.sh-idle{grid-column:1 / -1;color:#9a5b00}
+.sh-csv{margin:16px 0 6px}
+.sh-list{margin:6px 0 0;padding-left:20px}
+.sh select{max-width:100%}
+.sh-more{margin:4px 0 0;color:#9a5b00}
+/* the relief team's list of scheduled hours, and what is open under it */
+.sl-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,2fr);gap:6px 14px;align-items:start;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.sl-row .bar{margin:0;gap:6px}
+.sl-panel{margin:14px 0 0;padding:4px 14px 12px;border:1px solid var(--line);border-radius:10px;background:#fafbfc;scroll-margin-top:calc(var(--tb-h) + 12px)}
+.sl-panel h3:focus{outline:none}
+.sl-ticks{max-height:320px;overflow:auto;margin:8px 0;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.sl-tick{display:flex;gap:8px;align-items:center;padding:4px 0;overflow-wrap:anywhere}
+.sl-tick input{flex:none}
+.sl-panel input[type=search]{width:100%;max-width:440px;box-sizing:border-box}
+@media (max-width:640px){.sh button,.sh select,.sh input{min-height:44px;font-size:16px}.sh-two{min-height:44px}.sh .sh-two input,.sh .sl-tick input{min-height:0;width:22px;height:22px;flex:none}   /* 16px: a phone does not zoom in on the box */
+  .sh-row{grid-template-columns:84px minmax(0,1fr) auto}.sh-times{grid-column:1 / -1;display:grid;grid-template-columns:auto minmax(0,1fr)}.sh-times input{min-width:0}.sh-row .sh-x{grid-column:3;grid-row:1;min-width:44px}
+  .sl-row{grid-template-columns:minmax(0,1fr)}.sl-tick{min-height:44px}.sl-panel{padding:4px 10px 12px}}
 @media (max-width:760px){.td-row{grid-template-columns:64px minmax(0,1fr)}.td-row>.td-relief,.td-row>.td-state{grid-column:1 / -1}.td-row.td-cols{display:none}
   .td-acts{justify-content:flex-start}}
 @media (max-width:640px){.relief{padding:12px}.rd-cal{flex-direction:column}.rd-month{flex:none;width:100%;max-width:360px}.seg{display:flex}.seg button{flex:1 1 auto;padding:7px 8px}.bar .grow{display:none}
-  .cand{grid-template-columns:auto auto minmax(0,1fr)}.cand .cand-who{grid-column:1 / -1}.cand button,.cand .chip{justify-self:end}
+  .cand{grid-template-columns:auto auto minmax(0,1fr)}.cand .cand-who,.cand .day-strip,.cand .day-ticks{grid-column:1 / -1}.cand.has-day,.cand.day-scale{grid-template-columns:auto auto minmax(0,1fr)}
+  .day-full li{grid-template-columns:auto minmax(0,1fr);gap:0 10px}.day-full .day-w{grid-column:1 / -1}.cand button,.cand .chip{justify-self:end}
   .counter{min-width:0;flex:1 1 40%}.td-day .seg{flex:1 1 100%}.sm-facts{gap:8px}.sm-facts>div{display:block}
   .td-acts [data-td="remind-all"]{order:1;margin-right:0}.td-gap{display:none}}   /* Remind all last: it comes and goes under the others, with no empty line */
 </style>
@@ -267,21 +348,32 @@ table.sm-table{min-width:620px}
 </div>
 <main class="relief" id="main">
   <p class="muted small who" id="who" hidden></p>
-  <nav class="tabs rtabs" id="tabs" role="tablist" aria-label="Relief" hidden>
+  <nav class="tabs rtabs" id="tabs" aria-label="Relief" hidden>
+    <div class="rgroup" hidden><span class="rg-name" id="rg-me">For me</span>
+    <div class="rg-tabs" role="tablist" aria-labelledby="rg-me">
     <button type="button" role="tab" id="tab-mine" data-tab="mine" aria-controls="pane-mine" hidden>My absences<span class="n" id="mineN"></span></button>
     <button type="button" role="tab" id="tab-ask" data-tab="ask" aria-controls="pane-ask" hidden>Ask for relief</button>
-    <button type="button" role="tab" id="tab-covering" data-tab="covering" aria-controls="pane-covering" hidden>Reliefs I'm covering</button>
-    <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="pane-plan" hidden>Relief Planning</button>
-    <button type="button" role="tab" id="tab-inbox" data-tab="inbox" aria-controls="pane-inbox" hidden>All Relief Requests</button>
+    <button type="button" role="tab" id="tab-covering" data-tab="covering" aria-controls="pane-covering" hidden>Reliefs I'm covering<span class="n" id="coveringN"></span></button>
+    <button type="button" role="tab" id="tab-hours" data-tab="hours" aria-controls="pane-hours" hidden>Scheduled hours<span class="n" id="hoursN"></span></button>
+    </div></div>
+    <div class="rgroup" hidden><span class="rg-name" id="rg-daily">Daily relief</span>
+    <div class="rg-tabs" role="tablist" aria-labelledby="rg-daily">
     <button type="button" role="tab" id="tab-today" data-tab="today" aria-controls="pane-today" hidden>Today's Relief Assignments</button>
+    <button type="button" role="tab" id="tab-inbox" data-tab="inbox" aria-controls="pane-inbox" hidden>All Relief Requests</button>
     <button type="button" role="tab" id="tab-ahead" data-tab="ahead" aria-controls="pane-ahead" hidden>Planned Relief Assignments</button>
+    </div></div>
+    <div class="rgroup" hidden><span class="rg-name" id="rg-plan">Planning and reports</span>
+    <div class="rg-tabs" role="tablist" aria-labelledby="rg-plan">
+    <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="pane-plan" hidden>Relief Planning</button>
     <button type="button" role="tab" id="tab-load" data-tab="load" aria-controls="pane-load" hidden>Term Relief Report</button>
     <button type="button" role="tab" id="tab-summary" data-tab="summary" aria-controls="pane-summary" hidden>Weekly summary</button>
+    </div></div>
   </nav>
   <div id="loading" class="card"><p class="muted">Loading…</p></div>
   <section class="pane" id="pane-mine" role="tabpanel" aria-labelledby="tab-mine" hidden></section>
   <section class="pane" id="pane-ask" role="tabpanel" aria-labelledby="tab-ask" hidden></section>
   <section class="pane" id="pane-covering" role="tabpanel" aria-labelledby="tab-covering" hidden></section>
+  <section class="pane" id="pane-hours" role="tabpanel" aria-labelledby="tab-hours" hidden></section>
   <section class="pane" id="pane-plan" role="tabpanel" aria-labelledby="tab-plan" hidden></section>
   <section class="pane" id="pane-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden></section>
   <section class="pane" id="pane-today" role="tabpanel" aria-labelledby="tab-today" hidden></section>
@@ -295,6 +387,7 @@ table.sm-table{min-width:620px}
 <script src="/static/relief-change.js"></script>
 <script src="/static/relief.js"></script>
 <script src="/static/relief-telegram.js"></script>
+<script src="/static/relief-day.js"></script>
 <script src="/static/relief-plan.js"></script>
 <script src="/static/relief-inbox.js"></script>
 <script src="/static/relief-today.js"></script>
@@ -302,5 +395,6 @@ table.sm-table{min-width:620px}
 <script src="/static/relief-load.js"></script>
 <script src="/static/relief-summary.js"></script>
 <script src="/static/relief-covering.js"></script>
+<script src="/static/relief-hours.js"></script>
 </body>
 </html>

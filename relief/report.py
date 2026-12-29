@@ -376,7 +376,7 @@ def _send_again(w, v):
     if not _remindable(w, v, r, x, c): return who, NOBODY
     if who not in w.reach: return who, NOT_ON
     if not _hours.teacher_open(w.now, w.settings, w.pub, x["date"]): return who, _quiet(w, x)
-    item = tell.relief_item(w.pub, w.reach, w.said.told, r, x, c, v["ckey"], base=w.base)
+    item = tell.relief_item(w.pub, w.settings, w.reach, w.said.told, r, x, c, v["ckey"], base=w.base)
     if item is None: return who, NOBODY         # approved at no time (changed by hand)
     key, last = item["key"], w.said.last(item["key"])
     if last is not None and (last[1] in tell.WAITING or w.now - last[0] <= WAIT): return who, _too_soon(*last)

@@ -13,7 +13,7 @@ const record = more => Object.assign({ id: "a", teacher: "Ms Evelyn Koh", by: "M
 /* what the page shows for these absences */
 async function shown(absences) {
   const els = {}, on = {};
-  const el = id => els[id] || (els[id] = { innerHTML: "", querySelector: () => null });
+  const el = id => els[id] || (els[id] = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] });
   const pane = { innerHTML: "", querySelector: s => (s[0] === "#" ? el(s.slice(1)) : null), addEventListener: (k, f) => { on[k] = f; } };
   const window = {}, ctx = vm.createContext({ window, document: { querySelector: () => null } });
   vm.runInContext(read("relief-form.js"), ctx);

@@ -449,6 +449,7 @@ def _ask_change(p):
     """what the page would refuse whatever the why is refused at once; nothing is saved"""
     pub = _published()
     r, x, c = _theirs(p.button, _web._reached(pub))
+    _cover.may_ask(_settings.load(pub))
     _absences._past(x)
     _cover._happens(_exams(pub), x)
     if _cover.state(r, x, c) == "change": raise ValueError(_cover.ASKED_ALREADY)
@@ -459,6 +460,7 @@ def _change(chat, b, why, talk):
     pub = _published()
     reached = _web._reached(pub)
     r, x, c = _theirs(b, reached)
+    _cover.may_ask(_settings.load(pub))          # turned off since its question was asked
     began = talk["until"] - TALK_MINUTES * 60    # when its question was first asked
     if c.get("ack") and _fill._when(c["ack"]["at"]).timestamp() > began: raise ValueError(_absences.ACKED)        # on the page, since
     r = _cover.ask_change(r["id"], b["ckey"], why, b["name"], links=_exams(pub), reached=reached)
@@ -654,7 +656,7 @@ def _asked_for(p):
 
 # what a button does, by its kind: (the right it needs, f(p) with p.chat, p.button (_button) and p.message (its id and text) ->
 # _Out, the refusals that keep it: {name} is the one it shows, {why} is anything, ANY is every refusal)
-ACTIONS = {"ack": ("relief", _ack, (_cover.NOT_HAPPENING,)), "change": ("relief", _ask_change, (_cover.NOT_HAPPENING,)),
+ACTIONS = {"ack": ("relief", _ack, (_cover.NOT_HAPPENING,)), "change": ("relief", _ask_change, (_cover.NOT_HAPPENING, _cover.ASK_TEAM)),
            "cancel": ("relief", _ask_cancel, ()), "keep": ("relief", _keep, (OLD_BUTTON,)),
            "cancel-yes": ("relief", _yes, (OLD_BUTTON,)), "approve": ("relief.team", _approve, (_cover.PICK_CHANGED, _cover.NOT_FREE, _cover.NOT_HAPPENING)),
            "sendout": ("relief.team", _send_out, (_cover.NOT_FREE_OUT, _cover.NOT_HAPPENING)),      # the pick changed: the button carries its approval, so it can never succeed and goes

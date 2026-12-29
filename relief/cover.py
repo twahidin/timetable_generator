@@ -8,7 +8,8 @@ approved (None or dict(by, at)), sent_out (None or dict(by, at, approved_at): th
 team released this approval to its teacher; written None with each approval, so a new approval needs a new Send out; a cover
 approved before there was Send out has no such key and counts as sent out at its approval, see sent_out), ack (None or
 dict(at)), change (None or dict(why, at, pick), pick None while being picked) and history (dict(what, who, by, at, why) for
-every pick ever made and every step).
+every pick ever made and every step), and combined (None, or the relief teacher's own lesson then, dict(key, classes, subject,
+group, room): they take the class in with it, in its room; relief.combine).
 An approved relief whose teacher is away then goes back to open by itself (back_to_open, from relief.fill's runs), and
 was_away says so until it is approved again. Every change is load, modify, save under absences._LOCK; nothing here calls the model.
 
@@ -17,11 +18,13 @@ for, approved, given to anyone, split, joined, kept, acknowledged or asked to ch
 again (the exam withdrawn) has the cover it had. Someone on an exam duty or at an event is not free (free.free_then)."""
 import datetime
 
+from relief import combine as _combine          # it reads free, as this module does: no name of theirs is read at import
 from relief import absences as _absences       # absences and free import this module too: no name of theirs is read at import
 from relief import fill as _fill               # fill imports this module too: no name of theirs is read at import
 from relief import free as _free
 from relief import hours as _hours             # hours imports fill, which imports this module: no name of theirs is read at import
 from relief import lessons as _lessons
+from relief import words as _words             # words imports absences: no name of its is read at import
 
 NOT_FREE = "{name} is no longer free then. Choose someone else."
 NOBODY = "Nobody is free then."
@@ -32,6 +35,7 @@ NOT_WAITING = "This relief is not waiting for approval."
 NO_SPLIT = "A lesson of one period cannot be split."
 SPLIT_APPROVED = "This lesson's relief is approved already, so it cannot be split."
 SPLIT_SENT = "Part of this lesson is approved already, so it cannot be joined again."
+ASK_TEAM = "If you cannot take this relief, contact the relief team directly."     # while relief settings do not let a relief teacher ask to change
 CHANGE_WHY = "Say in a line why you cannot take it."
 ASKED_ALREADY = "You asked to change this relief already."
 NO_CHANGE_ASKED = "Nobody has asked to change this relief."
@@ -40,9 +44,10 @@ PICK_CHANGED = "The pick has changed since you looked: look again before approvi
 NOT_TO_SEND = "This relief is not approved yet."
 SENT_ALREADY = "This relief is sent out already."
 NOT_FREE_OUT = "{name} is no longer free then: change it"
+NOT_BOTH = "{name} cannot take both classes then: they are away or not teaching then, or their lesson or its room has changed. Choose again."
 AWAY = "{name} was to cover it and is away then"
 BY = ("planner", "ai", "app", "team")
-OPEN = dict(relief=None, relief_by=None, pick=None, approved=None, sent_out=None, ack=None, change=None)
+OPEN = dict(relief=None, relief_by=None, pick=None, approved=None, sent_out=None, ack=None, change=None, combined=None)
 APPROVED = ("approved", "acknowledged", "change")      # the states in which a relief is approved to its teacher
 
 
@@ -132,6 +137,36 @@ def still_free(pub, settings, records, record, x, c, who, links=None):
     return who in [p["name"] for g in got["groups"] for p in g["people"]]
 
 
+def holds(pub, settings, records, record, x, c, links=None):
+    """the cover's relief teacher can still take it: free then (still_free), or, when it is combined with a lesson of theirs, still
+    teaching that lesson, in the room the class was sent to, and able to take it in (combine.find)"""
+    co = c.get("combined")
+    if not co: return still_free(pub, settings, records, record, x, c, c["relief"], links=links)
+    now = _combine.find(pub, settings, records, x, c, _key_of(x, c), record["teacher"], c["relief"], key=co.get("key"), links=links)
+    return now is not None and now["room"] == (co.get("room") or "")
+
+
+def with_whom(c):
+    """'3B Physics, Lab 1': the lesson the cover is combined with, and its room; "" when it is not combined"""
+    co = c.get("combined")
+    return ", ".join(v for v in (_words.class_group(co), co.get("room") or "") if v) if co else ""
+
+
+def room(x, c):
+    """where the class of cover c is: the room of the lesson it is combined with, else its own"""
+    return (c.get("combined") or {}).get("room") or x.get("room") or ""
+
+
+def not_free(c, name, text=None):
+    """the sentence when name can no longer take the cover (text: the one said when they are to be free then)"""
+    return NOT_BOTH.format(name=name) if c.get("combined") and name == c.get("relief") else (text or NOT_FREE).format(name=name)
+
+
+def counted(c):
+    """the people whose relief count the cover adds to: booked, less a relief teacher who takes the class in with their own"""
+    return booked(c) if not c.get("combined") else [n for n in booked(c) if n != c.get("relief")]
+
+
 def new_pick(c):
     """the new pick of a request to change waiting for the team (dict(who, by, reason, at)), or None"""
     return (c.get("change") or {}).get("pick") or None
@@ -153,7 +188,7 @@ def stale(pub, settings, records, record, x, c, into="pick", links=None):
     if into == "change":
         new = new_pick(c) if state(record, x, c) == "change" else None
         return bool(new) and not still_free(pub, settings, records, record, x, c, new["who"], links=links)
-    return state(record, x, c) not in ("cancelled", "open") and not still_free(pub, settings, records, record, x, c, c["relief"], links=links)
+    return state(record, x, c) not in ("cancelled", "open") and not holds(pub, settings, records, record, x, c, links=links)
 
 
 def _open(id, ckey):
@@ -186,7 +221,7 @@ def set_pick(id, ckey, pick, pub, settings, *, into="pick", links=None):
         ok = s == "open" if into == "pick" else s == "change" and not c["change"].get("pick") and pick["who"] != c["relief"]
         if not ok or not still_free(pub, settings, _absences.all_records(), r, x, c, pick["who"], links=links): raise ValueError(NOT_FREE.format(name=pick["who"]))
         _settle(r, c)
-        if into == "pick": c.update(relief=pick["who"], relief_by=None, pick=pick)
+        if into == "pick": c.update(relief=pick["who"], relief_by=None, pick=pick, combined=None)
         else: c["change"]["pick"] = pick
         _log(c, "pick", pick["who"], pick["by"], pick["at"], pick["reason"])
         _absences._save(r)
@@ -215,7 +250,7 @@ def drop(id, ckey, why, who=None, *, into="pick"):
         if state(r, x, c) != "waiting": raise ValueError(NOT_WAITING)
         _settle(r, c)
         _log(c, "dropped", c["relief"], "app", _absences._now(), why if isinstance(why, str) else None)
-        c.update(relief=None, relief_by=None, pick=None)
+        c.update(relief=None, relief_by=None, pick=None, combined=None)
         _absences._save(r)
     return r
 
@@ -259,9 +294,10 @@ def _approve(r, x, c, who, by, pub, settings, records, now, waiting_only=False, 
     elif s == "open": pick = None
     else: raise ValueError(NOT_WAITING)
     if pick is None or pick["who"] != who: raise ValueError(PICK_CHANGED)
-    if not still_free(pub, settings, records, r, x, c, pick["who"], links=links): raise ValueError(NOT_FREE.format(name=pick["who"]))
+    ok = holds(pub, settings, records, r, x, c, links=links) if s == "waiting" else still_free(pub, settings, records, r, x, c, pick["who"], links=links)
+    if not ok: raise ValueError(not_free(c, pick["who"]))
     _settle(r, c)
-    if s == "change": c.update(relief=pick["who"], relief_by=None)
+    if s == "change": c.update(relief=pick["who"], relief_by=None, combined=None)
     c.update(pick=pick, approved=dict(by=by, at=now), sent_out=None, ack=None, change=None)
     _log(c, "approved", pick["who"], by, now)
 
@@ -324,38 +360,44 @@ def approve_all(date, shown, by, pub, settings, links=None):
     return dict(approved=done, skipped=skipped)
 
 
-def change(id, ckey, who, by, pub, settings, links=None):
+def change(id, ckey, who, by, pub, settings, links=None, combine=False):
     """the team gives the cover to who and approves it in one (an open one, a waiting one, an approved one, a change request);
-    the relief it replaces and a request's new pick, when not who, are written down as dropped"""
+    the relief it replaces and a request's new pick, when not who, are written down as dropped. combine: who teaches another
+    class then and takes this one in with it (combine.find), instead of being free"""
     if not isinstance(who, str) or not who: raise ValueError(_absences.WRONG)
     pub = _absences._pub(pub)
     with _absences._LOCK:
         r, x, c = _open(id, ckey)
         if not x.get("needed"): raise ValueError(_absences.NO_NEED)
         _happens(links, x)
-        if not still_free(pub, settings, _absences.all_records(), r, x, c, who, links=links): raise ValueError(NOT_FREE.format(name=who))
+        records, co = _absences.all_records(), None
+        if combine:
+            co = _combine.find(pub, settings, records, x, c, ckey, r["teacher"], who, links=links)
+            if co is None: raise ValueError(NOT_BOTH.format(name=who))
+        elif not still_free(pub, settings, records, r, x, c, who, links=links): raise ValueError(NOT_FREE.format(name=who))
         _settle(r, c)
         now = _absences._now()
         for gone in booked(c):                  # the relief and a request's new pick it replaces end here
             if gone != who: _log(c, "dropped", gone, by, now)
         pick = dict(who=who, by="team", reason=CHOSEN.format(by=by, date=_day(now)), at=now)
-        c.update(relief=who, relief_by=by, pick=pick, approved=dict(by=by, at=now), sent_out=None, ack=None, change=None)
+        c.update(relief=who, relief_by=by, pick=pick, approved=dict(by=by, at=now), sent_out=None, ack=None, change=None, combined=co)
         _log(c, "pick", who, "team", now, pick["reason"])
         _log(c, "changed", who, by, now)
         _absences._save(r)
     return r
 
 
-def chose(r, x, c, who, by, now):
+def chose(r, x, c, who, by, now, combined=None):
     """in memory: a head's own choice when planning (relief.plan, absences.new and choose; the caller checked who is free then
     and that it may choose): who relieves the cover, approved and sent out by the head at once, so it reaches its teacher at
     the first moment of school hours (goes_at). A relief other than who it replaces gets its pick written down first (_settle),
-    and every name it took the time of that is not who (booked) is written down as dropped; the pick is logged here, once"""
+    and every name it took the time of that is not who (booked) is written down as dropped; the pick is logged here, once. combined: the
+    lesson of who's it is combined with (combine.find), or None"""
     if c.get("relief") and c["relief"] != who: _settle(r, c)
     for gone in booked(c):
         if gone != who: _log(c, "dropped", gone, by, now)
     pick = dict(who=who, by="planner", reason=PLANNED.format(by=by, date=_day(now)), at=now)
-    c.update(relief=who, relief_by=by, pick=pick, approved=dict(by=by, at=now), ack=None, change=None, sent_out=dict(by=by, at=now, approved_at=now))
+    c.update(relief=who, relief_by=by, pick=pick, approved=dict(by=by, at=now), ack=None, change=None, combined=combined, sent_out=dict(by=by, at=now, approved_at=now))
     _log(c, "pick", who, "planner", now, pick["reason"])
     _log(c, "approved", who, by, now)
     _log(c, "sent out", who, by, now)
@@ -387,6 +429,13 @@ def sent_out(c):
     return s if isinstance(s, dict) and s.get("approved_at") == a.get("at") else None
 
 
+def named(r, x, c):
+    """the absent teacher may see who relieves the cover: once it is sent out (its time come or not), or acknowledged; not while its
+    relief teacher asks to change, since somebody else may take it"""
+    s = state(r, x, c)
+    return s == "acknowledged" or (s == "approved" and sent_out(c) is not None)
+
+
 def goes_at(c, x, settings, pub):
     """when the cover's relief reaches (or reached) its teacher, a date-time: a legacy approval at its approval; else at the
     first moment of school hours from its Send out on (hours.reaches_at); None when it is not sent out (or that is not known)"""
@@ -411,7 +460,7 @@ def _send_out(r, x, c, who, by, pub, settings, records, now, approved_at=None, l
     if state(r, x, c) != "approved": raise ValueError(NOT_TO_SEND)
     if c.get("relief") != who or approved_at not in (None, c["approved"].get("at")): raise ValueError(PICK_CHANGED)
     _happens(links, x)
-    if not still_free(pub, settings, records, r, x, c, who, links=links): raise ValueError(NOT_FREE_OUT.format(name=who))
+    if not holds(pub, settings, records, r, x, c, links=links): raise ValueError(not_free(c, who, NOT_FREE_OUT))
     c["sent_out"] = dict(by=by, at=now, approved_at=c["approved"]["at"])
     _log(c, "sent out", who, by, now)
 
@@ -560,6 +609,11 @@ def acknowledge_once(id, ckey, me, links=None, reached=None):
 def acknowledge(id, ckey, me, links=None, reached=None):
     """as acknowledge_once -> the record"""
     return acknowledge_once(id, ckey, me, links=links, reached=reached)[0]
+
+
+def may_ask(settings):
+    """refuses a relief teacher's request to change (ASK_TEAM) while relief settings do not let them ask"""
+    if settings.get("ask_change") is not True: raise ValueError(ASK_TEAM)
 
 
 def ask_change(id, ckey, why, me, links=None, reached=None):

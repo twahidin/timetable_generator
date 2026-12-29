@@ -179,6 +179,8 @@ def row_label_every_section():
     assert H.row_label("rules", r) == f"{r['target']} · {r['rule']}"
     assert H.row_label("staff_periods", {"name": " Zone class "}) == "Zone class"
     assert H.row_label("staff_periods", {"name": ""}) == "a teacher-only period"
+    assert H.row_label("study_periods", {"name": " Revision "}) == "Revision"
+    assert H.row_label("study_periods", {"name": ""}) == "a study period"
     assert H.row_label("choices", {"kind": "recess", "level": "Sec 1"}) == "recess Sec 1"
     assert H.row_label("choices", {"kind": "setting", "key": "k"}) == "setting k"
     assert H.row_label("lessons", {"level": "Sec 3", "subject": "Physics", "classes": ["3B"]}) == "Sec 3 Physics 3B"
@@ -192,6 +194,13 @@ def teacher_only_period_change_is_named():
     for v, word in ((True, "on"), (False, "off")):
         es = H.setup_entries(spec, [["set", "staff_periods", "sp00000001", "all", v]], H.by_of("Ann Lee", "password"), "b1", 1)
         assert es[0]["text"] == f"Zone class: All teachers: {word}", es[0]["text"]
+
+@t
+def study_period_change_is_named():
+    spec = {"study_periods": [{"_id": "st00000001", "name": "Revision", "week": "Both"}]}
+    es = H.setup_entries(spec, [["set", "study_periods", "st00000001", "week", "Odd"]], H.by_of("Ann Lee", "password"), "b1", 1)
+    assert len(es) == 1 and es[0]["where"] == "Step 6 · Configuration & constraints" and es[0]["label"] == "Revision", es
+    assert es[0]["was"] == "Both" and es[0]["now"] == "Odd" and es[0]["text"] == "Revision: week Both → Odd" and es[0]["depts"] == [], es[0]
 
 @t
 def stray_files_and_non_dict():
@@ -442,14 +451,14 @@ def offered():
 
 @t
 def the_page_offers_every_where_the_app_writes():
-    written = set(H.WHERE.values()) | {"School & day", "Setup", "Step 8 · Upload and edit", "Step 9 · Publish", "Relief", "Relief settings", "Exams and events", "Admin", "Sign-in"}
+    written = set(H.WHERE.values()) | {"School & day", "Setup", "Step 8 · Edit and Publish", "Step 8 · Upload and edit", "Step 9 · Publish", "School calendar · Publish", "Relief", "Relief settings", "Exams and events", "Admin", "Sign-in"}
     assert written <= set(offered()), written - set(offered())
 
 @t
 def api_each_where_returns_its_entries():
     fresh()
     kind = {"Admin": "account", "Sign-in": "signin", "Setup": "setup-replaced", "Relief": "relief", "Relief settings": "relief", "Exams and events": "exams"}
-    for w in offered(): H.add({"kind": kind.get(w, "draft" if w.startswith(("Step 8", "Step 9")) else "setup"), "as": "A", "where": w, "text": "in " + w})
+    for w in offered(): H.add({"kind": kind.get(w, "draft" if w.startswith(("Step 8", "Step 9", "School calendar")) else "setup"), "as": "A", "where": w, "text": "in " + w})
     H.add({"kind": "account", "as": "A", "text": "an older account entry"}); H.add({"kind": "signin", "as": "A", "text": "an older sign-in"})
     c = committee()
     for w in offered():

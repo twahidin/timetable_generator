@@ -222,7 +222,7 @@ def old_rights(person, via, shared=None, today=None):
         if g == "committee":
             r |= {"committee", "setup", "history", "codes", "options", "options.manage"}
             if ex.get("admin"): r.add("admin")
-        if g in ("hod", "sh"): r |= {"setup", "history.dept", "staff.reset"}   # staff.reset: added with Reset a password (27 Nov 2026)
+        if g in ("hod", "sh"): r |= {"setup", "history.dept", "staff.reset", "views"}   # staff.reset: added with Reset a password (27 Nov 2026); views: with My views (23 Dec 2026)
     r.add("history.own")   # anyone signed in by name can change something (ask for relief, start an event), so sees their own history
     r.add("codes.look")    # added with Student codes (27 Nov 2026): the same for everyone, so the comparison still tests the migration
     return frozenset(r)
@@ -255,11 +255,11 @@ def what_a_role_and_committees_give():
     T = datetime.date(2026, 11, 23)
     hod = dict(group="hod", extras=dict(timetable=False, relief=False, exams=None, admin=False), off=False)
     assert [g["text"] for g in R.gives(hod, ["MA"], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: plans cover, as management.",
-        "Setup: changes the teaching groups of MA only.", "History: sees their departments' changes.", "Passwords: gives staff in their departments a new temporary password."]
+        "Setup: changes the teaching groups of MA only.", "History: sees their departments' changes.", "Passwords: gives staff in their departments a new temporary password.", "My views: keeps up to 4 views of the timetable."]
     assert R.gives(hod, [], T)[3] == {"text": "Setup: no department ticked yet, so nothing to change.", "strong": True}
     full = dict(group="hod", extras=dict(timetable=True, relief=True, exams="2026-12-31", events=None, admin=True), off=False)
     assert [g["text"] for g in R.gives(full, ["MA"], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: runs it, with the team's pages and settings.",
-        "Setup: every step, the upload, the edit board and Publish.", "Exams: plans them and approves them.", "History: sees everyone's changes.", "Passwords: gives staff in their departments a new temporary password.", "People and access: this page."]
+        "Setup: every step, the upload, the edit board and Publish.", "Exams: plans them and approves them.", "History: sees everyone's changes.", "Passwords: gives staff in their departments a new temporary password.", "My views: keeps up to 4 views of the timetable.", "People and access: this page."]
     ex = dict(group="executive", extras=dict(timetable=False, relief=False, exams="2026-12-31", events=None, admin=False), off=False)
     assert [g["text"] for g in R.gives(ex, [], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Exams: plans exams and tests, until 31 Dec 2026."]
     assert R.gives(dict(full, off=True), ["MA"], T) == [{"text": "Nothing: switched off, so they cannot sign in.", "strong": False}]
@@ -270,7 +270,7 @@ def what_a_role_and_committees_give():
 NEEDS = (("Sees the published", "timetable"), ("Relief: opens", "relief"), ("Relief: plans", "relief.plan"), ("Relief: runs", "relief.team"),
          ("Setup: changes", "setup"), ("Setup: no department", "setup"), ("Setup: every", "committee"), ("Exams: plans them and", "committee"),
          ("Exams: plans exams", "exams"), ("Special timetables:", "events"), ("History: sees everyone", "history"), ("History: sees their", "history.dept"), ("People and access", "admin"),
-         ("Student codes:", "codes.look"), ("Passwords:", "staff.reset"))
+         ("Student codes:", "codes.look"), ("Passwords:", "staff.reset"), ("My views:", "views"))
 
 @t
 def a_marked_line_is_never_given_by_a_code():

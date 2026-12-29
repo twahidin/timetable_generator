@@ -1,6 +1,7 @@
 """The accounts file: one record per person, keyed by name. update() is the only write path."""
 import copy, datetime, os, sys, threading
 import store
+from accounts import views
 from relief import people as _relief
 
 PATH = os.path.join(store.DATA, "accounts", "people.json")
@@ -14,12 +15,12 @@ SHARED = ("committee", "head", "teacher", "student")
 _lock = threading.RLock()
 
 def blank():
-    return {"people": {}, "ways": {"off": {r: None for r in SHARED}, "recovery_used": [], "staff_off": None}, "moved": None, "migrated": False,
+    return {"people": {}, "ways": {"off": {r: None for r in SHARED}, "recovery_used": [], "staff_off": None, "teachers_whole": None}, "moved": None, "migrated": False,
             "migrated_exams": False, "removed": {}, "hub_waiting": {}}
 
 def _defaults():
     return {"group": None, "depts": [], "extras": {"timetable": False, "relief": False, "exams": None, "events": None, "admin": False, "options": False}, "username": None, "pw": None,
-            "must_change": False, "google": None, "hub": None, "code_n": 0, "n": 0, "off": False, "added": False, "note": "", "signins": []}
+            "must_change": False, "google": None, "hub": None, "code_n": 0, "n": 0, "off": False, "added": False, "note": "", "signins": [], "views": []}
 
 class Unreadable(Exception):
     pass
@@ -60,6 +61,7 @@ def _clean(got):
     for k in ("n", "code_n"): r[k] = _int(got.get(k))
     for k in ("off", "added", "must_change"): r[k] = got.get(k) is True
     r["note"] = got["note"] if isinstance(got.get("note"), str) else ""
+    r["views"] = views.clean(got.get("views"))
     return r
 
 def record(data, name):
@@ -92,7 +94,8 @@ def _fill(d):
         w = d["ways"]
         if isinstance(w.get("off"), dict): b["ways"]["off"].update(w["off"])
         if isinstance(w.get("recovery_used"), list): b["ways"]["recovery_used"] = w["recovery_used"]
-        if isinstance(w.get("staff_off"), (int, float)) and not isinstance(w.get("staff_off"), bool): b["ways"]["staff_off"] = w["staff_off"]
+        for k in ("staff_off", "teachers_whole"):
+            if isinstance(w.get(k), (int, float)) and not isinstance(w.get(k), bool): b["ways"][k] = w[k]
     b["moved"] = d.get("moved")
     b["migrated"] = d.get("migrated") is True
     b["migrated_exams"] = d.get("migrated_exams") is True
@@ -137,6 +140,10 @@ def listing(pub, data=None):
 def staff_codes_off(data):
     """True once an admin has turned the staff's personal codes off (staff then sign in with a username and password)"""
     return data["ways"]["staff_off"] is not None
+
+def teachers_whole(data):
+    """True once an admin has given every teacher the whole published timetable (it matters once staff codes are off: until then they have it)"""
+    return data["ways"]["teachers_whole"] is not None
 
 def staff(pub, data=None):
     """the people with their account fields, for the admin page and the server's own checks only"""
@@ -282,8 +289,8 @@ def _people(d):
 
 def join(d, old, new):
     """inside an update: the same person renamed. new's record takes whatever old's has set (its sign-ins and `added` stay
-    new's), n becomes one past the larger, and old's record goes with removed[old] = its n + 1, so no session made under the
-    old name is accepted again. -> the changes for the History (a password as "set" or None, never its hash). ValueError
+    new's; old's saved views go across when new has none, unlisted), n becomes one past the larger, and old's record goes with
+    removed[old] = its n + 1, so no session made under the old name is accepted again. -> the changes for the History (a password as "set" or None, never its hash). ValueError
     when new already has a username, a password, a Google sign-in or a hub link: the caller must not ask"""
     o, r = record(d, old), record(d, new)
     if r["username"] or r["pw"] or r["google"] or r["hub"]: raise ValueError(f"{new} has a sign-in of their own")
@@ -304,6 +311,7 @@ def join(d, old, new):
         later = max((v for v in (ex[k], oe[k]) if v), default=None)
         if later != ex[k]: out.append(dict(name=new, field=k, was=ex[k], now=later)); ex[k] = later
     put("code_n", max(o["code_n"], r["code_n"]))
+    if not r["views"]: r["views"] = o["views"]
     r["n"] = max(o["n"], r["n"]) + 1
     ps = _people(d)
     ps.pop(old, None)

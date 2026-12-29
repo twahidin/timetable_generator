@@ -11,12 +11,14 @@
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent, say = R.say;
   const $ = (s, el = document) => el.querySelector(s);
-  const REASONS = ["Medical", "Child sick", "Course", "Other"];
   const P = { pane: null, day: "today", picked: [], teacher: "", people: null, perr: null, away: "whole", from: null, to: null,
               reason: "", text: "", remarks: "", periods: [], readFor: "", lessons: [], lerr: null, loading: false, seq: 0,
-              chosen: new Map(), busy: false, msg: null, dirty: false, label: "" };
+              chosen: new Map(), both: new Map(), alone: new Set(), busy: false, msg: null, dirty: false, label: "" };
+  /* P.both: a chosen name who teaches another class then (chosen key -> that class and its room, in words); P.alone: the lessons the class
+     works through on its own, with no relief teacher (chosen keys) */
   /* "free then" lists, one open at a time: in the form the list of "new\n{absent}\n{lesson key}", on an opened absence
-     "{id}\n{lesson key}"; st holds each list's answer, msg a refused choice on an opened absence */
+     "{id}\n{lesson key}"; st holds each list's answer, msg a refused choice on an opened absence.
+     A list whose st says combine is of who teaches another class then, and could take this one in with it (Relief.combineList) */
   const F = { open: null, st: new Map(), msg: new Map() };
   const Pl = { open: null, msg: null, dl: null };   /* Planned by me: the absence opened, a line about opening it, the download's line */
 
@@ -32,13 +34,15 @@
     load: () => R.api("/api/relief/absences/planned").then(r => r.ok ? { ok: true, status: r.status, data: r.data.absences || [] } : r),
     show: r => r.id === Pl.open,
     empty: "",
-    side: (r, x) => mayChoose(x) ? sideHTML(cardCtx(r.id, x.key), x.planned || "") : plainSide(x),
+    side: (r, x) => mayChoose(x) ? sideHTML(cardCtx(r.id, x.key), x.planned || "", bothOf(x), stateOf(x)) : plainSide(x),
     extra: (r, x) => mayChoose(x) ? `<div class="pl-free">${freeArea(cardCtx(r.id, x.key))}</div>` : "",
     painted: paintPlanned,
   });
 
   /* a lesson gone from the timetable, stopped by an exam or event, or past, keeps what it has; a lesson with a cover approved, or split, is the relief team's, unless it is still this head's own choice; the server's may_choose (also false once the lesson has started) decides when it is sent */
   const mayChoose = x => !x.changed && !x.stopped && x.date >= RF.today() && (typeof x.may_choose === "boolean" ? x.may_choose : !R.approvedOf(x).length) && (x.covers || []).length < 2;
+  const bothOf = x => ((x.covers || [])[0] || {}).combined || "";
+  const stateOf = x => ((x.covers || [])[0] || {}).state || "";
   const plainSide = x => R.reliefLines(x);
 
   /* ---------------------------------------------------------------- the "free then" list */
@@ -47,10 +51,10 @@
     const parts = ctx.split("\n");
     if (parts[0] === "new") {
       const key = parts.slice(2).join("\n"), x = parts[1] === P.teacher ? P.lessons.find(l => l.key === key) : null;
-      return x ? { x, absent: P.teacher, chosen: P.chosen.get(chosenKey(key)) || "", r: null } : null;
+      return x ? { x, absent: P.teacher, chosen: P.chosen.get(chosenKey(key)) || "", both: P.both.get(chosenKey(key)) || "", r: null } : null;
     }
     const r = view.find(parts[0]), key = parts.slice(1).join("\n"), x = r && (r.lessons || []).find(l => l.key === key);
-    return x ? { x, absent: r.teacher, chosen: x.planned || "", r } : null;
+    return x ? { x, absent: r.teacher, chosen: x.planned || "", both: bothOf(x), state: stateOf(x), r } : null;
   }
 
   function ctxOf(el) {   /* the list an element belongs to: by its lesson row, and the absence card around it */
@@ -61,13 +65,17 @@
 
   const rowOf = ctx => [...P.pane.querySelectorAll(".rl")].find(r => ctxOf(r) === ctx) || null;
 
-  function sideHTML(ctx, chosen) {
-    const on = F.open === ctx, busy = !!(F.st.get(ctx) || {}).busy;
-    const toggle = `<button type="button" class="small" data-pl="${on ? "close" : "free"}" aria-expanded="${on ? "true" : "false"}">${on ? "Close the list" : chosen ? "Change" : "Choose a relief teacher"}</button>`;
-    if (!chosen) return toggle;
-    const lead = ctx.startsWith("new\n") ? "Relief:" : "Planned:";   /* on a saved absence it waits for the relief team */
-    return `${lead} <span class="chip st-ok pl-chosen">${esc(chosen)}<button type="button" data-pl="clear" title="Take ${esc(chosen)} off" aria-label="Take ${esc(chosen)} off" ${busy ? "disabled" : ""}>✕</button></span>${lead === "Planned:" ? ` <span class="small muted">waiting for the relief team</span>` : ""} ${toggle}`;
+  function sideHTML(ctx, chosen, both, state) {   /* state: a saved cover's: a head's own choice is approved at once, one from before that waits for the relief team */
+    const st = F.st.get(ctx) || {}, combine = F.open === ctx && !!st.combine, on = F.open === ctx && !combine, busy = !!st.busy, off = busy ? " disabled" : "";
+    if (P.alone.has(aloneKey(ctx))) return `<span class="chip st-off">${esc(R.SELF_STUDY)}</span> <button type="button" class="small" data-pl="alone-off">Relief needed after all</button>`;
+    const toggle = `<button type="button" class="small" data-pl="${on ? "close" : "free"}" aria-expanded="${on ? "true" : "false"}">${on ? "Close the list" : chosen ? "Change" : "Choose a relief teacher"}</button>`
+      + ` <button type="button" class="small" data-pl="${combine ? "close" : "combine"}" aria-expanded="${combine ? "true" : "false"}">${combine ? "Close the list" : "Combine with another class"}</button>`;
+    if (!chosen) return `${toggle} <button type="button" class="small" data-pl="alone" title="The class works on its own, with no relief teacher"${off}>Self-study</button>`;
+    const lead = ctx.startsWith("new\n") ? "Relief:" : "Planned:";
+    return `${lead} <span class="chip st-ok pl-chosen">${esc(chosen)}<button type="button" data-pl="clear" title="Take ${esc(chosen)} off" aria-label="Take ${esc(chosen)} off" ${busy ? "disabled" : ""}>✕</button></span>${both ? ` <span class="small">combined with ${esc(both)}</span>` : ""}${lead === "Planned:" ? ` <span class="small muted">${state === "acknowledged" ? "acknowledged" : state === "approved" ? "not acknowledged yet" : state === "change" ? "asked to change" : "waiting for the relief team"}</span>` : ""} ${toggle}`;
   }
+
+  const aloneKey = ctx => (ctx.startsWith("new\n") ? ctx.slice(4) : "");   /* a form lesson's key in P.alone (as chosenKey makes it); a saved one's is not there */
 
   function alsoChosen(x) {   /* in the form: who is chosen for another lesson that day -> that lesson's name */
     const list = listEl(), m = new Map();
@@ -75,6 +83,15 @@
       if (o.key === x.key || o.date !== x.date || !RF.needed(list, o.key)) continue;
       const name = P.chosen.get(chosenKey(o.key));
       if (name && !m.has(name)) m.set(name, RF.title(o));
+    }
+    return m;
+  }
+
+  function mineThen(x) {   /* in the form: who is chosen for other lessons that day -> those lessons, for their day's strip (nothing is saved yet) */
+    const list = listEl(), m = new Map();
+    for (const o of P.lessons) {
+      const name = o.key !== x.key && o.date === x.date && !P.both.has(chosenKey(o.key)) && RF.needed(list, o.key) ? P.chosen.get(chosenKey(o.key)) : "";
+      if (name) m.set(name, (m.get(name) || []).concat([o]));
     }
     return m;
   }
@@ -88,19 +105,38 @@
     const inf = info(ctx);
     if (F.open !== ctx || !inf) return "";
     const s = F.st.get(ctx) || {}, x = inf.x, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
-    if (s.loading) return `<div class="pl-list"><p class="small muted">Finding who is free…</p></div>`;
-    if (s.err) return `<div class="pl-list"><p>${say(s.err)}</p><div class="bar"><button type="button" class="small" data-pl="free">Try again</button>${close}</div></div>`;
-    return freeList({ data: s.data, x, chosen: inf.chosen, also: inf.r ? new Map() : alsoChosen(x), busy: s.busy, teaching: s.teaching, duty: s.duty });
+    if (s.loading) return `<div class="pl-list"><p class="small muted">${s.combine ? "Finding who teaches then…" : "Finding who is free…"}</p></div>`;
+    if (s.err) return `<div class="pl-list"><p>${say(s.err)}</p><div class="bar"><button type="button" class="small" data-pl="${s.combine ? "combine" : "free"}">Try again</button>${close}</div></div>`;
+    if (s.combine) return combineList({ data: s.data, x, chosen: inf.both ? inf.chosen : "", busy: s.busy });
+    return freeList(freeOpts(inf, s));
   }
+
+  const freeOpts = ({ x, chosen, r }, s) => ({ data: s.data, x, chosen, also: r ? new Map() : alsoChosen(x), mine: r ? null : mineThen(x), their: s.their, find: s.find, busy: s.busy, teaching: s.teaching, duty: s.duty });
 
   /* the "free then" list as HTML, from a free route's answer; Today's Relief Assignments' Change (relief-today.js) draws the same list through
      Relief.freeList. o: data ({groups, teaching}), x (the lesson, or a cover with its date: classes, subject, group, p, n,
      date), chosen (the name chosen now, or ""), also (Map: name -> the lesson they are chosen for here), busy (Choose
-     disabled), teaching (the names teaching then shown), mark (the chosen person's chip, "Chosen" when left out). Its
-     buttons carry data-pl: "choose" with data-name, "teaching" and "close". */
-  function freeList(o) {
-    const d = o.data || {}, x = o.x, groups = Array.isArray(d.groups) ? d.groups : [], teaching = Array.isArray(d.teaching) ? d.teaching : [], onDuty = Array.isArray(d.busy) ? d.busy : [];
-    const n = groups.reduce((a, g) => a + (g.people || []).length, 0), also = o.also || new Map(), close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
+     disabled), teaching (the names teaching then shown), mark (the chosen person's chip, "Chosen" when left out),
+     their (whose day is open), mine (Map: name -> lessons they are chosen for here, for the strip). data.day draws each
+     person's day (relief-day.js); find: what is typed in the search box (its input: data-pl="find"), and as it is typed the
+     caller calls Relief.freeTyped(input, o), which draws only the people under the box again; without it the list is as it was. Its buttons carry data-pl: "choose" and "their-day"
+     with data-name, "teaching", "duty" and "close". data.hours_unread: the scheduled hours could not be read, which the list says first. */
+  const listOf = v => (Array.isArray(v) ? v : []);
+  const countOf = d => listOf(d.groups).reduce((a, g) => a + (g.people || []).length, 0);
+
+  /* a person's periods left for relief these two weeks (relief/left.py): the bar is full at FULL or more, so that the usual differences show */
+  const FULL = 30;
+  const leftWords = l => !l ? "no allowance set" : l.left < 0 ? `over by ${-l.left}` : `${l.left} left`;
+  function leftSum(l) {
+    if (!l) return "No allowance is set for them on step 4 of the setup, so the periods left are not known.";
+    const less = [[l.lessons, "lessons"], [l.other, "other duties"], [l.relief, "relief"], [l.exams, "exams and events"]].filter(([n], i) => n || i === 0 || i === 2);
+    return `${l.left < 0 ? `Over by ${R.plural(-l.left, "period")}` : `${R.plural(l.left, "period")} left`} these two weeks: allowance ${l.allowance}${less.map(([n, w]) => n < 0 ? ` + ${-n} ${w}` : ` − ${n} ${w}`).join("")}`;
+  }
+  const leftBar = l => `<span class="small cand-n cand-left${l && l.left <= 0 ? " none" : ""}" title="${esc(leftSum(l))}">${l ? `<i class="left-bar" aria-hidden="true"><i style="width:${Math.round(100 * Math.min(Math.max(l.left, 0), FULL) / FULL)}%"></i></i>` : ""}${esc(leftWords(l))}</span>`;
+
+  function freeFound(o) {   /* the people of the list whom the search fits (every word in their name, department or subjects); then those it fits who are not free, and why */
+    const d = o.data || {}, x = o.x, groups = listOf(d.groups), n = countOf(d), also = o.also || new Map(), D = R.day && d.day && n ? R.day : null;
+    const words = String(o.find || "").trim().toLowerCase().split(/\s+/).filter(Boolean), fits = (...t) => words.every(w => t.flat().join(" ").toLowerCase().includes(w));
     const lead = groups.length && (groups[0].people || []).length && !groups[0].people[0].over ? groups[0].people[0].name : "";
     const person = p => {
       const what = [(p.depts || []).join(", "), (p.subjects || []).join(", ")].filter(Boolean).join(": ");
@@ -108,40 +144,86 @@
       const on = !!o.chosen && p.name === o.chosen;
       const pick = on ? `<span class="chip st-ok">${esc(o.mark || "Chosen")}</span>`
         : `<button type="button" class="small${p.name === lead ? " primary" : ""}" data-pl="choose" data-name="${esc(p.name)}" ${o.busy ? "disabled" : ""}>Choose</button>`;
-      return `<div class="cand${p.over ? " dim" : ""}${on ? " on" : ""}"><div class="cand-who"><b>${esc(p.name)}</b>${p.fat ? ` <span class="fat">Flexi Adjunct</span>` : ""}${what ? ` <span class="why">${esc(what)}</span>` : ""}${marks.map(t => ` <span class="mark">${esc(t)}</span>`).join("")}</div>
-        <span class="small cand-n">week ${esc(p.week)}</span><span class="small muted cand-n">${esc(p.today)} relief today</span>${pick}</div>`;
+      const extra = o.mine && o.mine.get(p.name), open = !!D && o.their === p.name && D.has(d.day, p.name);
+      return `<div class="cand${D ? " has-day" : ""}${p.over ? " dim" : ""}${on ? " on" : ""}"><div class="cand-who"><b>${esc(p.name)}</b>${p.fat ? ` <span class="fat">Flexi Adjunct</span>` : ""}${what ? ` <span class="why">${esc(what)}</span>` : ""}${marks.map(t => ` <span class="mark">${esc(t)}</span>`).join("")}</div>${D ? D.strip(d.day, p.name, x, extra, open) || "<span></span>" : ""}
+        ${leftBar(p.load)}<span class="small muted cand-n">${esc(p.today)} relief today</span>${pick}${open ? D.full(d.day, p.name, x, extra, on ? "" : pick, leftSum(p.load)) : ""}</div>`;
     };
+    if (!n && !words.length) return `<p class="small muted">No one is free then.</p>`;
+    const found = groups.map(g => Object.assign({}, g, { people: (g.people || []).filter(p => fits(p.name, p.depts || [], p.subjects || [])) })).filter(g => g.people.length);
+    const shown = found.map(g => `<div class="tier">${esc(g.title)}</div>${g.people.map(person).join("")}`).join("");
+    if (!words.length) return shown;
+    const not = listOf(d.teaching).filter(t => fits(t)).map(t => `${t}: teaching then`).concat(listOf(d.busy).filter(b => fits(b.name)).map(b => `${b.name}: ${b.why}`));
+    return (shown || `<p class="small pl-none">No free teacher matches “${esc(String(o.find).trim())}”.${not.length ? "" : " A teacher you typed by name may be away, not available then, already on another relief, or never given relief. A department or subject finds only those who are free."}</p>`)
+      + (not.length ? `<div class="small pl-not"><b>Not free then:</b> ${not.map(esc).join(" · ")}</div>` : "");
+  }
+  function freeTyped(el, o) {   /* the box keeps its focus; how many are left is said, not the whole list */
+    const list = el.closest(".pl-list"), box = list.querySelector(".pl-found");
+    box.innerHTML = freeFound(o);
+    list.querySelector(".pl-said").textContent = String(o.find || "").trim() ? R.plural(box.querySelectorAll(".cand").length, "free teacher") + " found" : "";
+  }
+  R.freeTyped = freeTyped;
+
+  R.freeEscape = el => {   /* Escape with something typed in the search clears it; true when it did (else the caller closes the list) */
+    if (!el.dataset || el.dataset.pl !== "find" || !el.value) return false;
+    el.value = ""; return true;
+  };
+
+  function freeList(o) {
+    const d = o.data || {}, x = o.x, teaching = listOf(d.teaching), onDuty = listOf(d.busy), n = countOf(d), D = R.day && d.day && n ? R.day : null, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
     const fold = teaching.length ? ` · <button type="button" class="linkish" data-pl="teaching" aria-expanded="${o.teaching ? "true" : "false"}">${o.teaching ? "Hide" : "Show"} the ${teaching.length} teaching then</button>` : "";
-    const dutyFold = onDuty.length ? ` · <button type="button" class="linkish" data-pl="duty" aria-expanded="${o.duty ? "true" : "false"}">${o.duty ? "Hide" : "Show"} the ${onDuty.length} busy then (an exam duty, an event or a teacher-only period)</button>` : "";
-    return `<div class="pl-list" role="group" aria-label="${esc(`Who is free for ${RF.title(x)}`)}">
+    const dutyFold = onDuty.length ? ` · <button type="button" class="linkish" data-pl="duty" aria-expanded="${o.duty ? "true" : "false"}">${o.duty ? "Hide" : "Show"} the ${onDuty.length} busy then (an exam duty, an event, a teacher-only period or not in school)</button>` : "";
+    return `<div class="pl-list" role="group" aria-label="${esc(`Who is free for ${RF.title(x)}`)}">${d.hours_unread ? `<p class="notice">${esc(R.HOURS_UNREAD)}</p>` : ""}
       <div class="small muted">Free at ${esc(RF.periods(x))} on ${esc(day(x.date))}: ${esc(R.plural(n, "teacher"))}${fold}${dutyFold}</div>
       ${o.teaching && teaching.length ? `<div class="small pl-teaching">${esc(teaching.join(", "))}</div>` : ""}
       ${o.duty && onDuty.length ? `<div class="small pl-teaching">${esc(onDuty.map(b => `${b.name} (${b.why})`).join(", "))}</div>` : ""}
-      ${n ? groups.map(g => `<div class="tier">${esc(g.title)}</div>${(g.people || []).map(person).join("")}`).join("") : `<p class="small muted">No one is free then.</p>`}
-      <div class="small muted pl-foot">"week" = teaching periods plus relief periods so far this week, lightest first in each group. A dimmed teacher is over a limit and can still be chosen.</div>
+      ${n || teaching.length || onDuty.length ? `<input type="search" class="pl-find" data-pl="find" value="${esc(o.find || "")}" placeholder="Find a teacher: type a name, department or subject" autocomplete="off" aria-label="Find a teacher on this list">` : ""}
+      ${D ? D.key(d.day, x, o.mine) + D.scale(d.day, x) : ""}
+      <span class="vh pl-said" aria-live="polite"></span><div class="pl-found">${freeFound(o)}</div>
+      <div class="small muted pl-foot">The bar is how many periods of relief a teacher has left: their allowance less their lessons, other duties and relief in the two weeks (an Odd week and the Even week after it). Most left first in each group; a full bar is ${FULL} or more. A dimmed teacher is over a limit and can still be chosen.</div>
       <div class="bar">${close}</div></div>`;
   }
   R.freeList = freeList;
+
+  /* who teaches another class through all of the lesson's periods and could take it in with theirs, as HTML, from a combine route's answer
+     (combine.then): o: data ({groups, left}), x, chosen, busy. Its Choose carries data-pl="choose" with data-name and data-both, as the free list's */
+  const className = p => RF.title(p) + (p.room ? `, ${p.room}` : "");
+  function combineList(o) {
+    const d = o.data || {}, x = o.x, groups = listOf(d.groups), left = listOf(d.left), n = countOf(d);
+    const room = p => !p.students ? (p.seats ? `${p.seats} seats` : "") : p.seats ? `${p.students} students, ${p.seats} seats` : `${p.students} students together`;
+    const person = p => {
+      const on = !!o.chosen && p.name === o.chosen;
+      return `<div class="cand${on ? " on" : ""}"><div class="cand-who"><b>${esc(p.name)}</b> <span class="why">teaching ${esc(className(p))}</span></div>
+        <span class="small ${p.full ? "td-warn" : "muted"} cand-n">${esc(room(p))}${p.full ? ": they may not all fit" : ""}</span>${on ? `<span class="chip st-ok">Chosen</span>`
+        : `<button type="button" class="small" data-pl="choose" data-name="${esc(p.name)}" data-both="${esc(className(p))}" ${o.busy ? "disabled" : ""}>Choose</button>`}</div>`;
+    };
+    return `<div class="pl-list pl-both" role="group" aria-label="${esc(`Who could take ${RF.title(x)} in with their own class`)}">
+      <div class="small muted">Teaching at ${esc(RF.periods(x))} on ${esc(day(x.date))}: ${esc(R.plural(n, "teacher"))} who could take ${esc(RF.title(x))} in with their own class</div>
+      ${groups.map(g => `<div class="tier">${esc(g.title)}</div>${g.people.map(person).join("")}`).join("") || `<p class="small muted">Nobody teaches another class through the whole of ${esc(RF.periods(x))}.</p>`}
+      ${left.length ? `<div class="small pl-not"><b>Not on the list:</b> ${left.map(q => esc(`${q.name}: ${q.why}`)).join(" · ")}</div>` : ""}
+      <div class="small muted pl-foot">The class goes to that teacher's room. It does not add to the teacher's relief count. Only teachers whose own lesson runs through all of these periods are listed.</div>
+      <div class="bar"><button type="button" class="small" data-pl="close">Close the list</button></div></div>`;
+  }
+  R.combineList = combineList;
 
   function repaint(ctx, withSide = true) {   /* one lesson's choice and list, in place: what is being typed elsewhere keeps its place */
     const row = rowOf(ctx), inf = info(ctx);
     if (!row || !inf) return;
     const side = row.querySelector(".rf-side"), area = row.querySelector(".pl-free");
-    if (withSide && side) side.innerHTML = sideHTML(ctx, inf.chosen);
+    if (withSide && side) side.innerHTML = sideHTML(ctx, inf.chosen, inf.both, inf.state);
     if (area) area.innerHTML = freeArea(ctx);
   }
 
   function focusIn(ctx, sel) { const row = rowOf(ctx), el = row && row.querySelector(sel); if (el) el.focus(); }
 
-  async function openFree(ctx) {
+  async function openFree(ctx, combine) {   /* combine: who teaches then, in place of who is free */
     const inf = info(ctx);
     if (!inf) return;
-    const was = F.open, s = { loading: true, err: null, data: null, teaching: false, busy: false };
+    const was = F.open, s = { loading: true, err: null, data: null, teaching: false, busy: false, combine: !!combine };
     F.open = ctx; F.st.set(ctx, s); F.msg.delete(ctx);
     if (was && was !== ctx) repaint(was);
     repaint(ctx);
     focusIn(ctx, '.rf-side [data-pl="close"]');
-    const r = await R.api(`/api/relief/free?absent=${enc(inf.absent)}&key=${enc(inf.x.key)}`);
+    const r = await R.api(`/api/relief/${combine ? "combine" : "free"}?absent=${enc(inf.absent)}&key=${enc(inf.x.key)}`);
     if (F.st.get(ctx) !== s) return;   /* opened again since */
     s.loading = false;
     if (r.ok) s.data = r.data; else s.err = { text: r.error, bad: true, status: r.status };
@@ -151,15 +233,38 @@
   function closeFree() {
     const ctx = F.open;
     F.open = null;
-    if (ctx) { repaint(ctx); focusIn(ctx, '.rf-side [data-pl="free"]'); }
+    if (ctx) { repaint(ctx); focusIn(ctx, `.rf-side [data-pl="${(F.st.get(ctx) || {}).combine ? "combine" : "free"}"]`); }
   }
 
-  async function choose(ctx, name) {   /* name "" takes the choice off */
+  function setAlone(ctx, on) {   /* Self-study in the form, kept here until Send */
+    const k = aloneKey(ctx);
+    if (on) { P.alone.add(k); P.chosen.delete(k); P.both.delete(k); } else P.alone.delete(k);
+    if (F.open === ctx) F.open = null;
+    changed(); repaint(ctx); paintSend();
+    focusIn(ctx, `.rf-side [data-pl="${on ? "alone-off" : "free"}"]`);
+  }
+
+  async function saveAlone(ctx) {   /* on a saved absence: at once; its card then says so, with Relief needed after all */
+    const inf = info(ctx), s = F.st.get(ctx) || {};
+    if (!inf || !inf.r || s.busy) return;
+    F.st.set(ctx, s);
+    s.busy = true; F.msg.delete(ctx); repaint(ctx);
+    const res = await R.api(`/api/relief/absences/${enc(inf.r.id)}/lessons/${enc(inf.x.key)}/self-study`, R.json("POST", {}));
+    s.busy = false;
+    if (!res.ok) { F.msg.set(ctx, { text: res.error, bad: true, status: res.status }); repaint(ctx); return; }
+    view.put(res.data);
+    if (F.open === ctx) F.open = null;
+    view.paint(inf.r.id);
+    focusIn(ctx, '[data-act="needed"]');
+  }
+
+  async function choose(ctx, name, both) {   /* name "" takes the choice off; both: they teach that class then and take this one in with it */
     const inf = info(ctx);
     if (!inf) return;
     if (!inf.r) {   /* the form: kept here until Send */
       const key = inf.x.key;
       if (name) P.chosen.set(chosenKey(key), name); else P.chosen.delete(chosenKey(key));
+      if (name && both) P.both.set(chosenKey(key), both); else P.both.delete(chosenKey(key));
       F.open = null; changed(); repaint(ctx); paintSend();
       focusIn(ctx, '.rf-side [data-pl="free"]');
       return;
@@ -167,7 +272,7 @@
     const s = F.st.get(ctx) || {};
     F.st.set(ctx, s);
     s.busy = true; F.msg.delete(ctx); repaint(ctx);
-    const res = await R.api(`/api/relief/absences/${enc(inf.r.id)}/lessons/${enc(inf.x.key)}/relief`, R.json("PUT", { relief: name || null }));
+    const res = await R.api(`/api/relief/absences/${enc(inf.r.id)}/lessons/${enc(inf.x.key)}/relief`, R.json("PUT", name && both ? { relief: name, combine: true } : { relief: name || null }));
     s.busy = false;
     if (!res.ok) { F.msg.set(ctx, { text: res.error, bad: true, status: res.status }); repaint(ctx); return; }
     view.put(res.data);
@@ -194,18 +299,18 @@
     return "";
   }
 
-  function counts() {   /* [chosen, for the relief team] over the listed lessons to cover */
+  function counts() {   /* [chosen, for the relief team, self-study] over the listed lessons to cover */
     const list = listEl();
-    let k = 0, m = 0;
-    if (P.loading || P.lerr) return [0, 0];
+    let k = 0, m = 0, s = 0;
+    if (P.loading || P.lerr) return [0, 0, 0];
     for (const x of P.lessons) {
       if (!RF.needed(list, x.key)) continue;
-      if (P.chosen.get(chosenKey(x.key))) k++; else m++;
+      if (P.alone.has(chosenKey(x.key))) s++; else if (P.chosen.get(chosenKey(x.key))) k++; else m++;
     }
-    return [k, m];
+    return [k, m, s];
   }
 
-  const sendLabel = () => { const [k, m] = counts(); return `Send: ${k} chosen, ${m} for the relief team`; };
+  const sendLabel = () => { const [k, m, s] = counts(); return `Send: ${k} chosen, ${m} for the relief team${s ? `, ${s} self-study` : ""}`; };
 
   const segBtn = (what, v, on, label) => `<button type="button" data-pl="${what}" data-v="${esc(v)}" class="${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}">${esc(label)}</button>`;
 
@@ -255,8 +360,12 @@
   }
 
   function paintReason() {
-    $("#plReason", P.pane).innerHTML = `<div class="seg" role="group" aria-label="Reason">${REASONS.map(x => segBtn("reason", x, P.reason === x, x)).join("")}</div>`
-      + (P.reason === "Other" ? `<div><input id="plWhy" class="reason-line" maxlength="200" value="${esc(P.text)}" placeholder="Say why in a line" aria-label="The reason, in a line" autocomplete="off"></div>` : "");
+    $("#plReason", P.pane).innerHTML = RF.reasonField("pl", P.reason, P.text);
+  }
+
+  function pickReason(v) {   /* drawn again for the line to type, which then has the focus; else the list keeps it */
+    P.reason = v; changed(); paintReason();
+    $(v === "Other" ? "#plWhy" : "#plReasonPick", P.pane).focus();
   }
 
   function paintLessonsLabel() {
@@ -273,7 +382,7 @@
     $("#plStopped", P.pane).innerHTML = stopped.map(x => `<p class="small muted"><b>${esc(RF.title(x))}</b> · ${esc(RF.when(x))}: ${esc("Not happening: " + x.stopped + " · no relief needed")}</p>`).join("") + lines.join("");
     RF.lessons(list, shown.filter(x => !x.stopped), {   /* with a refusal, nothing is listed (and nothing is sent), but what was typed is kept */
       empty: stopped.length || lines.length ? "" : empty, workLabel: `Work for this lesson (optional: ${P.teacher || "the absent teacher"} is asked to set it)`, onChange: lessonEdited,
-      side: x => RF.needed(list, x.key) ? sideHTML(formCtx(x.key), P.chosen.get(chosenKey(x.key)) || "") : "",
+      side: x => RF.needed(list, x.key) ? sideHTML(formCtx(x.key), P.chosen.get(chosenKey(x.key)) || "", P.both.get(chosenKey(x.key)) || "") : "",
       extra: x => RF.needed(list, x.key) ? `<div class="pl-free">${freeArea(formCtx(x.key))}</div>` : "",
     });
   }
@@ -330,8 +439,9 @@
     const list = listEl(), teacher = P.teacher;
     P.busy = true; P.msg = null; paintSend();
     const lessons = RF.read(list).map(l => {
+      if (RF.needed(list, l.key) && P.alone.has(chosenKey(l.key))) return Object.assign(l, { self_study: true });
       const name = RF.needed(list, l.key) ? P.chosen.get(chosenKey(l.key)) : "";
-      return name ? Object.assign(l, { relief: name }) : l;
+      return name ? Object.assign(l, { relief: name }, P.both.has(chosenKey(l.key)) ? { combine: true } : {}) : l;
     });
     const body = { teacher, dates: dates(), periods: P.away === "some" ? [P.from, P.to] : null, reason: P.reason,
                    reason_text: P.reason === "Other" ? P.text.trim() : "", remarks: P.remarks.trim(), reporting_officer: "", lessons };
@@ -341,7 +451,7 @@
     window.ReliefDates.forget("plan");   /* Pick dates opens on the first school day's month again */
     Object.assign(P, { day: "today", picked: [], teacher: "", away: "whole", from: null, to: null, reason: "", text: "", remarks: "",
                        readFor: "", lessons: [], lerr: null, busy: false, dirty: false });
-    P.chosen.clear();
+    P.chosen.clear(); P.both.clear(); P.alone.clear();
     for (const k of [...F.st.keys()]) if (k.startsWith("new\n")) F.st.delete(k);
     if (F.open && F.open.startsWith("new\n")) F.open = null;
     P.msg = { text: `Sent. It is in Planned by me, below.`, bad: false, sent: res.data.id,
@@ -442,11 +552,13 @@
     switch (a) {
       case "day": if (v !== P.day) { P.day = v; changed(); paintDay(); reread(); if (v === "pick") window.ReliefDates.focusFirst($("#plDay .rd-box", P.pane)); } return;
       case "away": if (v !== P.away) { P.away = v; changed(); paintAway(); reread(); } return;
-      case "reason": P.reason = v; changed(); paintReason(); if (v === "Other") { const w = $("#plWhy", P.pane); if (w) w.focus(); } return;
       case "people": loadPeople(); return;
       case "reread": reread(); return;
       case "send": send(); return;
       case "free": { const c = ctxOf(b); if (c) openFree(c); return; }
+      case "combine": { const c = ctxOf(b); if (c) openFree(c, true); return; }
+      case "alone": { const c = ctxOf(b); if (c && c.startsWith("new\n")) setAlone(c, true); else if (c) saveAlone(c); return; }
+      case "alone-off": { const c = ctxOf(b); if (c) setAlone(c, false); return; }
       case "close": closeFree(); return;
       case "teaching": {
         const c = ctxOf(b), s = c && F.st.get(c);
@@ -458,7 +570,12 @@
         if (s) { s.duty = !s.duty; repaint(c, false); focusIn(c, '[data-pl="duty"]'); }
         return;
       }
-      case "choose": { const c = ctxOf(b); if (c) choose(c, b.dataset.name || ""); return; }
+      case "their-day": {
+        const c = ctxOf(b), s = c && F.st.get(c), name = b.dataset.name || "";
+        if (s) { s.their = s.their === name ? "" : name; repaint(c, false); focusIn(c, R.day.sel(name)); }
+        return;
+      }
+      case "choose": { const c = ctxOf(b); if (c) choose(c, b.dataset.name || "", b.dataset.both || ""); return; }
       case "clear": { const c = ctxOf(b); if (c) choose(c, ""); return; }
       case "open": openOne(b.dataset.id); return;
       case "back": back(); return;
@@ -467,13 +584,20 @@
     }
   }
 
+  function findTyped(el) {   /* the list's search: only the people under it are drawn again, so the box keeps its focus */
+    const c = ctxOf(el), s = c && F.st.get(c), inf = c && info(c);
+    if (s && inf && s.data) { s.find = el.value; freeTyped(el, freeOpts(inf, s)); }
+  }
+
   function onInput(e) {
     const id = e.target.id;
+    if (e.target.dataset && e.target.dataset.pl === "find") { findTyped(e.target); return; }
     if (id === "plWhy") { P.text = e.target.value; changed(); }
     else if (id === "plRemarks") { P.remarks = e.target.value; changed(); }
   }
 
   function onChange(e) {
+    if (e.target.id === "plReasonPick") { pickReason(e.target.value); return; }
     const per = e.target.dataset.per;
     if ((per !== "from" && per !== "to") || !e.target.closest("#plAway")) return;
     const v = e.target.value === "" ? null : Number(e.target.value);
@@ -483,7 +607,7 @@
   }
 
   function onKey(e) {
-    if (e.key === "Escape" && F.open && e.target.closest && e.target.closest(".pl-list")) { e.preventDefault(); closeFree(); }
+    if (e.key === "Escape" && F.open && e.target.closest && e.target.closest(".pl-list")) { e.preventDefault(); if (R.freeEscape(e.target)) findTyped(e.target); else closeFree(); }
   }
 
   R.tab("plan", {

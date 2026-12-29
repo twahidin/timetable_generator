@@ -981,7 +981,10 @@ def test_publish_is_refused_while_a_critical_mistake_remains():
     assert draft.critical_text(3, (1, 2, 8)) == "3 critical mistakes must be settled on steps 1, 2 and 8 before the timetable can be published."
     assert (store.published() or {}).get("meta") == (before or {}).get("meta")   # the same record as before the refused attempt, or still none
     fixed, s = _settle_clash(); assert fixed["critical"] == 0, fixed["critical"]
-    r = c.post("/api/draft/publish"); assert r.status_code == 200 and r.get_json()["published"] is True, r.get_json()
+    at = store.published()["meta"]["published_at"] if store.published() else None
+    r = c.post("/api/draft/publish", json=dict(stamp="0" * 12)); assert r.status_code == 409 and r.get_json() == dict(error="The draft has changed since it was shown. Look through it as it is now, then publish."), r.get_json()
+    assert (store.published()["meta"]["published_at"] if store.published() else None) == at   # nothing was published
+    r = c.post("/api/draft/publish", json=dict(stamp=c.get("/api/draft").get_json()["stamp"])); assert r.status_code == 200 and r.get_json()["published"] is True, r.get_json()
     assert store.published()["meta"]["published_at"] != stamp and store.published()["meta"]["open"] == c.get("/api/status").get_json()["published"]["open"]
 
 def test_a_name_used_twice_is_critical_on_step_9():

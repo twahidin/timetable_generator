@@ -70,6 +70,7 @@ window.ReliefChange = (function () {
   /* who relieves lesson x, in Today's words: "Mr Sam Tan, approved", "no relief teacher yet", "relief not needed"; a split lesson's
      parts each with its periods ("P10: Mr Sam Tan, approved; P11–P12: no relief teacher yet") */
   function relief(x) {
+    if (!x.needed && x.not_needed && x.not_needed.self_study) return "self-study, no relief teacher";
     if (!x.needed) return x.not_needed && x.not_needed.by === "app" && x.not_needed.why ? `${x.not_needed.why}: no relief needed` : "relief not needed";
     if (x.stopped) return "not happening";
     const one = c => { const w = SAID[c.state] || (c.state ? String(c.state) : SAID.open); return c.relief && c.state !== "open" ? `${c.relief}, ${w}` : w; };

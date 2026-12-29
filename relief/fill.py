@@ -9,7 +9,8 @@ cover stays open until its pick is saved, so a restart loses nothing (the next r
 call cut short is simply made again). Each pick is worked out by pick.choose_for outside absences._LOCK (the model is never
 called while it is held) and saved by cover.set_pick, which checks again under the lock that the cover is still open and
 the person still free: a pick refused there is never saved. A lesson an approved exam or event stops (exams.relief_links,
-read once a run) is left as it is: neither picked for nor dropped. One run at a time (_busy). soon() asks for a run from a page,
+read once a run) is left as it is: neither picked for nor dropped. While the scheduled hours (relief.inschool) cannot be read a run
+picks and drops nothing at all. One run at a time (_busy). soon() asks for a run from a page,
 in a daemon thread (inline when SYNC); start() is the one-minute ticker, which app.py starts only when RELIEF_JOBS=on (the
 Dockerfile sets it; tests and local runs never do). AFTER: what runs at the end of every tick and of every run soon() asked
 for, whatever became of it, with nothing held (app.py puts relief.tell.sweep there when RELIEF_JOBS=on); never after run
@@ -180,6 +181,8 @@ def _run(ids, date, call, now):
     pub = store.published()
     if not pub: return dict(picked=0, nobody=0)
     settings = _settings.load(pub)
+    if settings["in_hours"]["unread"]:          # who is in school is not known: people choose, the app does not
+        _log.warning("the scheduled hours could not be read: nothing is picked or dropped"); return dict(picked=0, nobody=0)
     model = pub.get("model") or {}
     bnds, cal = bounds(model), settings.get("calendar") or {}
     links = _links(pub, cal)
@@ -203,7 +206,7 @@ def _run(ids, date, call, now):
         who = c["relief"] if into == "pick" else _cover.new_pick(c)["who"]
         try:
             if not _cover.stale(pub, settings, records, r, x, c, into=into, links=links): continue
-            _cover.drop(id, ckey, _cover.NOT_FREE.format(name=who), who=who, into=into)     # not if a planner chose again meanwhile
+            _cover.drop(id, ckey, _cover.not_free(c, who), who=who, into=into)     # not if a planner chose again meanwhile
         except Exception as e:
             _log.warning("a waiting pick was not checked: %s", type(e).__name__); continue
         records = _absences.all_records()

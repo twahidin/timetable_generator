@@ -107,10 +107,13 @@ function boot(answers, app, tweak, narrow, opt = {}) {   /* opt.day: the device 
   vm.createContext(ctx);
   const d = data(app); if (tweak) tweak(d);   /* tweak: the data as the server cuts it for this view */
   vm.runInContext(`const DATA = ${JSON.stringify(d)}, NAMES = null;`, ctx);
+  const shown = [];   /* opt.views: the app put static/myviews.js before the page's script; the tab's own drawing is tests/myviews.test.js's */
+  if (opt.views) { vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "static", "myviews.js"), "utf8"), ctx); ctx.MyViews.show = (box, page) => { shown.push(page); box.innerHTML = "<div>My views here</div>"; }; }
+  if (opt.hash) loc.hash = opt.hash;
   vm.runInContext(SCRIPT, ctx);
   const tick = () => new Promise(r => setImmediate(r)).then(() => new Promise(r => setImmediate(r))).then(() => new Promise(r => setImmediate(r)));
   const pick = async iso => { reg.get("onDate").listeners.change[0]({ target: { value: iso } }); await tick(); };
-  return { run: c => vm.runInContext(c, ctx), view: () => reg.get("view")._html, el: id => reg.get(id), fetched, tick, pick, on, wins, opt, document, focused, made, loc, answers, setNarrow: m => { mq.matches = m; mq.ls.forEach(f => f({ matches: m })); } };
+  return { run: c => vm.runInContext(c, ctx), view: () => reg.get("view")._html, el: id => reg.get(id), fetched, shown, tick, pick, on, wins, opt, document, focused, made, loc, answers, setNarrow: m => { mq.matches = m; mq.ls.forEach(f => f({ matches: m })); } };
 }
 
 const APP = { mode: "teacher", tabs: ["classes", "teachers", "rooms", "students", "lessons", "free", "exams"], pdf: true, logout: "/logout", files: [], dates: true, exams: true, published_at: STAMP };
@@ -122,6 +125,16 @@ const grid = s => s.indexOf('class="gridwrap"') < 0 ? "" : s.slice(s.indexOf('cl
 const keys = h => [...h.matchAll(/data-key="([^"]+)"/g)].map(m => m[1]).join(",");
 const names = (v, from, to) => [...v.split(from)[1].split(to)[0].matchAll(/data-key="([^"]+)"/g)].map(m => m[1]);
 let n = 0; const t = async (name, f) => { await f(); n++; };
+
+/* node timetable_page.test.js --views, asked by tests/test_study_periods.py: page data the server made comes in on stdin, and the study boxes and legend lines the page draws from it go out */
+function views(asked) {
+  const drawn = (P, v) => JSON.parse(P.run(`(v => JSON.stringify({ boxes: v.cells.filter(c => c.study).map(c => [c.d, c.p, c.n, c.title, c.lines]), lines: v.legend.filter(e => e.study).map(e => e.text) }))(${v})`));
+  return asked.map(({ data: real, classes, students }) => {
+    const P = boot({}, null, d => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, real); }), all = (keys, f) => Object.fromEntries(keys.map(k => [k, drawn(P, `${f}(${JSON.stringify(k)})`)]));
+    return { classes: all(classes, "classView"), students: all(students, "studentView") };
+  });
+}
+if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse(fs.readFileSync(0, "utf8"))))); return; }
 
 (async () => {
   await t("a class on a date: one day, lessons that don't happen crossed out, a shortened one says when it runs, the paper drawn", async () => {
@@ -166,6 +179,68 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     const rf = names(v, "Rooms free", "Classes with no lesson");
     assert(tf.includes("Ms Grace Yeo") && tf.includes("Ms Aisha Rahman"), "the science band stops: " + tf);
     assert(!rf.includes("LT1") && !rf.includes("LT1&2") && rf.includes("LT2") && rf.includes("3-02"), "LT1 holds a paper: " + rf);
+  });
+
+  await t("the load: management's page shows a teacher's figures and the counts on Who's free; a teacher's page has none; the rest stays the committee's", async () => {
+    const allow = d => { d.teachers.forEach(r => { r[3] = 24; }); };
+    const see = async app => { const P = boot({ "/api/published/exams": LIST }, app, app.load || app.mode === "committee" ? allow : null); await P.tick();
+      P.run('show("teachers", "Mr Ben Ong")'); const tv = P.view(); P.run("S.ff = { d: 0, from: 20, to: 21 }; show('free', null)"); const fv = P.view(); P.run('show("classes", "4A")'); return { tv, fv, cv: P.view() }; };
+    const plain = await see(APP), head = await see(Object.assign({ load: true }, APP)), com = await see(Object.assign({}, APP, { mode: "committee", tabs: null }));
+    for (const w of ["periods a cycle", "allowance", "most in a day", "days teaching", "2 periods"]) {
+      assert(!plain.tv.includes(w), "a teacher sees no " + w); assert(head.tv.includes(w), "management sees " + w); assert(com.tv.includes(w), "the committee sees " + w); }
+    assert(head.tv.includes("<b>24</b><span>allowance</span>"), head.tv);
+    assert(!plain.fv.includes("how many periods they teach") && !plain.fv.includes("<small>") && names(plain.fv, "Teachers free", "Rooms free").length === 4, plain.fv);
+    for (const x of [head, com]) assert(x.fv.includes("Teachers show how many periods they teach that day.") && x.fv.includes(">Mr Ben Ong</a> <small>2</small>"), x.fv);
+    assert(!head.cv.includes("2 periods") && com.cv.includes("2 periods"), "a class's figures stay with the committee");
+  });
+
+  /* Find a time for these teachers: the finder's own tests. ROWS: what the result table says, a line per day; act: a real press on one of its buttons */
+  const act = (P, d) => { const b = { dataset: d, matches: () => false, classList: { contains: () => false }, closest: () => null }; P.on.click.forEach(f => f({ target: { closest: s => s.includes("data-act") ? b : null } })); };
+  const enter = (P, d, o) => P.on.input.forEach(f => f({ target: Object.assign({ dataset: d, value: "" }, o) }));
+  const ZONED = d => { d.staff = [["Mr Ben Ong", 0, 14, 2, "Staff meeting", "", "12.20", "1.00", false, false, 740, 780]]; };
+  await t("find a time: the free list and the finder agree on every teacher, day and period, on the usual timetable and on a date", async () => {
+    const P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY] }, APP, ZONED); await P.tick();
+    const all = ["Ms Aisha Rahman", "Mr Ben Ong", "Mr Daniel Koh", "Ms Grace Yeo"];
+    const same = days => { let busy = 0; for (const d of days) for (let p = 0; p < 26; p++) {
+      P.run(`S.fmode = "time"; S.ff = { d: ${d}, from: ${p}, to: ${p} }; show("free", null)`); const free = names(P.view(), "Teachers free", "Rooms free");
+      for (const n of all) { const b = P.run(`dayBusy(${d}).get(${JSON.stringify(n)})`), is = !!(b && b.has(p)); busy += is; assert.strictEqual(free.includes(n), !is, `${n} day ${d} period ${p}`); } } return busy; };
+    assert.strictEqual(same([0, 1, 9]), 2 + 2 + 3 + 2 + 2);
+    await P.pick("2026-10-05"); assert(same([0]) > 0);
+  });
+  await t("find a time: only the times every chosen teacher is free, long enough, inside curriculum hours, breaks named", async () => {
+    const P = boot({ "/api/published/exams": LIST }, APP, d => { ZONED(d);
+      const cut = r => r.slice(0, 18) + "AAAA....";   /* lessons end at 1.40, then after-school periods */
+      d.grid["Sec 3"] = d.grid["Sec 3"].map(cut); d.grid["Sec 4"] = d.grid["Sec 4"].map((r, i) => i === 1 ? ".".repeat(26) : cut(r).replace("R", "L")); }); await P.tick();
+    P.run('show("free", null)'); act(P, { act: "fmode", v: "find" });
+    assert(P.view().includes("<h1") && P.view().includes("Who's free") && P.el("ftout")._html.includes("Choose the teachers"), P.view());
+    enter(P, { fp: "Mr Ben Ong" }, { checked: true, type: "checkbox" }); enter(P, { fp: "Ms Grace Yeo" }, { checked: true, type: "checkbox" });
+    assert.strictEqual(count(P.el("fpick")._html, 'data-act="fdrop"'), 2);
+    const slots = d => P.run(`JSON.stringify(sharedFree(${d}).map(x => [x.from, x.to, x.note]))`);
+    /* Mon: science 6-8, English 9-10, the meeting 14-15; what is left is 0-5, 11-13 and 16-17 (too short for an hour) */
+    assert.strictEqual(slots(0), JSON.stringify([["7.40", "9.40", "recess for Sec 3"], ["11.20", "12.20", "lunch"]]));
+    enter(P, { ft: "n" }, { value: "4" }); assert.strictEqual(slots(0), JSON.stringify([["7.40", "9.40", "recess for Sec 3"]]));
+    enter(P, { ft: "n" }, { value: "2" }); assert.strictEqual(JSON.parse(slots(0)).length, 3);
+    assert.strictEqual(slots(1), JSON.stringify([["7.40", "1.40", "recess, lunch"]]), "the day ends with the last lesson period; only the levels in school that day are counted");
+    const out = P.el("ftout")._html; assert(out.includes("<th>Odd</th>") && out.includes("<th>Even</th>") && count(out, "<tr>") === 6, out);
+    act(P, { act: "fdrop", v: "Mr Ben Ong" }); assert.strictEqual(slots(0), JSON.stringify([["7.40", "9.40", "recess for Sec 3"], ["10.40", "1.40", "lunch"]]));
+    act(P, { act: "fclear" }); assert(P.el("ftout")._html.includes("Choose the teachers"));
+    act(P, { act: "fdept", v: "Teaching" }); assert.strictEqual(count(P.el("fpick")._html, 'data-act="fdrop"'), 4);
+    enter(P, { ft: "q" }, { value: "grace" }); const l = P.el("fplist")._html; assert(l.includes("Ms Grace Yeo") && !l.includes("Mr Ben Ong"), l);
+    act(P, { act: "fmode", v: "time" }); assert(P.view().includes("Teachers free") && !P.view().includes('id="ftout"'));
+  });
+  await t("find a time on a date: that day alone, its duties busy, a lesson that stops free", async () => {
+    const P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY], "/api/day?date=2026-10-12": [200, HOLIDAY] }, APP); await P.tick();
+    P.run('S.fmode = "find"; S.ft.names = ["Ms Aisha Rahman", "Ms Grace Yeo"]; S.ft.n = 3; show("free", null)'); await P.pick("2026-10-05");
+    const out = P.el("ftout")._html; assert(out.includes("Mon 5 Oct") && count(out, "<tr>") === 2 && !out.includes("Even"), out);
+    assert(out.includes("9.00–4.20") && !out.includes("7.40"), "the duty is periods 0 to 3, the science band stops: " + out);
+    await P.pick("2026-10-12"); assert(P.view().includes("Not a school day."));
+  });
+  await t("find a time: nobody free together says so, and a name is written safely", async () => {
+    const BAD = 'Ms <b>"O\'Neil"</b>';
+    const P = boot({ "/api/published/exams": LIST }, APP, d => { d.teachers.push([BAD, BAD, "Teaching", ""]); for (let i = 0; i < 10; i++) d.lessons.push([90 + i, i, 0, 26, "Sec 4", "", ["4A"], "English", "Entire Class", [BAD], "", 0]); }); await P.tick();
+    P.run(`S.fmode = "find"; S.ft.names = [${JSON.stringify(BAD)}, "Mr Ben Ong"]; show("free", null)`);
+    assert(P.el("ftout")._html.includes("no time when they are all free"), P.el("ftout")._html);
+    assert(![P.el("fpick"), P.el("fplist"), P.el("ftout")].some(e => e._html.includes("<b>\"")));
   });
 
   await t("a holiday says it is not a school day; Usual timetable goes back", async () => {
@@ -456,6 +531,59 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     await S2.tick(); S2.run("S.pd = 0; redraw()");
     const S3 = boot({ "/api/published/exams": LIST, "/api/exams/my-duties": [200, { schedules: [], lessons: [] }], "/api/timetable/my-periods": [200, { staff: [BOX], lines: [] }] }, STAFF, cut);
     S3.run('show("teachers", "Mr Ben Ong")'); S3.run("S.pd = 1"); await S3.tick(); assert(list(S3.view()).includes(ITEM), "the fetch's own redraw draws the list too: " + list(S3.view()));
+  });
+
+  /* study periods: [day, first period, periods, name, from, to, start and end in minutes, who (class -> its free groups, none = the whole class), week and days with the times, the row's index] */
+  const STUDY = (who, d = 1, p = 6, n = 3, row = 0) => [d, p, n, "Self-study", "9.40", "10.40", 580, 640, who, "Odd Tue \u00b7 9.40 to 10.40", row];
+  const studyBoxes = (P, code) => JSON.parse(P.run(`JSON.stringify(${code}.cells.filter(c => c.study).map(c => [c.d, c.a, c.b, c.title, c.lines]))`));
+  const studyLines = (P, code) => JSON.parse(P.run(`JSON.stringify(${code}.legend.filter(e => e.study).map(e => e.text))`));
+  await t("a study period: a box on the class's timetable and its day list, one legend line for each row, no lesson id, nothing in the counts", async () => {
+    const P = boot({ "/api/published/exams": LIST }, APP, d => { d.study = [STUDY({ "3A": ["3XY1", "3XY2"], "3B": [] }), STUDY({ "3A": ["3XY2"] }, 6)]; }), Q = boot({ "/api/published/exams": LIST }, APP);
+    await P.tick(); await Q.tick();
+    assert.deepStrictEqual(studyBoxes(P, 'classView("3A")'), [[1, 580, 640, "Self-study", ["3XY1, 3XY2"]], [6, 580, 640, "Self-study", ["3XY2"]]]);
+    assert.deepStrictEqual(studyLines(P, 'classView("3A")'), ["Self-study \u00b7 3XY1, 3XY2 \u00b7 Odd Tue \u00b7 9.40 to 10.40"]);
+    assert.deepStrictEqual(studyLines(P, 'classView("3B")'), ["Self-study \u00b7 whole class \u00b7 Odd Tue \u00b7 9.40 to 10.40"]);
+    assert.strictEqual(P.run('JSON.stringify([classView("3A").stats, classView("3A").rows.length, classView("4A")])'), Q.run('JSON.stringify([classView("3A").stats, classView("3A").rows.length, classView("4A")])'));
+    P.run('show("classes", "3A")'); P.run("pickDay(1)"); const h = P.view(), g = grid(h), box = g.match(/<div class="cell study"[^>]*>.*?<\/div>/)[0];
+    assert.strictEqual(count(g, 'class="cell study"'), 2); assert(!box.includes("data-id") && !box.includes("--t:") && box.includes("<b>Self-study</b>") && box.includes("9.40\u201310.40") && box.includes("3XY1, 3XY2"), box);
+    assert(box.includes('title="Self-study\n9.40\u201310.40\n3XY1, 3XY2"'), box);
+    assert(list(h).includes('<div class="tm">9.40\u201310.40</div><div class="it study"><b>Self-study</b><span>3XY1, 3XY2</span></div>'), list(h));
+    assert.strictEqual(count(h, '<i class="sw study"></i><span>Self-study'), 1);
+    /* the dark theme, chosen or the system's: a dark grey box with the dashed outline and light text */
+    for (const [r, from] of [[':root[data-theme="dark"]', "\n"], [':root:not([data-theme="light"])', "\n@media (prefers-color-scheme:dark){"]]) {
+      const all = (...s) => s.map(x => `${r} ${x}`).join(",");
+      assert(PAGE.includes(from + all(".cell.study", ".dlist .it.study", ".legend .sw.study") + "{--a:#8792A2;background:var(--soft);border-color:#8792A2}" + all(".cell.study b", ".dlist .it.study b") + "{color:var(--ink)}"
+        + all(".cell.study .t", ".cell.study .m", ".dlist .it.study span") + "{color:var(--sub)}"), "dark: " + r);
+    }
+    assert(/\.cell\.study\{[^}]*background:#F4F6F8;border:1\.5px dashed #8A94A3/.test(PAGE) && /\.it\.study\{[^}]*background:#F4F6F8;border:1\.5px dashed #8A94A3/.test(PAGE), "light grey with a dashed outline in the light theme");
+    /* teachers, rooms and the lists are as they were */
+    for (const v of ['teacherView("Ms Grace Yeo")', 'roomView("3-02")']) assert.strictEqual(P.run(`JSON.stringify(${v})`), Q.run(`JSON.stringify(${v})`));
+    /* the Lessons tab: the box on the class grids, faded with a filter on; the one-page map holds lessons only */
+    P.run('show("lessons", null, { filters: { cls: "3A" } })'); const G = P.el("ltab").innerHTML; assert(G.includes('class="cell dim study"'), G);
+    for (const X of [P, Q]) X.run('S.lview = "page"; show("lessons", null, { filters: {} })');
+    assert.strictEqual(P.el("ltab").innerHTML, Q.el("ltab").innerHTML, "the one-page map is as it was");
+  });
+  await t("a study period on a student's timetable: only for their class and group, and not when their own lesson is then", async () => {
+    const at = (who, d, p, n) => async (cls, groups) => { const P = boot({ "/api/published/exams": LIST }, APP, x => { x.study = [STUDY(who, d, p, n)]; }); await P.tick(); const v = `personalView("${cls}", ${JSON.stringify(groups)}, {})`; return [studyBoxes(P, v), studyLines(P, v)]; };
+    const tue = at({ "3A": ["3XY1", "3XY2"] }, 1, 6, 3), box = [[1, 580, 640, "Self-study", []]];
+    assert.deepStrictEqual(await tue("3A", ["3XY1"]), [box, ["Self-study \u00b7 3XY1 \u00b7 Odd Tue \u00b7 9.40 to 10.40"]]);
+    assert.deepStrictEqual(await tue("3A", ["3CS1"]), [[], []], "another group"); assert.deepStrictEqual(await tue("3B", ["3XY1"]), [[], []], "another class");
+    assert.deepStrictEqual(await at({ "3A": [] }, 1, 6, 3)("3A", []), [box, ["Self-study \u00b7 whole class \u00b7 Odd Tue \u00b7 9.40 to 10.40"]]);
+    const mon = at({ "3A": ["3XY1"] }, 0, 8, 3);   /* Odd Mon: 3CS1 has periods 6 to 8 */
+    assert.deepStrictEqual(await mon("3A", ["3XY1", "3CS1"]), [[], []], "their own lesson then"); assert.strictEqual((await mon("3A", ["3XY1"]))[0].length, 1);
+    assert.strictEqual((await at({ "3A": ["3XY1"] }, 0, 9, 3)("3A", ["3XY1", "3CS1"]))[0].length, 1, "a lesson that ends as the box starts");
+    /* a student's own page, and one where the box is all there is */
+    const me = Object.assign({}, APP, { mode: "personal", tabs: [], exams: false, dates: false });
+    const M = boot({}, me, d => { d.students = [["3A-01", "Student 3A-01", "3A", ["3XY1"]]]; d.lessons = []; d.study = [STUDY({ "3A": ["3XY1"] })]; }); await M.tick();
+    assert(count(M.view(), 'class="cell study"') === 1 && !M.view().includes("No lessons.</div>\n") && count(M.view(), 'class="sw study"') === 1, M.view());
+  });
+  await t("a study period on a date with an exam over it: both are drawn, the box not crossed out", async () => {
+    const P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY] }, APP, d => { d.study = [[0, 1, 3, "Self-study", "8.00", "9.00", 480, 540, { "3A": [] }, "Odd Mon \u00b7 8.00 to 9.00", 0]]; });
+    await P.tick(); P.run('show("classes", "3A")'); await P.pick("2026-10-05");
+    for (const [part, c] of [[grid(P.view()), "cell"], [list(P.view()), "it"]]) assert(count(part, `class="${c} study"`) === 1 && count(part, `class="${c} exam"`) === 1, part);
+  });
+  await t("page data with no study key draws no study box", async () => {
+    const P = boot({ "/api/published/exams": LIST }, APP); await P.tick(); P.run('show("classes", "3A")'); assert(!P.view().includes("study"), P.view());
   });
 
   await t("the clock sums: times in minutes, breaks kept only before a later lesson, the page's span and hour marks", async () => {
@@ -1066,5 +1194,28 @@ let n = 0; const t = async (name, f) => { await f(); n++; };
     const R = boot({ "/api/today": [200, { date: "2026-10-09", day: "Odd Fri", calendar: true, published_at: LAID }] }, Object.assign({}, APP, { mode: "personal", tabs: [], exams: false, dates: false, laid: LAID }), null, false, { day: 5, t: DAY0 });
     await R.tick(); R.answers["/api/today"] = at(null); R.opt.t = DAY0 + 3 * 24 * 3600e3; R.wins.pageshow.forEach(f => f({})); await R.tick();
     assert.strictEqual(R.loc.reloads, 1, "a student's page left open into a main week");
+  });
+  await t("My views: a wide tab on a head's page alone, opened by #views; any other page is as it was", async () => {
+    const V = Object.assign({}, APP, { views: true });
+    const P = boot({ "/api/published/exams": LIST }, V, null, false, { views: true }); await P.tick();
+    assert(P.el("tabs")._html.includes('data-tab="views">My views</button>'), P.el("tabs")._html);
+    assert(!P.shown.length && P.run("S.tab") === "classes", "the page opens where it did");
+    P.run('show("views", null)');
+    assert(P.view().includes("My views here") && P.el("main").classList.contains("wide") && P.loc.hash === "#views");
+    const page = P.shown[0];
+    assert.deepStrictEqual(Object.keys(page.T).sort(), ["classes", "days", "deptOf", "lessons", "levels", "short", "staff", "teachers"]);
+    assert(page.T.lessons.length === 4 && page.T.days.length === 10 && page.clk(470) === "7.50");
+    P.run('show("classes", "3A")'); assert(!P.el("main").classList.contains("wide"));
+    const H = boot({ "/api/published/exams": LIST }, V, null, false, { views: true, hash: "#views" }); await H.tick();
+    assert.strictEqual(H.shown.length, 1);
+    const N = boot({ "/api/published/exams": LIST }, V, null, false, { hash: "#views" }); await N.tick();   /* its script did not load */
+    assert(N.view().includes("My views could not be opened. Load the page again."), N.view());
+    assert(N.wins.pageshow, "the page's last lines, after its first tab, still run");
+    N.run('show("classes", "3A")'); assert(N.view().includes("Class 3A"));
+    const C = boot({}, { mode: "committee", tabs: null, views: true }, null, false, { views: true }); assert(C.el("tabs")._html.includes("My views"), "a head on the committee");
+    for (const app of [APP, null, Object.assign({}, APP, { views: "yes" })]) {   /* no MyViews on these pages: a mention of it would throw */
+      const Q = boot({ "/api/published/exams": LIST }, app, null, false, { hash: "#views" }); await Q.tick();
+      assert(!Q.el("tabs")._html.includes("My views") && Q.run("S.tab") === "classes" && Q.view().includes("Class 3A"));
+    }
   });
 })().then(() => console.log(`${n} published page tests passed`), e => { console.error(e); process.exit(1); });

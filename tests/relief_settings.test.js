@@ -24,7 +24,7 @@ async function opened(api, settings = ok(SETTINGS)) {
     return typeof a === "function" ? a(call) : a;
   } });
   p.api = api;
-  p.run("relief-settings.js");
+  p.run("draft.js", "renames.js", "publishview.js", "publish-box.js", "sgcalendar.js", "relief-settings.js");
   await p.settle();
   p.card = () => p.text("#telegram");
   p.top = () => p.text("#tgTop");
@@ -214,6 +214,48 @@ t("the sentence that is always true names Send out and a head's own choice", asy
   const p = await opened({ "GET admin": ok(TOKEN) }), text = p.text("#main");
   assert.ok(text.includes("Always true, whatever the rules say: only teachers free at that time · never someone away that day · nothing reaches a relief teacher until the relief team approves it and sends it out, or a head chooses them when planning."), text);
   assert.ok(!text.includes("approves before anything is sent"));
+});
+
+/* ---- Scheduled hours, Task 1 ---- */
+t("saving sends each term's mark back; a term added on the page sends a null one", async () => {
+  const term = (id, name, start, end) => ({ id, name, start, end, starts_as: "Odd", open: false });
+  const terms = [term("aaaa1111", "Term 1", "2027-01-04", "2027-03-12"), term("bbbb2222", "Term 2", "2027-03-22", "2027-05-28"), term("cccc3333", "Term 3", "2027-06-28", "2027-09-03")];
+  const reply = ok(Object.assign({}, SETTINGS, { settings: Object.assign({}, SETTINGS.settings, { calendar: { terms, holidays: [] } }) }));
+  const p = await opened({ "GET admin": ok(TOKEN) }, reply);
+  await p.type('input[data-term="name"][data-i="0"]', "Semester 1");
+  await p.click('button[data-unterm="1"]'); await p.click('button[data-act="addTerm"]'); await p.click(p.all('button[data-act="save"]')[0]);
+  const sent = JSON.parse(JSON.stringify(p.calls.find(c => c.method === "PUT").body));   /* out of the page's own realm */
+  assert.deepStrictEqual(sent.calendar.terms.map(x => [x.name, x.id]), [["Semester 1", "aaaa1111"], ["Term 3", "cccc3333"], ["", null]]);
+  assert.ok("id" in sent.calendar.terms[2], "the key is there: it says the term is new");
+});
+
+t("whether relief teachers can ask to change, and the message for WhatsApp, are saved with the rest", async () => {
+  const set = Object.assign({}, SETTINGS, { settings: Object.assign({}, SETTINGS.settings, { ask_change: false, whatsapp: "For {date}, <{name}>" }) });
+  const p = await opened({ "GET admin": no(403, "No.") }, ok(set)), box = p.find("[data-ask]");
+  assert.ok(!box.checked); assert.strictEqual(p.find("[data-wa]").value, "For {date}, <{name}>");
+  box.checked = true; await p.type("[data-ask]", "on"); await p.type("[data-wa]", "New {date}");
+  await p.click(p.all('[data-act="save"]')[0]);
+  const sent = p.calls.find(c => c.method === "PUT").body; assert.deepStrictEqual([sent.ask_change, sent.whatsapp], [true, "New {date}"]);
+  set.settings.ask_change = true; assert.ok((await opened({ "GET admin": no(403, "No.") }, ok(set))).find("[data-ask]").checked, "the saved tick shows");
+});
+
+t("Singapore's terms and holidays are filled in beside what is there, and nothing is saved until Save", async () => {
+  const cal = { terms: [{ name: "Test Term", start: "2026-11-26", end: "2026-12-30", starts_as: "Odd", open: false, id: "a" }], holidays: [{ name: "Christmas", start: "2026-12-25", end: "2026-12-25" }] };
+  const data = more => ok(Object.assign({}, SETTINGS, { today: "2026-12-24", settings: Object.assign({}, SETTINGS.settings, { calendar: cal }) }, more));
+  const names = p => p.all('[data-hol="name"]').map(e => e.value), terms = p => p.all('[data-term="name"]').map(e => e.value);
+  const p = await opened({}, data()), n = p.calls.length;
+  p.click('[data-act="sgHolidays"]');
+  assert.strictEqual(names(p).length, 17); assert.strictEqual(names(p)[0], "Christmas"); assert.ok(names(p).includes("Good Friday") && !names(p).includes("Children's Day"));
+  assert.deepStrictEqual(terms(p), ["Test Term"], "the holidays button adds holidays only");
+  assert.ok(p.text("#sgHolidaysSaid").startsWith("16 holidays of 2027 added."), p.text("#sgHolidaysSaid")); assert.strictEqual(p.calls.length, n, "nothing sent");
+  p.click('[data-act="sgHolidays"]'); assert.strictEqual(names(p).length, 17); assert.ok(p.text("#sgHolidaysSaid").includes("already here"));
+  p.click('[data-act="sgTerms"]'); assert.deepStrictEqual(terms(p), ["Test Term", "Term 1", "Term 2", "Term 3", "Term 4"]);
+  assert.ok(p.text("#sgTermsSaid").includes("Odd or Even") && p.text("#sgTermsSaid").includes("29 Oct 2027"), p.text("#sgTermsSaid"));
+  const m = JSON.parse(JSON.stringify(cal)); m.terms[0].end = "2027-01-08"; const o = await opened({}, ok(Object.assign({}, SETTINGS, { today: "2026-12-24", settings: Object.assign({}, SETTINGS.settings, { calendar: m }) })));
+  o.click('[data-act="sgTerms"]'); assert.ok(o.text("#sgTermsSaid").startsWith("3 terms of 2027 added. 1 left out: its dates overlap a term here."), o.text("#sgTermsSaid"));
+  const q = await opened({}, data({ primary: true, weeks: 1 })); q.click('[data-act="sgHolidays"]'); assert.ok(names(q).includes("Children's Day"));
+  q.click('[data-act="sgTerms"]'); assert.ok(!q.text("#sgTermsSaid").includes("Odd or Even"));
+  const r = await opened({}, data({ today: "2030-01-01" })); assert.strictEqual(r.$('[data-act="sgHolidays"]'), null, "no dates known: no button"); assert.strictEqual(r.$('[data-act="sgTerms"]'), null);
 });
 
 run(all);

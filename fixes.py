@@ -1,10 +1,10 @@
 """Fixes to the draft: each is one change the committee made to the timetable they uploaded, kept as a small record and
 applied again, in order, to the lessons read from the file. Nothing here touches files or the setup."""
 import collections, copy, re
-from ttgen.export import ENTIRE, _split_list, abbrev, block_label
+from ttgen.export import ENTIRE, _split_list, abbrev, block_label, lunch_free
 from ttgen import spec as spec_mod, verify
 
-KINDS = ("move", "swap", "teacher", "trade", "room", "rain", "add", "delete", "lift", "place")
+KINDS = ("move", "swap", "teacher", "trade", "room", "rain", "add", "delete", "lift", "place", "note", "lunch")
 
 def what(x):
     """a lesson row in words: '{subject} for {class}' for an entire-class lesson, 'group {code}' otherwise"""
@@ -72,7 +72,7 @@ def _rain(rain, spec):
     if not isinstance(rain, (list, tuple)) or not all(isinstance(h, str) and h.strip() for h in rain): raise ValueError("The fix is not complete.")
     return [h if h == "TBC" else _room(h, spec) for h in rain]
 
-def apply_one(lessons, fix, spec, days, new_id=None, touched=None, was=None, pool=None):
+def apply_one(lessons, fix, spec, days, new_id=None, touched=None, was=None, pool=None, no_lunch=None):
     """change lessons (a list the caller owns) in place and return the sentence for the committee; ValueError(sentence) when the
     fix cannot apply (every kind checks before it changes anything). new_id: the id an add takes (default 1 + the highest in
     lessons and pool); touched: a set the ids of lessons changed, added, lifted or placed are put into; was: a list that copies
@@ -80,7 +80,8 @@ def apply_one(lessons, fix, spec, days, new_id=None, touched=None, was=None, poo
     owns holding the rows of the lessons that are not placed (each keeps the d and p it left). A lesson id is wholly in
     lessons or wholly in pool. out (on a move, a place or an add): the ids of lessons lifted into the pool first, in order:
     only those on the timetable with a row that shares a class with the lesson's rows and a period with where it goes (a fix
-    replayed after an earlier one was skipped never lifts a lesson that is no longer in the way); the sentence names them."""
+    replayed after an earlier one was skipped never lifts a lesson that is no longer in the way); the sentence names them.
+    no_lunch: a set the caller owns of (class, day) pairs with no lunch; a lunch fix changes it and no lesson."""
     if not isinstance(fix, dict): raise ValueError("it is not complete.")
     kind = fix.get("kind"); touched = set() if touched is None else touched; pool = [] if pool is None else pool
     keep = (lambda rows: None) if was is None else lambda rows: was.extend(copy.deepcopy(list(rows)))   # no copies when nobody reads them
@@ -176,6 +177,23 @@ def apply_one(lessons, fix, spec, days, new_id=None, touched=None, was=None, poo
                  teachers=list(dict.fromkeys(t for r in e["rows"] for t in r.get("teachers") or [])), room=room, ext=False, rain="")
         x["ext"] = _after(spec, days, [x], x["d"], x["p"], x["n"]); pushed = push(out, [x], x["d"], x["p"], x["n"]); lessons.append(x); touched.add(x["id"])
         return f"Added {what(x)} on {when(days, x['d'], x['p'])} ({x['n']} period{'' if x['n'] == 1 else 's'}) {'in ' + x['room'] if x['room'] else 'with no room'}." + pushed
+    if kind == "note":   # the lesson's own note (every row of it), which goes where the lesson goes; "" takes it away
+        rows = _rows(lessons + pool, fix["id"]); a = rows[0]; new = fix["note"]
+        if not isinstance(new, str): raise ValueError("The fix is not complete.")
+        for x in rows:
+            if new: x["note"] = new
+            else: x.pop("note", None)
+        at = "(not placed)" if pooled(fix["id"]) else "on " + when(days, a["d"], a["p"])
+        return f"{named(rows)} {at} has the note “{new}”." if new else f"{named(rows)} {at} has no note now."
+    if kind == "lunch":   # the lunch of some classes on some days taken away (on false) or given back
+        known = {str(c.get("class")) for c in spec.get("classes") or []}; cs, dd = fix["classes"], fix["days"]
+        if not cs or not dd or not all(isinstance(d, int) and 0 <= d < len(days) for d in dd): raise ValueError("The fix is not complete.")
+        gone = [c for c in cs if c not in known]
+        if gone: raise ValueError(f"{', '.join(gone)} {'is' if len(gone) == 1 else 'are'} not on the setup's list of classes.")
+        for c in cs:
+            for d in dd:
+                if no_lunch is not None: (no_lunch.discard if fix["on"] else no_lunch.add)((c, d))
+        return f"{'Lunch is back' if fix['on'] else 'No lunch'} for {', '.join(cs)} on {', '.join(days[d] for d in dd)}."
     if kind == "delete":
         side = pool if pooled(fix["id"]) else lessons
         rows = [x for x in _rows(side, fix["id"]) if fix.get("group") is None or x["group"] == fix["group"]]
@@ -191,7 +209,7 @@ def rainable(x, had=()):
     timetable (had: the (id, group) keys of the rows that did, apply's rainable). A row that never had one is not offered one"""
     return bool(_split_list(x.get("rain"))) or (x["id"], x["group"]) in had
 
-def apply(lessons, fixes, spec, days):
+def apply(lessons, fixes, spec, days, no_lunch=None):
     """a copy of lessons with every fix applied in order -> dict(lessons, texts, problems, touched, was, pool, rainable); pool is the rows
     of the lessons not placed after every fix (no id is in both lessons and pool); rainable is the (id, group) keys of the rows of lessons (as given, before
     any fix: the uploaded timetable) that have wet-weather rooms, so a row a fix left with none can be given one again. A fix that cannot apply
@@ -208,7 +226,7 @@ def apply(lessons, fixes, spec, days):
             if isinstance(f.get("teachers"), list): f["teachers"] = spec_mod.renamed(f["teachers"], names_now)
             for k in ("x", "y"):
                 if f.get("kind") == "trade" and isinstance(f.get(k), str): f[k] = names_now.get(f[k], f[k])
-        try: texts.append(apply_one(L, f, spec, days, new_id=nxt, touched=touched, was=was, pool=pool))
+        try: texts.append(apply_one(L, f, spec, days, new_id=nxt, touched=touched, was=was, pool=pool, no_lunch=no_lunch))
         except Exception as e: problems.append(f"A fix could not be applied: {e if isinstance(e, ValueError) else 'it is not complete.'}")
         if isinstance(f, dict) and f.get("kind") == "add": nxt += 1
     return dict(lessons=L, texts=texts, problems=problems, touched=touched, was=was, pool=pool, rainable=had)
@@ -216,8 +234,8 @@ def apply(lessons, fixes, spec, days):
 def editor(fixes, out):
     """the edit function for model_from_files: applies the fixes to the lessons read from the file and leaves texts, problems,
     touched, was, pool and rainable in out (rainable: the rows with wet-weather rooms in the file, worked out in the same replay)"""
-    def edit(lessons, spec, days):
-        r = apply(lessons, fixes, spec, days); out.update(texts=r["texts"], problems=r["problems"], touched=r["touched"], was=r["was"], pool=r["pool"], rainable=r["rainable"]); return r["lessons"]
+    def edit(lessons, spec, days, no_lunch=None):
+        r = apply(lessons, fixes, spec, days, no_lunch); out.update(texts=r["texts"], problems=r["problems"], touched=r["touched"], was=r["was"], pool=r["pool"], rainable=r["rainable"]); return r["lessons"]
     return edit
 
 
@@ -467,7 +485,7 @@ class Busy:
             for c in x["classes"] or [""]:
                 levels = {lv for lv in (x["level"], m["class_ix"].get(c, {}).get("level")) if lv in m["grid"]}
                 if not 0 <= d < len(m["days"]) or p < 0 or p + n > m["NP"] or (k is not None and p + n > k) \
-                        or any(m["grid"][lv][d][q] not in "LA" for lv in levels for q in range(p, p + n)) \
+                        or any(m["grid"][lv][d][q] not in "LA" and not (m["grid"][lv][d][q] == "U" and (d in (m.get("no_lunch") or {}).get(c, ()) or lunch_free(m, x["classes"], d, q))) for lv in levels for q in range(p, p + n)) \
                         or (c in m["cgrid"] and any(m["cgrid"][c][d][q] == "R" for q in range(p, p + n))):
                     return f"That is not lesson time for {c or x['level'] or what(x)}."
         return None

@@ -35,16 +35,21 @@ as the page's form does it, and marked (set_via); then, with nothing held, what 
 answered, each file is fetched, saved and put on its lessons, and the person is told what was sent and which files could not be. A
 failure after the save loses files at most.
 
+A question that did not go, or may not have, is sent again at once, a few times (_send_question); when none is known to have come, the
+person is told to type anything (NOT_SEEN), which has it asked again.
+
 The typed reason is in the talk and the absence alone: never said back, logged, in the history or in a message. Failures are logged to
 "relief.telegram" by their kind alone."""
-import datetime, functools, json, logging, re, secrets
+import datetime, functools, json, logging, re, secrets, time
 
+from accounts import hub as _hub
 from relief import absences as _absences
 from relief import bot
 from relief import cover as _cover
 from relief import files as _files
 from relief import lessons as _lessons
 from relief import links, outbox, tell, tg, tgdb
+from relief import settings as _settings
 from relief import web as _web
 from relief import words
 from relief.calendar import school_day
@@ -56,7 +61,7 @@ TICK_ONE = "Tick at least one day."
 NO_DAYS = "There are no school days coming up in the calendar."
 WHOLE_OR_SOME, WHOLE, SOME = "Whole day, or some periods?", "Whole day", "Some periods"
 FROM, TO = "From which period?", "To which period?"
-REASON, OTHER, SAY_WHY = "Reason?", "Other", "Say why in one line."
+REASON, OTHER, OTHERS, SAY_WHY = "Reason?", "Other", "Others", "Say why in one line."      # OTHERS: what the button of OTHER says
 RIGHT, YES, SOMEONE_ELSE = "Your reporting officer is {name}. Right?", "Yes", "Someone else"
 WHO = "Who is your reporting officer? Type part of their name."
 WHICH, NOT_HERE = "Who is your reporting officer?", "Not here? Type more of the name."
@@ -73,6 +78,8 @@ NOT_ATTACHED = "{name} could not be attached: add it in the app."
 NOT_TAKEN = "That was not attached to any lesson: add it in the app."
 NOT_SENT = "Your request for relief was not sent. Send /relief to start again."
 CANCELLED = "Cancelled: nothing was sent."
+NOT_SEEN = "If you cannot see my next question, type anything here and I will ask it again."
+WAITS, LONGEST = (1, 3), 15      # seconds before a question that did not go is sent again, each time; no more tries once it has taken LONGEST
 MINUTES = 30
 DAYS, AHEAD = 10, 60                             # the school days offered, and how many days after today they are looked for in
 MATCHES, SHOWN = 8, 30                           # the names offered; the lessons listed before Send
@@ -98,8 +105,11 @@ class _Now:
         return pub
 
     @functools.cached_property
+    def settings(self): return _settings.load(self.pub)
+
+    @functools.cached_property
     def cal(self):
-        cal = _web._cal(self.pub)
+        cal = self.settings["calendar"]
         if not cal.get("terms"): raise ValueError(_lessons.NO_CALENDAR)
         return cal
 
@@ -127,7 +137,7 @@ class _Now:
         """their lessons in that time that need relief, in time order, as absences.new decides it; refused as it would refuse them"""
         dates, exams, records = _absences._iso_dates(dates, _lessons.today()), bot._exams(self.pub), _absences.all_records()
         span = tuple(periods) if periods else None
-        got = {x["key"]: _absences.as_now(records, x, exams) for d in dates for x in _lessons.on_date(self.pub, self.cal, self.me, d, periods=span)}
+        got = {x["key"]: _absences.as_now(records, x, exams, self.settings, self.pub) for d in dates for x in _lessons.on_date(self.pub, self.cal, self.me, d, periods=span)}
         _absences.something_to_cover(self.me, dates, periods, [not x["others"] or x["stopped"] for x in got.values()], exams)
         return [x for x in got.values() if not x["others"] and not x["stopped"]]
 
@@ -175,7 +185,12 @@ def _from(w): return _at("start", FROM, _by(3, [(_p(x, "start"), x["p"]) for x i
 def _p(x, time): return " · ".join(v for v in (f"P{x['p'] + 1}", x[time]) if v)
 
 
-def _reason(**more): return _at("reason", REASON, _by(2, [(r, r) for r in _absences.REASONS]), **more)
+def _reason_label(r):
+    """what a reason's button says: a long one without its note in brackets, which a phone would cut off (the list before Send has it whole)"""
+    return OTHERS if r == OTHER else r if len(r) <= 50 else r.split(" (")[0]
+
+
+def _reason(**more): return _at("reason", REASON, _by(1, [(_reason_label(r), r) for r in _absences.REASONS]), **more)
 
 
 def _officer(w, **more):
@@ -352,13 +367,42 @@ def _on_way(q):
 def _keys(rows): return [[dict(text=label, callback_data="b:" + token) for label, _, token in row] for row in rows]
 
 
+def _sleep(seconds): time.sleep(seconds)
+
+
+def _still_to_come(chat, d):
+    """the conversation is at the question of d, and no other copy of it has come since"""
+    now = _current(chat, d["key"])
+    return now is not None and (type(now["question"]) is not int or now["question"] == d["question"])
+
+
+def _send_question(chat, d):
+    """the question sent, and again after each of WAITS while it did not go or may not have (its copies have the same buttons, so any
+    of them will do); not when Telegram refused it, asks for a longer wait, or the conversation has moved on -> the last answer"""
+    began = time.monotonic()
+    send = lambda: bot.reply(chat, d["ask"], buttons=_keys(d["rows"]), ask=not d["rows"])
+    r = send()
+    for wait in WAITS:
+        if r["ok"] or r["kind"] not in ("network", "unsure", "slow"): break
+        if r["kind"] == "slow": wait = max(wait, r["retry_after"] or 0)
+        if time.monotonic() - began + wait > LONGEST: break
+        _sleep(wait)
+        if not _still_to_come(chat, d): break
+        r = send()
+    return r
+
+
 def _put_question(chat, d):
-    """the question, asked (again) -> whether it surely came; if not, what is typed next is not its answer"""
-    r = bot.reply(chat, d["ask"], buttons=_keys(d["rows"]), ask=not d["rows"])
+    """the question, asked (again) -> whether it surely came; if not, what is typed next is not its answer, and the person is told how
+    to go on"""
+    r = _send_question(chat, d)
+    if not r["ok"] and not _still_to_come(chat, d): return False            # nothing to note: it has moved on, or another copy came
     n = r["result"].get("message_id") if r["ok"] and isinstance(r["result"], dict) else None
     try:
         then, now = _asked_by(chat, d["key"], (n if type(n) is int else None) if r["ok"] else False)
-        if not r["ok"]: return False
+        if not r["ok"]:
+            if r["kind"] != "blocked": bot.reply(chat, NOT_SEEN)
+            return False
         if then in ("off", "over") and d["rows"]: tg.call("editMessageReplyMarkup", dict(chat_id=chat, message_id=n), timeout=bot.TIMEOUT)
         if then in ("again", "over"): _reask(chat, now, ())
         elif not then: _redraw(chat, d["key"], (d["ask"], d["rows"]))
@@ -680,7 +724,7 @@ def _sent(chat, d, r, pub):
 def _app():
     """the button that opens My absences in the app; None without an https address (Telegram takes no other)"""
     base = _tried(lambda: links.connected()["base"], "") or ""
-    return [[dict(text=tell.OPEN, url=base + "/relief#mine")]] if base.lower().startswith("https://") else None
+    return [[dict(text=tell.OPEN, url=_hub.through(base + "/relief#mine"))]] if base.lower().startswith("https://") else None
 
 
 def _attach(id, d):

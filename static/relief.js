@@ -1,6 +1,6 @@
 "use strict";
 /* The Relief home (/relief) for a member of staff signed in by name (their own code or password). Tabs: My absences and Ask for relief
-   (this file); Reliefs I'm covering, Relief Planning, All Relief Requests, Today's Relief Assignments, Planned Relief Assignments, Term Relief Report and Weekly summary come from relief-covering.js,
+   (this file); Reliefs I'm covering, Scheduled hours, Relief Planning, All Relief Requests, Today's Relief Assignments, Planned Relief Assignments, Term Relief Report and Weekly summary come from relief-covering.js, relief-hours.js,
    relief-plan.js, relief-inbox.js, relief-today.js, relief-ahead.js, relief-load.js and relief-summary.js, which call
    Relief.tab(name, {init(pane, me), shown(pane), dirty()}). A tab shows only when the person may open it and its code is
    loaded. Each tab keeps its own part of the page, so moving between tabs loses nothing typed; leaving the page with
@@ -8,20 +8,22 @@
    At the top of My absences is the Link Telegram card: relief-telegram.js calls Relief.linkCard({init(box), shown()}).
    For those files, Relief also gives api, json, people, say, absences (the absence cards of My absences, for
    Planned by me), attach (a form's files, after the absence is saved), span, reason and plural; relief-plan.js adds
-   freeList (the "free then" list, for Today's Change). */
+   freeList (the "free then" list, for Today's Change); hoursCount writes the number on the Scheduled hours tab, coverCount the red one on Reliefs I'm covering (reliefs still to acknowledge), and HOURS_UNREAD is what
+   Today and that list say when the scheduled hours could not be read. */
 (function () {
   const RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent;
   const $ = (s, el = document) => el.querySelector(s);
-  const TABS = [["mine", () => true], ["ask", () => true], ["covering", () => true], ["plan", me => !!me.can_plan], ["inbox", me => !!me.can_team],
+  const TABS = [["mine", () => true], ["ask", () => true], ["covering", () => true], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!me.can_team],
                 ["today", me => !!me.can_team], ["ahead", me => !!me.can_team], ["load", me => !!me.can_team], ["summary", me => !!me.can_team]];
   const UNREACHABLE = "Could not reach the server. Check the connection and try again.";
+  const HOURS_UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early.";
   const mods = {};
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays };
+  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays, hoursCount, coverCount, HOURS_UNREAD, SELF_STUDY: "Self-study, no relief teacher", selfStudy: x => !x.needed && !!x.not_needed && x.not_needed.self_study === true };
 
   /* The relief line of a lesson to cover, read cover by cover (x.covers, in time order, never x.parts[i]): the relief teacher
      once approved (approved, acknowledged or asked to change) and the name is sent ("Being arranged" while it is not: the absent
-     teacher sees it once that teacher has acknowledged), the planner's own choice still waiting ("Planned: name, waiting for the
+     teacher sees it once the relief is sent out, with told until it is acknowledged: whether that teacher has it yet), the planner's own choice still waiting ("Planned: name, waiting for the
      relief team"), else "The relief team will assign". The app's own pick is never shown as a relief. */
   const SENT = ["approved", "acknowledged", "change"];
   function approvedOf(x) { return (x.covers || []).filter(c => SENT.includes(c.state) && c.relief); }
@@ -30,7 +32,7 @@
     const split = covers.length > 1;
     return covers.map(c => {
       const at = split ? `<span class="muted">P${Number(c.p) + 1}${Number(c.n) > 1 ? `–P${Number(c.p) + Number(c.n)}` : ""}</span> ` : "";
-      if (SENT.includes(c.state) && c.relief) return `<div>${at}Relief: <b>${esc(c.relief)}</b></div>`;
+      if (SENT.includes(c.state) && c.relief) return `<div>${at}Relief: <b>${esc(c.relief)}</b>${c.combined ? ` <span class="muted">· combined with ${esc(c.combined)}</span>` : ""}${typeof c.told === "boolean" ? ` <span class="muted">· ${c.told ? "not acknowledged yet" : "not told yet"}</span>` : ""}</div>`;
       if (SENT.includes(c.state)) return `<div>${at}<span class="muted">Being arranged</span></div>`;
       if (c.planned) return `<div>${at}Planned: <b>${esc(c.planned)}</b>, waiting for the relief team</div>`;
       return `<div>${at}<span class="muted">The relief team will assign</span></div>`;
@@ -44,7 +46,7 @@
       r = await fetch(url, Object.assign({ cache: "no-store" }, opts || {}));
       j = await r.json().catch(() => ({}));
     } catch (e) { return { ok: false, status: 0, error: UNREACHABLE }; }
-    if (!r.ok) return { ok: false, status: r.status, error: (j && j.error) || "Something went wrong. Try again." };
+    if (!r.ok) return { ok: false, status: r.status, error: (j && j.error) || "Something went wrong. Try again.", data: j };   /* data: what else a refusal says (a CSV's bad rows) */
     return { ok: true, status: r.status, data: j };
   }
 
@@ -81,6 +83,9 @@
       b.classList.toggle("on", k === R.cur);
       b.setAttribute("aria-selected", k === R.cur ? "true" : "false");
     }
+    const groups = [...document.querySelectorAll("#tabs .rgroup")];
+    for (const g of groups) g.hidden = ![...g.querySelectorAll("button")].some(b => !b.hidden);
+    $("#tabs").classList.toggle("one", groups.filter(g => !g.hidden).length < 2);
     $("#tabs").hidden = false;
   }
 
@@ -95,6 +100,15 @@
     paintTabs();
     if (location.hash !== "#" + k) history.replaceState(null, "", "#" + k);
   }
+
+  function tabCount(k, n, title) {   /* the number on a tab, nothing for none; title: what it counts */
+    const el = $(`#${k}N`);
+    if (el) { el.textContent = n ? String(n) : ""; el.title = n ? title : ""; }
+  }
+
+  function hoursCount(n) { tabCount("hours", n, "Scheduled hours waiting for you"); }
+
+  function coverCount(n) { tabCount("covering", n, "Reliefs for you to acknowledge"); }
 
   function dirtyAny() { return Object.values(mods).some(m => m.started && m.dirty && m.dirty()); }
 
@@ -134,7 +148,7 @@
 
   function reason(r) {
     const t = r.reason_text || "";
-    if (r.reason === "Other") return t || "Other";
+    if (r.reason === "Other") return t || "Others";
     return t ? `${r.reason}: ${t}` : (r.reason || "");
   }
 
@@ -159,9 +173,9 @@
       return d.get(x.key);
     }
 
-    function changedWork(r, k, w) {   /* a draft that differs from the saved work, on a lesson that still needs relief, today or later */
+    function changedWork(r, k, w) {   /* a draft that differs from the saved work, on a lesson that still needs relief (or is self-study), today or later */
       const x = lessonOf(r, k), s = (x && x.work) || {}, ids = f => (f || []).map(o => o.id).join(" ");
-      return !!(x && x.needed && x.date >= RF.today() && (w.text !== (s.text || "") || w.link !== (s.link || "") || ids(w.files) !== ids(s.files)));
+      return !!(x && (x.needed || R.selfStudy(x)) && x.date >= RF.today() && (w.text !== (s.text || "") || w.link !== (s.link || "") || ids(w.files) !== ids(s.files)));
     }
 
     function dirtyOf(r) {
@@ -209,7 +223,9 @@
       const stop = x.stopped && !r.cancelled ? `<div class="ab-changed">${esc("Not happening: " + x.stopped)}</div>` : "";   /* an approved exam or event stops it */
       const head = `<div class="rf-head"><div><b>${esc(RF.title(x))}</b> <span class="muted">· ${esc(RF.when(x))}</span></div>${side ? `<div class="rf-side small">${side}</div>` : ""}</div>`;
       let body;
-      if (!x.needed) {
+      if (R.selfStudy(x)) {   /* the class works on its own: work can still be set for it */
+        body = `<div class="ab-nn"><span class="muted">${esc(R.SELF_STUDY)}${x.not_needed.by ? esc(` · set by ${who(x.not_needed.by)}`) : ""}</span>${now && !r.cancelled && !x.over ? `<button type="button" class="small" data-act="needed" ${M.busy.has(r.id) ? "disabled" : ""}>Relief needed after all</button>` : ""}</div>${now && !r.cancelled && !x.stopped ? workEdit(r, x, i) : workRead(r, x)}`;
+      } else if (!x.needed) {
         const nn = x.not_needed || {}, line = nn.by === "app" ? `${nn.why}: no relief needed` : (nn.why ? `Relief not needed: ${nn.why}` : "Relief not needed");
         body = `<div class="ab-nn"><span class="muted">${esc(line)}</span>${now && !r.cancelled && !x.over ? `<button type="button" class="small" data-act="needed" ${M.busy.has(r.id) ? "disabled" : ""}>Needed after all</button>` : ""}</div>`;   /* over: nothing more is marked */
       } else body = now ? workEdit(r, x, i) : workRead(r, x);
@@ -232,7 +248,7 @@
       return `<div class="rf-work"><label class="small muted" for="${esc(id)}-t">Work for this lesson</label>
         <textarea id="${esc(id)}-t" class="wrapbox" data-w="text" rows="2" maxlength="2000" placeholder="What the class does in this lesson">${esc(d.text)}</textarea>
         <input type="url" data-w="link" maxlength="500" value="${esc(d.link)}" placeholder="A link, if any (SLS, Google Drive): https://…" aria-label="A link for this lesson">
-        <div class="rf-files">${files}<button type="button" class="small" data-act="addfile" ${up ? "disabled" : ""}>Add a file</button><input type="file" data-w="file" multiple accept="${RF.KINDS.join(",")}" hidden>${asking || x.over ? "" : `<button type="button" class="small ab-nn-btn" data-act="nn-ask">Relief not needed</button>`}</div>
+        <div class="rf-files">${files}<button type="button" class="small" data-act="addfile" ${up ? "disabled" : ""}>Add a file</button><input type="file" data-w="file" multiple accept="${RF.KINDS.join(",")}" hidden>${asking || x.over || !x.needed ? "" : `<button type="button" class="small ab-nn-btn" data-act="nn-ask">Relief not needed</button>`}</div>
         <div class="rf-err${e && !e.bad ? " say" : ""}" role="status">${e ? esc(e.text) : ""}</div></div>${nn}`;
     }
 
@@ -469,8 +485,8 @@
   });
 
   function paintCount() {
-    const n = (mine.list() || []).filter(needAck).length, el = $("#mineN");
-    if (el) { el.textContent = n ? String(n) : ""; el.title = n ? `${plural(n, "absence")} to acknowledge` : ""; }
+    const n = (mine.list() || []).filter(needAck).length;
+    tabCount("mine", n, `${plural(n, "absence")} to acknowledge`);
   }
 
   let link = null;
@@ -495,7 +511,6 @@
   /* The form is kept in A; the lessons and their work are kept by ReliefForm. The lessons are read again whenever the
      dates or the periods change; each answer also gives every period of the day, which "Some periods" offers. Nothing is
      sent while the lessons are being read or could not be read, or while "Some periods" has no from and to. */
-  const REASONS = ["Medical", "Child sick", "Course", "Other"];
   const A = { pane: null, day: "today", picked: [], away: "whole", from: null, to: null, reason: "", text: "", ro: "", people: null, perr: null,
               periods: [], readFor: "", lessons: [], lerr: null, loading: false, seq: 0, busy: false, msg: null, dirty: false };
 
@@ -546,8 +561,12 @@
   }
 
   function paintReason() {
-    $("#askReason", A.pane).innerHTML = `<div class="seg" role="group" aria-label="Reason">${REASONS.map(x => segBtn("reason", x, A.reason === x, x)).join("")}</div>`
-      + (A.reason === "Other" ? `<div><input id="askWhy" class="reason-line" maxlength="200" value="${esc(A.text)}" placeholder="Say why in a line" aria-label="The reason, in a line" autocomplete="off"></div>` : "");
+    $("#askReason", A.pane).innerHTML = RF.reasonField("ask", A.reason, A.text);
+  }
+
+  function pickReason(v) {   /* drawn again for the line to type, which then has the focus; else the list keeps it */
+    A.reason = v; changed(); paintReason();
+    $(v === "Other" ? "#askWhy" : "#askReasonPick", A.pane).focus();
   }
 
   function paintLessons() {
@@ -653,7 +672,6 @@
     const a = b.dataset.a, v = b.dataset.v;
     if (a === "day" && v !== A.day) { A.day = v; changed(); paintDay(); reread(); if (v === "pick") window.ReliefDates.focusFirst($("#askDay .rd-box", A.pane)); return; }
     if (a === "away" && v !== A.away) { A.away = v; changed(); paintAway(); reread(); return; }
-    if (a === "reason") { A.reason = v; changed(); paintReason(); if (v === "Other") { const w = $("#askWhy", A.pane); if (w) w.focus(); } return; }
     if (a === "people") { loadPeople(); return; }
     if (a === "reread") { reread(); return; }
     if (a === "send") { send(); return; }
@@ -664,6 +682,7 @@
   }
 
   function askChange(e) {
+    if (e.target.id === "askReasonPick") { pickReason(e.target.value); return; }
     const per = e.target.dataset.per;
     if (per !== "from" && per !== "to") return;
     const v = e.target.value === "" ? null : Number(e.target.value);
@@ -703,6 +722,8 @@
     const about = [(me.depts || []).join(", "), me.on_management ? "Management" : "", me.on_team ? "Relief team" : ""].filter(Boolean).join(" · ");
     const w = $("#who"); w.textContent = about; w.hidden = !about;
     if (note) w.insertAdjacentHTML("afterend", note);
+    if (me.can_team) hoursCount(Number(me.hours_waiting) || 0);   /* before its tab is opened; then relief-hours.js keeps it */
+    coverCount(Number(me.covering) || 0);   /* then relief-covering.js keeps it */
     $("#loading").remove();
     const want = (location.hash || "").slice(1);
     go(allowed(want) ? want : "mine");

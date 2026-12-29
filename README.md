@@ -9,9 +9,9 @@ table keep working until an admin turns them off on the admin page's **Ways in**
 
 | Code (Railway variable) | Who | What they see |
 |---|---|---|
-| `COMMITTEE_CODE` | timetable committee | the setup editor, the downloads, Upload and edit, Publish, the personal student codes |
-| `TEACHER_CODE` | teachers | every class, teacher, room and student timetable, the lesson search, Who's free, PDFs |
-| `HEADS_CODE` (optional) | heads of department | every step to read except Download, Upload and edit, Publish and Students; everything on step 5 (who teaches which class and group, new groups and bands, moving rows between bands), and new teachers (marked provisional until the committee confirms them) to change; a refused change is skipped and reported, and the rest of their work is kept |
+| `COMMITTEE_CODE` | timetable committee | the setup editor, the downloads, Edit and Publish, publishing, the personal student codes |
+| `TEACHER_CODE` | teachers | every class, teacher, room and student timetable, the lesson search, Who's free (at a time, or a time when chosen teachers are all free), PDFs |
+| `HEADS_CODE` (optional) | heads of department | every step to read except Download, Edit and Publish and Students; everything on step 5 (who teaches which class and group, new groups and bands, moving rows between bands), and new teachers (marked provisional until the committee confirms them) to change; a refused change is skipped and reported, and the rest of their work is kept |
 | `ANTHROPIC_API_KEY` (optional) | the committee, in Railway | with it set, step 8's Warnings tab has a box to type a request in words (**Ask in words**); only those words go to Anthropic. A server that still has `AI_PROVIDER=anthropic` and `AI_API_KEY` from an earlier version has the box too |
 | `TYPED_REQUEST_MODEL` (optional) | the committee, in Railway | the model that reads the words, `claude-opus-5-5` unless set (with the earlier `AI_API_KEY`, the model `AI_MODEL` names); `mock` is a practice reader that needs no key |
 | `STUDENT_CODE` | students | class timetables and **Build my timetable** (pick class and groups), PDFs of those |
@@ -26,25 +26,47 @@ relief requests on the Relief home, in tabs that show only to those who may use 
   officer), and **My absences**: everything asked or planned for them, where they acknowledge relief someone else
   planned, set or change the work, mark a lesson not needed, or cancel with a line saying why.
 - **Management and the relief team** (school leaders, HODs and SHs, and anyone ticked for the **Relief team** on the admin page): **Relief Planning**: plan relief for a colleague, choosing a
-  relief teacher for each lesson from its "free then" list (same department and subject first, lightest week first,
+  relief teacher for each lesson from its "free then" list (same department and subject first, most periods left first,
   Flexi Adjunct Teachers marked, anyone over a checked limit dimmed but still choosable) or leaving it for the relief
   team; **Planned by me**, where each absence opens with Choose on its open lessons; and **Download** of the relief
-  sheet for a range of dates (every absence with lessons then; never the reason).
+  sheet for a range of dates (every absence with lessons then; never the reason). A bar beside each name on the list
+  shows the periods they have left: their allowance less their lessons, other duties and relief in the two weeks (an Odd
+  week and the Even week after it). The app's own picks use the same order.
+  Two other ways to settle a lesson: **Combine with another class** and **Self-study** (below).
 - **The relief team:** **All Relief Requests**: every absence, who sent it and how, the acknowledgement, the work,
   the relief chosen or open, cancellations, and what is new since they last looked, with **Edit** on each request that is
   still to come (below, "Changing a request").
+
+**Combining classes and self-study** are for the relief team (**Combine** and **Self-study** on a row of Today's Relief
+Assignments) and for heads (Relief Planning, and an absence opened from Planned by me).
+- **Combine** lists the teachers who teach another class through the whole of that lesson: the same band first, then the same
+  subject and level, then the rest, each with their class, room, how many students the two classes make and the seats of the room
+  (said when they may not all fit, never refused). The one chosen takes the class in with their own, in their own room; they are told
+  and acknowledge as for any relief, and it adds nothing to their relief count. The app never combines classes by itself. For part of a
+  lesson, split it first. If the teacher is away, or no longer teaches then, the row says they can no longer take both classes.
+- **Self-study** means no relief teacher: the class works on its own. The lesson stays on the day's list and on the relief sheet as
+  "Self-study, no relief teacher", the absent teacher is told and can still set work for it, and **Relief needed after all** undoes it.
+  A lesson that already has a relief teacher lets them go, and they are told.
+
+The tabs are in three groups, and people see the ones they can use: **For me** (My absences, Ask for relief, Reliefs I'm covering,
+Scheduled hours), **Daily relief** (Today's Relief Assignments, All Relief Requests, Planned Relief Assignments) and **Planning and
+reports** (Relief Planning, Term Relief Report, Weekly summary). A red number on Reliefs I'm covering counts the reliefs from today
+on that the person has not acknowledged.
 
 Stage 3 is the relief team's module and everyone's cover list:
 - **Today's Relief Assignments** (the relief team): the page for a date. Every lesson needing cover, with its pick: the planner's choice, the
   AI's pick by the school's rules, or the app's own order when there is no AI. The team can **Approve**, **Approve all
   waiting**, **Change** the pick, **Split** a lesson into parts (each with its own relief teacher) and **Join again**,
-  **Keep** the relief when a teacher asks to change it, or **Fill now** to pick at once.
+  **Keep** the relief when a teacher asks to change it, or **Fill now** to pick at once. **Copy WhatsApp message** copies the
+  team's morning message with the date of the day shown and the name of whoever is on duty (changed in the box that opens); its wording
+  is in Relief settings, with `{date}` and `{name}` where those go.
 - **Planned Relief Assignments** (the relief team): read-only. Every relief on the school days after today, by date, for the next two weeks or the rest of the term. **Open this day** goes to Today's Relief Assignments on that date. The tab does not work out again who is free, so a warning such as "no longer free then" shows only after **Open this day**.
-- **Reliefs I'm covering** (every teacher): the reliefs sent out to them (below), with **Acknowledge** or **Request to
-  change**, the work and its files.
+- **Reliefs I'm covering** (every teacher): the reliefs sent out to them (below), with **Acknowledge**, the work and its files.
+  **Request to change** shows only while **Let relief teachers ask to change** is ticked in Relief settings (it starts off); else
+  they are told to contact the relief team directly. Requests already made stay for the team to settle.
 - **Term Relief Report** (the relief team): how many relief periods each teacher has this week and this term, by department, with a
   Download; a name opens that teacher's reliefs.
-- **All Relief Requests** also shows "Not acknowledged" (an absence a head planned that the absent teacher has not acknowledged, or one with a relief today that has reached its relief teacher and is not acknowledged) and each absence's relief status.
+- **All Relief Requests**: click a request, or one of its dates, to open that day on Today's Relief Assignments. It also shows "Not acknowledged" (an absence a head planned that the absent teacher has not acknowledged, or one with a relief today that has reached its relief teacher and is not acknowledged) and each absence's relief status.
 
 Stage 4 is Telegram: the school's own bot tells people about relief on their phones, and they answer there. It is off
 until somebody makes the bot, sets `TELEGRAM_BOT_TOKEN` and presses **Connect the bot** in Relief settings
@@ -54,7 +76,7 @@ reliefs and absences in the app, as before; somebody unlinked because they block
 Telegram card.
 - **Relief teachers** get their relief once the relief team has approved it and sent it out (or a head chose them when
   planning), in school hours alone, with the work and a link, and **Open in the app** for the files (no file is sent on
-  Telegram), and press **Acknowledge** or **Request to change** (they say why in one line). A relief told before its day
+  Telegram), and press **Acknowledge**, or **Request to change** when Relief settings let them (they say why in one line). A relief told before its day
   is told again 24 hours before and on the morning itself. They are told when it is moved, kept or no longer needed, and
   when an exam or event stops the lesson or it is on again.
 - **Absent teachers** are told of relief somebody else planned, with a button that opens the app to set work and one to
@@ -64,6 +86,8 @@ Telegram card.
   none. `/relief` asks for relief on Telegram with the
   app's own questions, work and files included; a lesson takes as many messages as wanted (a text, then a file) until
   **Next**; All Relief Requests then says "asked on Telegram".
+  A question that does not go is sent again by itself a few times; if it still does not, the bot says to type anything, which has
+  it asked again.
 - **Reporting officers** are told who is away and when, with the kind of reason alone; the Ask for relief form and
   `/relief` say when the reporting officer is not on Telegram, so the teacher tells them.
 - **The relief team** gets the morning message (06:30, a setting; not a member away the whole day) with everything
@@ -89,8 +113,9 @@ A line the bot does not read (not a button, code, command or answer) is answered
 
 Nothing reaches a relief teacher before the relief team approves it and sends it out, or a head chooses them when
 planning, in the app or on Telegram, and nothing reaches them on Telegram outside school hours. The AI picks as soon as a
-request is in, for any date. The teacher who is away sees the relief teacher's name once it is acknowledged ("Being
-arranged" before that). The times are in **Relief settings**; `docs/DEPLOY.md` (section 6, "When messages go") has what
+request is in, for any date. The teacher who is away sees the relief teacher's name in My absences once it is sent
+out, with "not acknowledged yet" until that teacher acknowledges ("not told yet" when it was sent out outside school hours and has
+not reached them; "Being arranged" before it is sent out, and while the relief teacher asks to change). The times are in **Relief settings**; `docs/DEPLOY.md` (section 6, "When messages go") has what
 goes when. The published timetable on a date, with the relief in it, comes later.
 
 **Changing a request.** The absent teacher (on My absences, **Change dates or times**), the head who planned it (on
@@ -126,29 +151,38 @@ exam or event schedule, so change the duty instead.
 Relief also knows what approved exams and events do to a date (stage 3 of exams and events): a lesson whose every period stops for an exam or event shows as "Not happening" and needs no relief while it is stopped (if the exam is withdrawn, an absence sent meanwhile asks for its relief again); someone on an exam duty or going to an event is not offered as free then (a fold under the list says who and why) and cannot be chosen; their duty minutes count in "week so far"; and an absence may be sent even when every lesson stops, because the duty must be replaced and the exams committee sees who is away. The forms list the teacher's duties on each date. An absence sent before the exam or event was approved shows such a lesson as "Not happening", and it cannot be given a relief teacher. The relief team's pages know the same: such a lesson is not picked for, approved or counted (Today's Relief Assignments and Reliefs I'm covering say "Not happening", and a relief given before stands again if the exam is withdrawn); nobody on an exam duty or at an event is picked, and an approved relief who is given a duty then is flagged; Today's Relief Assignments says which duty the teacher of a backup is on; and Term Relief Report's "Week so far" and the numbers the AI is given count exam and event duties and leave out lessons that stop.
 
 The reason for an absence is seen only by the absent teacher, whoever planned it, management and the relief team; on
-Telegram the reporting officer is told its kind alone (Medical, Child sick, Course or Other). Each
+Telegram the reporting officer is told its kind alone (the one chosen from the list; for Others, "Other", never what was typed). The list is the school's own,
+kept in `relief/absences.py` and `static/relief-form.js` (the two are the same). Each
 relief save is one line in the **History**, never with the reason. Relief reads the teachers from the published timetable, so publish first. **Relief settings**
 (the committee page's header link, or the Relief home for the relief team) hold the Flexi Adjunct Teachers' role, the
 relief rules in words, the limits the app checks, the times and the school calendar (terms, which week each term
-starts as, holidays); they connect the Telegram bot, list who is linked and who is not, and show the relief team the messages
+starts as, holidays; **Add MOE's 2027 terms** and **Add MOE's 2027 holidays** fill in the dates kept in `static/sgcalendar.js`, where each new year is added
+by hand from MOE's and MOM's releases, and nothing is saved until Save); they connect the Telegram bot, list who is linked and who is not, and show the relief team the messages
 that could not be sent, or may not have been, since Monday (not reliefs, reports or all clears); they show management, the
 relief team and the other staff who teach no lessons, which are set
 on the admin page (roles, the **Relief team** tick, and the staff added there). The committee downloads the
 personal teacher codes there as a list (CSV) or as slips to print. Like the personal student codes, they are made from
 each name and `SECRET_KEY`, and are off without it.
 
+**My views.** On the published timetable, a head of department or subject head who signs in by name has a **My views** tab:
+up to 4 saved views, each a row for every chosen teacher or class over the Odd and Even weeks on one page. A view starts from
+a department (or the whole school) and takes teachers, levels and classes; lessons that fit are in colour, the others grey.
+Each change is saved at once on the person's own account (`views` in `accounts/people.json`), and only they see it. A teacher
+renamed as the same person at publish is renamed in every view. **Print or save as PDF** gives A4 pages, one week and at most
+17 rows a page. The shared heads' code does not get the tab.
+
 **Exams and events.** The home page has an **Exam timetable** tile (`/exams`) for the exams committee and the timetable committee, and a **Special timetable** tile (`/specials`) for everyone signed in by name, who can make one there; the top bar has a tab for each. For exams, everyone else signed in by name has a **My exam and event duties** tile instead, which opens the same page for their own exam and event duties and the events they are in charge of (stage 4, below). Two ticks on the admin page's Staff list, each with an end date, give the committees, and each stops by itself after that day: **Exam committee** (the exam pages; the Exam timetable tile then says "Until" and the date) and **Events committee** (special timetables: it changes and approves every one, and the Special timetable tile then says "Until" and the date). One tick does not give the other. No one else can use the exams themselves, because they show student names, seats and access arrangements. The exam settings page shows that list but does not change it. Stage 1 is the committee's own working: set up an exam or a test, say which levels and days it covers (a whole day or part of a day), fill in the papers (by hand or from an uploaded paper list) and their times, and check the paper times. **Make** then stops the lessons that fall inside the exam, frees their teachers, seats the students in the exam rooms, and picks invigilators (or leaves the teacher of the lesson in the room, for a test). The committee can move a class to another room, set the invigilators by hand, and print the seating plans, the roster by day and the lessons sheet, or download the Excel. It needs the Relief **school calendar** (to know which timetable day a date is) and the personal teacher codes (to know who is on the staff), and reads everything from the published timetable. Stage 2 adds approval: the exams committee presses **Send to the timetable committee** once Make is done, nothing has changed since Make, and the paper times have no errors (the other checks are for the timetable committee to weigh), and the timetable committee approves it, sends it back with a note, or withdraws it; later changes wait for a second approval, except an invigilator who is away, who can be replaced at once and is listed as done without approval. Only the approved copy reaches the main site: the published page gets a **date box** (lessons that do not happen are crossed out and the papers and duties are drawn in), a banner, an **Exams** tab, a teacher's **My exam duties** and a student's **My exam timetable**. Sending, approving, sending back, withdrawing and replacing someone away are also written to the **History**. The shared student code sees classes, rooms and times only, never teacher names, duty rooms, rosters or prints. No message is sent to students or teachers about papers, seats or duties yet.
 
 Stage 4 adds **events** (a learning journey, a camp): anyone signed in by name (with their code or their password) starts one with **+ New event** and is its teacher in charge (the timetable committee may too, naming one); only the teacher in charge and the timetable committee open or change it, and the exams committee does not manage events. The timetable committee can give an event to another teacher in charge (**Change** beside the name in its heading): at once, with no approval, and the one before no longer opens it. The event says which classes and days (a whole day or part of one), where it is, and which school rooms it takes; the teacher in charge fills the **going** list (form teachers, teachers who would teach those classes then, a department, or picked people) and sees who is free then and whose lessons need a backup. The lessons of the event's classes stop, and a lesson that uses a taken room is flagged. It goes through the same approval (each save and each step is written to the **History**), and only the approved copy reaches the main site: event blocks on the date box, the banner and the **Exams and events** tab, a teacher's **My exam and event duties** and a student's own timetable. The shared student code sees only the event's name, where and time. When a schedule is approved, the lessons of each person on duty or going that still run during their duty become **backups sent to the relief team as planned absences** ("Invigilating: {name}" or "At event: {name}", by the exams committee or the teacher in charge), one record per person. Backups show in the relief team's All Relief Requests and to the person on duty, who acknowledges them and sets work; the relief team's picks cover them like any other planned absence. The Lessons tab shows where each backup stands and gives the committee a **Handled ourselves** tick for cover it arranges itself (nothing is sent for it; each tick is written to the **History**): that is how the committee stops a backup, since a backup cancelled inside relief comes back at the next sync (which runs straight after the cancel). Someone's own absence wins over a backup, and when it is cancelled the lesson goes back to the backup at once; a withdrawn or changed schedule removes only lessons still to come, and a new publish brings the backups in step at once. On Telegram (relief stage 4) a backup is told as any planned absence is: the person on duty hears that relief is planned for them and is reminded once, its relief teacher hears once the relief team has approved them. When the app ends a backup (a withdrawn schedule, a changed duty, **Handled ourselves**), the person on duty and the reporting officer hear it if they were told of it, and its relief teacher hears that the relief is no longer needed; the relief team and the event's teacher in charge are not messaged. A backup cannot be cancelled on Telegram. Giving the event to another teacher in charge is told to nobody. The relief teacher of a lesson an exam or event stops is told that it is not happening, and that it is on again after a withdrawal. Nobody is messaged about a duty itself (given, moved or taken away), and the exams committee gets no messages.
 
-**Preview before publishing.** On steps 8 and 9, **Preview as it will be published** opens the draft as the published timetable page would show it, in a new tab, for the committee only. A banner says it is a preview, how many lessons are waiting in Not placed (they are not on it) and whether a critical mistake still stops publishing. Nothing is published, and the preview has no PDF or file links.
+**Preview before publishing.** On step 8 and on the School calendar (**Relief settings**), **Preview as it will be published** opens the draft as the published timetable page would show it, in a new tab, for the committee only. A banner says it is a preview, how many lessons are waiting in Not placed (they are not on it) and whether a critical mistake still stops publishing. Nothing is published, and the preview has no PDF or file links.
 
 **The published timetable's Lessons tab.** One filter (week, day, time, level, class, department, subject, teacher, room, band, or any word) and three ways to see what it finds: **Class grids** (each class's timetable as on its own page, one under another, with the lessons that match in colour and the rest faded; a class with no match is left out), **One page** (every class at once as a small timetable of blocks; a click opens the class) and **Table** (sortable, with the CSV download). The address keeps the filter and the view, so a link can be shared.
 
 **The steps.** Start · School & day · 1 Venues · 2 Classes · 3 Subjects · 4 Teachers · 5 Teacher & TG deployment ·
 6 Configuration & constraints (the school-wide settings, teacher block-outs, fixed lessons and every other rule) ·
-7 Download · 8 Upload and edit · 9 Publish · Students. Steps 1 to 4 have the same numbers as the workbook's sheets (1 Venues to 4 Teachers);
-step 5 fills its 5 Blocks and 6 Lessons sheets, and step 6 its Settings, Teacher availability, Teacher-only periods (a weekly period for teachers with no students), Fixed lessons and More
+7 Download · 8 Edit and Publish · Students. Steps 1 to 4 have the same numbers as the workbook's sheets (1 Venues to 4 Teachers);
+step 5 fills its 5 Blocks and 6 Lessons sheets, and step 6 its Settings, Teacher availability, Teacher-only periods (a weekly period for teachers with no students), Study periods (time for students to study on their own, with no teacher and no room), Fixed lessons and More
 rules sheets. On step 6's Teachers tab, **Give every teacher Personal Time** adds a one-hour Teacher-only period named Personal Time for each teacher, chosen from the timetable on step 8 (or the published one) and spread out so that few are away together; **Choose again** moves the hours that now fall on a lesson, and **Remove all** takes them off. Days Personal Time must never fall on (a home-based learning day) are ticked on the same card, and the ticks stay when a workbook is opened. Step 4 shows the teachers two ways, **Cards** (a column per department, a card per teacher; with one department shown its cards go across in three columns) and **Table**; the choice is
 remembered in your browser. The **Roles** card is below the teachers: the teacher list is checked against it. A teacher can
 have a **second department** beside their own (the committee gives it, and a head cannot): drag a department chip from
@@ -159,7 +193,7 @@ stays in the file untouched; the page no longer shows or changes it. Step 1 show
 
 **Renaming a teacher.** Type a new name over a teacher's name on step 4 (on the card or in the Table view) and the new name goes onto their groups (step 5), their form-teacher places (step 2) and any rule that names them (step 6), in the same save. The toast says what moved, for example "New Teacher 3 is now Mdm Lee: on 6 groups, form teacher of 2A, 1 rule. Undo, at the top, brings it back." **Undo** takes all of it back, and **Put back** on the History page puts the whole rename back too. A name another teacher already has is refused ("Mdm Lee is already a teacher.") and nothing is saved. The short name beside the name follows only when it was the same as the name. Any other short name stays as it is, and the message says so, so change it too if it should be different (the short name is what the timetable prints). Sentences people typed are not changed: a typed rule or a note that holds the old name is named in the message, so it can be checked. If two teacher rows had the same old name, the name changes and their groups are left for a person to sort out. The draft on step 8 and every saved version follow by themselves: a timetable that still names the old teacher is read with the new name, with no **Re-fit**, and a timetable made by an agent from a workbook downloaded before the rename can still be uploaded.
 
-A head of department can rename only a teacher they added themselves (one still marked provisional), and only when everything that names the teacher is theirs to change; otherwise the message says what stands in the way. Before you publish, step 9 lists each renamed teacher who has an account or a Telegram link, under "New names since the last publish", and asks **Same person** or **A different person**. An account here means any of the things listed under **Same person** below, so a teacher with only a role is asked about too. **Publish this timetable** stays off until each one is answered. A renamed teacher who has neither is not asked about. **Same person**: their role (with its departments), committees, Admin, username, password, Google sign-in, note, "switched off" and Telegram link go to the new name. If the new name already has a Telegram link of their own, they keep it. They are signed out everywhere (if it is the person publishing, they stay signed in). **A different person**: the old account and Telegram link are removed, and the new name starts fresh. When the new name already has a username, a password or a Google sign-in of their own, the old account is removed either way. Only an admin can publish when an account is involved, and anyone else is told so on step 9. The personal code is made from the name, so the teacher needs a new code slip either way. Not built yet: their reliefs and exam duties stay under the old name (planned).
+A head of department can rename only a teacher they added themselves (one still marked provisional), and only when everything that names the teacher is theirs to change; otherwise the message says what stands in the way. Before you publish, the School calendar's Publish lists each renamed teacher who has an account or a Telegram link, under "New names since the last publish", and asks **Same person** or **A different person**. An account here means any of the things listed under **Same person** below, so a teacher with only a role is asked about too. **Publish this timetable** stays off until each one is answered. A renamed teacher who has neither is not asked about. **Same person**: their role (with its departments), committees, Admin, username, password, Google sign-in, note, "switched off" and Telegram link go to the new name. If the new name already has a Telegram link of their own, they keep it. They are signed out everywhere (if it is the person publishing, they stay signed in). **A different person**: the old account and Telegram link are removed, and the new name starts fresh. When the new name already has a username, a password or a Google sign-in of their own, the old account is removed either way. Only an admin can publish when an account is involved, and anyone else is told so there. The personal code is made from the name, so the teacher needs a new code slip either way. Not built yet: their reliefs and exam duties stay under the old name (planned).
 
 **Form teachers.** A class can have form teachers, who take its lessons together. **School & day** has two settings for
 them: what the school calls them (**What your school calls a class's form teachers**, default "Form teachers"; a school
@@ -221,7 +255,7 @@ is not on step 3, and a named subject the class has only in groups.
    workbook, fill in the rule report and the Choices used sheet.
 4. **Make the timetable outside**: give the agent both, and ask it to generate the timetable and report anything that
    does not fit. It hands back a timetable database (`.sqlite`) or a timetable workbook (a Lessons sheet).
-5. **Upload and edit** (step 8): upload that file (a workbook comes with its setup workbook; a database made by the skill holds
+5. **Edit and Publish** (step 8): upload that file (a workbook comes with its setup workbook; a database made by the skill holds
    its setup) and press **Upload and check** (each of the two boxes takes a click or a dropped file). The upload becomes the **draft**, kept on the server, and the app checks it four ways
    against the setup as it is now: clashes (teacher, class, room and student double-booked, lessons outside lesson time),
    differences from the deployment (who teaches what, periods placed against periods planned, rooms; other teachers than the
@@ -250,7 +284,7 @@ is not on step 3, and a named subject the class has only in groups.
    are dragged or pasted (Ctrl or Cmd+V, where the pointer is) back onto their row, deleted, or undone. **Delete this
    lesson** asks first and says why when it should not go (step 5 asks for the lesson, or the rule it breaks); the tray's **Step 5 asks for these** lists the lessons
    step 5 plans that the timetable lacks, to drag onto a free place. Nothing is published, printed or downloaded while a
-   lesson waits in Not placed: step 9 says how many and sends you back here. The panel beside the board (under it on a
+   lesson waits in Not placed: Publish says how many and sends you back here. The panel beside the board (under it on a
    narrow window) has three tabs: **Not placed**, **Warnings** and **Changes**, and a fourth while the board is about something (below); it is as tall as the board and scrolls on
    its own, and a lesson dragged from the board onto any of its tabs is lifted out. A lesson with a warning is marked on
    the board (its mark, or "1 warning"), the **Lesson** tab lists the lesson's warnings, and **Show me** on a warning
@@ -293,7 +327,8 @@ is not on step 3, and a named subject the class has only in groups.
    minutes. If the words cannot be read, the box says so; without the key the box is not there. Every change made on
    step 8 is kept with its sentence under **Changes**, and **Undo the last timetable change** takes the last one back.
    There is no other editor: everything is done on the board and in its panel. At the foot of the timetable card,
-   under the upload's notes, **Go to step 9** goes on. Steps 8 and 9 do not show the setup's "Things to fix" column, so the
+   under the upload's notes, are the two ways to publish: **Publish here** opens the School calendar's own Publish in a card under the board, and **Publish on the
+   School calendar** goes there (either way, what the page has not sent yet goes first). Below is **Printouts**. Step 8 does not show the setup's "Things to fix" column, so the
    timetable has the page's width.
 
    **Four panels and full screen.** On the one-day board and on a whole cycle, whatever is shown (from Teachers, Rooms or Teaching
@@ -321,6 +356,13 @@ is not on step 3, and a named subject the class has only in groups.
    row here."); it is not handed to another group, and an empty period there asks nothing ("Ask about an empty period on Classes,
    Teachers or Rooms."). The green **How to change the timetable** box starts folded; **Show** opens it, and this browser remembers
    the choice.
+
+   **Change some days.** The button beside the timetable's title changes the day of some classes on some days: take their lunch
+   away (or put it back), move the lessons after lunch up into its place or shift the lessons from a period on earlier or later,
+   and put a note such as "Snack Break" on the lesson. **See what changes** lists every change, the lessons left where they are
+   (one shared with a class not chosen) and any new mistake; **Save** makes it all as one change, so one Undo takes it back. The
+   note is part of the lesson: it moves with it, and shows on the published timetable, the PDFs and the Excel file. A lesson's
+   page on the board has **Note on this lesson** for any other lesson.
 
    **Rooms list.** The switch **Board | Rooms list** beside the timetable's title puts a list of teaching groups in the board's
    place (the counters and the side panel stay; full screen works in both). **Department** (the first one to start with, **All
@@ -389,7 +431,7 @@ is not on step 3, and a named subject the class has only in groups.
    as** names a copy of the draft (**Save version**; at most 30 are saved by hand); each version has **Open**, **Compare…**, **Download**
    (the timetable as a database) and **Delete** (it asks first). **Open** never loses the draft you had: the draft is kept first as a version of
    its own, and step 8 is drawn from the one opened. The app also keeps the draft as a version before an upload replaces it and before a version
-   is opened (the newest 10 of these are kept, the older ones go). The list also shows the published timetable, to compare with. The list only
+   is opened (the newest 10 of these are kept, the older ones go). The version that is published now is marked **published now**, and a line across the top of every step says the same: the file it came from (or the name it was saved under), the changes made in the app, when it was published and whether the draft on step 8 is still that one. The list also shows the published timetable, to compare with. The list only
    reads and saves: nothing in it publishes. **Re-fit to the setup** (beside **Versions**; greyed with the reason when the timetable already fits the
    setup) works out the fewest lesson changes that settle what step 5 or the rules now ask for: a teacher who changed (two who change places on step 5
    **trade classes** in one step), a teacher added to a subject or taken off it, a lesson missing or extra, a venue, a clash, a Must rule.
@@ -401,18 +443,22 @@ is not on step 3, and a named subject the class has only in groups.
    each such step says **check T{n} again**, and Apply sets those rules back to be checked. **Preview on the board** draws the changed classes with the
    moved lessons outlined. Nothing changes until **Apply all N changes**: the draft is kept first as a version "Before re-fit …", and the changes are
    made as one batch, so one **Undo** takes the whole re-fit back. A list for a draft that has changed since is refused, with **Run Re-fit again**. A teacher renamed on step 4 needs no Re-fit: the draft is read with the new name.
-6. **Publish** (step 9): it shows the timetable as it will be published, read-only: the critical mistakes (each with
+6. **Publish**, on step 8 with **Publish here** or in Relief settings (**School calendar**, **Published timetable**): the same panel, checks and result. On step 8 it
+   follows the board while it is open, and room changes still waiting in the Rooms list have to be saved or dropped first. What is published now, the terms it
+   covers and a warning when no term follows stand just before **Publish this timetable**. A draft changed by anyone after it was shown is refused. The Relief settings part says what is published now and the terms it
+   covers, and warns when no term follows. **Publish the step 8 draft** shows the timetable as it will be published, read-only: the critical mistakes (each with
    **Show on step 8**, which opens step 8 with the warning marked in the panel's Warnings tab and its lesson selected on
    the board, or a lesson that is not placed selected in the Not placed tab; a name used on two rows has **Go to step 1**,
    **2** or **4** instead, and has to be mended there), every other
    open warning, and the changes made in the app. While a lesson waits in Not placed, the printouts and the draft's
    download are replaced by how many are waiting. **Publish
    this timetable** is off while a critical mistake remains, with the reason above it, and the server refuses as well
-   (it says how many critical mistakes are left), so a second tab cannot get round it. With none, it makes the draft what teachers and students see,
-   with every download and the personal student codes (about a minute), even with warnings open: **Published now**
-   says which setup version it was checked against, how many warnings were open when it was published and what they
-   said, and lists the fixes made in the app. **Make printouts (.zip)** on step 9 makes every timetable of the draft,
-   with the fixes made in the app, without publishing; **Download the draft (.sqlite)** carries the draft elsewhere. The rule report and the choices used stay with the published timetable. If a teacher was renamed on step 4 and has an account or a Telegram link, step 9 asks first whether it is the same person (see "Renaming a teacher").
+   (it says how many critical mistakes are left), so a second tab cannot get round it. It also waits until the page's own changes are saved. If the draft
+   has changed since it was opened there, nothing is published and the draft is shown as it is now. With none, it makes the draft what teachers and students see,
+   with every download and the personal student codes (about a minute), even with warnings open: **Downloads and codes**
+   has the PDFs, the Excel file, the database and the timetable as one web page that works without internet, and says which setup version it was checked against, how many warnings were open when it was published and what they
+   said, and lists the fixes made in the app. **Make printouts (.zip)** on step 8 makes every timetable of the draft,
+   with the fixes made in the app, without publishing; **Download the draft (.sqlite)** carries the draft elsewhere. The rule report and the choices used stay with the published timetable. If a teacher was renamed on step 4 and has an account or a Telegram link, Publish asks first whether it is the same person (see "Renaming a teacher").
    The published class timetable names the class's form teachers under its title (on the PDF as a line of its own), and a
    teacher's timetable says which classes they are a form teacher of; both come from the setup it was checked against.
    For an agent, `python -m ttgen check-timetable
@@ -420,7 +466,7 @@ is not on step 3, and a named subject the class has only in groups.
 
 **Timetable database.** Publishing (and every export, in the app or with `python -m ttgen export`) also writes the
 timetable as a SQLite database: every lesson with its day, times, classes, teachers and room, plus the classes,
-teachers, rooms and the setup itself, for importing into other systems. **Make printouts** on step 9 makes every output again from the draft, which may be a database
+teachers, rooms and the setup itself, for importing into other systems. **Make printouts** on step 8 makes every output again from the draft, which may be a database
 made by this app or the skill (it holds its setup).
 
 **What a timetable compromises.** An overloaded teacher still gets every lesson: allowance is not a limit the solver
@@ -565,7 +611,7 @@ do before pressing the button. A change to a person's role, departments, committ
 left on the list after leaving the timetable): their username and password go, their code stops working, their
 Telegram chat is unlinked and every session of theirs ends; what they changed stays in the History, and a removal cannot
 be put back (add the person again with **Add a person**; the same name gets the same personal code as before). People on
-the published timetable come from it, so they are switched off instead. A renamed teacher's account is moved or removed when the timetable is published (step 9), not here. **Ways in** shows each way to sign in and lets
+the published timetable come from it, so they are switched off instead. A renamed teacher's account is moved or removed when the timetable is published, not here. **Ways in** shows each way to sign in and lets
 you turn a shared code off or on, with its week's use. It needs `SECRET_KEY`.
 
 **Staff passwords (the Staff codes switch).** Until the switch is used nothing changes: staff sign in on `/login` with a username and password, or with a personal or shared code, and students use their code. To move staff to passwords, an admin opens **Ways in** and:
@@ -579,7 +625,9 @@ Someone who forgot their password: tick them on the Staff list and use **Print u
 
 Students never need a password. They sign in on `/student` with their personal code or the shared student code (the shared code keeps working while the Student codes row is on); staff see a blue "Staff Sign In" button there. A staff code typed on `/student` is refused the same way as on `/login`.
 
-Once staff codes are off, what a person sees follows their role. A plain teacher sees **My timetable** (their own lessons, first), **Classes** and **Exams and events** (with **Your duties**: their own invigilation, the room, and the classes); other teachers' timetables, rooms, the lesson search and Who's free are not theirs to open, and another teacher's name in a lesson box is plain text. Management (school leaders, HODs, SHs) and members of the Timetable committee and other committees see everything their role and committees give them, as before. Relief pages are not narrowed. To make the first admin, sign in with the committee code: until an admin exists the
+**Note under students' timetables** (Admin, Settings, the last box) is a short note shown after "Note:" at the bottom of every class timetable and every student's own timetable, on screen, on a phone and in the PDFs; not on a teacher's or a room's, and not in the Excel workbook. It starts with the school's words about self-study during MTL lessons; an empty box means no note. It is kept apart from the setup (`student_note.json` in the data folder), so an uploaded workbook never changes it and a change needs no publish: the pages have it at once, and the books to download are made again about a minute later.
+
+Once staff codes are off, what a person sees follows their role. A plain teacher sees **My timetable** (their own lessons, first), **Classes** and **Exams and events** (with **Your duties**: their own invigilation, the room, and the classes); other teachers' timetables, rooms, the lesson search and Who's free are not theirs to open, and another teacher's name in a lesson box is plain text. Management (school leaders, HODs, SHs) and members of the Timetable committee and other committees see everything their role and committees give them, as before. Relief pages are not narrowed. **Teachers see the whole timetable** (Admin, Settings, under the ways to sign in; off until pressed) gives every teacher signed in by name the whole published timetable again: every class, teacher, room and student, the lesson search, Who's free and everyone's exam duties. An executive and the shared teacher code stay narrow. The teachers' load (periods a cycle, allowance, most in a day, days teaching, and the periods taught beside each name on Who's free) shows only to management (school leaders, HODs, SHs, the shared heads' code) and the Timetable committee, whether the switch is on or off; for everyone else the server leaves the allowances out of the page. To make the first admin, sign in with the committee code: until an admin exists the
 committee page says "No admin account yet. Make the first admin" (and `/admin` goes there too); you give your name, a
 username and a password, and you are signed in as the first admin, on the Timetable committee with Admin ticked and
 your role left as it was. If every admin forgets their password, set
@@ -697,16 +745,25 @@ python app.py            # http://localhost:8000  (or: gunicorn app:app --worker
 .venv/bin/python tests/smoke.py          # server checks; add --full for the slow publish check (SMOKE_NO_HEADS=1: without a heads' code)
 .venv/bin/python tests/test_sync.py      # the setup changes, in Python
 node tests/sync.test.js                  # the same changes, in the browser's JavaScript
+.venv/bin/python tests/test_day_changes.py   # step 8's Change some days and a lesson's note
+node tests/daychange.test.js            # the same, in the browser's JavaScript
 node tests/people.test.js                # reading a teacher list and the avatars
 node tests/split.test.js                 # periods cut into lessons, as ttgen cuts them
 node tests/classview.test.js            # step 2's cards and band picture
+node tests/myviews.test.js              # My views: what a view shows, the tab, saving and printing
+.venv/bin/python tests/test_department_views.py   # My views: who has it, saving, and names that change
 node tests/venueview.test.js            # step 1's blocks view
 node tests/subjectview.test.js          # step 3's subject cards
 node tests/teacherview.test.js          # step 4's teacher cards and the second department
 node tests/relief_telegram.test.js      # relief: the Link Telegram card
 node tests/relief_today.test.js         # relief: Today's Relief Assignments, what was sent and Remind
+node tests/publish_box.test.js          # publishing from the School calendar
+node tests/sgcalendar.test.js           # Singapore's school terms and holidays, a year at a time
+node tests/publishview.test.js          # what publishing shows, and the terms it covers
+node tests/publish_moved.test.js        # the committee page: old links, step 8's button
 node tests/relief_settings.test.js      # relief: the Telegram card in Relief settings
 node tests/relief_summary.test.js       # relief: the weekly summary
+node tests/relief_combine.test.js       # relief: Combine and Self-study on the pages
 node tests/relief_inbox.test.js         # relief: All Relief Requests, how an absence was asked for
 node tests/relief_ahead.test.js         # relief: Planned Relief Assignments, the days after today
 node tests/relief_change.test.js        # relief: changing a request's dates or times, the Edit view
@@ -716,7 +773,12 @@ node tests/relief_change.test.js        # relief: changing a request's dates or 
 .venv/bin/python tests/test_typed.py     # the typed request: reading the words, matching names, the ways
 .venv/bin/python tests/test_relief.py    # relief: personal teacher codes, people, settings, calendar, routes
 .venv/bin/python tests/test_relief_requests.py  # relief requests: lessons, the free-then list, absences, work files, routes
+.venv/bin/python tests/test_relief_combine.py   # relief: combining a class with another, and self-study
 .venv/bin/python tests/test_relief_change.py    # relief: changing a request, its preview and save routes
+.venv/bin/python tests/test_relief_inschool.py  # relief: scheduled hours, the rules, the record and the CSV form
+.venv/bin/python tests/test_relief_inweb.py  # relief: scheduled hours, the routes and the report for HODs
+node tests/relief_home.test.js           # relief: the groups of tabs, the red number, Reliefs I'm covering, opening a request's day
+node tests/relief_hours.test.js          # relief: the Scheduled hours tab, a teacher's and the relief team's
 .venv/bin/python tests/test_relief_telegram.py  # relief on Telegram: the client, linking, the queue, messages, answers, reports (no network, no token)
 .venv/bin/python tests/test_exams.py     # exams and events: days, papers, seating, invigilators, routes
 ```
@@ -742,10 +804,12 @@ and an earlier copy is kept. **Save to file** and **Load from file**, on step 7,
 |---|---|
 | `app.py` | routes: sign-in, the committee's editor, the downloads, check and publish, the timetable pages, PDFs |
 | `access.py` | access codes (committee, heads, teachers, students), personal codes, wrong-code limit (10 per 10 minutes per address) |
-| `relief/` | relief: the people it knows (the published teachers and other staff), personal teacher codes, the settings, the school calendar; a teacher's lessons on a date, the free-then list, absence records, work files and the request routes (`web.py`); on Telegram: `tg.py` (the one place that calls Telegram), `tgdb.py` (its file on the volume), `links.py` (who is linked), `outbox.py` (the queue and the sender), `tell.py` (what there is to tell), `bot.py` and `asking.py` (what people press and type, `/relief`), `report.py` and `summary.py` (the reports and the week), `tgweb.py` (its routes) |
-| `static/relief.html`, `static/relief-settings.html` | the Relief home (`relief.js`: My absences, Ask for relief; `relief-plan.js`: Relief Planning, Planned by me; `relief-inbox.js`: All Relief Requests; `relief-ahead.js`: Planned Relief Assignments; `relief-telegram.js`: Link Telegram; `relief-summary.js`: Weekly summary; `relief-form.js`: shared) and the Relief settings page, with their scripts |
+| `relief/` | relief: the people it knows (the published teachers and other staff), personal teacher codes, the settings, the school calendar; a teacher's lessons on a date, the free-then list, absence records, work files and the request routes (`web.py`); on Telegram: `tg.py` (the one place that calls Telegram), `tgdb.py` (its file on the volume), `links.py` (who is linked), `outbox.py` (the queue and the sender), `tell.py` (what there is to tell), `bot.py` and `asking.py` (what people press and type, `/relief`), `report.py` and `summary.py` (the reports and the week), `tgweb.py` (its routes); teachers' scheduled hours: `inschool.py` (the rules and the record), `incsv.py` (the CSV form), `inpdf.py` (the report for HODs), `inweb.py` (their routes) |
+| `static/relief.html`, `static/relief-settings.html` | the Relief home (`relief.js`: My absences, Ask for relief; `relief-plan.js`: Relief Planning, Planned by me; `relief-day.js`: a free teacher's day on the "free then" list; `relief-hours.js`: Scheduled hours; `relief-inbox.js`: All Relief Requests; `relief-ahead.js`: Planned Relief Assignments; `relief-telegram.js`: Link Telegram; `relief-summary.js`: Weekly summary; `relief-form.js`: shared) and the Relief settings page, with their scripts |
 | `tests/test_relief.py` | relief: codes, people, calendar, settings and the routes |
 | `tests/test_relief_requests.py` | relief requests: lessons, the free-then list, absences, files and their routes |
+| `tests/test_relief_combine.py`, `tests/relief_combine.test.js` | relief: combining a class with one a teacher teaches then (`relief/combine.py`), and self-study |
+| `tests/test_relief_inschool.py`, `tests/test_relief_inweb.py` | relief: teachers' scheduled hours, the rules and the routes |
 | `tests/test_relief_telegram.py` | relief on Telegram, on the server: no network, and never a real token |
 | `tests/relief_*.test.js`, `tests/dom.js` | relief's page scripts, run with Node in a small stand-in for the browser |
 | `ttgen/checks.py` | will it fit: the sums on a setup before it is downloaded (class periods, breaks, rooms, teachers' time); in the package, so the skill's check runs them too (`checks.py` at the root is a name for it) |
@@ -757,6 +821,7 @@ and an earlier copy is kept. **Save to file** and **Load from file**, on step 7,
 | `static/people.js` | reading a teacher list, matching it to the teachers already there, and drawing the avatars; Node can run it for the tests |
 | `typed.py` | the typed request (**Ask in words** on step 8): the one place a language model is called (the words in, a small request out), then the names matched to the draft and the ways checked, with no model |
 | `tests/test_typed.py` | those, with no network and no key |
+| `tests/myviews.test.js`, `tests/test_department_views.py` | My views on the published timetable: the page with Node, the saving with Python |
 | `tests/people.test.js` | those checks, run with Node |
 | `static/parents.js`, `ttgen/parents.py` | the form teachers' rule, written twice for the page and the server and kept in step by `tests/parents_cases.json` |
 | `tests/parents.test.js`, `tests/test_parents.py` | those cases, run with Node and with Python |

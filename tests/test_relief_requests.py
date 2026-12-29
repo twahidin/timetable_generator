@@ -109,6 +109,7 @@ def teaching_periods_is_zero_without_terms():
 
 # ---- Task 2: load and the "free then" list ----
 from relief import free as FR  # noqa: E402
+from relief import left as LF  # noqa: E402
 
 FAT = "Flexi Adjunct Teacher"
 SAM, RUTH, MAYA, PETE, FLEX = "Mr Sam Tan", "Ms Ruth Goh", "Ms Maya Lee", "Mr Pete Ong", "Mr Flex Ng"
@@ -237,6 +238,65 @@ def order_is_lightest_week_then_term():
     assert [x["name"] for x in flat] == ["Mr D", "Mr A One", "Mr A Two", "Mr C", "Mr B"], [x["name"] for x in flat]
     assert [(x["week"], x["term"]) for x in flat] == [(0, 0), (1, 0), (1, 0), (1, 1), (1, 2)], [(x["week"], x["term"]) for x in flat]
 
+def allow(pub, **by):
+    """allowances (and other duties, as a pair) on the published teachers, by name with _ for a space"""
+    for x in pub["model"]["teachers"]:
+        v = by.get(x["name"].replace(" ", "_"))
+        if v is not None: x["allowance"], x["other"] = v if isinstance(v, tuple) else (v, "")
+    return pub
+
+@t
+def the_cycle_is_an_odd_week_and_the_even_week_after_it():
+    iso = lambda ds: [d.isoformat() for d in ds]
+    two = iso(LF.cycle(CAL, DAYS, D13))
+    assert two == ["2026-10-%02d" % d for d in (5, 6, 7, 8, 9, 12, 13, 14, 15, 16)], two
+    assert iso(LF.cycle(CAL, DAYS, D(2026, 10, 5))) == two and iso(LF.cycle(CAL, DAYS, D(2026, 10, 9))) == two
+    assert iso(LF.cycle(CAL, DAYS, D(2026, 10, 19)))[0] == "2026-10-19", "the next Odd Monday starts afresh"
+    assert "2026-10-23" not in iso(LF.cycle(CAL, DAYS, D(2026, 10, 19))), "a holiday"
+    # a term that starts in an Even week: its first week stands alone after a break
+    back = dict(terms=[dict(name="A", start="2026-09-07", end="2026-09-18", starts_as="Odd"), dict(name="B", start="2026-09-28", end="2026-10-30", starts_as="Even")], holidays=[])
+    assert iso(LF.cycle(back, DAYS, D(2026, 9, 30))) == ["2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02"]
+    even = dict(terms=[dict(name="A", start="2026-09-21", end="2026-09-25", starts_as="Even"), dict(name="B", start="2026-09-28", end="2026-10-30", starts_as="Even")], holidays=[])
+    assert len(LF.cycle(even, DAYS, D(2026, 9, 30))) == 5, "two Even weeks running: not one cycle"
+    meet = dict(terms=[dict(name="A", start="2026-09-21", end="2026-09-30", starts_as="Even"), dict(name="B", start="2026-10-01", end="2026-10-30", starts_as="Even")], holidays=[])
+    assert "2026-10-01" in iso(LF.cycle(meet, DAYS, D(2026, 10, 1))) and "2026-09-30" in iso(LF.cycle(meet, DAYS, D(2026, 9, 30))), "two terms meet in one week: the date is in its own cycle"
+    one = dict(terms=[dict(name="A", start="2026-09-07", end="2026-11-20", starts_as="")], holidays=[])
+    assert iso(LF.cycle(one, day_names(1), D13)) == ["2026-10-%02d" % d for d in range(12, 17)], "a one-week timetable: one week"
+
+@t
+def periods_left_is_the_allowance_less_all_they_have():
+    pub = allow(world(), **{MAYA.replace(" ", "_"): (20, 3), PETE.replace(" ", "_"): ("10", "lunch duty"), FLEX.replace(" ", "_"): 1})
+    taught = {n: sum(x["n"] for x in pub["model"]["lessons"] if n in x["teachers"]) for n in (MAYA, PETE)}
+    recs = [rec(GONE, [rl("2026-10-05", 3, 2, MAYA, key="a"), rl("2026-10-16", 0, 1, MAYA, key="b"), rl("2026-10-14", 1, 1, MAYA, needed=False, key="c"),
+                       rl("2026-10-02", 0, 4, MAYA, key="d"), rl("2026-10-19", 0, 3, MAYA, key="e"), rl("2026-10-14", 5, 2, FLEX, key="f")],
+                dates=("2026-10-02", "2026-10-05", "2026-10-14", "2026-10-16", "2026-10-19"))]
+    got = LF.loads(pub, CAL, recs, [MAYA, PETE, FLEX, SAM, "Mr Nobody"], D13)
+    assert got[MAYA] == dict(allowance=20, lessons=taught[MAYA], other=3, relief=3, exams=0, left=20 - taught[MAYA] - 3 - 3), got[MAYA]
+    assert got[PETE]["other"] == 0 and got[PETE]["left"] == 10 - taught[PETE], "other duties in words count as none, as on the setup page"
+    assert got[FLEX]["left"] == -1 and got[SAM] is None and got["Mr Nobody"] is None, got
+    assert LF.loads(pub, CAL, recs, [MAYA], D13, skip=(GONE, "a"))[MAYA]["relief"] == 1, "the relief being chosen for is not counted"
+    two = allow(make([L(TUE, 5, 2, ["1A"], "Maths", [EVE], "G1"), L(TUE, 5, 2, ["1B"], "Maths", [EVE], "G2")]), **{EVE.replace(" ", "_"): 9})
+    assert LF.loads(two, CAL, [], [EVE], D13)[EVE]["lessons"] == 4, "two groups at once count twice, as in the setup's load"
+    class Links:
+        def stopped(self, x): return ""
+        def week_change(self, name, dates): return len(dates)
+    assert LF.loads(two, CAL, [], [EVE], D13, links=Links())[EVE]["left"] == 9 - 4 - 10
+
+@t
+def the_list_has_most_periods_left_first():
+    names_ = ["Mr A", "Mr B", "Mr C", "Mr D", "Mr E"]
+    pub = world(rows=[dict(name=EVE, dept="Science")] + [dict(name=n, dept="Mathematics") for n in names_],
+                extra=[L(FRI, 0, 3, ["5A"], "Maths", ["Mr A"])])
+    allow(pub, Mr_A=30, Mr_B=12, Mr_C=2, Mr_E=40)
+    pub["model"]["setup"]["rules"] = [dict(rule="Not available", scope="Teacher", target="Mr E", strength="Prefer", week="Both", day="All", **{"from": 0, "to": 11})]
+    recs = [rec(GONE, [rl("2026-10-06", 0, 4, "Mr C", key="x")], dates=("2026-10-06",))]
+    flat = [x for g in FR.free_then(pub, settings(), recs, lesson_of(pub), EVE)["groups"] for x in g["people"]]
+    assert [(x["name"], x["load"] and x["load"]["left"]) for x in flat] == [("Mr A", 27), ("Mr B", 12), ("Mr C", -2), ("Mr D", None), ("Mr E", 40)], [(x["name"], x["load"]) for x in flat]
+    assert flat[-1]["marks"] == ["prefers not"], "a marked teacher stays last"
+    p = lambda name, left, week, term: dict(name=name, load=dict(left=left) if left is not None else None, week=week, term=term)
+    tied = [p("A", 5, 1, 4), p("B", 5, 9, 0), p("C", None, 9, 0), p("D", None, 1, 4), p("E", 5, 2, 4)]
+    assert [x["name"] for x in sorted(tied, key=LF.order)] == ["B", "A", "E", "D", "C"], "a tie: the least relief this term; no allowance: the lightest week"
+
 @t
 def week_so_far_counts_teaching_and_chosen_relief():
     pub = world()
@@ -323,7 +383,9 @@ def refuses(text, f, **kw):
 @t
 def the_sentences_are_exact():
     assert AB.CHANGED == "Your timetable has changed since you opened this page. Open it again."
-    assert AB.REASONS == ("Medical", "Child sick", "Course", "Other")
+    assert len(AB.REASONS) == 14 and AB.REASONS[0] == "EAS Only - Annual Leave" and AB.REASONS[-1] == "Other" and not set(AB.REASONS) & set(AB.OLD_REASONS)
+    js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "relief-form.js"), encoding="utf-8").read()
+    assert tuple(json.loads("[" + js.split("const REASONS = [")[1].split("]")[0].strip().rstrip(",") + "]")) == AB.REASONS, "the pages offer the same list"
     assert FL.KINDS == (".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".png", ".jpg", ".jpeg") and FL.MAX == 10 * 1024 * 1024
 
 @t
@@ -405,7 +467,9 @@ def every_refusal_says_its_sentence_and_writes_nothing():
     refuses("Sat 17 Oct is not a school day in the calendar.", new(dates=["2026-10-17"]))
     for per in ([3], [4, 2], [-1, 2], [0, 12], ["a", 2], [1.5, 2], "x"):
         refuses("Choose the periods again.", new(periods=per))
-    why = "Choose a reason; for Other, say why in a line."
+    why = "Choose a reason; for Others, say why in a line."
+    for one in AB.REASONS[:-1] + AB.OLD_REASONS:          # the old ones too: a page opened before the list changed
+        r = new(reason=one)(); assert r["reason"] == one; AB.cancel(r["id"], "x", EVE)
     refuses(why, new(reason="Holiday")); refuses(why, new(reason="Other")); refuses(why, new(reason="Other", reason_text="  "))
     refuses(why, new(reason="Medical", reason_text="x" * 201))
     refuses("Keep the remarks under 300 characters.", new(remarks="x" * 301))
@@ -704,6 +768,12 @@ def planning_needs_the_right():
         no(sam.get("/api/relief/absences"), 403, TEAM_ONLY)
         assert files_in(ADIR) == before
         free = ok(grace.get(f"/api/relief/free?absent={q(EVE)}&key={q(K5)}"))
+        assert set(free["day"]["people"]) == {x["name"] for g in free["groups"] for x in g["people"]} and free["day"]["periods"][0]["p"] == 0, free["day"]
+        from relief import day as DAYM
+        was, DAYM.days = DAYM.days, lambda *a, **k: 1 / 0
+        try: bare = ok(grace.get(f"/api/relief/free?absent={q(EVE)}&key={q(K5)}"))
+        finally: DAYM.days = was
+        assert bare["day"] is None and bare["groups"] == free["groups"], "the list works without the days"
         assert SAM in [p["name"] for g in free["groups"] for p in g["people"]] and BUSY in free["teaching"], free
         assert "reason" not in json.dumps(free)
         no(grace.get(f"/api/relief/free?absent={q(EVE)}&key={q('2026-10-13/x/0/1/1A/Art/')}"), 400, AB.CHANGED)
@@ -998,7 +1068,7 @@ def me_has_can_plan_and_can_team():
             me = ok(staff(name).get("/api/relief/me"))
             assert (me["can_plan"], me["can_team"]) == (plan, team), (name, me)
         me = ok(staff(EVE).get("/api/relief/me"))
-        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_team", "today"}, me
+        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_team", "today", "covering", "hours_asked"}, me
         assert me["today"] == "2026-10-12", "the school's date, from relief.lessons.today()"
         with A.app.test_request_context():
             _session["role"], _session["who"] = "staff", GRACE
@@ -1389,6 +1459,80 @@ def a_teacher_in_a_teacher_only_period_is_busy_with_its_name():
     setup["staff_periods"] = []
     got = FR.free_then(pub, settings(), [], ls, EVE)
     assert MAYA not in [x for g in got["groups"] for x in names(g)] and not got["busy"], got["busy"]
+
+# ---- each free teacher's day, for the strips of the "free then" list (relief/day.py)
+from relief import day as DY  # noqa: E402
+
+def _brief(v): return [(b["kind"], b["p"], b["n"], b["subject"] or b["title"]) for b in v]
+
+@t
+def their_day_has_lessons_reliefs_and_periods():
+    pub = world(); ls = lesson_of(pub)
+    recs = [rec(GONE, [dict(rl("2026-10-13", 2, 2, SAM, key="a"), classes=["3B"], subject="Maths", room="R7"), rl("2026-10-14", 2, 2, SAM, key="b"),
+                       rl("2026-10-13", 7, 1, SAM, needed=False, key="c")]),
+            rec(PETE, [rl("2026-10-13", 7, 1, SAM, key="d")], cancelled=dict(by=SAM)), rec(EVE, [rl("2026-10-13", 5, 2, SAM, key=ls["key"])])]
+    got = DY.days(pub, settings(), recs, [SAM, RUTH], D13, skip=(EVE, ls["key"]))
+    assert _brief(got["people"][SAM]) == [("lesson", 0, 1, "Science"), ("relief", 2, 2, "Maths"), ("lesson", 9, 1, "Science")], got["people"][SAM]
+    r = got["people"][SAM][1]
+    assert (r["who"], r["classes"], r["room"], r["start"], r["end"]) == (GONE, ["3B"], "R7", "09:00", "10:00"), r
+    assert got["people"][RUTH] == [] and set(got["people"]) == {SAM, RUTH}
+    assert len(got["periods"]) == 12 and got["periods"][5] == dict(p=5, start="10:30", end="11:00")
+
+@t
+def their_day_leaves_out_only_the_part_being_chosen():
+    parts = [dict(p=5, n=1, relief=SAM), dict(p=6, n=1, relief=SAM)]
+    recs = [rec(EVE, [dict(rl("2026-10-13", 5, 2, None, key="s"), parts=parts)])]
+    got = DY.days(world(), settings(), recs, [SAM], D13, skip=(EVE, "s#0"))["people"][SAM]
+    assert [(b["p"], b["n"]) for b in got if b["kind"] == "relief"] == [(6, 1)], got
+
+@t
+def their_day_counts_the_new_pick_of_a_request_to_change():
+    x = dict(rl("2026-10-13", 2, 1, MAYA, key="a"), change=dict(why="A talk", at="x", pick=dict(who=SAM, by="team")))
+    booked = [n for n in (MAYA, SAM) if FR.relief_periods([rec(GONE, [x])], n, {D13})]
+    got = DY.days(world(), settings(), [rec(GONE, [x])], [MAYA, SAM], D13)["people"]
+    assert [n for n in (MAYA, SAM) if any(b["kind"] == "relief" for b in got[n])] == booked and MAYA in booked, (booked, got)
+
+@t
+def their_day_says_away_and_not_available_without_a_reason():
+    off = dict(rule="Not available", scope="Teacher", target=RUTH, strength="Must", week="Both", day="Tue", note="Clinic visit", **{"from": 8, "to": 40})
+    should = dict(off, target=MAYA, strength="Should")
+    recs = [dict(rec(SAM, [rl("2026-10-13", 0, 1, PETE)], periods=[0, 1]), reason="Medical", reason_text="Clinic visit"), dict(rec(PETE, dates=("2026-10-14",)))]
+    got = DY.days(world(rules=[off, should]), settings(), recs, [SAM, RUTH, MAYA, PETE], D13)["people"]
+    assert _brief(got[SAM]) == [("away", 0, 2, ""), ("lesson", 9, 1, "Science")], got[SAM]
+    assert _brief(got[RUTH]) == [("off", 8, 4, "")], got[RUTH]
+    assert _brief(got[MAYA]) == [] and _brief(got[PETE]) == [("relief", 0, 1, "")], got
+    assert "Clinic" not in str(got) and "Medical" not in str(got)
+
+@t
+def their_day_names_a_teacher_only_period():
+    pub = world(); setup = pub["model"]["setup"]
+    setup["school"] = dict(start_time="08:00", period_minutes=30, periods_per_day=12)
+    setup["staff_periods"] = [dict(_id="s1", name="Staff meeting", all=False, depts=[], teachers=[MAYA], week="Both", days=["Tue"], times=["09:00", "10:00"], place="Hall")]
+    b, = DY.days(pub, settings(), [], [MAYA], D13)["people"][MAYA]
+    assert (b["kind"], b["p"], b["n"], b["title"], b["room"]) == ("staff", 2, 2, "Staff meeting", "Hall"), b
+
+@t
+def their_day_stops_where_the_school_day_does():
+    pub = world(); m = pub["model"]; i = m["days"].index(TUE)
+    m["grid"] = {"Sec 1": ["L" * 12] * len(m["days"]), "Sec 2": ["L" * 12] * len(m["days"])}
+    m["grid"]["Sec 1"][i], m["grid"]["Sec 2"][i] = "L" * 8 + "....", "L" * 6 + "......"
+    assert len(DY.days(pub, settings(), [], [SAM], D13)["periods"]) == 10, "a lesson at period 10 is still shown"
+    m["lessons"] = [x for x in m["lessons"] if x["p"] != 9]
+    assert len(DY.days(pub, settings(), [], [SAM], D13)["periods"]) == 8
+    m["setup"]["rules"] = [dict(rule="Not available", scope="Teacher", target=SAM, strength="Must", week="Both", day="Tue", **{"from": 9, "to": to}) for to in (11, None)]
+    late = DY.days(pub, settings(), [], [SAM], D13)
+    assert len(late["periods"]) == 8 and not [b for b in late["people"][SAM] if b["kind"] == "off"], "a block-out after the day's end"
+    assert DY.days(pub, settings(), [], [SAM], D(2026, 10, 23)) == dict(periods=[], people={SAM: []}), "a holiday"
+
+@t
+def nobody_on_the_free_list_has_a_block_over_the_relief():
+    pub = world(); ls = lesson_of(pub)
+    recs = [rec(ABS), rec(PART, periods=[4, 4]), rec(GONE, [rl("2026-10-13", 7, 1, TAKEN, key="g1")], periods=[7, 7]), rec(EVE, [rl("2026-10-13", 5, 2, SAM, key=ls["key"])])]
+    listed = [n for g in FR.free_then(pub, settings(), recs, ls, EVE)["groups"] for n in names(g)]
+    got = DY.days(pub, settings(), recs, listed, D13, skip=(EVE, ls["key"]))["people"]
+    assert {SAM, PART, TAKEN} <= set(listed) and list(got) == listed
+    for n in listed:
+        assert not [b for b in got[n] if b["p"] <= 6 and 5 <= b["p"] + b["n"] - 1], (n, got[n])
 
 
 print(f"{COUNT} relief request tests passed")

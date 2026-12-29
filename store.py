@@ -101,7 +101,7 @@ def setup_record():
     with _setup_lock: return _copy(_load())
 
 def _strip(x):
-    if isinstance(x, dict): return {k: _strip(v) for k, v in x.items() if not str(k).startswith("_") and k != "config_id" and not (k == "choices" and v == [])}   # no choices is the same as none saved
+    if isinstance(x, dict): return {k: _strip(v) for k, v in x.items() if not str(k).startswith("_") and k != "config_id" and not (k in ("choices", "study_periods") and v == [])}   # no choices, or no study periods, is the same as none saved
     if isinstance(x, list): return [_strip(i) for i in x]
     return x
 
@@ -361,16 +361,36 @@ def _mtime(path):
     try: return os.stat(path).st_mtime_ns
     except OSError: return None
 
+STUDENT_NOTE = os.path.join(DATA, "student_note.json")   # apart from the setup: an uploaded workbook never wipes it, a change needs no publish
+NOTE_WORDS = ("Students who do not attend MTL lessons in school (including students exempted from MTL, students taking NTIL and MTL-in-lieu) "
+              "will have self-study periods during the scheduled MTL lessons.")   # until an admin saves their own words
+NOTE_MOST = 600
+NOTE_LONG = f"The note can have {NOTE_MOST} characters at most."
+
+def student_note():
+    """the note under class and student timetables: the words saved on the Settings tab, "" when they were cleared"""
+    text = (read_json(STUDENT_NOTE, None) or {}).get("text")
+    return text if isinstance(text, str) else NOTE_WORDS
+
+def save_student_note(text):
+    """the note as kept: one paragraph, without a "Note:" typed in front (the pages write it). ValueError when it is too long"""
+    text = " ".join("".join(ch if ch.isprintable() else " " for ch in text).split())
+    if text[:5].lower() == "note:": text = text[5:].strip()
+    if len(text) > NOTE_MOST: raise ValueError(NOTE_LONG)
+    with _lock: write_json(STUDENT_NOTE, dict(text=text))
+    return text
+
 def published():
     """the published timetables, or None when nothing is published: a Timetables, which is the main timetable's
     dict(meta, model, codes {normalised code: student id}, views) and answers .on(date); the same object while the main
-    meta.json, the special timetables' folder and the relief settings file (the calendar) are unchanged"""
+    meta.json, the note under students' timetables, the special timetables' folder and the relief settings file (the
+    calendar) are unchanged"""
     from specials import files as special_files    # here, not at the top: they reach this module through specials.rules
     from relief import settings as relief_settings   # relief imports this module
     meta_path = os.path.join(PUB, "meta.json")
     with _lock:                                   # both folder swaps hold _lock across their two renames: a whole folder is always seen
         if not os.path.exists(meta_path): return None
-        meta_stamp = os.path.getmtime(meta_path)
+        meta_stamp = (os.path.getmtime(meta_path), _mtime(STUDENT_NOTE))   # a new note: the model carries it, so the pages are made again
         stamp = (meta_stamp, special_files.stamp(), _mtime(relief_settings.PATH))   # stat only: no file is read
         if _cache["stamp"] != stamp:
             old = _cache["value"]
@@ -378,6 +398,7 @@ def published():
                 main = old.main     # only a special timetable or the calendar changed: the main timetable, and the pages made from it, stay
             else:
                 with open(os.path.join(PUB, "model.pkl"), "rb") as f: model = pickle.load(f)
+                model["student_note"] = student_note()
                 meta = read_json(meta_path, {})
                 codes = {norm(personal_code(s["id"])): s["id"] for s in model["students"]} if personal_codes_on() else {}
                 main = dict(meta=meta, model=model, codes=codes, views={})
@@ -406,7 +427,7 @@ def publish(setup_xlsx, timetable_path, run_id=None, source=None, log=print, spe
     with _publishing:
         tmp, old = PUB + ".new", PUB + ".old"
         shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
-        m = model_from_files(setup_xlsx, timetable_path, spec=spec, edit=edit); m["fixes"] = (extra or {}).get("fixes") or []
+        m = model_from_files(setup_xlsx, timetable_path, spec=spec, edit=edit); m["fixes"] = (extra or {}).get("fixes") or []; m["student_note"] = student_note()
         nonames.clean_model(m)   # the published model names a student by ID alone, and so do the files made from it
         log("Making the Excel workbook, the timetable finder, the PDFs and the timetable database...")
         out = export_all(m, tmp, log=lambda *a: None)
@@ -420,7 +441,7 @@ def publish(setup_xlsx, timetable_path, run_id=None, source=None, log=print, spe
         ch = m["checks"]
         write_json(os.path.join(tmp, "meta.json"), dict(published_at=now(), run=run_id, source=source, school=m["school"]["name"], timetable=m["school"]["timetable"],
                                                          ok=ch["ok"], problems=ch["problems"][:20], after_school=ch["after_school"],
-                                                         classes=len(m["classes"]), students=len(m["students"]), lessons=ch["lessons"], files=files, files_look=LOOK,
+                                                         classes=len(m["classes"]), students=len(m["students"]), lessons=ch["lessons"], files=files, files_look=LOOK, files_note=m["student_note"],
                                                          rule_report=m.get("rule_report") or [], choices_used=m.get("choices_used") or [],
                                                          choice_problems=m.get("choice_problems") or [],
                                                          config_id=str(((m.get("setup") or {}).get("school") or {}).get("config_id") or ""), **(extra or {})))
@@ -465,8 +486,9 @@ def swap_model(model, **meta):
                 _turns["swap"] += 1
 
 def files_stale(meta):
-    """true when the stored files are behind a student change or were made by an older look of the printouts"""
-    return bool(meta.get("files_behind")) or meta.get("files_look") != LOOK
+    """true when the stored files are behind a student change or were made by an older look of the printouts or with another note under
+    students' timetables"""
+    return bool(meta.get("files_behind")) or meta.get("files_look") != LOOK or (meta.get("files_note") or "") != student_note()
 
 def remake_files():
     """make the files to download again from the published model as it is now and swap them in as a publish does; None
@@ -483,6 +505,7 @@ def remake_files():
             with open(os.path.join(PUB, "model.pkl"), "rb") as f: m = pickle.load(f)   # its own copy: export_all may change it
         old_pairs = nonames._pairs(m.get("students"))   # the names a legacy model holds, read before they are taken off: the kept timetable workbook is scrubbed with them
         legacy = nonames.clean_model(m) > 0       # a model published before names were left out: the files made from it, and its copy, are cleaned
+        m["student_note"] = note = student_note()
         tmp, old = PUB + ".files", PUB + ".old"
         shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
         try:
@@ -504,8 +527,8 @@ def remake_files():
                     with open(os.path.join(tmp, "model.pkl"), "rb") as f: newer = pickle.load(f)
                     nonames.clean_model(newer)
                     with open(os.path.join(tmp, "model.pkl"), "wb") as f: pickle.dump(newer, f)
-                behind = _turns["swap"] != turns["swap"] or meta.get("students_at") != meta0.get("students_at")
-                write_json(os.path.join(tmp, "meta.json"), {**meta, "files": files, "files_at": now(), "files_behind": behind, "files_look": LOOK})
+                behind = _turns["swap"] != turns["swap"] or meta.get("students_at") != meta0.get("students_at") or student_note() != note
+                write_json(os.path.join(tmp, "meta.json"), {**meta, "files": files, "files_at": now(), "files_behind": behind, "files_look": LOOK, "files_note": note})
                 with _lock:
                     shutil.rmtree(old, ignore_errors=True)
                     os.replace(PUB, old)

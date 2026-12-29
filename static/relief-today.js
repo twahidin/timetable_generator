@@ -9,7 +9,9 @@
    more that is not approved: the person chooses after which period); Join again (a split lesson none of whose parts is
    approved); Keep (on a request to change, where Approve reads "Approve the new pick"); Relief not needed (on every row not cancelled
    nor stopped whose lesson is not over (the row's over), "for the whole lesson" on a part of a split one: it ends every part), which opens a reason line (optional) with
-   Mark relief not needed and Back, one at a time as Split's is; the row then leaves the list, so what was done is said above the rows. At the top: Approve all waiting,
+   Mark relief not needed and Back, one at a time as Split's is;
+   Combine (the list of who teaches another class then and could take this one in with it, Relief.combineList; chosen and approved as Change
+   does); Self-study (a box as Relief not needed's: the class works on its own, no relief teacher, and its row stays, with Relief needed after all); a row marked not needed leaves the list, so what was done is said above the rows. At the top: Approve all waiting,
    Send out all approved and Fill now. While the server says picks are being made (filling), the day is read again every 3 seconds, only while
    this tab is on screen. After every action the day is read again; a refusal shows the server's sentence beside its row.
    The page opens on the day the server says (no date asked: today, or the next school day once today's cut-off has come), and its
@@ -17,7 +19,7 @@
    "Will be sent at 06:45" (held) or what its teacher was sent; a waiting row asked after the cut-off says so; above the rows, a
    line for the reliefs held and, on the next school day past the cut-off, one for what sending out now does and one for how many
    of today's lessons still to come are open, waiting or not sent out (hours.today_left: "Today still has 1 to arrange: show today.",
-   whose "show today" shows today; nobody is pinged for them after the cut-off).
+   whose "show today" shows today; nobody is pinged for them after the cut-off), and one when the scheduled hours could not be read (hours_unread: Fill now is off then, since the app picks nobody).
    Approve sends the name it shows (who), and Approve all the waiting rows it shows ({id, ckey, who} each); Send out and Send
    out all the same, with the approval shown ({id, ckey, who, approved_at}): the server
    refuses or skips a pick that has changed since this page read it ("The pick has changed since you looked…"), and the
@@ -31,11 +33,13 @@
    pointer), which answers above the rows (both only while the day they were pressed on is shown). While a row says
    "Being sent…" the day is read again every 3 seconds, 5 times at most, only on screen; so it is for a row sent out or reminded here
    (not one only approved), until its teacher is told (a message is made after the step that asks for it). What came of it is said in a live line of its own
-   too (tdSaid, not seen). */
+   too (tdSaid, not seen).
+   Copy WhatsApp message copies the team's message (whatsapp in the answer, from relief settings) with {date} the day shown and
+   {name} who is on duty: at first whoever is signed in. It then shows in a box (WA) with the name to change and Copy again. */
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent, say = R.say;
   const $ = (s, el = document) => el.querySelector(s);
-  const EVERY = 3000, SENT = ["approved", "acknowledged", "change"];
+  const EVERY = 3000, SENT = ["approved", "acknowledged", "change"], OFF = ["cancelled", "stopped", "self-study"];   /* OFF: nothing to cover */
   const READS = 5;   /* how often the day is read again by itself for what is being sent */
   /* top: the lines above the rows ({text, bad, fill}); msg: a line beside a row (row key -> {text, bad}); busy: rows with
      a step on its way; all: Approve all, Fill now or Remind all on its way; open: the row whose "free then" list is open, free: each
@@ -43,9 +47,9 @@
      step was taken on whose teacher is not told yet; reads: how often the day was read again for what is being sent; said: what came
      of that; lines, acts: the lines above the rows and the buttons at the top as drawn; date: the day shown, empty until the first
      answer (the page asks for none: the server says which day it opens on); hours: the times of the last answer (its hours); nn: the
-     row whose Relief not needed box is open, nnWhy: what is typed in it */
+     row whose Relief not needed box is open, nnWhy: what is typed in it, alone: the box is Self-study's */
   const T = { pane: null, date: "", want: "", hours: null, data: null, err: null, seq: 0, loading: false, timer: 0, wait: 0, top: [], msg: new Map(),
-              busy: new Set(), all: false, open: null, free: new Map(), split: null, nn: null, nnWhy: "", bot: false, follow: new Set(), reads: 0, said: "", lines: "", acts: "" };
+              busy: new Set(), all: false, open: null, free: new Map(), split: null, nn: null, nnWhy: "", alone: false, bot: false, follow: new Set(), reads: 0, said: "", lines: "", acts: "" };
 
   const rid = r => r.id + "\n" + r.ckey;
   const rows = () => (T.data && Array.isArray(T.data.rows) ? T.data.rows : []);
@@ -104,6 +108,7 @@
   function pickLines(r) {
     const filling = !!(T.data && T.data.filling), warn = r.warn ? `<div class="td-warn">${esc(r.warn)}</div>` : "";
     const picking = `<span class="td-busy">Being picked…</span>`;
+    if (r.state === "self-study") return `<span class="muted">No relief teacher: the class works on its own.</span>`;
     if (r.state === "cancelled" || r.state === "stopped") return `<span class="muted">${r.pick ? esc(r.pick.who) : "—"}</span>`;
     if (r.state === "open") return warn || (filling ? picking : `<span class="muted">Not picked yet.</span>`);   /* warn: nobody free, or only people over a limit */
     const p = r.pick || {};
@@ -115,7 +120,8 @@
         : `<div class="td-new">${filling ? picking : `<span class="muted">No new pick yet.</span>`}</div>`;
       return first + next;
     }
-    return `<div><b>${esc(p.who)}</b>${r.over_now ? ` <span class="mark">over a limit</span>` : ""}</div>${byLine(p)}${warn}`;
+    const both = r.combined ? `<div class="small td-both">${esc(`Combined with ${r.combined.what}`)}</div>` : "";
+    return `<div><b>${esc(p.who)}</b>${r.over_now ? ` <span class="mark">over a limit</span>` : ""}</div>${both}${byLine(p)}${warn}`;
   }
 
   const planned = r => (r.planned_by ? `Planned by ${r.planned_by} · ` : "");   /* a head's own choice, approved and sent out when it was planned */
@@ -133,6 +139,7 @@
       case "acknowledged": return c(`✓ Acknowledged${r.ack && clock(r.ack.at) ? ` ${clock(r.ack.at)}` : ""}`, "st-ok");
       case "change": return c(`Asked to change${r.change && clock(r.change.at) ? ` ${clock(r.change.at)}` : ""}`, "st-blue");
       case "cancelled": return c("The absence is cancelled", "st-off");
+      case "self-study": return c("Self-study", "st-off") + (r.self_study && r.self_study.by ? `<div class="small muted">${esc(`by ${r.self_study.by}${clock(r.self_study.at) ? `, ${clock(r.self_study.at)}` : ""}`)}</div>` : "");
       case "stopped": return c("Not happening", "st-off") + (r.stopped ? `<div class="small muted">${esc(r.stopped)}</div>` : "");
       default: return c(String(r.state || ""), "");
     }
@@ -145,7 +152,8 @@
     if (r.state === "waiting" && !r.stale) out.push(b("approve", "Approve", "primary"));
     if (r.state === "approved" && sentOut(r) === "unsent" && !r.stale) out.push(b("send-out", "Send out", "primary"));
     if (r.state === "change" && r.change && r.change.pick && !r.change.stale) out.push(b("approve", "Approve the new pick", "primary"));
-    const listOpen = T.open === k;
+    if (r.state === "self-study") return r.over ? "" : `<div class="bar td-btns">${b("needed", "Relief needed after all")}</div>`;
+    const both = T.open === k && !!(T.free.get(k) || {}).combine, listOpen = T.open === k && !both;
     out.push(b(listOpen ? "close" : "free", listOpen ? "Close the list" : r.state === "open" ? "Choose" : "Change", "", ` aria-expanded="${listOpen ? "true" : "false"}"`));
     if (bot() && r.state === "approved" && r.linked && sentOut(r) === "sent") out.push(b("remind", "Remind"));   /* after Change, where the focus goes when Approve is gone */
     if (r.state === "change" && r.pick) out.push(b("keep", `Keep ${r.pick.who}`));
@@ -154,7 +162,9 @@
       out.push(b(on ? "split-off" : "split", "Split", "", ` aria-expanded="${on ? "true" : "false"}"`));
     }
     if (r.split && !rows().some(o => o.id === r.id && o.key === r.key && SENT.includes(o.state))) out.push(b("join", "Join again"));
-    const nn = T.nn === k;
+    out.push(b(both ? "close" : "combine", both ? "Close the list" : "Combine", "", ` aria-expanded="${both ? "true" : "false"}" title="Give this class to a teacher who teaches another class then"`));
+    const nn = T.nn === k && !T.alone, alone = T.nn === k && T.alone;
+    if (!r.over) out.push(b(alone ? "nn-off" : "alone", r.split ? "Self-study for the whole lesson" : "Self-study", "", ` aria-expanded="${alone ? "true" : "false"}"`));
     if (!r.over) out.push(b(nn ? "nn-off" : "nn", r.split ? "Relief not needed for the whole lesson" : "Relief not needed", "", ` aria-expanded="${nn ? "true" : "false"}"`));   /* over: nothing more is marked */
     return `<div class="bar td-btns">${out.join("")}</div>`;
   }
@@ -166,6 +176,12 @@
       <button type="button" class="small primary" data-td="nn-go"${off}>Mark relief not needed</button><button type="button" class="small" data-td="nn-off"${off}>Back</button></div>`;
   }
 
+  function aloneHTML(r) {   /* Self-study asked again before it is done: the relief teacher, when there is one, is let go and told */
+    const off = T.busy.has(rid(r)) || T.all ? " disabled" : "", has = rows().filter(o => o.id === r.id && o.key === r.key && SENT.includes(o.state) && o.pick).map(o => o.pick.who);
+    return `<div class="td-split td-nn" role="group" aria-label="${esc(`Self-study for ${lessonName(r)}`)}"><span class="small">${esc(`The class works on its own, with no relief teacher.${r.split ? ` This is for every part of ${RF.title(r)}.` : ""}${has.length ? ` ${[...new Set(has)].join(" and ")} will no longer take it.` : ""}`)}</span>
+      <button type="button" class="small primary" data-td="alone-go"${off}>Mark as self-study</button><button type="button" class="small" data-td="nn-off"${off}>Back</button></div>`;
+  }
+
   function splitHTML(r) {   /* "Split after P3": the second part starts at the next period (0-based at = the 1-based period before it) */
     const p = Number(r.p) || 0, n = Number(r.n) || 1, off = T.busy.has(rid(r)) || T.all ? " disabled" : "", opts = [];
     for (let k = p + 1; k < p + n; k++) opts.push(`<button type="button" class="small" data-td="split-go" data-at="${k}"${off}>Split after P${k}</button>`);
@@ -175,21 +191,26 @@
 
   function freeArea(r) {
     const k = rid(r), s = T.free.get(k) || {}, close = `<button type="button" class="small" data-pl="close">Close the list</button>`;
-    if (s.loading) return `<div class="pl-list"><p class="small muted">Finding who is free…</p></div>`;
-    if (s.err) return `<div class="pl-list"><p>${say(s.err)}</p><div class="bar"><button type="button" class="small" data-td="free">Try again</button>${close}</div></div>`;
+    if (s.loading) return `<div class="pl-list"><p class="small muted">${s.combine ? "Finding who teaches then…" : "Finding who is free…"}</p></div>`;
+    if (s.err) return `<div class="pl-list"><p>${say(s.err)}</p><div class="bar"><button type="button" class="small" data-td="${s.combine ? "combine" : "free"}">Try again</button>${close}</div></div>`;
+    if (s.combine) return R.combineList({ data: s.data, x: Object.assign({}, r, { date: T.date }), chosen: r.combined && r.pick && !r.stale ? r.pick.who : "", busy: !!s.busy || T.busy.has(k) || T.all });
+    return R.freeList(freeOpts(r, s));
+  }
+
+  function freeOpts(r, s) {
     const mark = r.state === "waiting" ? "Picked" : r.state === "change" ? "Asked to change" : "Chosen";
-    return R.freeList({ data: s.data, x: Object.assign({}, r, { date: T.date }), chosen: r.state === "open" ? "" : (r.pick && r.pick.who) || "",
-                        busy: !!s.busy || T.busy.has(k) || T.all, teaching: s.teaching, duty: s.duty, mark });
+    return { data: s.data, x: Object.assign({}, r, { date: T.date }), chosen: r.state === "open" ? "" : (r.pick && r.pick.who) || "",
+                        busy: !!s.busy || T.busy.has(rid(r)) || T.all, teaching: s.teaching, duty: s.duty, their: s.their, find: s.find, mark };
   }
 
   function row(r) {
     const k = rid(r), m = T.msg.get(k), under = [];
     if (m) under.push(`<div class="bar">${say(m)}</div>`);
     if (T.split === k && Number(r.n) >= 2) under.push(splitHTML(r));
-    if (T.nn === k) under.push(nnHTML(r));
+    if (T.nn === k) under.push(T.alone ? aloneHTML(r) : nnHTML(r));
     if (T.open === k) under.push(freeArea(r));
     const work = r.work_set ? `<span class="td-yes">work set</span>` : `<span class="td-no">no work yet</span>`;
-    return `<div class="td-row${r.state === "cancelled" || r.state === "stopped" ? " off" : ""}${r.state === "change" ? " ask" : ""}" role="listitem" data-id="${esc(r.id)}" data-ckey="${esc(r.ckey)}">
+    return `<div class="td-row${OFF.includes(r.state) ? " off" : ""}${r.state === "change" ? " ask" : ""}" role="listitem" data-id="${esc(r.id)}" data-ckey="${esc(r.ckey)}">
       <div class="td-when"><b>${esc(RF.periods(r))}</b>${r.start ? `<div class="small muted">${esc(RF.time(r))}</div>` : ""}</div>
       <div class="td-lesson"><b>${esc(RF.title(r))}</b>${r.room ? ` <span class="small muted">· ${esc(r.room)}</span>` : ""}
         <div class="small">for ${esc(r.absent)}${r.duty ? ` <span class="muted">(${esc(r.duty)})</span>` : ""} · ${work}</div>${r.split ? `<div class="small muted">part of a split lesson</div>` : ""}</div>
@@ -208,7 +229,7 @@
   }
 
   function paintHead() {
-    const t = RF.today(), d = T.date, live = rows().filter(r => r.state !== "cancelled" && r.state !== "stopped"), away = new Set(live.map(r => r.absent)).size;
+    const t = RF.today(), d = T.date, live = rows().filter(r => !OFF.includes(r.state)), away = new Set(live.map(r => r.absent)).size;
     $("#tdTitle", T.pane).textContent = !d || d === t ? "Relief today" : `Relief on ${day(d)}`;
     const when = !d ? "" : d === t ? `Today, ${day(d)}` : d === RF.addDays(t, 1) ? `Tomorrow, ${day(d)}` : day(d), h = T.hours;
     $("#tdSub", T.pane).textContent = [when, T.data ? `${R.plural(away, "teacher")} away` : "", past() ? "past: shown as it was" : "", h && h.past_cut_off ? `After ${h.cut_off} the page opens on the next school day` : ""].filter(Boolean).join(" · ");
@@ -225,7 +246,7 @@
     const first = toRemind().length ? `<button type="button" data-td="remind-all"${off || T.busy.size ? " disabled" : ""}>${all}</button> ` : T.bot ? `<span class="td-gap" aria-hidden="true">${all}</span> ` : "";
     const html = `${first}<button type="button" class="primary" data-td="all"${off || !w ? " disabled" : ""}>${esc(w ? `Approve all ${w} waiting` : "Approve all waiting")}</button>
       <button type="button" class="primary" data-td="send-all"${off || !u ? " disabled" : ""}>${esc(u ? `Send out ${u} approved` : "Send out approved")}</button>
-      <button type="button" data-td="fill"${off ? " disabled" : ""}>Fill now</button>
+      <button type="button" data-td="fill"${off || T.data.hours_unread ? " disabled" : ""}>Fill now</button>
       <button type="button" class="small" data-td="reload"${T.loading ? " disabled" : ""}>${T.loading ? "Reading…" : "Refresh"}</button>`;
     $("#tdActs", T.pane).classList.toggle("tg", !!T.bot);   /* room under the buttons only while a bot is connected: Remind all keeps its place */
     if (html === T.acts) return;
@@ -244,6 +265,7 @@
     if (h && h.past_cut_off && T.date && T.date === h.next_day) lines.push({ text: `Past the cut-off (${h.cut_off}). Nobody on the team is pinged until the morning message at ${h.morning}. What you send out now is sent at ${h.send_from} on ${day(T.date)}.` });
     const left = h ? Number(h.today_left) || 0 : 0;   /* past the cut-off, on a later day: today's lessons still to come that are open, waiting or not sent out */
     if (left > 0 && h.today && T.date && T.date !== h.today) lines.push({ text: `Today still has ${left} to arrange:`, today: h.today });
+    if (T.data && T.data.hours_unread) lines.push({ text: `${R.HOURS_UNREAD} Fill now is off until they can be read.`, bad: true });
     if (held.length) {
       const first = held.map(r => String(r.goes_at)).sort()[0], at = first.slice(11, 16), d = first.slice(0, 10), one = held.length === 1;
       lines.push({ text: `${one ? "1 relief sent out: it" : `${held.length} reliefs sent out: they`} will be sent at ${at} on ${day(d)}. You can still change ${one ? "it" : "them"} until then.` });
@@ -269,7 +291,7 @@
     const a = document.activeElement, k = a && a !== document.body && T.pane.contains(a) ? keyOf(a) : null;
     if (!k || !a.dataset) return null;
     const sel = a.dataset.td ? `[data-td="${a.dataset.td}"]` : a.dataset.pl ? `[data-pl="${a.dataset.pl}"]` : "";
-    return sel ? { k, sel, extra: a.dataset.name || a.dataset.at || "" } : null;
+    return sel ? { k, sel: a.closest(".day-full") ? `.day-full ${sel}` : sel, extra: a.dataset.name || a.dataset.at || "", at: a.tagName === "INPUT" ? [a.selectionStart, a.selectionEnd] : null } : null;
   }
 
   function refocus(f, any) {   /* the same button of the same row again; any: else the row's first button */
@@ -278,6 +300,7 @@
     let b = [...el.querySelectorAll(f.sel)].find(x => !f.extra || x.dataset.name === f.extra || x.dataset.at === f.extra);
     if ((!b || b.disabled) && any) b = [...el.querySelectorAll("button")].find(x => !x.disabled);
     if (b && !b.disabled) b.focus({ preventScroll: true });
+    if (b && f.at && b.setSelectionRange) b.setSelectionRange(f.at[0], f.at[1]);   /* typing goes on where it was */
   }
 
   function paintRows() {   /* the rows, keeping the focus on the same button of the same row when it is still there */
@@ -288,7 +311,55 @@
     if (f) refocus(f, false);
   }
 
-  function paint() { paintHead(); paintActs(); paintTop(); paintRows(); paintSaid(); }
+  /* ---- the message for WhatsApp. name: who is on duty, kept while the page is open; open: its box shows; said: what came of the last copy, of the text copied */
+  const WA = { open: false, name: null, said: null, copied: "" };
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const waDate = d => `${day(d).slice(0, 3)}, ${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;   /* "Thu, 15 Oct 2026" */
+  function waText() {
+    const name = (WA.name === null ? R.me.name : WA.name).trim(), fill = { "{date}": waDate(T.date), "{name}": name };
+    const text = String(T.data.whatsapp || "");
+    return (name ? text : text.replace(/ ?\(\{name\}\)/g, "")).replace(/\{date\}|\{name\}/g, k => fill[k]);   /* no name: its brackets go too */
+  }
+
+  function waWarn() {   /* the message says they have been sent out */
+    const n = rows().filter(r => r.state === "approved" && sentOut(r) !== "sent").length, w = rows().filter(r => r.state === "waiting").length, o = rows().filter(r => r.state === "open").length;
+    const f = bot() ? rows().filter(r => r.state === "approved" && sentOut(r) === "sent" && isWrong(r)).length : 0;
+    const bits = [n ? `${n} approved but not told yet` : "", w ? `${w} waiting for approval` : "", o ? `${o} with no relief teacher` : "", f ? `${f} whose Telegram message may not have gone` : ""].filter(Boolean);
+    return bits.length ? `Before you post it: the message says reliefs have been sent out, and there ${n + w + o + f === 1 ? "is" : "are"} still ${bits.join(", ")}.` : "";
+  }
+
+  function paintWa() {   /* the box is drawn once and then only filled in, so the name being typed keeps its cursor */
+    const box = $("#tdWa", T.pane), ready = !!(T.data && T.date && T.data.whatsapp) && !past();
+    $("#tdWaBtn", T.pane).disabled = !ready;
+    if (!WA.open || !ready) { box.innerHTML = ""; return; }
+    if (!$("#waText", box)) box.innerHTML = `<div class="wa" role="group" aria-label="Message for WhatsApp">
+        <div class="line"><label for="waName">Relief Comm on duty</label><input id="waName" maxlength="80" autocomplete="off" value="${esc(WA.name === null ? R.me.name : WA.name)}">
+          <button type="button" class="small primary" data-td="wa-again">Copy again</button><button type="button" class="small" data-td="wa-close">Close</button></div>
+        <div id="waSaid" role="status"></div><div class="td-warn" id="waWarn"></div>
+        <textarea id="waText" rows="14" readonly aria-label="The message"></textarea>
+        <div class="small muted">The wording is in Relief settings.</div></div>`;
+    $("#waText", box).value = waText();
+    $("#waWarn", box).textContent = waWarn();
+    $("#waSaid", box).innerHTML = WA.said && WA.copied === waText() ? say(WA.said) : "";   /* the name, the day or the wording changed since: that is not what was copied */
+  }
+
+  async function copyWa() {
+    if (!T.data || !T.data.whatsapp || past()) return;
+    const text = waText(), date = T.date;
+    WA.open = true; WA.said = null; WA.copied = text; paintWa();
+    let done = false;
+    try { await navigator.clipboard.writeText(text); done = true; }
+    catch (e) {   /* not allowed, or no clipboard here: the old way, from the box */
+      const ta = $("#waText", T.pane);
+      try { ta.select(); done = document.execCommand("copy"); } catch (x) { done = false; }
+    }
+    if (T.date !== date) return;   /* another day is shown */
+    WA.said = done ? { text: "Copied. Paste it in WhatsApp.", bad: false } : { text: "It could not be copied here. Select the message below and copy it.", bad: true };
+    paintWa();
+    load(true);   /* the page may have been open since early: what is still to be done is said as it is now. After the copy, which a phone allows only at the press itself */
+  }
+
+  function paint() { paintHead(); paintActs(); paintTop(); paintRows(); paintSaid(); paintWa(); }
 
   function focusIn(k, sel) { const el = rowEl(k), b = el && el.querySelector(sel); if (b) b.focus(); }
 
@@ -317,11 +388,11 @@
     T.said = !bot() ? "" : rows().filter(r => was.has(rid(r)) && r.state === "approved" && !isComing(r)).map(r => `${r.pick ? `${r.pick.who}, ` : ""}${lessonName(r)}: ${told(r)}`).join(". ");
     for (const k of [...T.follow]) { const r = findRow(k); if (!r || r.state !== "approved" || sentOut(r) !== "sent" || !untold(r)) T.follow.delete(k); }   /* held: it goes later, nothing to wait for */
     for (const [k, m] of [...T.msg]) if (!findRow(k)) { T.msg.delete(k); T.top.push(m); }   /* its row is gone (split, joined): said above the rows */
-    const live = k => { const r = findRow(k); return r && r.state !== "cancelled" && r.state !== "stopped"; };
+    const live = k => { const r = findRow(k); return r && !OFF.includes(r.state); };
     if (T.open && !live(T.open)) T.open = null;
     if (T.split && !live(T.split)) T.split = null;
     if (T.nn && (!live(T.nn) || findRow(T.nn).over)) T.nn = null;   /* over meanwhile: its box closes */
-    if (!T.data.filling) T.top = T.top.filter(m => !m.fill);
+    if (!T.data.filling || T.data.hours_unread) T.top = T.top.filter(m => !m.fill);
     if (same) { paintActs(); paintSaid(); } else { paintDay(); paint(); }
     schedule();
   }
@@ -338,14 +409,14 @@
     if (f && !focusNow()) refocus(f, true);
   }
 
-  async function openFree(k) {
+  async function openFree(k, combine) {   /* combine: who teaches then, in place of who is free */
     const r = findRow(k);
     if (!r) return;
-    const s = { loading: true, err: null, data: null, teaching: false, busy: false };
+    const s = { loading: true, err: null, data: null, teaching: false, busy: false, combine: !!combine };
     T.open = k; T.split = null; T.nn = null; T.free.set(k, s); T.msg.delete(k);
     paintRows();
     focusIn(k, '[data-td="close"]');
-    const res = await R.api(`/api/relief/absences/${enc(r.id)}/covers/${enc(r.ckey)}/free`);
+    const res = await R.api(`/api/relief/absences/${enc(r.id)}/covers/${enc(r.ckey)}/${combine ? "combine" : "free"}`);
     if (T.free.get(k) !== s) return;   /* opened again since */
     s.loading = false;
     if (res.ok) s.data = res.data; else s.err = { text: res.error, bad: true, status: res.status };
@@ -353,16 +424,17 @@
   }
 
   function closeFree(k) {
+    const both = !!(T.free.get(k) || {}).combine;
     T.open = null;
     paintRows();
-    if (k) focusIn(k, '[data-td="free"]');
+    if (k) focusIn(k, `[data-td="${both ? "combine" : "free"}"]`);
   }
 
   async function choose(k, name) {   /* Change: the cover to this person, approved at once */
     const r = findRow(k), s = T.free.get(k);
     if (!r || !name) return;
     if (s) s.busy = true;
-    await act(k, "PUT", `/api/relief/absences/${enc(r.id)}/covers/${enc(r.ckey)}/relief`, { relief: name }, () => {
+    await act(k, "PUT", `/api/relief/absences/${enc(r.id)}/covers/${enc(r.ckey)}/relief`, s && s.combine ? { relief: name, combine: true } : { relief: name }, () => {
       T.open = null; T.free.delete(k);
       return `${name} chosen and approved: press Send out to tell them.`;
     }, false, false);
@@ -452,7 +524,7 @@
 
   function setDate(v, quiet) {   /* quiet: the caller reads the day itself (showDay, through the tab's shown) */
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) || v === T.date) return;
-    T.date = v; T.data = null; T.err = null; T.top = []; T.msg.clear(); T.open = null; T.free.clear(); T.split = null; T.nn = null; T.follow.clear();
+    T.date = v; T.data = null; T.err = null; T.top = []; T.msg.clear(); T.open = null; T.free.clear(); T.split = null; T.nn = null; T.follow.clear(); WA.said = null;
     paintDay(); paint(); if (!quiet) load();
   }
 
@@ -477,6 +549,8 @@
       case "send-all": sendAll(); return;
       case "fill": fillNow(); return;
       case "remind-all": remindAll(); return;
+      case "wa": case "wa-again": copyWa(); return;
+      case "wa-close": WA.open = false; WA.said = null; paintWa(); $("#tdWaBtn", T.pane).focus(); return;
     }
     const k = keyOf(b), r = k && findRow(k);
     if (!r) return;
@@ -491,10 +565,16 @@
         act(k, "POST", `${cover}/send-out`, { who: (r.pick && r.pick.who) || "", approved_at: (r.approved && r.approved.at) || null }, () => "Sent out.");
         return;
       case "free": openFree(k); return;
+      case "combine": openFree(k, true); return;
       case "close": case "pl-close": closeFree(k); return;
       case "pl-choose": choose(k, b.dataset.name || ""); return;
       case "pl-teaching": { const s = T.free.get(k); if (s) { s.teaching = !s.teaching; paintRows(); focusIn(k, '[data-pl="teaching"]'); } return; }
       case "pl-duty": { const s = T.free.get(k); if (s) { s.duty = !s.duty; paintRows(); focusIn(k, '[data-pl="duty"]'); } return; }
+      case "pl-their-day": {
+        const s = T.free.get(k), name = b.dataset.name || "";
+        if (s) { s.their = s.their === name ? "" : name; paintRows(); focusIn(k, R.day.sel(name)); }
+        return;
+      }
       case "remind": remind(k, r); return;
       case "keep": act(k, "POST", `${cover}/keep`, {}, () => `${r.pick.who} kept: the relief stays with them.`); return;
       case "split": T.split = k; T.open = null; T.nn = null; T.msg.delete(k); paintRows(); focusIn(k, '[data-td="split-go"]'); return;
@@ -506,8 +586,11 @@
         return;
       }
       case "join": act(k, "POST", `${lesson}/join`, {}, () => `${RF.title(r)}: joined again as one lesson.`); return;
-      case "nn": T.nn = k; T.nnWhy = ""; T.split = null; T.open = null; T.msg.delete(k); paintRows(); focusIn(k, '[data-td="nn-why"]'); return;
-      case "nn-off": T.nn = null; paintRows(); focusIn(k, '[data-td="nn"]'); return;
+      case "alone": T.nn = k; T.alone = true; T.split = null; T.open = null; T.msg.delete(k); paintRows(); focusIn(k, '[data-td="alone-go"]'); return;
+      case "alone-go": act(k, "POST", `${lesson}/self-study`, {}, () => { T.nn = null; return `${RF.title(r)}: self-study, no relief teacher.`; }, true, false); return;
+      case "needed": act(k, "POST", `${lesson}/needed`, {}, () => `${RF.title(r)}: relief needed again.`, true, false); return;
+      case "nn": T.nn = k; T.alone = false; T.nnWhy = ""; T.split = null; T.open = null; T.msg.delete(k); paintRows(); focusIn(k, '[data-td="nn-why"]'); return;
+      case "nn-off": T.nn = null; paintRows(); focusIn(k, `[data-td="${T.alone ? "alone" : "nn"}"]`); return;
       case "nn-go": notNeeded(k, r); return;
     }
   }
@@ -530,7 +613,17 @@
     if (b) b.focus({ preventScroll: true }); else if (line) line.focus({ preventScroll: true });
   }
 
-  function onInput(e) { if (e.target.dataset && e.target.dataset.td === "nn-why") T.nnWhy = e.target.value; }
+  function onInput(e) {
+    const el = e.target, d = el.dataset || {};
+    if (d.td === "nn-why") T.nnWhy = el.value;
+    if (el.id === "waName") { WA.name = el.value; WA.said = null; paintWa(); }   /* what was copied has another name */
+    if (d.pl === "find") findTyped(el);
+  }
+
+  function findTyped(el) {   /* the free list's search */
+    const k = keyOf(el), r = findRow(k), s = T.free.get(k);
+    if (r && s && s.data) { s.find = el.value; R.freeTyped(el, freeOpts(r, s)); }
+  }
 
   function onChange(e) {
     if (e.target.id !== "tdDate") return;
@@ -540,7 +633,7 @@
   }
 
   function onKey(e) {
-    if (e.key === "Escape" && T.open && e.target.closest && e.target.closest(".pl-list")) { e.preventDefault(); closeFree(T.open); return; }
+    if (e.key === "Escape" && T.open && e.target.closest && e.target.closest(".pl-list")) { e.preventDefault(); if (R.freeEscape(e.target)) findTyped(e.target); else closeFree(T.open); return; }
     if (!e.target.dataset || e.target.dataset.td !== "nn-why") return;
     const k = keyOf(e.target), r = k && findRow(k);
     if (!r) return;
@@ -557,7 +650,9 @@
       pane.innerHTML = `<div class="card td">
         <div class="ab-top"><div><h2 id="tdTitle">Relief today</h2><div class="small muted" id="tdSub"></div></div><div class="row td-acts" id="tdActs"></div></div>
         <div class="line td-day"><div class="seg" role="group" aria-label="Which day" id="tdSeg"></div>
-          <label class="small muted" for="tdDate">or a date</label><input type="date" id="tdDate" value=""></div>
+          <label class="small muted" for="tdDate">or a date</label><input type="date" id="tdDate" value="">
+          <button type="button" class="td-wa" id="tdWaBtn" data-td="wa" disabled>Copy WhatsApp message</button></div>
+        <div id="tdWa"></div>
         <div class="td-counts" id="tdCounts"></div>
         <div id="tdTop" aria-live="polite"></div>
         <div id="tdRows"></div>

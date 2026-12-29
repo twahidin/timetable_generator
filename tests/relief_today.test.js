@@ -49,18 +49,18 @@ t("no bot connected: as the page was, whatever the rows say", async () => {
   for (const more of [{ telegram: false }, { telegram: undefined }, { telegram: null }, { telegram: "yes" }, { telegram: 1 }])
     for (const x of [null, "sent", "unsure", "queued", "failed", "dropped"]) {
       const p = await today(day([row({ told: x && told(x) }), maya({ linked: false })], more)), what = JSON.stringify([more, x]);
-      assert.strictEqual(p.state(), `Approved: they see it in ${SEES} ${BY} Change Relief not needed`, what); assert.deepStrictEqual(p.acts(), ["Approve all waiting (off)", "Send out approved (off)", "Fill now", "Refresh"], what);
+      assert.strictEqual(p.state(), `Approved: they see it in ${SEES} ${BY} Change Combine Self-study Relief not needed`, what); assert.deepStrictEqual(p.acts(), ["Approve all waiting (off)", "Send out approved (off)", "Fill now", "Refresh"], what);
       await p.tick(60000); assert.strictEqual(p.reads(), 1, "nothing is read again"); assert.ok(!p.text("#pane-today").includes("Telegram") && !p.text("#pane-today").includes("Remind") && !p.text("#pane-today").includes("ent"  + " 07"), what);
     }
 });
 t("what was said of an approved relief, before who approved it", async () => {
   const cases = [[told("sent"), "Sent 07:20"], [told("sent", "2026-10-12T15:00:00+08:00"), "Sent Mon 12 Oct, 15:00"], [told("unsure"), "May not have been sent: remind them"], [told("queued"), "Being sent…"], [told("failed"), "Could not be sent: remind them"],
     [null, "Not sent yet"], [undefined, "Not sent yet"], [told("dropped"), "Not sent yet"], [told("odd"), "Not sent yet"], [told("sent", null), "Sent"]];
-  for (const [x, line] of cases) { const p = await today(day([row({ told: x })])); assert.strictEqual(p.state(), `Approved ${line} ${BY} Change Remind Relief not needed`); }
+  for (const [x, line] of cases) { const p = await today(day([row({ told: x })])); assert.strictEqual(p.state(), `Approved ${line} ${BY} Change Remind Combine Self-study Relief not needed`); }
   for (const [x, line] of [[null, NOT_ON], [told("dropped"), NOT_ON], [told("queued"), NOT_ON], [told("unsure"), NOT_ON], [told("failed"), NOT_ON], [told("sent"), "Sent 07:20 · not on Telegram now"]]) {
-    const p = await today(day([row({ told: x, linked: false })])); assert.strictEqual(p.state(), `Approved ${line} ${BY} Change Relief not needed`);
+    const p = await today(day([row({ told: x, linked: false })])); assert.strictEqual(p.state(), `Approved ${line} ${BY} Change Combine Self-study Relief not needed`);
   }
-  const p = await today(day([row({ approved: null })])); assert.strictEqual(p.state(), "Approved Sent 07:20 Change Remind Relief not needed");
+  const p = await today(day([row({ approved: null })])); assert.strictEqual(p.state(), "Approved Sent 07:20 Change Remind Combine Self-study Relief not needed");
 });
 t("on a date past, only what is so", async () => {
   const YESTERDAY = "2026-10-12", lines = [[told("sent"), true, "Sent 07:20"], [told("unsure"), true, "May not have been sent"], [told("queued"), true, "Being sent…"], [told("failed"), true, "Could not be sent"], [null, true, "Not sent"], [told("dropped"), true, "Not sent"],
@@ -337,7 +337,7 @@ t("only the row of the step is followed", async () => {
 });
 t("only on screen; back on screen it is read at once, still five times in all", async () => {
   const p = await today(day([row({ told: told("queued") })])); await p.show(false); await p.tick(60000); assert.strictEqual(p.reads(), 1); await p.show(true); assert.strictEqual(p.reads(), 2); await p.tick(60000); assert.strictEqual(p.reads(), 6);
-  await p.show(false); await p.show(true); await p.tick(60000); assert.strictEqual(p.reads(), 6); await p.click("#tab-mine"); await p.tick(60000); assert.strictEqual(p.reads(), 6); await p.click("#tab-today"); assert.strictEqual(p.reads(), 7, "the tab shown: from the start");
+  await p.tick(3000); assert.strictEqual(p.reads(), 6); await p.click("#tab-mine"); await p.tick(60000); assert.strictEqual(p.reads(), 6); await p.click("#tab-today"); assert.strictEqual(p.reads(), 7, "the tab shown: from the start");
   await p.tick(3000); await p.click("#tab-mine"); await p.tick(60000); assert.strictEqual(p.reads(), 8, "another tab of the page");
 });
 t("a reading that fails ends it, until it is asked for", async () => {
@@ -448,6 +448,32 @@ t("Send out: the top button and the row's, what each sends and says", async () =
   assert.deepStrictEqual(p.top(), ["Sent out 1 relief for Tue 13 Oct. They will be sent at 06:45."]);
   const q = await today(day([row({ out: "unsent", told: null, stale: true, warn: "Mr Sam Tan is no longer free then: change it" })])); assert.ok(!q.btn("Send out"));
 });
+t("Change: a press on a teacher's strip opens their day, a second press closes it, and Choose in it chooses them", async () => {
+  const p = await today(day([row({ told: told("queued"), pick: { who: MAYA, by: "team", reason: "" } })]));
+  const who = name => ({ name, depts: [], subjects: [], fat: false, week: 1, today: 0, term: 0, marks: [], over: false });
+  const periods = [...Array(10).keys()].map(i => ({ p: i, start: `${String(8 + (i >> 1)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`, end: "" }));
+  p.run("relief-day.js", "relief-plan.js"); await p.settle();
+  p.steps = ok({ groups: [{ title: "Science", people: [who(SAM), who(RUTH)] }], teaching: [], busy: [], day: { periods, people: { [SAM]: [], [RUTH]: [{ kind: "lesson", p: 0, n: 2, start: "08:00", end: "09:00", classes: ["2A"], subject: "Art", group: "", room: "", who: "", title: "" }] } } });
+  await p.press("Change");
+  const strip = name => p.row().querySelector(`.day-strip[data-name="${name}"]`), opened = () => p.row().querySelectorAll(".day-full").map(e => e.getAttribute("aria-label"));
+  assert.deepStrictEqual(opened(), []);
+  await p.click(strip(SAM)); assert.deepStrictEqual(opened(), [`${SAM}'s day`]); assert.strictEqual(p.focus(), strip(SAM)); assert.strictEqual(strip(SAM).getAttribute("aria-expanded"), "true");
+  await p.click(strip(RUTH)); assert.deepStrictEqual(opened(), [`${RUTH}'s day`], "one at a time");
+  await p.click(strip(RUTH)); assert.deepStrictEqual(opened(), []);
+  await p.click(strip(RUTH));
+  for (const what of ["choose", "timetable"]) {   /* the day is read again: the focus stays in the opened day */
+    p.row().querySelector(`.day-full [data-pl="${what}"]`).focus(); p.day = day([row({ told: told("queued"), pick: { who: MAYA, by: "team", reason: what } })]);
+    const at = p.reads(); await p.tick(3000);
+    assert.ok(p.reads() > at, "read again"); assert.strictEqual(p.focus(), p.row().querySelector(`.day-full [data-pl="${what}"]`), what);
+  }
+  const find = '.td-row input[data-pl="find"]', names = () => p.row().querySelectorAll(".cand b").map(b => p.text(b)).filter(n => n === SAM || n === RUTH);
+  p.$(find).focus(); await p.type(find, "ruth"); assert.ok(!names().includes(SAM) && names().includes(RUTH), String(names()));
+  assert.strictEqual(p.text(p.row().querySelector(".pl-said")), "1 free teacher found"); assert.strictEqual(p.focus(), p.$(find));
+  p.day = day([row({ told: told("queued"), pick: { who: MAYA, by: "team", reason: "again" } })]); const read = p.reads(); await p.tick(3000);
+  assert.ok(p.reads() > read && p.$(find).getAttribute("value") === "ruth" && !names().includes(SAM), "kept when the day is read again"); assert.strictEqual(p.focus(), p.$(find));
+  await p.click(p.row().querySelector('.day-full [data-pl="choose"]'));
+  assert.deepStrictEqual(p.calls.filter(c => c.method === "PUT").map(c => c.body), [{ relief: RUTH }]);
+});
 t("Approve and Change say that Send out is next", async () => {
   const p = await today(day([inState("waiting")])); p.steps = ok({}); await p.press("Approve"); assert.strictEqual(p.under(), `${SAM} approved: press Send out to tell them.`);
 });
@@ -516,14 +542,14 @@ t("no line above the rows when nothing is held, and none about the cut-off on an
 });
 t("a sent row says what it said, with no line of the new states", async () => {
   const p = await today(day([row({ out: "sent" })], { hours: HOURS }));
-  assert.strictEqual(p.state(), `Approved Sent 07:20 ${BY} Change Remind Relief not needed`);
+  assert.strictEqual(p.state(), `Approved Sent 07:20 ${BY} Change Remind Combine Self-study Relief not needed`);
 });
 t("a row not sent out has Send out, Change and no Remind, whether a bot is connected or not", async () => {
   for (const telegram of [true, false]) {
     const p = await today(day([row({ out: "unsent", told: null })], { telegram }));
-    assert.strictEqual(p.state(), `Approved Approved · not sent out ${BY} Send out Change Relief not needed`);
+    assert.strictEqual(p.state(), `Approved Approved · not sent out ${BY} Send out Change Combine Self-study Relief not needed`);
     const h = await today(day([row({ out: "held", goes_at: "2026-10-13T06:45:00+08:00", told: null })], { telegram }));
-    assert.strictEqual(h.state(), `Approved Will be sent at 06:45 ${BY} Change Relief not needed`);
+    assert.strictEqual(h.state(), `Approved Will be sent at 06:45 ${BY} Change Combine Self-study Relief not needed`);
   }
 });
 t("a day with a next school day that is not tomorrow is named by its day; no next day, no button", async () => {
@@ -545,11 +571,11 @@ t("the page opens on the server's date, and Refresh keeps the date shown", async
 /* ---- Send-out, Task 8 ---- */
 t("a head's own choice: Planned by them before its line, and no Send out", async () => {
   const p = await today(day([row({ planned_by: TEAM })]));
-  assert.strictEqual(p.state(), `Approved Planned by ${TEAM} · Sent 07:20 ${BY} Change Remind Relief not needed`); assert.strictEqual(p.btn("Send out"), null);
+  assert.strictEqual(p.state(), `Approved Planned by ${TEAM} · Sent 07:20 ${BY} Change Remind Combine Self-study Relief not needed`); assert.strictEqual(p.btn("Send out"), null);
   const h = await today(day([row({ planned_by: TEAM, out: "held", goes_at: "2026-10-13T06:45:00+08:00", told: null })], { hours: HOURS }));
-  assert.strictEqual(h.state(), `Approved Planned by ${TEAM} · Will be sent at 06:45 ${BY} Change Relief not needed`);
+  assert.strictEqual(h.state(), `Approved Planned by ${TEAM} · Will be sent at 06:45 ${BY} Change Combine Self-study Relief not needed`);
   const q = await today(day([row({ planned_by: TEAM })], { telegram: false }));
-  assert.strictEqual(q.state(), `Approved: they see it in ${SEES} Planned by ${TEAM} ${BY} Change Relief not needed`);
+  assert.strictEqual(q.state(), `Approved: they see it in ${SEES} Planned by ${TEAM} ${BY} Change Combine Self-study Relief not needed`);
   const n = await today(day([row()])); assert.ok(!n.state().includes("Planned by"), "the team's own: no such line");
   assert.ok(p.text("#pane-today").includes("Nothing reaches a relief teacher until the relief team approves it and sends it out, or a head chooses them when planning."));
 });
@@ -708,6 +734,43 @@ t("what is typed in the box stays through a reading of the day", async () => {
   p.day = day([row({ pick: { who: MAYA, by: "ai", reason: "Teaches Science." } })], { filling: true });
   await p.tick(3000);
   assert.strictEqual(p.row().querySelector('input[data-td="nn-why"]').value, "On a trip");
+});
+
+t("scheduled hours that could not be read: said above the rows, and people can still choose; not said when they can be read", async () => {
+  const UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early. Fill now is off until they can be read.";
+  const p = await today(day([inState("open"), maya({ state: "waiting", approved: null })], { hours_unread: true })); assert.deepStrictEqual(p.top(), [UNREAD]); assert.ok(p.acts().includes("Fill now (off)")); assert.ok(p.btn("Choose") && !p.btn("Approve", "k2").disabled);
+  p.day = day([inState("open")], { hours_unread: false }); await p.click('[data-td="reload"]'); assert.deepStrictEqual(p.top(), []); assert.ok(p.acts().includes("Fill now"));
+  const q = await today(day([inState("open")])), first = q.server; q.server = c => (c.url === "/api/relief/today/fill" ? { status: 200, data: { started: true, filling: true } } : first(c)); q.day = day([inState("open")], { hours_unread: true, filling: true });
+  await q.click("button", "Fill now"); assert.ok(!q.top().join(" ").includes("Picking for the open lessons.") && q.top().includes(UNREAD), q.top().join(" "));      /* the record was damaged after the page was read */
+});
+const MESSAGE = "Relief for today ({date}) is out.\nAsk the Relief Comm on duty ({name}).";
+const copying = (d, write) => { const copied = []; return today(day(d, { whatsapp: MESSAGE }), { more: { navigator: { clipboard: { writeText: async v => { if (write) await write(); copied.push(v); } } } } }).then(p => Object.assign(p, { copied })); };
+t("Copy WhatsApp message: one press copies it with the day shown and whoever is signed in; the name can be changed", async () => {
+  const p = await copying([inState("acknowledged")]); assert.strictEqual(p.$("#waText"), null, "not there until asked for");
+  await p.click("#tdWaBtn"); assert.deepStrictEqual(p.copied, [`Relief for today (Tue, 13 Oct 2026) is out.\nAsk the Relief Comm on duty (${TEAM}).`]);
+  assert.strictEqual(p.$("#waText").value, p.copied[0]); assert.strictEqual(p.text("#waSaid"), "Copied. Paste it in WhatsApp."); assert.strictEqual(p.text("#waWarn"), "");
+  const box = p.$("#waName"); await p.type("#waName", "Mr $& Ong"); assert.strictEqual(p.$("#waName"), box, "the box being typed in stays"); assert.strictEqual(p.text("#waSaid"), "", "not copied with that name yet");
+  await p.click("button", "Copy again"); assert.ok(p.copied[1].endsWith("on duty (Mr $& Ong)."));
+  await p.type("#waName", " "); assert.ok(p.$("#waText").value.endsWith("on duty."), "no name: no empty brackets");
+  await p.click("button", "Close"); assert.strictEqual(p.$("#waText"), null);
+});
+t("Copy WhatsApp message: what is still to be done is said, and so is a copy that fails", async () => {
+  const p = await copying([row({ out: "unsent" }), maya({ state: "waiting", approved: null }), inState("open", { ckey: "k8", key: "k8" })], () => { throw new Error("not allowed"); });
+  await p.click("#tdWaBtn"); assert.deepStrictEqual(p.copied, []);
+  assert.strictEqual(p.text("#waWarn"), "Before you post it: the message says reliefs have been sent out, and there are still 1 approved but not told yet, 1 waiting for approval, 1 with no relief teacher.");
+  assert.strictEqual(p.text("#waSaid"), "It could not be copied here. Select the message below and copy it.");
+});
+t("Copy WhatsApp message reads the day again: what came in since the page was opened is said", async () => {
+  const p = await copying([inState("acknowledged")]); p.day = () => ok(day([maya({ state: "waiting", approved: null })], { whatsapp: MESSAGE }));
+  await p.click("#tdWaBtn"); await p.settle(); assert.ok(p.text("#waWarn").endsWith("there is still 1 waiting for approval.")); assert.strictEqual(p.text("#waSaid"), "Copied. Paste it in WhatsApp.");
+  p.day = () => ok(day([row({ out: "sent", linked: true, told: { state: "failed", at: "" } })], { whatsapp: "New wording", telegram: true }));
+  await p.click("button", "Copy again"); await p.settle(); assert.ok(p.text("#waWarn").endsWith("there is still 1 whose Telegram message may not have gone.")); assert.strictEqual(p.text("#waSaid"), "", "the wording changed: not what was copied");
+});
+t("Copy WhatsApp message follows the day chosen, and is off on a day past", async () => {
+  const p = await copying([]); p.day = c => ok(day([], { whatsapp: MESSAGE, date: c.url.slice(-10) })); await p.click("#tdWaBtn");
+  const go = async v => { const i = p.find("#tdDate"); i.value = v; for (const f of p.find("#pane-today").on.change) f({ target: i }); await p.tick(400); };
+  await go("2026-10-15"); assert.ok(p.$("#waText").value.includes("(Thu, 15 Oct 2026)")); assert.strictEqual(p.text("#waSaid"), "", "that day's is not copied yet");
+  await go("2026-10-12"); assert.ok(p.$("#tdWaBtn").disabled && !p.$("#waText"));
 });
 
 run(all);

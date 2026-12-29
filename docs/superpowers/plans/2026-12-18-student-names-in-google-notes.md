@@ -260,3 +260,22 @@ ID, so a sheet would be a third list to keep. Changed, not committed:
 Still to do: the plan's Task 14 walk (every "on the way out" row, then the no-names scan). This branch is from main 097e89e, before hub sign-in (`accounts/hub.py`). Main must be merged in and every
 suite run again, the no-names sentinel included, before a pull request. `tests/adminview.test.js` has one failing case
 from the unfinished Admin card (it counts four `loadNames(` in `static/admin.js`; there are three).
+
+## 2026-12-29: the lead's word "The hub", main merged in, the build finished
+
+The lead asked again about a Google file, was shown both, and chose the hub. Main 02a0e98 is merged into this branch (103 commits;
+18 files in conflict, both sides kept in each). The skill version stays 2026-12.1, newer than main's 2026-11.14.
+
+- **Admin card test:** `tests/adminview.test.js` counted four `loadNames(`; the definition, the tab opening and the button are three.
+- **Students step:** the names were asked for once per page, so a student added afterwards was marked "no name in the hub" until a
+  reload. They are asked for again when a save, or someone else's, brings a new Student ID (`stuNewIds`).
+- **`tests/test_names_source.py`:** the tests of how a read is started, kept, retried and reported, deleted by mistake in Task 11,
+  are back and speak of the hub.
+- **`tests/test_names_walk.py` (Task 14, step 1):** every GET address, as each kind of person, with names read; then the disk is
+  searched. A student and a signed-out visitor get no name but their own; the kept downloads hold IDs only.
+- One line on the Students step still said "the Google Sheet".
+- **Browser, made-up data and a pretend hub:** search by name on the published timetable, the Students step's Name column, a student
+  added while the page is open. Not tried in a browser: the Admin card, exam seating by name, a phone. Not tried at all: the real hub.
+
+**Running the suites side by side:** the solver suites and those with a speed limit (`dt < 3`) fail when the machine is busy.
+Run those one at a time.

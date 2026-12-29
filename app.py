@@ -13,10 +13,10 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
-import access, checks, compare, draft, history, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
+import access, checks, compare, draft, history, hubrooms, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
 import names_clean   # report() only: the clean itself is started at the bottom of this file
-from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips
-from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
+from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
+from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
@@ -150,7 +150,7 @@ def _must_change_first():
 
 # every right a session can hold (accounts/rights.py gives them); need() refuses any other name when the app starts
 RIGHTS = frozenset({"committee", "setup", "timetable", "files", "history", "history.dept", "history.own", "codes", "admin", "own", "exams", "events",
-                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage"})
+                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage", "views"})
 
 def need(*names):
     """the route needs one of these rights: the server decides, from the records, on every request. Without one, the
@@ -257,6 +257,11 @@ def _warnings():
 def _staff_codes_off():
     """staff codes are off (accounts that cannot be read count as on, as the sign-in does)"""
     try: return people.staff_codes_off(people.load())
+    except Exception: return False
+
+def _teachers_whole():
+    """every teacher sees the whole published timetable (accounts that cannot be read count as no)"""
+    try: return people.teachers_whole(people.load())
     except Exception: return False
 
 def _code_label(roles=None):
@@ -558,6 +563,33 @@ def hub_lessons():
     try: rows = relief_web.person_lessons(pub, name, start, end)
     except ValueError as e: return {"error": str(e)}, 409
     return jsonify(start=start.isoformat(), end=end.isoformat(), linked=True, rows=rows)
+
+HUB_ROOM_DAYS = 62
+
+@app.get("/api/hub/rooms")
+def hub_rooms():
+    """the hub's room booking reads which rooms the timetable holds on start..end (?start=&end=YYYY-MM-DD; today when left
+    out; at most 62 days), which terms are open for booking and which dates it cannot vouch for: hubrooms.holds, with
+    hubrooms.stamp. Rooms, dates and times only. With nothing published, the school calendar's terms and nothing taken.
+    A schedule file that cannot be read: 503 with no rows (the hub reads any answer but 200 as "could not check").
+    The hub's key as for /api/hub/relief"""
+    addr = request.remote_addr or "?"
+    if limiter.blocked(addr): return {"error": TOO_MANY}, 429
+    if not hub_signin.key_ok(request.headers.get("X-Hub-Key")):
+        limiter.fail(addr); return {"error": "The hub's key is not right."}, 401
+    try:
+        start = relief_web._day(request.args.get("start"), relief_lessons.today())
+        end = relief_web._day(request.args.get("end"), start)
+        if end < start or (end - start).days >= HUB_ROOM_DAYS: raise ValueError(relief_web.DATES)
+    except ValueError as e: return {"error": str(e)}, 400
+    pub = store.published()
+    cal = pub.cal if isinstance(pub, store.Timetables) else relief_settings.calendar(pub)   # the calendar the weeks are laid with
+    copies, bad = exams_schedules.read_on_site()
+    if bad:     # an approved exam's or event's rooms could be missing: say it cannot be checked, never send a short list
+        return {"error": "An exam or event file could not be read, so the rooms cannot be vouched for."}, 503
+    r = jsonify(start=start.isoformat(), end=end.isoformat(), stamp=hubrooms.stamp(pub, cal, copies), **hubrooms.holds(pub, cal, copies, start, end))
+    r.headers["Cache-Control"] = "private, no-store"
+    return r
 
 def _hub_roles(name, user):
     """HUB_ROLES=on: the person's group, departments and committee ticks become what the hub says (accounts/hub.py has
@@ -968,7 +1000,7 @@ def unfilled_rows(spec):
 
 def normalise(spec):
     """the editor's JSON -> the exact spec an agent would read from the workbook (codes, periods and lesson lengths worked out)"""
-    for k in ("venues", "classes", "subjects", "teachers", "blocks", "lessons", "rules", "students", "choices", "staff_periods"): spec.setdefault(k, [])
+    for k in ("venues", "classes", "subjects", "teachers", "blocks", "lessons", "rules", "students", "choices", "staff_periods", "study_periods"): spec.setdefault(k, [])
     with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp: path = tmp.name
     try:
         write_template(spec, path); return read_template(path)
@@ -1329,8 +1361,8 @@ def _checked(build, sentences=False):
         app.logger.exception("checking the draft")
         return {"error": f"Could not check the timetable against the setup: {e}"}, 400
 
-def _draft_entry(what, text, where="Step 8 · Upload and edit", kind="draft", link="/"):
-    """one history entry for step 8 or 9 (call after the action worked). A failure to write it never fails the action"""
+def _draft_entry(what, text, where="Step 8 · Edit and Publish", kind="draft", link="/"):
+    """one history entry for step 8 or a publish (call after the action worked). A failure to write it never fails the action"""
     e = {"kind": kind, "what": what, "where": where, "text": text, "link": link, **by()}
     try: history.add(e)
     except Exception as x: print(f"WARNING: a timetable change could not be recorded in the history ({type(x).__name__})", file=sys.stderr, flush=True)
@@ -1486,6 +1518,17 @@ def draft_rooms():
         fl = draft.last_batch(); _draft_entry("fix", f"{draft.rooms_said([f.get('kind') for f in fl])}: " + "; ".join(f.get("text") or "" for f in fl))   # the two kinds counted apart
     return r
 
+@app.post("/api/draft/days")
+@need("committee")
+def draft_days():
+    """Change some days: lunch taken away (or put back), lessons shifted and a note, for some classes on some days, as one batch when save is true (see draft.change_days)"""
+    body = request.get_json(force=True, silent=True); body = body if isinstance(body, dict) else {}
+    save = body.get("save") is True
+    r = _checked(lambda: draft.change_days(body, stamp=_stamp_of(body), save=save, anyway=body.get("anyway")), sentences=True)
+    if save and _worked(r):
+        ts = draft.last_batch_texts(); _draft_entry("fix", f"Changed some days ({len(ts)} change{'' if len(ts) == 1 else 's'}): " + "; ".join(t or "" for t in ts))
+    return r
+
 @app.post("/api/draft/preview")
 @need("committee")
 def draft_preview():
@@ -1538,7 +1581,8 @@ def draft_versions():
     try:
         j = draft.info(); summary = None
         if j: summary = dict(source=j.get("source"), fixes=len(j.get("fixes") or []), critical=j["critical"], warnings=sum(1 for w in j["warnings"] if not w.get("decision") and not w.get("crit")))
-        return jsonify(versions=versions.listing(), draft=summary, published=compare.published_counts())
+        now = compare.published_counts(); live = versions.published(now["published_at"]) if now else None
+        return jsonify(versions=versions.listing(), draft=summary, published=now, published_version=live["id"] if live else None)
     except LookupError: return {"error": NO_SETUP}, 409
     except Exception as e:
         app.logger.exception("listing the versions"); return {"error": f"Could not list the versions: {e}"}, 400
@@ -1962,19 +2006,21 @@ def draft_publish():
     """publish the draft. Each renamed teacher with an account or a Telegram link (_rename_pairs) needs a choice in the body
     ({"renames": [{"old", "new", "choice": "same" | "different"}, ...]}, a choice for the pair as shown): without it, or
     without an admin for an account, nothing is published (409). After the publish the accounts and links follow
-    (_apply_renames), then the exams-to-relief sync, as before. _PUBLISHING is held from working out the pairs until their
-    lines are kept, so two publishes at once never apply one pair twice; the sync runs after it is let go (it takes the
-    exams' own lock, and nothing here holds both). The answer carries `renamed` only when there are lines"""
+    (_apply_renames) and saved views take every new name (_rename_in_views, account or none), then the exams-to-relief sync,
+    as before. _PUBLISHING is held from working out the pairs until their lines are kept, so two publishes at once never
+    apply one pair twice; the sync runs after it is let go (it takes the exams' own lock, and nothing here holds both). The answer carries `renamed` only when there are lines"""
     body = request.get_json(force=True, silent=True)
     choices = renames.read_choices(body.get("renames") if isinstance(body, dict) else None)
     with _PUBLISHING:
         pairs = _rename_pairs()
         why = renames.refusal(pairs, choices, has("admin"))
         if why: return {"error": why, "renames": _renames_shown(pairs)}, 409
+        was = _pub_names(store.published())   # read before the publish replaces them
         try:
-            got = draft.publish(by=by()["as"])
-            _draft_entry("publish", "Published the timetable", "Step 9 · Publish")
+            shown = _stamp_of(body); got = draft.publish(by=by()["as"], **({} if shown is None else {"stamp": shown}))   # shown: the draft the person looked through
+            _draft_entry("publish", "Published the timetable", "School calendar · Publish", link="/relief/settings#publish")
         except FileNotFoundError: return {"error": "There is no draft to publish."}, 404
+        except draft.Changed as e: return {"error": str(e)}, 409
         except draft.Critical as e: return {"error": str(e), "critical": e.count}, 409
         except draft.NamesTwice as e: return {"error": str(e)}, 409
         except draft.NotPlaced as e: return {"error": str(e), "unplaced": e.count}, 409
@@ -1985,6 +2031,7 @@ def draft_publish():
             app.logger.exception("publishing the draft"); return {"error": f"Could not publish the timetable: {e}"}, 500
         pub = store.published()
         lines = _apply_renames(pairs, choices, pub) if pairs and pub else []
+        if pub: _rename_in_views(was, pub, choices)   # after the accounts: a joined one has its views by now
         try: store.published_note("renamed", lines)   # an empty list too, so an older list never lingers
         except Exception as e: print(f"WARNING: what followed the renamed teachers could not be kept ({type(e).__name__})", file=sys.stderr, flush=True)
     if lines and isinstance(got, dict): got = dict(got, renamed=lines)   # no lines: the publish's own answer, as before renames
@@ -2078,17 +2125,19 @@ def dl_skill_zip():
 
 # ------------------------------------------------------------------------------------------------ committee: what is published
 def pub_info(renamed=True):
-    """what is published, for the committee page; renamed (what followed each renamed teacher at the last publish) only when
-    asked for: the committee's, not a head's"""
+    """what is published, for the committee page; renamed (what followed each renamed teacher at the last publish) and version (which
+    kept version it is: versions.published) only when asked for: the committee's, not a head's"""
     pub = store.published()
     if not pub: return None
-    m = pub["meta"]
+    m = pub["meta"]; spec = store.load_setup()[0] or {}
     out = dict(at=m["published_at"], ok=m["ok"], after=len(m.get("after_school", [])), students=m.get("students", 0), classes=m.get("classes", 0),
                 files=m.get("files", {}), problems=m.get("problems", []), personal=access.personal_codes_on(), source=m.get("source"), rule_report=m.get("rule_report", []),
                 choices_used=m.get("choices_used", []), choice_problems=m.get("choice_problems", []), config_id=m.get("config_id", ""),
                 compared_v=m.get("compared_v", ""), open=m.get("open", 0), left=m.get("left", []), fixes=m.get("fixes", []),
-                files_behind=bool(m.get("files_behind")), renamed=m.get("renamed", []))
-    if not renamed: out.pop("renamed")
+                files_behind=bool(m.get("files_behind")), renamed=m.get("renamed", []),
+                typed=len(typed_rules(spec)), choices=len(spec.get("choices") or []) - len({i for i, _ in choices.problems(spec)}))   # counted as draft.info counts them
+    if renamed: out["version"] = versions.published(m["published_at"])
+    else: out.pop("renamed")
     return out
 
 def _group_label(p):
@@ -2262,11 +2311,16 @@ def files_for(r):
 
 def _narrow():
     """the narrow published timetable (their own and the classes): only once staff codes are off, never for the committee;
-    for a person signed in by name whom rights.sees_all leaves out, and for the shared teacher code (it cannot be anyone's own)"""
+    for a person signed in by name whom rights.sees_all leaves out (a teacher only while "Teachers see the whole timetable" is
+    off), and for the shared teacher code (it cannot be anyone's own)"""
     if has("committee") or not _staff_codes_off(): return False
     p = who()
-    if p is not None: return not rights_table.sees_all(p)
+    if p is not None: return not (rights_table.sees_all(p) or p["group"] == "teacher" and _teachers_whole())
     return shared() == "teacher"
+
+def _load():
+    """the page shows the teachers' load: the committee, management and the shared heads' code"""
+    return has("committee") or shared() == "head" or rights_table.sees_load(who())
 
 _ME = "__the viewer's own name__"   # in the cached staff page, in place of the teacher's name
 
@@ -2420,6 +2474,10 @@ def timetable(mine=False):
     own = _own_on(book, pub, on)
     key = ("view", "mine") if mine else ("view", r, home, me is not None) if r == "staff" else ("view", r, home)
     if own: key += ("on", own)
+    mv = not mine and has("views")   # a head's page carries My views: a kept page of its own, with the flag alone (no one's name or views)
+    if mv: key += ("myviews",)
+    load = r == "teacher" and _load()   # management's page shows the teachers' load: a kept page of its own, never a teacher's
+    if load: key += ("load",)
     if key not in pub["views"]:
         view = {"student": "student", "staff": "staff"}.get(r, "full")
         app_cfg = dict(mode=r, tabs=tabs, pdf=True, logout="/logout", files=files_for(r), dates=True, exams=True, published_at=(pub.get("meta") or {}).get("published_at"),
@@ -2427,6 +2485,8 @@ def timetable(mine=False):
         if r == "staff": app_cfg["me"] = _ME if me is not None else None
         if mine: app_cfg.update(mine=True, files=[], placeholder=None)
         if own: app_cfg["on"] = own
+        if mv: app_cfg["views"] = True
+        if load: app_cfg["load"] = True
         if _laid_stamp(book, pub) is not None: app_cfg["laid"] = _laid_stamp(book, pub)   # only for a laid week: a page left open over the week's edge reloads
         text = render_html(pub["model"], view, app=app_cfg)
         if len(pub["views"]) < 64: pub["views"][key] = text   # a made-up date cannot fill the memory
@@ -2442,7 +2502,7 @@ def timetable(mine=False):
 @app.get("/draft/preview")
 @need("committee")
 def draft_preview_page():
-    """the draft as the published page would show it, before it is published (step 8's and step 9's Preview)"""
+    """the draft as the published page would show it, before it is published (step 8's Preview, and the School calendar's)"""
     try: return _no_store(Response(draft.preview_page(names=names_block), mimetype="text/html"))   # may carry the names: for the committee who asked, no cache
     except draft.NoDraft:
         return page("Preview", "<main class='login'><h1>Nothing to preview</h1><p class='muted'>There is no draft. Upload the timetable on step 8 first.</p><p><a href='/'>Back to the committee page</a></p></main>"), 404
@@ -2570,6 +2630,17 @@ def relief_home():
     if not has("relief"): return redirect("/relief/settings")   # the shared committee code: nobody's relief, its settings
     return app.send_static_file("relief.html")   # need() has checked the person is still there
 
+@app.get("/relief/open/<tab>")
+def relief_open(tab):
+    """where a Telegram button goes while HUB_URL is set (accounts/hub.py through): straight to the tab for whoever is signed in
+    by name, else through the hub, which signs its user in here and opens it; without the hub, the relief page and its sign-in"""
+    if tab not in hub_signin.TABS: abort(404)
+    week = request.args.get("week", "")
+    try: week = f"?week={datetime.date.fromisoformat(week).isoformat()}"
+    except ValueError: week = ""
+    path = f"/relief{week}#{tab}"
+    return redirect(path if has("relief") else hub_signin.opening(path) or path)
+
 @app.get("/api/relief/me")
 @need("relief")
 def relief_me():
@@ -2580,7 +2651,8 @@ def relief_me():
     if p is None: return {"error": "Please sign in again."}, 401
     pub_ = store.published(); pub = bool(pub_)   # nothing published: a publish may be swapping folders, so no departments, but the person still answers
     return jsonify(name=p["name"], depts=_relief_depts(pub_, p) if pub else [], published=pub, on_team=bool(p["extras"].get("relief")), on_management=p["group"] in people.MANAGEMENT,
-                   can_settings=has("relief.save"), can_plan=has("relief.plan"), can_team=has("relief.team"), today=relief_lessons.today().isoformat())
+                   can_settings=has("relief.save"), can_plan=has("relief.plan"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
+                   covering=relief_web.to_acknowledge(p["name"], pub_), **relief_inweb.counts(p["name"], has("relief.team"), pub_))
 
 @app.get("/relief/settings")
 @need("relief.settings")
@@ -2598,9 +2670,13 @@ def _relief_lists(pub):
                 added=[p["name"] for p in ps if p["staff_only"]])
 
 def _relief_settings_reply(pub, settings):
+    """the settings as the page has them: without in_hours, the teachers' scheduled hours, which have their own record"""
+    settings = {k: v for k, v in settings.items() if k != "in_hours"}
     m = pub["model"]; rights = _relief_rights(pub) or (False, False, None)
     lists = _relief_lists(pub)
-    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"))
+    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
+                   published=dict(at=pub["meta"].get("published_at"), source=pub["meta"].get("source")), today=relief_lessons.today().isoformat(),
+                   primary=((store.setup_record().get("spec") or {}).get("school") or {}).get("type") == "primary")   # Children's Day is a holiday for primary schools only
 
 @app.get("/api/relief/settings")
 @need("relief.settings")
@@ -2673,6 +2749,9 @@ def _relief_entry(what, text, absence=None, who=None, via=None):
 # relief requests: relief/web.py, every route through need(), every right through has(), every save in the history
 relief_web.init(has=has, me=who, need=need, note=_relief_entry)
 app.register_blueprint(relief_web.bp)
+# teachers' scheduled hours (relief/inweb.py), the same way
+relief_inweb.init(has=has, me=who, need=need, note=_relief_entry, school=school_name)
+app.register_blueprint(relief_inweb.bp)
 # Telegram: linking, connecting the bot, and the hook it posts to (relief/tgweb.py: the hook alone has no guard, it needs Telegram's secret header)
 relief_tgweb.init(has=has, me=who, need=need, note=_relief_entry)
 app.register_blueprint(relief_tgweb.bp)
@@ -2731,6 +2810,8 @@ _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 class Refused(Exception):
     """one check's sentence: the whole change is refused and nothing is written"""
+
+NOTE_UNSAVED = "The note could not be saved. Try again."
 
 def _admin_off():
     """the admin calls are refused while SECRET_KEY is not set (accounts are off)"""
@@ -2974,7 +3055,7 @@ def _ways():
     on = [people.record(data, p["name"]) for p in people.staff(pub, data) if not p["off"]]   # the staff not switched off
     chosen = sum(1 for r in on if r["pw"] and not r["must_change"])   # on a password of their own choosing
     return dict(secret_key=accounts_on(), personal_codes=access.personal_codes_on(), password_accounts=sum(1 for r in recs if r["username"] and r["pw"]),
-                staff_codes=dict(off=data["ways"]["staff_off"], waiting=len(on) - chosen),
+                staff_codes=dict(off=data["ways"]["staff_off"], waiting=len(on) - chosen), teachers_whole=data["ways"]["teachers_whole"],
                 students=len(((pub or {}).get("model") or {}).get("students") or []), staff=len(on), staff_chosen=chosen,
                 shared=[dict(code=x, set=bool(have.get(x)), off=data["ways"]["off"].get(x), used_week=history.uses(kind="signin", via="shared", shared=x, ok=True))
                         for x in people.SHARED],
@@ -3393,6 +3474,15 @@ def _pub_names(pub):
     rows = (((pub or {}).get("model") or {}).get("setup") or {}).get("teachers") or []
     return {str(t.get("name") or "").strip() for t in rows if isinstance(t, dict)} - {""}
 
+def _rename_in_views(was, pub, choices):
+    """after a publish: each renamed teacher (renames.moves; was: the names published before) takes the new name in everyone's
+    saved views. The accounts file is written only when a view holds an old name. Never a failed publish"""
+    try:
+        moves = renames.moves(was, pub["model"].get("setup"), choices)
+        if not moves or (people.readable() and not saved_views.rename(people.load(), moves)): return   # tried on a copy read for this
+        people.update(lambda d: saved_views.rename(d, moves))
+    except Exception as e: print(f"WARNING: the new names could not be put into saved views after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
+
 def _rename_pairs():
     """renames.pairs for the setup as it is now against the timetable published now, for the person signed in; [] when
     nothing is published, accounts are off or the accounts file cannot be read"""
@@ -3687,6 +3777,56 @@ def admin_staff_codes():
                        "Staff codes turned off" if off else "Staff codes turned on", by_=by_)
     return jsonify(_ways())
 
+@app.post("/api/admin/teachers-whole")
+@need("admin")
+def admin_teachers_whole():
+    """give every teacher the whole published timetable once staff codes are off, or take it back -> the ways in"""
+    stop = _admin_off()
+    if stop: return stop
+    by_ = by()
+    try:
+        on = _body().get("on")
+        if not isinstance(on, bool): raise Refused(UNREAD_CHANGE)
+        at = time.time()
+        def change(d):
+            was = d["ways"]["teachers_whole"]
+            d["ways"]["teachers_whole"] = now = (was if was is not None else at) if on else None
+            return was, now
+        was, now = people.update(change)
+    except Refused as e: return {"error": str(e)}, 400
+    except people.Unreadable: return {"error": people.UNREADABLE}, 503
+    if (was is None) != (now is None):
+        _account_entry("teachers-whole", [], [dict(name="Teachers see the whole timetable", field="on", was=was, now=now)],
+                       f"Teachers see the whole timetable: turned {'on' if on else 'off'}", by_=by_)
+    return jsonify(_ways())
+
+@app.get("/api/admin/student-note")
+@need("admin")
+def admin_student_note():
+    stop = _admin_off()
+    return stop or jsonify(text=store.student_note(), most=store.NOTE_MOST)
+
+@app.post("/api/admin/student-note")
+@need("admin")
+def admin_student_note_save():
+    """the note under class and student timetables; no words = no note. The pages have it at once, the files to download are made again"""
+    stop = _admin_off()
+    if stop: return stop
+    by_, was = by(), store.student_note()
+    try:
+        text = _body().get("text")
+        if not isinstance(text, str): raise Refused(UNREAD_CHANGE)
+        now = store.save_student_note(text)
+    except (Refused, ValueError) as e: return {"error": str(e)}, 400
+    except OSError as e:
+        print(f"WARNING: the note under students' timetables could not be saved ({type(e).__name__})", file=sys.stderr, flush=True)
+        return {"error": NOTE_UNSAVED}, 500
+    if now != was:
+        _account_entry("student-note", [], [dict(name="Note under students' timetables", field="text", was=was, now=now)],
+                       "Changed the note under students' timetables" if now else "Removed the note under students' timetables", by_=by_)
+        if store.published(): students.schedule_files()
+    return jsonify(text=now, most=store.NOTE_MOST)
+
 @app.get("/api/admin/students")
 @need("admin")
 def admin_students():
@@ -3738,7 +3878,7 @@ NAMES_FOR = ("setup", "admin")
 def api_student_names():
     """{names: {Student ID: name}, ready}: the names of the students the caller could already see listed on a page, read from the hub as it is asked and
     never kept. ?for=setup: the saved setup's students (the setup right); ?for=admin: the published students (the admin right); neither: the lists of
-    every right the caller holds. Never the whole sheet: it may hold people who are not on the site. The guard turns away anyone with neither right (signed out,
+    every right the caller holds. Never every name in the hub: it may hold people who are not on the site. The guard turns away anyone with neither right (signed out,
     a teacher, a student) as it does on every route: 401 "Please sign in again."; a ?for= the caller lacks the right for is 403"""
     want = request.args.get("for")
     if want is not None and want not in NAMES_FOR: return {"error": "Ask for the setup list or the admin list."}, 400
@@ -4467,6 +4607,34 @@ def timetable_my_periods():
     m = _shown(pub)[0]["model"]; me = rights[1]
     return jsonify(staff=[[c["teacher"], c["d"], c["p"], c["n"], c["name"], c["place"], c["t0"], c["t1"], c["before"], c["after"], c["m0"], c["m1"]] for c in export.staff_cells(m, me)],
                    lines=export.staff_lines(m, me))
+
+@app.get("/api/timetable/views")
+@need("views")
+def timetable_views():
+    """a head's own saved views and their own ticked departments: the person is the sign-in's, never the request's"""
+    name = who()["name"]
+    if not people.readable(): return {"error": people.UNREADABLE}, 503
+    r = people.record(people.load(), name)
+    return jsonify(views=r["views"], depts=r["depts"], stamp=saved_views.stamp(_plan_person(name), r["views"]))
+
+@app.put("/api/timetable/views")
+@need("views")
+def timetable_views_save():
+    """keep the whole list as the head's views, only over the list the page read: its stamp must be the one of the views as they are
+    now, of whoever is signed in now -> the list as kept and its stamp. Not written to the History: it changes nothing for anyone else"""
+    name, sent = who()["name"], request.get_json(silent=True)
+    got = sent.get("views") if isinstance(sent, dict) else None
+    why = saved_views.check(got)
+    if why: return {"error": why}, 400
+    kept, me = saved_views.clean(got), _plan_person(name)
+    def save(d):
+        r = people.record(d, name)
+        if sent.get("stamp") != saved_views.stamp(me, r["views"]): raise saved_views.Changed
+        r["views"] = kept; d["people"][name] = r
+    try: people.update(save)
+    except people.Unreadable: return {"error": people.UNREADABLE}, 503
+    except saved_views.Changed: return {"error": saved_views.CHANGED}, 409
+    return jsonify(views=kept, stamp=saved_views.stamp(me, kept))
 
 @app.get("/api/me/exams")
 @need("own")

@@ -1,10 +1,12 @@
 """Relief settings: the rules, the limits, the times, the school calendar. One JSON file under DATA/relief. The lists of who is
 on management, on the relief team and on the extra staff moved into the accounts: what the file still holds of them is kept
 as it was, for the record, and never read; so is the old fill time (times.fill_at). What the times mean for school hours is
-relief/hours.py's."""
-import datetime, os, re, threading
+relief/hours.py's. Each term carries a lasting mark, "id" (8 hex characters), for what is filed under a term: it stays
+through a rename and new dates."""
+import datetime, os, re, secrets, threading
 
 import store
+from relief import inschool as _inschool
 from relief import people as _people
 from accounts import people as _accounts
 
@@ -14,9 +16,26 @@ _LOCK = threading.Lock()
 DEFAULT_RULES = [
     "Use planned relief first.",
     "Then Flexi Adjunct Teachers: no more than 3 relief periods a day each; match the subject where possible; spread their relief over the week.",
-    "Then other teachers, lightest week first (teaching periods plus relief periods this week); if tied, whoever has had less relief this term; spread over the week.",
+    "Then other teachers, most periods left first (allowance less lessons, other duties and relief in the two weeks); if tied, whoever has had less relief this term; spread over the week.",
 ]
+# the app's own rule as it was before the periods left: a saved list that still has it word for word gets the new one
+OLD_RULE = "Then other teachers, lightest week first (teaching periods plus relief periods this week); if tied, whoever has had less relief this term; spread over the week."
+# the message the relief team pastes in WhatsApp: {date} (the day shown) and {name} (who is on duty) are filled in by the page
+WHATSAPP = """Dear colleagues,
+Relief notifications for today ({date}) have been sent out.
+
+Please check your telegram/ICON to find out if you have been deployed for today.
+
+If you are deployed, please acknowledge by pressing the acknowledgement button at the bottom of the notification before 7.30 am.
+
+Kindly note that timely acknowledgement is important to ensure smooth deployment of relief arrangements.
+
+Should you encounter any issues, please inform the Relief Comm on duty ({name}) before 7.30 am.
+
+Thank you."""
+WHATSAPP_MOST = 2000
 _TIME = re.compile(r"\A([01]\d|2[0-3]):[0-5]\d\Z")
+_MARK = re.compile(r"\A[0-9a-f]{8}\Z")     # a term's mark, as they are made
 UNREAD = "The settings could not be read. Reload the page and try again."
 NAMELESS = "Give each term and holiday a name."
 FORMULA = ("=", "+", "-", "@", "\t", "\r")     # what a spreadsheet reads as the start of a formula
@@ -45,6 +64,7 @@ def defaults(pub) -> dict:
                 limits=dict(fat_per_day=3, other_per_day=None, never=[]),
                 times=dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00",
                            morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00"),
+                ask_change=False, whatsapp=WHATSAPP,
                 calendar=dict(terms=[], holidays=[]), saved_at=None, saved_by=None)
 
 
@@ -54,14 +74,17 @@ def _merged(pub, saved) -> dict:
     for k, v in saved.items():
         if k in ("limits", "times") and isinstance(v, dict): d[k].update(v)
         elif k in d: d[k] = v
+    if isinstance(d["rules"], list): d["rules"] = [DEFAULT_RULES[2] if r == OLD_RULE else r for r in d["rules"]]
     return d
 
 
+SINCE = ("ask_change", "whatsapp")                # a page open since before these were settings does not send them: save keeps what is saved
 KEPT = ("management", "team", "extra_staff")      # the old lists: stored untouched, never read
 KEPT_TIMES = ("fill_at",)                         # old times: kept in the file by save, never read
 
 
 def load(pub) -> dict:
+    """the settings in force; in_hours: the confirmed scheduled hours, from their own record (inschool.confirmed), never saved here"""
     d = _merged(pub, store.read_json(PATH, {}))
     for k in KEPT: d.pop(k, None)
     for k in KEPT_TIMES:
@@ -76,6 +99,7 @@ def load(pub) -> dict:
         return out
     d["limits"]["never"] = keep(d["limits"].get("never") or [])
     d["missing"] = missing
+    d["in_hours"] = _inschool.confirmed()
     return d
 
 
@@ -134,6 +158,9 @@ def _check(new, pub):
     if not times["morning_at"] <= times["send_from"] < times["cut_off"]: raise ValueError(ORDER)
     if not _int_in(times["report_every"], 5, 60): raise ValueError("Report every 5 to 60 minutes.")
     if times["weekly_day"] not in ("Mon", "Tue", "Wed", "Thu", "Fri"): raise ValueError("The weekly summary goes out on a weekday.")
+    ask = _of(new, "ask_change", bool, base["ask_change"])
+    whatsapp = _text(new.get("whatsapp")).replace("\r\n", "\n") or WHATSAPP          # emptied: the first wording again
+    if len(whatsapp) > WHATSAPP_MOST: raise ValueError(f"Keep the WhatsApp message under {WHATSAPP_MOST} characters.")
     cal = _of(new, "calendar", dict, {})
     two = int((((pub or {}).get("model") or {}).get("school") or {}).get("weeks") or 1) == 2
     terms = []
@@ -150,7 +177,8 @@ def _check(new, pub):
     clean_terms = []
     for a, b, name, tm in terms:
         if two and tm.get("starts_as") not in ("Odd", "Even"): raise ValueError(f"Say whether {name} starts in an Odd or an Even week.")
-        clean_terms.append(dict(name=name, start=a.isoformat(), end=b.isoformat(), starts_as=tm.get("starts_as") if tm.get("starts_as") in ("Odd", "Even") else None))
+        clean_terms.append(dict(name=name, start=a.isoformat(), end=b.isoformat(), starts_as=tm.get("starts_as") if tm.get("starts_as") in ("Odd", "Even") else None, open=tm.get("open") is True))
+        if "id" in tm: clean_terms[-1]["id"] = tm["id"] if isinstance(tm["id"], str) else None     # as sent: save says whether it is taken
     holidays = []
     for h in _of(cal, "holidays", list, []):
         if not isinstance(h, dict): raise ValueError(UNREAD)
@@ -161,8 +189,71 @@ def _check(new, pub):
         holidays.append(dict(start=a.isoformat(), end=b.isoformat(), name=name))
     return dict(fat_role=role, rules=rules,
                 limits=dict(fat_per_day=lim["fat_per_day"], other_per_day=lim["other_per_day"], never=never),
-                times={k: times[k] for k in base["times"]},
+                times={k: times[k] for k in base["times"]}, ask_change=ask, whatsapp=whatsapp,
                 calendar=dict(terms=clean_terms, holidays=holidays))
+
+
+def _marked(tm) -> bool: return isinstance(tm.get("id"), str) and tm["id"] != ""
+
+
+def _saved_terms(saved):
+    """the terms of a settings file as read; None when it holds no saved calendar to check against (missing, unreadable or of
+    another shape)"""
+    cal = saved.get("calendar") if isinstance(saved, dict) else None
+    terms = cal.get("terms") if isinstance(cal, dict) else None
+    return [tm for tm in terms if isinstance(tm, dict)] if isinstance(terms, list) else None
+
+
+def _new_mark(taken) -> str:
+    """a mark that is not in taken, and is added to it"""
+    while True:
+        mark = secrets.token_hex(4)
+        if mark not in taken:
+            taken.add(mark); return mark
+
+
+def _same_start(tm, old) -> bool: return _date(old.get("start")) == _date(tm["start"])
+
+
+def _same_name(tm, old) -> bool:
+    """the same name, and dates that overlap"""
+    a, b = _date(old.get("start")), _date(old.get("end"))
+    return old.get("name") == tm["name"] and bool(a and b) and a <= _date(tm["end"]) and _date(tm["start"]) <= b
+
+
+def _mark(terms, saved):
+    """settles the mark of each of terms (clean, about to be saved) against the saved file's terms (_saved_terms). A sent mark
+    that is saved is kept; with no saved calendar (saved is None) a well formed one sent once is kept, so that losing the settings
+    does not also lose what is filed under the term. A term sent with no "id" at all (a page open since before there were marks)
+    takes the mark of a saved term with the same start, else the same name and overlapping dates. An "id" that is there but
+    empty or None says the term is new. Each saved mark is used once; every other term is given a new one"""
+    keyless = [tm for tm in terms if "id" not in tm]
+    sent = [tm.pop("id", None) for tm in terms]
+    if saved is None: free = {m: {} for m in sent if m and _MARK.match(m) and sent.count(m) == 1}
+    else: free = {old["id"]: old for old in saved if _marked(old)}
+    taken = set(free)
+    for tm, mark in zip(terms, sent):
+        if mark in free:
+            tm["id"] = mark; del free[mark]
+    for tm in keyless:
+        found = next((m for same in (_same_start, _same_name) for m, old in free.items() if same(tm, old)), None)
+        if found:
+            tm["id"] = found; del free[found]
+    for tm in terms:
+        if "id" not in tm: tm["id"] = _new_mark(taken)
+
+
+def ensure_term_ids(pub) -> None:
+    """gives a mark to each saved term that has none, changing nothing else. Nothing is written when no saved term lacks one, and
+    so never over a missing file, one that cannot be read, or one of another shape"""
+    with _LOCK:
+        saved = store.read_json(PATH, None)
+        terms = _saved_terms(saved) or []
+        bare = [tm for tm in terms if not _marked(tm)]
+        if not bare: return
+        taken = {tm["id"] for tm in terms if _marked(tm)}
+        for tm in bare: tm["id"] = _new_mark(taken)
+        store.write_json(PATH, saved)
 
 
 def save(new, pub, by):
@@ -170,8 +261,9 @@ def save(new, pub, by):
     clean.update(saved_at=store.now(), saved_by=by)
     with _LOCK:
         old = store.read_json(PATH, {})
+        _mark(clean["calendar"]["terms"], _saved_terms(old))
         if isinstance(old, dict):
-            for k in KEPT:
+            for k in KEPT + tuple(k for k in SINCE if k not in new):
                 if k in old: clean[k] = old[k]
             was = old.get("times") if isinstance(old.get("times"), dict) else {}
             clean["times"].update({k: was[k] for k in KEPT_TIMES if k in was})

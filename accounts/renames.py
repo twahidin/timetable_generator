@@ -44,32 +44,42 @@ def _no_join(data, old, new, admins):
     except Exception: return None
     return None if people.usable_admins(d) else NO_JOIN.format(new=new)
 
-def pairs(old_names, spec, data, linked, me=None):
-    """one dict per old name the setup's rows claim in their earlier_names (in the setup's teacher order): only a name on the
-    timetable published now (old_names), that no teacher row has now, with something worth keeping; an old name makes one pair,
-    for the first row that claims it. A row's name is read stripped, as the people list reads it. earlier_names is anyone's
-    setup data: read only as far as that"""
-    old_names, linked = set(old_names or ()), set(linked or ())
+def _claims(old_names, spec):
+    """(old, new) for each old name the setup's rows claim in their earlier_names (in the setup's teacher order): only a name
+    on the timetable published before (old_names), that no teacher row has now; an old name goes to the first row that claims
+    it. A row's name is read stripped, as the people list reads it. earlier_names is anyone's setup data: read only as far as that"""
+    old_names = set(old_names or ())
     rows = _rows(spec)
     now = {t["name"].strip() for t in rows if isinstance(t.get("name"), str)}
-    admins = people.usable_admins(data)
-    out, seen = [], set()
+    seen = set()
     for t in rows:
         new = t.get("name")
         if not (isinstance(new, str) and new.strip()): continue
-        new = new.strip()
         e = t.get("earlier_names")
         for old in e if isinstance(e, list) else ():
             if not isinstance(old, str) or old in seen or old not in old_names or old in now: continue
-            has = kept(people.record(data, old), old in linked)
-            if not has: continue
             seen.add(old)
-            r = people.record(data, new)
-            no_remove = OWN if old == me else LAST_ADMIN.format(old) if admins == [old] else None
-            account, joins = any(w != "Telegram" for w in has), not (r["username"] or r["pw"] or r["google"] or r["hub"])
-            out.append(dict(old=old, new=new, has=has, account=account, telegram=old in linked, joins=joins, no_remove=no_remove,
-                            no_join=_no_join(data, old, new, admins) if account and joins else None))
+            yield old, new.strip()
+
+def pairs(old_names, spec, data, linked, me=None):
+    """one dict per renamed teacher (_claims, against the timetable published now) whose old name has something worth keeping"""
+    linked = set(linked or ())
+    admins = people.usable_admins(data)
+    out = []
+    for old, new in _claims(old_names, spec):
+        has = kept(people.record(data, old), old in linked)
+        if not has: continue
+        r = people.record(data, new)
+        no_remove = OWN if old == me else LAST_ADMIN.format(old) if admins == [old] else None
+        account, joins = any(w != "Telegram" for w in has), not (r["username"] or r["pw"] or r["google"] or r["hub"])
+        out.append(dict(old=old, new=new, has=has, account=account, telegram=old in linked, joins=joins, no_remove=no_remove,
+                        no_join=_no_join(data, old, new, admins) if account and joins else None))
     return out
+
+def moves(old_names, spec, choices):
+    """{old name: new name}: every rename a publish carries into saved views (spec: the setup that was published), whether or
+    not the old name has an account; left out when its choice is a different person"""
+    return {old: new for old, new in _claims(old_names, spec) if (choices or {}).get((old, new)) != "different"}
 
 def read_choices(v):
     """the publish body's renames ([{old, new, choice}, ...]) -> {(old, new): choice}. Anything else is no choice: not a list,

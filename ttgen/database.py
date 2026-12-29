@@ -19,6 +19,7 @@ write_db(m, path) writes the export model (the same one the Excel, PDFs and HTML
   lesson_classes  lesson -> class_name;   lesson_teachers  lesson -> teacher
   students        id, name, class_name, level (only when the setup has a student list);  student_groups  student -> group_code
   recess          class_name, day, start_period, periods (a class's floating recess, when the school uses recess windows)
+  no_lunch        class_name, day (the days a class has no lunch: its lunch periods are lesson time then; only when there are some)
   views           class_timetable, teacher_timetable, room_timetable (ordered, ready to read)
 
 read_db(path) gives the lessons back in the hand-over format (the Lessons sheet's columns), so model_from_files reads a
@@ -87,15 +88,15 @@ def write_db(m, path, spec=None):
 
         q("""CREATE TABLE lessons (id INTEGER PRIMARY KEY, lesson_id INTEGER, day TEXT, week TEXT, weekday TEXT, day_index INTEGER,
                start_period INTEGER, end_period INTEGER, periods INTEGER, starts TEXT, ends TEXT, level TEXT, block TEXT, subject TEXT,
-               group_code TEXT, room TEXT, after_school INTEGER, rain_room TEXT, classes TEXT, teachers TEXT)""")
+               group_code TEXT, room TEXT, after_school INTEGER, rain_room TEXT, classes TEXT, teachers TEXT, note TEXT)""")
         q("CREATE TABLE lesson_classes (lesson INTEGER REFERENCES lessons(id), class_name TEXT)")
         q("CREATE TABLE lesson_teachers (lesson INTEGER REFERENCES lessons(id), teacher TEXT)")
         order = sorted(m["lessons"], key=lambda L: (L["d"], L["p"], L["level"], L["block"], L["subject"], L["group"]))
         for i, L in enumerate(order, 1):
             d, p, n = L["d"], L["p"], L["n"]; week, wd = _split_day(days[d])
-            q("INSERT INTO lessons VALUES (?" + ", ?" * 19 + ")",
+            q("INSERT INTO lessons VALUES (?" + ", ?" * 20 + ")",
               (i, L["id"], days[d], week, wd, d, p, p + n - 1, n, times[p][0], times[min(p + n - 1, len(times) - 1)][1], L["level"], L["block"] or None,
-               L["subject"], L["group"], L["room"] or None, int(bool(L.get("ext"))), L.get("rain") or None, ", ".join(L["classes"]), ", ".join(L["teachers"])))
+               L["subject"], L["group"], L["room"] or None, int(bool(L.get("ext"))), L.get("rain") or None, ", ".join(L["classes"]), ", ".join(L["teachers"]), L.get("note") or None))
             con.executemany("INSERT INTO lesson_classes VALUES (?, ?)", [(i, c) for c in L["classes"]])
             con.executemany("INSERT INTO lesson_teachers VALUES (?, ?)", [(i, t) for t in L["teachers"]])
 
@@ -111,6 +112,10 @@ def write_db(m, path, spec=None):
             q("CREATE TABLE recess (class_name TEXT, day TEXT, start_period INTEGER, periods INTEGER)")
             con.executemany("INSERT INTO recess VALUES (?, ?, ?, ?)", [(c, days[d], p, n) for c, v in m["recess"].items() for d, p, n in v])
 
+        if m.get("no_lunch"):
+            q("CREATE TABLE no_lunch (class_name TEXT, day TEXT)")
+            con.executemany("INSERT INTO no_lunch VALUES (?, ?)", [(c, days[d]) for c, v in m["no_lunch"].items() for d in v])
+
         q("CREATE INDEX ix_lessons_time ON lessons(day_index, start_period)")
         q("CREATE INDEX ix_lc ON lesson_classes(class_name)"); q("CREATE INDEX ix_lt ON lesson_teachers(teacher)")
         cols = "l.day, l.starts, l.ends, l.subject, l.group_code"
@@ -123,7 +128,7 @@ def write_db(m, path, spec=None):
     return path
 
 
-HANDOVER = ["Lesson ID", "Day", "Start period", "End period", "Periods", "Level", "Block", "Classes", "Subject", "Group", "Teachers", "Room", "After school", "Rain room"]
+HANDOVER = ["Lesson ID", "Day", "Start period", "End period", "Periods", "Level", "Block", "Classes", "Subject", "Group", "Teachers", "Room", "After school", "Rain room", "Note"]
 
 
 def read_db(path):
@@ -145,7 +150,7 @@ def read_db(path):
             ext = get(r, "after_school", "")
             rows.append((get(r, "lesson_id"), get(r, "day"), p, p + n - 1, n, get(r, "level", ""), get(r, "block", ""), get(r, "classes", ""),
                          get(r, "subject", ""), get(r, "group_code", get(r, "group", "")) or "Entire Class", get(r, "teachers", ""), get(r, "room", ""),
-                         "yes" if str(ext).strip().lower() in ("1", "yes", "y", "true", "x") else "", get(r, "rain_room", "")))
+                         "yes" if str(ext).strip().lower() in ("1", "yes", "y", "true", "x") else "", get(r, "rain_room", ""), get(r, "note", "")))
         meta = {k: v for k, v in con.execute("SELECT key, value FROM meta")} if "meta" in tables else {}
         try: notes = json.loads(meta.get("notes") or "[]")
         except ValueError: notes = []
@@ -163,5 +168,15 @@ def read_db(path):
             for r in con.execute("SELECT * FROM choices_used ORDER BY rowid"):
                 used.append(dict(no=get(r, "no"), item=get(r, "item", ""), used=get(r, "used", ""), how=get(r, "how", "")))
         return HANDOVER, rows, notes, meta.get("solver_status") or None, recess, spec, report, used
+    finally:
+        con.close()
+
+
+def read_no_lunch(path):
+    """[(class, day name)]: the days a class has no lunch, as the database keeps them ([] for a file with none, or made before this)"""
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'no_lunch'").fetchone(): return []
+        return [(str(c), str(d)) for c, d in con.execute("SELECT class_name, day FROM no_lunch ORDER BY rowid")]
     finally:
         con.close()

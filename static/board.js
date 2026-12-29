@@ -223,7 +223,11 @@ var Board = (function () {
     return cs.slice(0, 3).join(", ") + (cs.length > 3 ? " +" + (cs.length - 3) : "");
   }
 
-  function lines(card, board, r) {
+  function lines(card, board, r) {   // the lesson's note (Snack Break) first, then what the row's kind shows
+    var out = plainLines(card, board, r);
+    return card.note ? Object.assign(out, { lines: [card.note].concat(out.lines) }) : out;
+  }
+  function plainLines(card, board, r) {
     var by = r && r.by ? r.by : "class", rows = card.rows || [];
     var first = by === "class" ? rows[0] : of(card, r)[0] || rows[0], info = first ? subjectOf(board, first.subject) : null;
     var color = info && info[1] ? info[1] : 0;

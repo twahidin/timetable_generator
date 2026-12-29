@@ -51,6 +51,8 @@ def publish():
     views = store.published()["views"]   # the pages already made, so no page is rendered from the fake model
     for mode, home in itertools.product(("committee", "teacher", "student"), (None, "/", "/home", "/relief")):
         views[("view", mode, home)] = f"the {mode} page {home}"
+    views[("view", "teacher", "/home", "myviews", "load")] = "the head's page /home"   # a head's is a page of its own (My views, and the teachers' load)
+    for home in ("/home", None): views[("view", "teacher", home, "load")] = f"the load page {home}"   # management and the committee: the teachers' load
 
 publish()
 P.update(lambda d: [d["people"].setdefault(n, {}).update(r) for n, r in RECORDS.items()])
@@ -71,7 +73,7 @@ KINDS = {
     "personal student": (dict(role="personal", sid="S001"), {"own"}),
     "committee by password": (person(CORA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}),
     "committee by code": (person(CORA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
-    "hod by password": (person(HAL, "password"), BASE | {"codes.look", "staff.reset", "relief.plan", "relief.settings", "setup", "history.dept", "history.own"}),
+    "hod by password": (person(HAL, "password"), BASE | {"codes.look", "staff.reset", "relief.plan", "relief.settings", "setup", "history.dept", "history.own", "views"}),
     "hod by code": (person(HAL, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "history.own"}),
     "leader by password": (person(LEE, "password"), BASE | {"codes.look", "relief.plan", "relief.settings", "history.own"}),
     "teacher by code": (person(TINA, "code"), BASE | {"codes.look", "history.own"}),
@@ -103,12 +105,13 @@ def by_guard(r):
 
 HUB_READ = "/api/hub/relief"   # the hub reads here without a session: its own key header lets it in (the_hub_s_read_refuses_every_kind_without_the_key)
 HOOK = "/telegram/hook"   # Telegram posts here without a session: its own secret header lets it in (the_hook_refuses_every_kind_without_the_header)
+OPEN = "/relief/open/<tab>"   # a Telegram button: only ever sends on, to the relief page (guarded) or to the hub (tests/test_hub.py)
 
 def walked():
-    """every rule of the app the walk covers: all but the static files, the sign-in pages and Telegram's hook, which have no guard"""
+    """every rule of the app the walk covers: all but the static files, the sign-in pages, Telegram's hook and what its buttons open, which have no guard"""
     for rule in A.app.url_map.iter_rules():
         if rule.endpoint == "static" or rule.rule.startswith("/login") or rule.rule in ("/student", "/logout", "/healthz", "/account/password"): continue
-        if rule.rule in (HOOK, HUB_READ, "/api/hub/lessons"): continue
+        if rule.rule in (HOOK, HUB_READ, OPEN, "/api/hub/lessons", "/api/hub/rooms"): continue
         yield rule
 
 def walk(rules):
@@ -175,6 +178,8 @@ GUARDS = {
     "admin_student_names": ('admin',),
     "admin_student_names_read": ('admin',),
     "admin_students": ('admin',),
+    "admin_teachers_whole": ('admin',),
+    "admin_student_note": ('admin',), "admin_student_note_save": ('admin',),
     "admin_ways": ('admin',),
     "api_blank": ('committee',),
     "api_student_names": ('setup', 'admin'),
@@ -197,6 +202,7 @@ GUARDS = {
     "draft_about": ('committee',),
     "draft_ask": ('committee',),
     "draft_board": ('committee',),
+    "draft_days": ('committee',),
     "draft_decide": ('committee',),
     "draft_download": ('committee',),
     "draft_fix": ('committee',),
@@ -350,6 +356,7 @@ GUARDS = {
     "relief_web.planned": ('relief',),
     "relief_web.planned_csv": ('relief',),
     "relief_web.relief": ('relief',),
+    "relief_web.combine": ('relief',), "relief_web.cover_combine": ('relief',), "relief_web.self_study": ('relief',),
     "relief_web.school_days": ('relief',),
     "relief_web.seen": ('relief',),
     "relief_web.upload": ('relief',),
@@ -374,6 +381,20 @@ GUARDS = {
     "relief_web.covering": ('relief',),
     "relief_web.cover_acknowledge": ('relief',),
     "relief_web.ask_change": ('relief',),
+    # teachers' scheduled hours (relief/inweb.py): the relief team's in RELIEF_INSIDE, the others one's own once asked (tests/test_relief_inweb.py)
+    "relief_inweb.school_hours": ('relief',),
+    "relief_inweb.ask": ('relief',),
+    "relief_inweb.send": ('relief',),
+    "relief_inweb.ask_change": ('relief',),
+    "relief_inweb.open_up": ('relief',),
+    "relief_inweb.keep": ('relief',),
+    "relief_inweb.look": ('relief',),
+    "relief_inweb.confirm": ('relief',),
+    "relief_inweb.send_back": ('relief',),
+    "relief_inweb.remove": ('relief',),
+    "relief_inweb.form_csv": ('relief',),
+    "relief_inweb.report_pdf": ('relief',),
+    "relief_inweb.read_csv": ('relief',),
     # Telegram (relief/tgweb.py): a person's own link, and connecting the bot (whoever saves the relief settings)
     "relief_tg.status": ('relief',),
     "relief_tg.code": ('relief',),
@@ -412,7 +433,9 @@ GUARDS = {
     "students_update": ('committee',),
     "students_skeleton": ('committee',),
     "timetable": ('timetable',),
-    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'events', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable',),
+    "timetable_views": ('views',),
+    "timetable_views_save": ('views',),
+    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'events', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable', 'views',),
 }
 
 @t
@@ -514,7 +537,7 @@ PLAN_ENDPOINTS = ("plan_web.page", "plan_web.start", "plan_web.talks", "plan_web
 
 # every admin API route: the Admin extra (a committee member signed in with their password); the first admin: the committee; the
 # admin page: an admin, or the committee (sent to the first admin while there is none, else told it is an admin's)
-ADMIN_ENDPOINTS = ("admin_people", "admin_person", "admin_bulk", "admin_reset", "admin_remove", "admin_ways", "admin_shared_off", "admin_students", "admin_staff_codes", "admin_staff_slips", "admin_student_names", "admin_student_names_read", "admin_hub", "admin_hub_change")
+ADMIN_ENDPOINTS = ("admin_people", "admin_person", "admin_bulk", "admin_reset", "admin_remove", "admin_ways", "admin_shared_off", "admin_students", "admin_staff_codes", "admin_teachers_whole", "admin_student_note", "admin_student_note_save", "admin_staff_slips", "admin_student_names", "admin_student_names_read", "admin_hub", "admin_hub_change")
 
 @t
 def the_guards_are_the_brief_s_table():
@@ -645,8 +668,8 @@ def a_name_on_home_is_escaped():
 @t
 def the_timetable_page_each_kind_sees():
     for kind, want in (("shared committee", "the committee page /"), ("committee by password", "the committee page /"),
-                       ("committee by code", "the teacher page /home"), ("hod by password", "the teacher page /home"),
-                       ("teacher by code", "the teacher page /home"), ("shared teacher", "the teacher page None"), ("shared head", "the teacher page None"),
+                       ("committee by code", "the load page /home"), ("hod by password", "the head's page /home"),
+                       ("teacher by code", "the teacher page /home"), ("shared teacher", "the teacher page None"), ("shared head", "the load page None"),
                        ("shared student", "the student page None"), ("relief stage 1 session", "the teacher page /relief")):
         r = client(KINDS[kind][0]).get("/timetable"); assert r.data.decode() == want, (kind, r.data[:80])
     r = client(dict(role="staff", who=EVE)).get("/timetable")        # no relief of her own: no way back to Relief
@@ -708,19 +731,20 @@ def no_account_field_reaches_a_page_that_is_not_the_admin_page():
 PLAN_ONLY = "Only management and the relief team plan relief for a colleague."
 CHOOSE_ONLY = "Only management and the relief team choose relief teachers."
 TEAM_ONLY = "Only the relief team can open this."
-RELIEF_INSIDE = {("GET", "/api/relief/free"): ("relief.plan", CHOOSE_ONLY), ("GET", "/api/relief/absences/planned"): ("relief.plan", PLAN_ONLY),
+RELIEF_INSIDE = {("GET", "/api/relief/free"): ("relief.plan", CHOOSE_ONLY), ("GET", "/api/relief/combine"): ("relief.plan", CHOOSE_ONLY), ("GET", "/api/relief/absences/planned"): ("relief.plan", PLAN_ONLY),
                  ("GET", "/api/relief/planned.csv"): ("relief.plan", PLAN_ONLY), ("GET", "/api/relief/absences"): ("relief.team", TEAM_ONLY),
                  ("POST", "/api/relief/absences/seen"): ("relief.team", TEAM_ONLY)}
 # relief stage 3: the relief team's routes (Today, approving, changing, splitting, Fill now, the load tracker)
 _X, _K = "abcdef123456", urllib.parse.quote("2026-10-13/Even Tue/5/2/1A/Science/", safe="")
 RELIEF_INSIDE.update({(m, u): ("relief.team", TEAM_ONLY) for m, u in (
-    ("GET", "/api/relief/today"), ("GET", "/api/relief/ahead"), ("POST", f"/api/relief/absences/{_X}/covers/{_K}/approve"), ("POST", "/api/relief/today/approve-all"),
+    ("GET", f"/api/relief/absences/{_X}/covers/{_K}/combine"), ("GET", "/api/relief/today"), ("GET", "/api/relief/ahead"), ("POST", f"/api/relief/absences/{_X}/covers/{_K}/approve"), ("POST", "/api/relief/today/approve-all"),
     ("PUT", f"/api/relief/absences/{_X}/covers/{_K}/relief"), ("GET", f"/api/relief/absences/{_X}/covers/{_K}/free"),
     ("POST", f"/api/relief/absences/{_X}/lessons/{_K}/split"), ("POST", f"/api/relief/absences/{_X}/lessons/{_K}/join"),
     ("POST", f"/api/relief/absences/{_X}/covers/{_K}/keep"), ("POST", "/api/relief/today/fill"), ("GET", "/api/relief/load"),
     ("POST", "/api/relief/today/remind"), ("GET", "/api/relief/summary"),
     ("POST", f"/api/relief/absences/{_X}/covers/{_K}/send-out"), ("POST", "/api/relief/today/send-out"),
-    ("GET", f"/api/relief/load/{urllib.parse.quote(TINA)}"), ("GET", "/api/relief/load.csv"))})
+    ("GET", f"/api/relief/load/{urllib.parse.quote(TINA)}"), ("GET", "/api/relief/load.csv"),
+    *(("POST", f"/api/relief/school-hours/{x}") for x in ("ask", "open", "keep", "confirm", "send-back", "remove", "report.pdf")))})
 
 @t
 def relief_requests_ask_the_narrower_right_inside():
@@ -911,5 +935,37 @@ def the_kept_staff_page_holds_no_teacher_only_period():
         assert admin.post("/api/admin/staff-codes", json={"off": False}).status_code == 200
         P.update(lambda d: [d["people"].pop(n, None) for n in (TA, TB)])
         publish(); store.published()["views"].clear(); publish()      # the fake school again, no page kept from either
+
+@t
+def a_students_page_holds_only_their_own_study_period():
+    """/me for a student of a real published model: their own group's study period with nothing of the other groups'; the class timetable's page holds them all"""
+    from ttgen import export as X, reader
+    sp = secondary(); sp["school"].update(start_time="07:40", period_minutes=20, periods_per_day=26)
+    row = lambda name, cls, *gs: dict(_id=name, name=name, classes=cls, groups=list(gs), week="Both", days=["Tue"], times=["09:40", "10:40"])
+    sp["study_periods"] = [row("Quiet study", ["1A", "1B"], "G A", "G B"), row("Reading hour", ["1A"], "G B")]
+    reader.derive(sp); lv = sp["school"]["levels"][0]; days = list(sp["day_structure"][lv].keys())
+    L = [dict(id=1, d=0, p=sp["day_structure"][lv][days[0]].index("L"), n=1, level=lv, block="", classes=["1A"], subject=sp["lessons"][0]["subject"], group=X.ENTIRE, teachers=[TINA], room=sp["venues"][0]["room"], ext=False, rain="")]
+    m = X._model(sp, days, L); m["students"] = [dict(id="S001", name="Sam Student", cls="1A", level=lv, groups=["G A"])]
+    try:
+        with open(os.path.join(store.PUB, "model.pkl"), "wb") as f: pickle.dump(m, f)
+        store._cache.update(stamp=None, value=None); store.published()["views"].clear()
+        r = client(KINDS["personal student"][0]).get("/me"); text = r.get_data(as_text=True); assert r.status_code == 200, r.status_code
+        d = json.loads(re.search(r"<script>const DATA = (.*?), NAMES = /\*__NAMES__\*/null;[^<]*</script>", text, re.S).group(1).replace("<\\/", "</"))
+        assert d["study"] and all((x[3], x[8]) == ("Quiet study", {"1A": ["G A"]}) for x in d["study"]), d.get("study")
+        assert "Reading hour" not in text and "G B" not in text and "1B" not in json.dumps(d["study"])
+        r = client(KINDS["shared student"][0]).get("/timetable"); assert r.status_code == 200 and "Reading hour" in r.get_data(as_text=True)
+        assert client(KINDS["personal student"][0]).get("/pdf/me").data[:4] == b"%PDF"
+    finally: publish(); store.published()["views"].clear(); publish()
+
+@t
+def status_counts_typed_rules_and_choices():
+    c = A.app.test_client(); assert c.post("/login", data={"code": CODES["COMMITTEE_CODE"]}).status_code == 302
+    was = store.load_setup
+    try:
+        store.load_setup = lambda: (dict(rules=[dict(rule="In words", detail="x"), dict(rule="Never on")], choices=[]), "1 Nov 2026")
+        p = c.get("/api/status").get_json()["published"]; assert (p["typed"], p["choices"]) == (1, 0), p
+        store.load_setup = lambda: (None, None)
+        p = c.get("/api/status").get_json()["published"]; assert (p["typed"], p["choices"]) == (0, 0), p
+    finally: store.load_setup = was
 
 print(f"{COUNT} route tests passed")

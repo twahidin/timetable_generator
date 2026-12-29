@@ -283,5 +283,29 @@ window.ReliefForm = (function () {
     });
   }
 
-  return { lessons, read, files, needed, redraw, reset, person, esc, day, dayRuns, addDays, today, setToday, periods, periodSelects, time, title, when, size, checkFile, fit, fitAll, KINDS };
+  /* why someone is away: the school's own list, the same as REASONS in relief/absences.py; "Other" is offered as "Others", with a line to type */
+  const REASONS = [
+    "EAS Only - Annual Leave",
+    "Personal - Child Care Leave (w/o MC)",
+    "Personal - Child Care Leave (with MC)",
+    "Personal - Maternity / Paternity Leave",
+    "Personal - Medical Leave / Hospitalisation Leave",
+    "Personal - Parent Care Leave",
+    "Personal - Planned Time off (capped at 2 hours without affecting official duties)",
+    "Personal - Reservist",
+    "Personal - Urgent Private Affairs Leave (Principal's approval to be obtained beforehand)",
+    "Professional - Consultation with Student(s)",
+    "Professional - Courses / Briefings",
+    "Professional - Learning Journeys / Competitions",
+    "Professional - Meeting with Parents / External Parties",
+    "Other",
+  ];
+
+  /* the Reason field: the list (its select has the id {idp}ReasonPick) and, for Others, the line to type (id {idp}Why) */
+  function reasonField(idp, reason, text) {
+    return `<select id="${esc(idp)}ReasonPick" class="reason-pick" aria-label="Reason"><option value="">Choose a reason</option>${REASONS.map(x => `<option value="${esc(x)}"${x === reason ? " selected" : ""}>${x === "Other" ? "Others" : esc(x)}</option>`).join("")}</select>`
+      + (reason === "Other" ? `<div><input id="${esc(idp)}Why" class="reason-line" maxlength="200" value="${esc(text)}" placeholder="Others: type the reason" aria-label="The reason, in a line" autocomplete="off"></div>` : "");
+  }
+
+  return { REASONS, reasonField, lessons, read, files, needed, redraw, reset, person, esc, day, dayRuns, addDays, today, setToday, periods, periodSelects, time, title, when, size, checkFile, fit, fitAll, KINDS };
 })();

@@ -47,6 +47,9 @@ table.ruletable td.note input{min-width:220px}
 /* step 6's teacher-only list: six columns that fit an 820 px card: 200+178+72+184+132+34 = 800 */
 table.sptable{table-layout:fixed;min-width:800px}table.sptable th,table.sptable td{box-sizing:border-box}table.sptable td{vertical-align:top}
 table.sptable th:nth-child(1){width:200px}table.sptable th:nth-child(2){width:178px}table.sptable th:nth-child(3){width:72px}table.sptable th:nth-child(4){width:184px}table.sptable th:nth-child(5){width:132px}table.sptable th:nth-child(6){width:34px}
+/* the study-period list beside it: seven columns, 130+130+130+72+184+132+34 = 812 */
+table.sttable th:nth-child(1){width:130px}table.sttable th:nth-child(2){width:130px}table.sttable th:nth-child(3){width:130px}table.sttable th:nth-child(4){width:72px}table.sttable th:nth-child(5){width:184px}table.sttable th:nth-child(6){width:132px}table.sttable th:nth-child(7){width:34px}
+table.sptable.sttable td .spwho select{max-width:100%}
 table.sptable th{white-space:normal}table.sptable td.spname input+input{margin-top:4px}table.sptable td.sptimes input+input{margin-top:4px}table.sptable td.sptimes .small{white-space:normal;overflow-wrap:anywhere}
 table.sptable td select{min-width:0}table.sptable td.sptimes input{min-width:118px}table.sptable td .spwho select{width:auto;max-width:150px}
 table.sptable .spdays button.small{padding:3px 4px}
@@ -109,7 +112,7 @@ input[data-pat]::placeholder{color:#9aa5b4}
 tr.picked td{background:#f2f7ff}
 .helper{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
 .stat{display:inline-block;margin-right:16px;color:var(--muted)}.stat b{color:var(--ink);font-size:16px}
-.layout.wide .issues{display:none}   /* steps 8 and 9: the setup's "Things to fix" is not shown, the timetable takes its width */
+.layout.wide .issues{display:none}   /* step 8: the setup's "Things to fix" is not shown, the timetable takes its width */
 @media (min-width:1101px){.layout.wide{grid-template-columns:200px 1fr}}
 /* the committee page's pinned title row is one line of this height; the sticky columns sit below it */
 :root{--tb-row-h:52px}
@@ -634,6 +637,9 @@ button.bdlab{cursor:pointer}button.bdlab:hover{background:var(--chip)}
 .upname{margin:6px 4px 0;min-height:22px;font-size:13px}
 .upok{color:#1d5b33;font-weight:600;word-break:break-all}
 /* step 8's Versions pop-out */
+/* publishing: the question (the School calendar and step 8), and step 8's own card */
+.pubask{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:12px}
+#pubCard{margin-top:16px;scroll-margin-top:calc(var(--tb-h) + var(--tb-row-h) + 12px);overflow-wrap:anywhere}#pubCard p{margin:0 0 6px}#pubCard .row{margin-top:8px}#pubCard .msg{font-size:13px;margin-top:8px}#pubCard .msg.bad{color:var(--warn);font-weight:600}
 .vshead2{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.vshead2 h2{margin:0}
 body.vslock{overflow:hidden}
 .vsov{position:fixed;inset:0;z-index:25;background:rgba(20,30,48,.5);display:flex;justify-content:center;align-items:flex-start;overflow-y:auto;padding:4vh 16px;box-sizing:border-box}
@@ -643,6 +649,7 @@ body.vslock{overflow:hidden}
 .vssave{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:12px 0}.vssave label{flex:1 1 260px}.vssave input{width:100%;box-sizing:border-box}
 .vstable{width:100%;border-collapse:collapse}.vstable th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
 .vstable td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.publine{margin:10px 16px 0;padding:9px 14px;border:1px solid var(--glass-line);border-radius:10px;background:var(--glass);font-size:14px;line-height:1.5;display:flex;flex-wrap:wrap;gap:2px 12px;overflow-wrap:anywhere}.publine[hidden]{display:none}
 .vstag{display:inline-block;font-size:11px;border-radius:999px;padding:1px 8px;background:var(--chip);color:var(--muted);font-weight:500}
 .vsbtns{display:flex;gap:6px;flex-wrap:wrap}.vsbtns button{padding:4px 9px;font-size:13px}
 .vsdel{color:var(--warn)}
@@ -901,3 +908,11 @@ table.sv-grid td.clash small{display:none}
 .opends{display:flex;gap:4px 14px;flex-wrap:wrap;margin-top:6px}
 .opnot{margin:10px 0;padding:18px;border:1px dashed #b9c2d0;border-radius:8px;text-align:center;color:#667085;background:#fafbfc}
 @media(max-width:760px){.opsides{grid-template-columns:1fr}}
+/* step 8's Change some days, and a lesson's note on its page */
+#dayChange{width:min(760px,94vw);max-height:90vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:16px 20px}
+#dayChange::backdrop{background:rgba(20,28,44,.4)}
+#dayChange fieldset{border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:6px 10px}
+.dcrow{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:4px 0}.dcbox{display:inline-flex;gap:4px;align-items:center}
+.dcform{display:flex;flex-wrap:wrap;gap:8px 16px}.dcform label{display:grid;gap:2px}.dcform input[type=number]{width:80px}
+#dcOut ul{margin:4px 0 8px;padding-left:20px}#dcOut h4{margin:10px 0 2px}.dcfoot{position:sticky;bottom:-16px;background:#fff;padding:10px 0}
+.aknote{margin-top:8px}.aknote input{flex:1 1 140px;min-width:0}

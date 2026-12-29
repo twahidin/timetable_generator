@@ -325,4 +325,56 @@ def roles_are_set_at_a_hub_sign_in_only_when_switched_on():
         assert a["group"] == "teacher" and not a["extras"]["timetable"] and not a["extras"]["relief"] and a["hub"] == "hub-1"
     finally: os.environ.pop("HUB_ROLES", None)
 
+SITE = "https://thehub.example"
+def with_site(value, f):
+    """f() while HUB_URL is value (None: not set)"""
+    os.environ.pop("HUB_URL", None)
+    if value is not None: os.environ["HUB_URL"] = value
+    try: return f()
+    finally: os.environ.pop("HUB_URL", None)
+
+@t
+def a_telegram_button_goes_through_the_open_address_only_while_the_hub_has_one():
+    old = "https://tt.example/relief#covering"
+    for site in (None, "", "thehub.example", "http://thehub.example", "https://", "https://a b", "https://thehub.example/x", "https://u:p@thehub.example", "https://[x"):
+        assert with_site(site, lambda: HUB.through(old)) == old, site
+    f = lambda u: with_site(SITE + "/", lambda: HUB.through(u))
+    assert f(old) == "https://tt.example/relief/open/covering"
+    assert f("https://relief.example/relief#mine") == "https://relief.example/relief/open/mine"
+    assert f("https://tt.example/relief?week=2026-10-12#summary") == "https://tt.example/relief/open/summary?week=2026-10-12"
+    for u in ("https://tt.example/relief", "https://tt.example/relief#nothing", "https://t.me/bot?start=x", "https://tt.example/relief/open/covering"): assert f(u) == u, u
+    os.environ["HUB_API_URL"] = ""
+    assert f(old) == old                                       # hub sign-in is off: the hub could sign nobody in here
+
+@t
+def the_open_address_goes_straight_in_for_someone_signed_in():
+    person(ALICE, hub="hub-1")
+    c, _ = come("hub-1", ALICE)
+    for site in (None, SITE):
+        for tab in HUB.TABS: assert with_site(site, lambda: went(c.get("/relief/open/" + tab), "/relief#" + tab)), tab
+        assert with_site(site, lambda: went(c.get("/relief/open/summary?week=2026-10-12"), "/relief?week=2026-10-12#summary"))
+    for week in ("x", "2026-13-01", "2026-10-12&a=b", "//evil.example"):
+        assert went(c.get("/relief/open/summary", query_string=dict(week=week)), "/relief#summary"), week
+    assert c.get("/relief/open/nothing").status_code == 404
+
+@t
+def the_open_address_sends_everyone_else_through_the_hub_and_back_to_the_same_tab():
+    person(ALICE, hub="hub-1")
+    c = A.app.test_client()
+    r = with_site(SITE, lambda: c.get("/relief/open/covering"))
+    assert r.status_code == 302 and r.headers["Location"] == SITE + "/go/timetable?to=%2Frelief%23covering", r.headers.get("Location")
+    r = with_site(SITE, lambda: c.get("/relief/open/summary?week=2026-10-12"))
+    assert r.headers["Location"] == SITE + "/go/timetable?to=%2Frelief%3Fweek%3D2026-10-12%23summary"
+    c, r = come("hub-1", ALICE, c, nxt="/relief#covering")      # what the hub then opens: the tab is kept
+    assert went(r, "/relief#covering")
+    c, r = come("hub-9", "Alice T", nxt="/relief#covering")     # not linked yet: the tab waits for the link
+    assert went(r, "/login/password") and kept(c)["hub_link"]["next"] == "/relief#covering"
+    shared = A.app.test_client(); shared.post("/login", data=dict(code=CODES["COMMITTEE_CODE"]))
+    assert with_site(SITE, lambda: shared.get("/relief/open/today")).headers["Location"].startswith(SITE)   # nobody by name: relief is a person's
+
+@t
+def the_open_address_without_the_hub_is_the_relief_page_as_before():
+    c = A.app.test_client()
+    assert went(c.get("/relief/open/covering"), "/relief#covering") and went(c.get("/relief"), "/login")
+
 print(f"{COUNT} hub sign-in tests passed")
