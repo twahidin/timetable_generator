@@ -411,6 +411,15 @@ folder (state `done`); it never runs again once it says so, and delete nothing t
 does not fail the health check. If a deploy still fails its health check, deploy again: the clean is cut short safely, and the next start finishes it in
 the background (and, if it was only the listing that was cut short, does the listing alone) while the site answers.
 
+**A second one-off clean follows it (`notes_clean.py`).** One line of the setup's "2027 notes" sheet named a student, and every saved copy of the setup carries
+that sheet. The first start with this version puts "One student" there, in every file that has the line, before the site answers, and prints
+`The clean of the notes sheet took N s and changed M files.` Then it searches the volume again with the names the hub gives and prints
+`The search after the clean of the notes sheet found L files to look at.`; the Admin page's Student names card then shows that new list. If the hub cannot be
+read for ten minutes the old list stays, and the next start tries the search again. A file where the line has another shape is not changed and is put on the list;
+a file already on the list stays on it unless that line was the reason (the hub does not know students who have left). If the first clean has not ended, this one
+prints `The clean of the notes sheet waits for the first clean to end` and the next start does it. It is marked done in `notes_clean.json`. A workbook that still has the
+name in that line brings it back when it is uploaded: change the line in the workbook too.
+
 ## Coming from an earlier version
 
 Earlier versions generated the timetable inside the app, with an optional AI timetabler.
