@@ -1,5 +1,7 @@
 # Relief: SMC sees and assigns early, dated exclusions, EAS absences, and the daily email
 
+> **Narrowed, once approved,** by `2026-12-30-relief-ro-and-two-heads-design.md`: who may assign, and who may submit for somebody else.
+
 Date: 30 December 2026. Status: **approved by the lead on 30 December 2026** ("Approve, SHs in").
 
 Everything below that is not in the lead's own words is marked **my call**, with its reason. The lead may change any of them.
