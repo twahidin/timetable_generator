@@ -22,6 +22,10 @@ Then, asked:
 5. When SMC assigns relief for a teacher's early request, is that final, or does the relief team approve it: "Final, no approval".
 6. Which app sends the emails, the hub or this one: "Hub sends".
 
+Then, on reading the plan for piece 1:
+
+7. "AI should not assign until 7 pm SG time before so that heads can start assigning first."
+
 The answer given to the question in 4: no. An early request is on Planned Relief Assignments, which only the relief team can
 open; Relief Planning lists only what a head entered themselves.
 
@@ -104,7 +108,19 @@ event backups (**my call**: all of these are planned relief).
 - **Nobody has the final word on their own cover** (**my call**). When the head is the absent person, whoever entered the absence
   and also for their own exam or event backup, their choice waits for the relief team. Another SMC member may make it final.
 
-This changes two earlier decisions: that on a teacher's own request a head's choice waits for the relief team (20 November), and
+**The AI waits until 19:00.** Today it picks the moment a request comes in, so heads never go first. From now on it picks for a
+lesson from 19:00, school time, on the school day before it.
+
+- For a Monday lesson that is Friday 19:00 (**my call**: "before" read as the school day before, as the app's reminders do, so
+  the relief team does not meet Monday's picks for the first time on Monday morning). A head may still assign over the AI's pick
+  until the day itself, unless the relief team has approved it.
+- A request that comes in after that time, or on the day, is picked at once, as now.
+- The time is in Relief settings, "The AI starts picking at", 19:00 to start with (**my call**).
+- The same wait holds for every pick the AI makes by itself, a new pick after a relief teacher asks to change included. The one
+  exception is **Fill now**, a deliberate press by the relief team (**my call**).
+- Until then an open lesson says when: "The AI picks from Mon 12 Oct, 19:00". A pick already made when this goes live stays.
+
+This changes three earlier decisions: that every open lesson is picked as soon as it is there; that on a teacher's own request a head's choice waits for the relief team (20 November), and
 that Planned Relief Assignments is the relief team's and view only (27 November). The code pairs "planned by a head" with the
 absence's `how == "planned"` in several places (`absences._may_choose`, `absences.choose`, `web._planned`); on an asked absence
 the cover's own `cover.planned_by` must decide instead.

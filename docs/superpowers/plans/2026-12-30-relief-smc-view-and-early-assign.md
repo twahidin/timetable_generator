@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** School leaders, HODs and SHs see Today's Relief Assignments, All Relief Requests and Planned Relief Assignments view only, and assign relief, finally, for lessons after today.
+**Goal:** School leaders, HODs and SHs see Today's Relief Assignments, All Relief Requests and Planned Relief Assignments view only, and assign relief, finally, for lessons after today, with the AI holding back until 19:00 on the school day before.
 
 **Architecture:** A new right `relief.view` opens only the reads behind the three tabs. Assigning reuses the existing `PUT /api/relief/absences/<id>/lessons/<key>/relief` (`relief.plan`), whose rules in `relief/absences.py` change: who may choose and when, and when the choice is final (`cover.chose`). The pages hide what a viewer may not do; the server refuses it regardless.
 
@@ -16,6 +16,7 @@
 - "SMC and school leaders": group School leader, HOD or SH, the holders of `relief.plan`.
 - "On the lesson's own day only the relief team assigns", except a request the head entered themselves (not an exam or event backup) and a choice already their own.
 - "Nobody has the final word on their own cover": the absent person's own choice waits for the relief team, whoever entered the absence.
+- "AI should not assign until 7 pm SG time before so that heads can start assigning first." 19:00 on the school day before the lesson; Fill now is the one exception.
 - The AI never moves a head's choice; the relief team can still Change it. No extra message to the relief team.
 - School time everywhere (`lessons.today()`, `absences._now()`). No real staff name in code, tests or docs. No real model call or Telegram send in a test.
 - Python tests: `../timetable_generator/.venv/bin/python tests/<file>.py`. JavaScript tests: `node tests/<file>.test.js`.
@@ -27,7 +28,8 @@
 2. SMC opens the list the evening before and presses Choose after midnight: refused with the day-of sentence, nothing saved (Task 1).
 3. A relief teacher asks to change a relief SMC assigned: it goes to the relief team, and the assigner may still choose again before the lesson (Task 1).
 4. SMC opens a direct link such as `/relief#today` or a request's day: the page opens view only, with no error and no dead button (Task 3).
-5. Assign is pressed twice, or saves after the page has moved on to another span: one save, and the list shown is the newest (Task 4).
+5. A Monday lesson, or one after a holiday, waits for 19:00 on the last school day before it, and a request sent at 19:01 is picked at once (Task 5).
+6. Assign is pressed twice, or saves after the page has moved on to another span: one save, and the list shown is the newest (Task 4).
 
 ---
 
@@ -195,10 +197,41 @@ What a head sees on a row with `assign`:
 
 ---
 
-### Task 5: Words, the whole suite, and a look in the browser
+### Task 5: The AI waits until 19:00
 
 **Files:**
-- Modify: `README.md` (the relief tabs and who opens them), `relief/web.py` module docstring (rights, and that a head's choice on an early request is final)
+- Modify: `relief/settings.py` (`defaults`, `TIMES`), `static/relief-settings.js`, `relief/fill.py` (`run`, `_run`, `soon`, `_queued`, `tick`), `relief/web.py` (`fill_now`, `_row`), `static/relief-today.js`, `static/relief-ahead.js`
+- Test: `tests/test_relief.py` (settings), `tests/test_relief_team.py`, `tests/relief_settings.test.js`, `tests/relief_today.test.js`, `tests/relief_ahead.test.js`
+
+**Interfaces:**
+- Produces: setting `times.pick_from`, default `"19:00"`, label "The AI starts picking at". A new key: the old `fill_at` still in saved files is never read.
+- Produces: `fill.picks_from(settings, pub, date, today) -> datetime`, which is `due_at(calendar, days, date, times["pick_from"], today=today)`
+- Produces: `fill.run(ids=None, date=None, call=None, now=None, early=True)`, `fill.soon(ids=None, date=None, force=False, early=False)`; `tick` runs with `early=False`; only `fill_now` passes `early=True` to `soon`. `early` is part of the key by which two asked-for runs are one.
+- Produces: an `open` row, or a `change` row with no new pick, of `/today` and `/ahead` gains `ai_from: ISO | None`: when the AI may first pick, None once that has come
+
+With `early=False`, `_run` leaves out of its picks every cover whose `picks_from` is later than now. Dropping picks and reliefs that no longer hold (its part 1) is not delayed.
+
+- [ ] **Step 1: Write the failing tests** (Evelyn's K5 is Tue 13 Oct; `first` stands in for the model)
+  - `the_ai_waits_for_the_evening_before`: `FL.tick(now="2026-10-12T18:59:00+08:00")` leaves K5 `open`; at `19:00:00` it is `waiting`.
+  - `a_monday_lesson_waits_for_friday_evening`: a lesson on Mon 19 Oct is open at Fri 16 Oct 18:59 and picked at 19:00; with that Friday a holiday, at Thu 15 Oct 19:00.
+  - `after_the_time_or_on_the_day_it_picks_at_once`: `FL.ON = True`, a request sent Mon 12 Oct 19:01 for the 13th, and one sent on the 13th for the 13th, are `waiting` after `POST /absences`; one sent at 10:00 for the 13th is `open`, and `CALLS == []`.
+  - `a_head_who_chose_first_is_left_alone`: chosen by GRACE at 10:00, the 19:00 tick makes no call and the relief is hers.
+  - `a_request_to_change_waits_too`, and `fill_now_does_not_wait`.
+  - `a_relief_whose_teacher_is_away_still_ends_at_once`: back to open at 10:00, picked again at 19:00.
+  - `ai_from` is `"2026-10-12T19:00:00+08:00"` on the open rows at 10:00 and None at 19:00.
+  - settings: `pick_from` defaults to `"19:00"`, is saved, refuses "7pm" with the existing sentence, and a saved `fill_at` of "15:00" changes nothing.
+  - pages: an open row reads "The AI picks from Mon 12 Oct, 19:00", in place of "Not picked yet.", on both tabs.
+- [ ] **Step 2: Run them; expected:** K5 is `waiting` at 18:59.
+- [ ] **Step 3: Implement.** Check the Telegram texts to the relief team for a lesson still open because the AI is waiting (`tell`'s `needed` and `ask`): they must not say that nobody is free; add a test if one does.
+- [ ] **Step 4: Run** `test_relief.py`, `test_relief_team.py`, `test_relief_requests.py`, `test_relief_change.py`, `test_exams_relief.py`, `test_relief_telegram.py`, and the three node files. Older tests that pin "picked at once" for a later date move their clock past 19:00.
+- [ ] **Step 5: Commit** `feat(relief): the AI picks from 19:00 on the school day before, so heads go first`
+
+---
+
+### Task 6: Words, the whole suite, and a look in the browser
+
+**Files:**
+- Modify: `README.md` (the relief tabs and who opens them), `relief/web.py` module docstring (rights, and that a head's choice on an early request is final), `docs/DEPLOY.md` ("The AI picks as soon as" and its table rows, the new time) and the README's same sentence
 - Create: `docs/superpowers/plans/2026-12-30-relief-smc-view-and-early-assign-notes.md` (test runs, tests changed and why, anything decided on the way)
 
 - [ ] **Step 1:** Update the words. The two earlier specs (20 and 27 November) each get one line saying the new spec replaces that decision.
