@@ -1335,4 +1335,34 @@ def the_student_names_card_reports_the_clean():
         else: store.write_json(names_clean.MARK, had)
 
 
+@t
+def an_admin_sets_and_clears_an_ro():
+    c = admin(); n0 = rec(NUR)["n"]
+    code, j = post(c, "/api/admin/person", name=NUR, ro=DANIEL); assert code == 200 and j["ro"] == DANIEL, (code, j)
+    e = accounts()[0]; assert e["what"] == "ro" and e["text"] == f"{NUR}: reporting officer {DANIEL}" and e["changes"] == [dict(name=NUR, field="ro", was=None, now=DANIEL)], e
+    assert rec(NUR)["n"] == n0, "it signs nobody out"
+    assert next(p for p in c.get("/api/admin/people").get_json()["people"] if p["name"] == NUR)["ro"] == DANIEL
+    code, j = post(c, "/api/admin/person", name=NUR, ro=None); assert code == 200 and j["ro"] is None
+    assert accounts()[0]["text"] == f"{NUR}: reporting officer taken away"
+
+@t
+def an_ro_must_be_on_the_staff_list_and_not_themselves():
+    c = admin(); WHO = {"error": "Choose a reporting officer from the staff list."}
+    for bad in ("Nobody Here", 7, ["x"]): assert post(c, "/api/admin/person", name=NUR, ro=bad) == (400, WHO), bad
+    assert post(c, "/api/admin/person", name=NUR, ro=NUR) == (400, {"error": "Nobody is their own reporting officer."})
+    P.update(lambda d: d["people"].setdefault(MARCUS, {}).update(off=True))
+    try: assert post(c, "/api/admin/person", name=NUR, ro=MARCUS) == (400, WHO)
+    finally: P.update(lambda d: d["people"][MARCUS].update(off=False))
+    assert rec(NUR)["ro"] is None
+
+@t
+def the_officer_on_the_last_request_is_offered():
+    from relief import absences as AB
+    real = AB.all_records
+    AB.all_records = lambda: [dict(teacher=NUR, at="2026-10-01T08:00:00", reporting_officer=RAVI), dict(teacher=NUR, at="2026-10-05T08:00:00", reporting_officer=DANIEL),
+                              dict(teacher=NUR, at="2026-10-06T08:00:00", reporting_officer=""), dict(teacher=WEI, at="2026-10-06T08:00:00", reporting_officer="Gone Person")]
+    try: ps = {p["name"]: p for p in admin().get("/api/admin/people").get_json()["people"]}
+    finally: AB.all_records = real
+    assert ps[NUR]["ro_was"] == DANIEL and ps[WEI]["ro_was"] is None and ps[GRACE]["ro_was"] is None
+
 print(f"{COUNT} admin tests passed")

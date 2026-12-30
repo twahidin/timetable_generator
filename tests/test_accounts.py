@@ -396,4 +396,39 @@ def the_sweep_ends_each_tick_on_its_own_day():
     assert sorted(got) == [("A", "events", "2026-12-01"), ("A", "exams", "2026-12-01"), ("B", "exams", "2026-12-01"), ("C", "events", "2026-12-01")]
     assert d["people"]["A"]["extras"] == {"exams": None, "events": None} and d["people"]["B"]["extras"]["events"] == "2027-01-01"
 
+@t
+def ro_of_is_none_when_off_removed_or_themselves():
+    pub = fake_pub([dict(name="Ann Teacher", dept="MA"), dict(name="Ben Head", dept="MA", role="HOD"), dict(name="Cal Off", dept="MA")])
+    d = P.blank()
+    d["people"] = {"Ann Teacher": dict(ro="Ben Head"), "Ben Head": dict(group="hod", ro="Ben Head"), "Cal Off": dict(ro="Gone Person", off=True)}
+    assert P.ro_of("Ann Teacher", pub, d) == "Ben Head" and P.ro_of("Ben Head", pub, d) is None and P.ro_of("Cal Off", pub, d) is None and P.ro_of("Nobody", pub, d) is None
+    d["people"]["Ann Teacher"]["ro"] = "Cal Off"; assert P.ro_of("Ann Teacher", pub, d) is None, "switched off"
+    d["people"]["Ann Teacher"]["ro"] = 7; assert P.ro_of("Ann Teacher", pub, d) is None and P.record(d, "Ann Teacher")["ro"] is None
+
+@t
+def reports_lists_only_their_people():
+    pub = fake_pub([dict(name=n, dept="MA") for n in ("Ann Teacher", "Bea Teacher", "Ben Head", "Deb Head")])
+    d = P.blank()
+    d["people"] = {"Bea Teacher": dict(ro="Ben Head"), "Ann Teacher": dict(ro="Ben Head"), "Ben Head": dict(ro="Deb Head"), "Left Person": dict(ro="Ben Head")}
+    assert P.reports("Ben Head", pub, d) == ["Ann Teacher", "Bea Teacher"] and P.reports("Deb Head", pub, d) == ["Ben Head"] and P.reports("Ann Teacher", pub, d) == []
+    d["people"]["Ann Teacher"]["off"] = True; assert P.reports("Ben Head", pub, d) == ["Ann Teacher", "Bea Teacher"], "a switched off person may still be away"
+
+@t
+def departments_are_a_heads_ticked_ones_else_step_4s():
+    pub = fake_pub([dict(name="Ben Head", dept="MA"), dict(name="Deb Head", dept="MA"), dict(name="Ann Teacher", dept="MA")])
+    d = P.blank()
+    d["people"] = {"Ben Head": dict(group="hod", depts=["EL"]), "Deb Head": dict(group="sh", depts=[]), "Ann Teacher": dict(group="teacher", depts=["EL"])}
+    assert P.departments(pub, d) == {"Ben Head": ["EL"], "Deb Head": ["MA"], "Ann Teacher": ["MA"]}, P.departments(pub, d)
+
+@t
+def the_ro_follows_a_rename_and_no_page_but_the_admins_has_it():
+    d = P.blank()
+    d["people"] = {"Ann Teacher": dict(ro="Old Name"), "Bea Teacher": dict(ro="Deb Head"), "Bad": 3}
+    assert P.rename_ro(d, {"Old Name": "New Name"}) is True and d["people"]["Ann Teacher"]["ro"] == "New Name" and d["people"]["Bea Teacher"]["ro"] == "Deb Head"
+    assert P.rename_ro(d, {"Old Name": "New Name"}) is False
+    d["people"] = {"Old Name": dict(ro="Deb Head")}
+    assert dict(name="New Name", field="ro", was=None, now="Deb Head") in P.join(d, "Old Name", "New Name") and P.record(d, "New Name")["ro"] == "Deb Head"
+    pub = fake_pub([dict(name="New Name", dept="MA")])
+    assert all("ro" not in p for p in P.listing(pub, d))
+
 print(f"{COUNT} accounts tests passed")

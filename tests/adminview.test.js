@@ -296,4 +296,19 @@ t("admin.js: the card asks once when the Settings tab opens and once for each pr
   assert.ok(!/setInterval|setTimeout\([^)]*loadNames/.test(adminSrc));
 });
 
+t("shown: who has no reporting officer", () => {
+  const list = [P("A", "teacher", {}, { ro: "B" }), P("B", "hod", {}, { ro: null }), P("C", "teacher", {})];
+  assert.deepStrictEqual(names(AdminView.shown(list, F({ committee: "noro" }))), ["B", "C"]);
+});
+t("the reporting officer: everyone but themselves and the switched off, and the last request's offered", () => {
+  const list = [P("Ann <x>", "teacher", {}), P("Ben", "hod", {}), P("Cal", "teacher", {}, { off: true })];
+  const h = AdminView.officer(Object.assign({}, list[0], { ro: null, ro_was: "Ben" }), list);
+  assert.ok(h.includes('data-pro="1"') && h.includes(">None set<") && h.includes(">Ben<") && !h.includes(">Cal<") && !h.includes("Ann <x>"), h);
+  assert.ok(h.includes("Use Ben, from their last request") && h.includes('data-act="useofficer"'), h);
+  const set = AdminView.officer(Object.assign({}, list[0], { ro: "Ben", ro_was: "Ben" }), list);
+  assert.ok(/<option value="Ben" selected>/.test(set) && !set.includes("useofficer"), set);
+  const gone = AdminView.officer(Object.assign({}, list[0], { ro: "Left Person", ro_was: null }), list);
+  assert.ok(gone.includes("Left Person is no longer on the staff list or is switched off"), gone);
+});
+
 console.log(`adminview: ${n} passed`);

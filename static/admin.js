@@ -153,7 +153,7 @@
       <div class="filters">
         <input type="search" id="q" placeholder="Search a name" aria-label="Search a name" value="${esc(S.q)}" autocomplete="off">
         <select id="fr" aria-label="Role">${opt("", S.fr, "Role: all")}${S.groups.map(g => opt(g[0], S.fr, g[1])).join("")}</select>
-        <select id="fc" aria-label="Committee">${opt("", S.fc, "Committee: any")}${committeeChoices().map(c => opt(c[0], S.fc, c[1])).join("")}${opt("none", S.fc, "No committee")}${opt("off", S.fc, "Switched off")}</select>
+        <select id="fc" aria-label="Committee">${opt("", S.fc, "Committee: any")}${committeeChoices().map(c => opt(c[0], S.fc, c[1])).join("")}${opt("none", S.fc, "No committee")}${opt("noro", S.fc, "No reporting officer")}${opt("off", S.fc, "Switched off")}</select>
         <select id="fd" aria-label="Department">${opt("", S.fd, "Department: all")}${depts.map(d => opt(d, S.fd, d)).join("")}</select>
         <button type="button" data-act="tickall" id="tickall"></button>
       </div>
@@ -399,6 +399,7 @@
       ${S.pmsg ? `<div class="msg ${S.pmsg.bad ? "bad" : "ok"}" style="margin:8px 0" role="status">${esc(S.pmsg.text)}</div>` : ""}
       <div class="r"><div class="l"><label for="prole">Role</label> <span class="w">· one</span></div><select id="prole" data-prole="1">${S.groups.map(g => `<option value="${esc(g[0])}"${g[0] === p.group ? " selected" : ""}>${esc(g[1])}</option>`).join("")}</select></div>
       ${map}
+      <div class="r"><div class="l"><label for="pro">Reporting officer</label> <span class="w">· told of their absences, and may ask for relief for them</span></div>${AdminView.officer(p, S.people)}</div>
       <div class="r" role="group" aria-labelledby="pcoml"><div class="l"><span id="pcoml">Committees</span> <span class="w">· tick any number</span></div>
         <label class="ck2"><input type="checkbox" data-pc="timetable" ${x.timetable ? "checked" : ""}> Timetable committee</label>
         <label class="ck2"><input type="checkbox" data-pc="relief" ${x.relief ? "checked" : ""}> Relief team</label>
@@ -736,6 +737,7 @@
     else if (a === "rename") { S.rename = { name: p.name, value: p.username }; S.pmsg = null; S.confirmReset = null; drawPanel(); const i = $("#uname2"); if (i) { i.focus(); i.select(); } }
     else if (a === "renameno") { S.rename = null; S.pmsg = null; drawPanel(); }
     else if (a === "renamego") rename(p);
+    else if (a === "useofficer" && p.ro_was) savePerson({ name: p.name, ro: p.ro_was }, "Saved.");
     else if (a === "resetask") { S.confirmReset = p.name; S.rename = null; drawPanel(); }
     else if (a === "resetno") { S.confirmReset = null; drawPanel(); }
     else if (a === "reset") reset({ name: p.name });
@@ -783,6 +785,7 @@
     else if (d.pc === "timetable" || d.pc === "relief" || d.pc === "admin" || d.pc === "options") savePerson({ name: p.name, extras: { [d.pc]: t.checked } });   /* unticking the committee takes Admin too: the answer shows it */
     else if (DATED[d.pc]) { if (t.checked) { S.dateOpen = { name: p.name, key: d.pc }; drawPanel(); } else { S.dateOpen = null; savePerson({ name: p.name, extras: { [d.pc]: null } }); } }
     else if (DATED[d.puntil]) { if (AdminView.wholeDay(t.value)) savePerson({ name: p.name, extras: { [d.puntil]: t.value } }, "Saved."); }   /* a half-typed date: leave the box alone */
+    else if (d.pro) savePerson({ name: p.name, ro: t.value || null }, "Saved.");
     else if (d.pnote) savePerson({ name: p.name, note: t.value }, "Note saved.");
   });
 
