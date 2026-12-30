@@ -45,6 +45,7 @@ AB._now = lambda: NOW
 FAT = "Flexi Adjunct Teacher"
 EVE, SAM, RUTH, MAYA, BUSY, FLEX, NEVER = "Ms Evelyn Koh", "Mr Sam Tan", "Ms Ruth Goh", "Ms Maya Lee", "Mr Busy Chan", "Mr Flex Ng", "Mr Never Yap"
 GRACE, TEAMER = "Ms Grace Wong", "Mr Team Lee"
+HEAD2 = RUTH                                                                     # a second head: the rules take a name, the right is the route's to check
 
 def L(day, p, n, classes, subject, teachers, group="", room="R1"):
     return dict(d=DAYS.index(day), p=p, n=n, classes=classes, subject=subject, group=group, teachers=teachers, room=room, level="Sec 1")
@@ -1629,6 +1630,7 @@ from relief import files as RF  # noqa: E402
 # who plans and who is on the team: the accounts. Grace is a school leader (relief.plan); Mr Team Lee has the Relief team extra
 AP.update(lambda d: d["people"].update({GRACE: dict(group="leader"), TEAMER: dict(extras=dict(relief=True, exams=None, admin=False))}))
 TEAM_ONLY = "Only the relief team can open this."
+VIEW_ONLY = "Only management and the relief team can open this."
 NOT_YOURS = "This absence is not yours to open."
 GONE_ABS = "That absence is not there any more."
 SIGN_IN = "Please sign in again."
@@ -1775,6 +1777,7 @@ def approve_routes_need_the_team():
     before, n = snap(), len(notes())
     for c in (staff(SAM), staff(GRACE), staff(EVE)):         # an ordinary teacher, a planner not on the team (her own absence), the absent teacher
         for method, url, b in TEAM_ROUTES(i) + TEAM_ROUTES("abcdef123456"):
+            if "/today?date" in url: continue                    # a read: management's too
             no(c.open(url, method=method, json=b), 403, TEAM_ONLY)
     assert snap() == before and len(notes()) == n and CALLS == [], "nothing written, nothing picked"
 
@@ -2627,9 +2630,9 @@ def ahead_this_term_reaches_the_end_of_the_term_and_over_a_holiday_the_next():
         assert ok(team.get("/api/relief/ahead?span=term"))["until"] == "2027-03-12", "between terms: the end of the next term"
 
 @rt
-def ahead_is_the_relief_teams():
-    fresh()
-    for name in (SAM, GRACE): no(staff(name).get("/api/relief/ahead"), 403, TEAM_ONLY)
+def ahead_is_managements_and_the_relief_teams():
+    fresh(); no(staff(SAM).get("/api/relief/ahead"), 403, VIEW_ONLY)
+    for name in (GRACE, TEAMER): ok(staff(name).get("/api/relief/ahead"))
 
 @rt
 def ahead_leaves_out_today_while_it_lists_the_days_to_come():
@@ -2687,6 +2690,141 @@ def ahead_gives_each_part_of_a_split_lesson_its_own_row():
         CV.change(i, rows[0]["ckey"], SAM, TEAMER, PUB, ST)
         a, b = [r for r in ok(team.get("/api/relief/ahead"))["days"][0]["rows"] if r["split"]]
         assert a["state"] != b["state"] and a["pick"] is not None and a["state"] in ("approved", "waiting") and b["pick"] is None, (a, b)
+
+# ---- a head assigns early, and the day itself is the relief team's ----
+@t
+def a_heads_choice_on_an_early_request_is_final():
+    fresh(); i = absent()["id"]                                   # Evelyn asks for herself, the day before
+    AB.choose(i, K5, SAM, GRACE, PUB)
+    x = AB._lesson(AB.load(i), K5)
+    assert st(i, K5) == "approved" and CV.planned_by(x) == GRACE
+    assert x["approved"]["by"] == x["sent_out"]["by"] == GRACE
+    AB.choose(i, K5, MAYA, GRACE, PUB)                            # her own choice: she may choose again
+    assert AB._lesson(AB.load(i), K5)["relief"] == MAYA
+    raises(ValueError, lambda: AB.choose(i, K5, SAM, HEAD2, PUB), AB.APPROVED_ALREADY)
+    AB.choose(i, K5, None, GRACE, PUB); assert st(i, K5) == "open"
+
+@t
+def a_heads_choice_replaces_the_ais_waiting_pick():
+    fresh(); i = absent()["id"]; CV.set_pick(i, K5, pk(FLEX), PUB, ST)
+    AB.choose(i, K5, SAM, GRACE, PUB)
+    assert st(i, K5) == "approved" and whats(cov(i, K5)[2])[:3] == [("pick", FLEX, "ai"), ("dropped", FLEX, GRACE), ("pick", SAM, "planner")]
+
+@t
+def the_relief_teams_approval_stands_against_a_head():
+    fresh(); i = absent()["id"]
+    CV.change(i, K5, SAM, TEAMER, PUB, ST)
+    raises(ValueError, lambda: AB.choose(i, K5, MAYA, GRACE, PUB), AB.APPROVED_ALREADY)
+    assert AB._lesson(AB.load(i), K5)["relief"] == SAM
+    fresh(); i = absent()["id"]; AB.choose(i, K5, SAM, GRACE, PUB)
+    CV.change(i, K5, MAYA, TEAMER, PUB, ST)                       # the team changes a head's choice: it is the team's from then on
+    raises(ValueError, lambda: AB.choose(i, K5, SAM, GRACE, PUB), AB.APPROVED_ALREADY)
+
+@t
+def on_the_day_only_the_team_and_the_one_who_entered_it_choose():
+    fresh(); asked = absent()["id"]
+    with at("2026-10-13T00:05:00+08:00"):
+        before = snap()
+        raises(ValueError, lambda: AB.choose(asked, K5, SAM, GRACE, PUB), AB.DAY_OF)
+        raises(ValueError, lambda: AB.choose(asked, K5, None, GRACE, PUB), AB.DAY_OF)
+        assert snap() == before
+        assert not AB.may_choose_again(AB.load(asked), AB._lesson(AB.load(asked), K5), GRACE, PUB)
+        assert AB.may_choose_again(AB.load(asked), AB._lesson(AB.load(asked), K5), TEAMER, PUB, team=True)
+        AB.choose(asked, K5, SAM, TEAMER, PUB, team=True); assert st(asked, K5) == "approved"
+    fresh(); mine = absent(by=GRACE)["id"]
+    with at("2026-10-13T00:05:00+08:00"):
+        raises(ValueError, lambda: AB.choose(mine, K5, SAM, HEAD2, PUB), AB.DAY_OF)
+        AB.choose(mine, K5, SAM, GRACE, PUB); assert st(mine, K5) == "approved"
+
+@t
+def a_heads_own_choice_stays_theirs_on_the_day():
+    fresh(); i = absent()["id"]; AB.choose(i, K5, SAM, GRACE, PUB)
+    with at("2026-10-13T00:05:00+08:00"):
+        AB.choose(i, K5, MAYA, GRACE, PUB); assert (st(i, K5), AB._lesson(AB.load(i), K5)["relief"]) == ("approved", MAYA)
+
+@t
+def a_head_away_does_not_settle_their_own_cover():
+    for by in (None, GRACE):                                      # asked by the absent person, and entered by another head
+        fresh(); i = absent(by=by)["id"]
+        AB.choose(i, K5, SAM, EVE, PUB)
+        assert st(i, K5) == "waiting" and not AB._lesson(AB.load(i), K5).get("approved")
+        AB.choose(i, K5, MAYA, GRACE, PUB); assert st(i, K5) == "approved"
+        raises(ValueError, lambda: AB.choose(i, K5, SAM, EVE, PUB), AB.APPROVED_ALREADY)
+
+@t
+def a_request_to_change_an_assigned_relief_goes_to_the_team():
+    fresh(); i = absent()["id"]; AB.choose(i, K5, SAM, GRACE, PUB)
+    CV.ask_change(i, K5, "A meeting", SAM)
+    assert st(i, K5) == "change"
+    AB.choose(i, K5, MAYA, GRACE, PUB); assert (st(i, K5), AB._lesson(AB.load(i), K5)["relief"]) == ("approved", MAYA)
+
+@rt
+def the_team_may_choose_on_the_day_through_the_route():
+    fresh(); i = absent()["id"]; url = lesson_url(i, K5, "relief")
+    with at("2026-10-13T00:05:00+08:00"):
+        no(staff(GRACE).put(url, json=dict(relief=SAM)), 400, AB.DAY_OF)
+        got = ok(staff(TEAMER).put(url, json=dict(relief=SAM)))
+    x = next(x for x in got["lessons"] if x["key"] == K5)
+    assert x["covers"][0]["state"] == "approved" and x["covers"][0]["planned"] == SAM, x["covers"]
+
+VIEWS = ("/api/relief/today?date=2026-10-13", "/api/relief/ahead", "/api/relief/absences")
+
+@contextlib.contextmanager
+def second_head():
+    """Ms Ruth Goh is an HOD in a block"""
+    AP.update(lambda d: d["people"].setdefault(HEAD2, {}).update(group="hod"))
+    try: yield staff(HEAD2)
+    finally: AP.update(lambda d: d["people"][HEAD2].pop("group", None))
+
+@rt
+def a_head_looks_and_a_teacher_does_not():
+    fresh(); absent()
+    for url in VIEWS: ok(staff(GRACE).get(url)); no(staff(SAM).get(url), 403, VIEW_ONLY)
+    ok(staff(GRACE).post("/api/relief/absences/seen")); no(staff(SAM).post("/api/relief/absences/seen"), 403, VIEW_ONLY)
+
+@rt
+def today_for_a_viewer_leaves_out_the_teams_tools():
+    fresh(); i = absent()["id"]; CV.change(i, K5, SAM, TEAMER, PUB, ST); CV.send_out(i, K5, SAM, TEAMER, PUB, ST)
+    W = sys.modules["relief.web"]; old = W._connected, W._telegram, W._told
+    W._connected, W._telegram, W._told = (lambda: True), (lambda pub: (None, {SAM: 1})), (lambda *a: dict(state="sent", at=NOW))
+    try: team, head = (ok(staff(n).get(VIEWS[0])) for n in (TEAMER, GRACE))
+    finally: W._connected, W._telegram, W._told = old
+    assert team["telegram"] is True and team["whatsapp"] and any(r["linked"] and r["told"] for r in team["rows"])
+    assert head["telegram"] is False and head["whatsapp"] == "" and all(r["told"] is None and r["linked"] is False for r in head["rows"])
+    bare = lambda j: [{k: v for k, v in r.items() if k not in ("told", "linked")} for r in j["rows"]]
+    assert bare(head) == bare(team) and head["counts"] == team["counts"]
+
+def assigns(c):
+    return {r["ckey"]: (r["assign"], r["own"]) for d in ok(c.get("/api/relief/ahead"))["days"] for r in d["rows"]}
+
+@rt
+def ahead_says_what_a_head_may_assign():
+    fresh(); i = absent()["id"]; grace, team = staff(GRACE), staff(TEAMER)
+    with second_head() as ruth:
+        CV.set_pick(i, K2, pk(FLEX), PUB, ST)
+        assert assigns(grace) == {K2: ("choose", False), K5: ("choose", False)}, assigns(grace)
+        assert all(v == (None, False) for v in assigns(team).values()), "the relief team opens the day"
+        AB.choose(i, K5, SAM, GRACE, PUB)
+        assert assigns(grace)[K5] == ("change", False) and assigns(ruth)[K5] == (None, False)
+        CV.acknowledge(i, K5, SAM); assert assigns(grace)[K5] == ("change", False)
+        CV.ask_change(i, K5, "A meeting", SAM); assert assigns(grace)[K5] == ("change", False)
+        CV.change(i, K5, MAYA, TEAMER, PUB, ST); assert assigns(grace)[K5] == (None, False), "the team's now"
+        CV.split(i, K2, 3, TEAMER); assert {v for k, v in assigns(grace).items() if k.startswith(K2)} == {(None, False)}
+    fresh(); i = absent()["id"]; AB.set_self_study(i, K5, TEAMER, team=True, pub=PUB); assert assigns(staff(GRACE))[K5] == (None, False)
+
+@rt
+def ahead_marks_the_viewers_own_cover():
+    fresh(); absent(teacher=RUTH)
+    with second_head() as ruth: assert set(assigns(ruth).values()) == {("choose", True)}
+    assert set(assigns(staff(GRACE)).values()) == {("choose", False)}
+
+@rt
+def ahead_offers_nothing_for_a_lesson_no_longer_on_the_timetable():
+    fresh(); i = absent()["id"]; r = AB.load(i)
+    x = AB._lesson(r, K5); x["key"] = K5.replace("1A", "1Z")      # 1Z is not on the published timetable
+    AB._save(r)
+    gone = [x["key"] for x in AB.matches_now(r, PUB, CAL)["lessons"] if x["changed"]]
+    assert gone and all(assigns(staff(GRACE))[k] == (None, False) for k in gone)
 
 assert REAL == [], "a test reached the real call"
 

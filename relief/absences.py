@@ -45,6 +45,7 @@ CHOOSE_ONLY = "Only management and the relief team choose relief teachers."
 ACKED = "This was acknowledged already."
 NO_NEED = "This lesson does not need relief."
 APPROVED_ALREADY = "This lesson's relief is approved already: ask the relief team to change it."
+DAY_OF = "Only the relief team chooses on the day itself: ask them."
 IS_SPLIT = "This lesson is split: the relief team chooses for each part."
 STARTED = "This lesson has started: ask the relief team to change it."
 NO_LESSONS = "There are no lessons to cover in that time."
@@ -754,34 +755,43 @@ def _started(pub, x, now):
     return datetime.date.fromisoformat(str(x["date"])) <= _lessons.today() and now >= _hours.starts(pub, x, x)
 
 
-def _may_choose(r, x, by):
-    """the planner may choose for lesson x: while nobody is approved for it, or on a planned absence while it is still by's own
-    choice (on a teacher's own absence, which took a head's choice over from a backup, the relief team changes it on Today's Relief Assignments)"""
-    return _cover.state(r, x, x) in ("open", "waiting") or (r.get("how") == "planned" and _cover.planned_by(x) == by)
+def _may_choose(r, x, by, team=False):
+    """by may choose for lesson x: always while it is still by's own approved choice (cover.planned_by); else only while nobody
+    is approved for it (open or waiting), and then the relief team (team) and the head who entered the request at any time, any
+    other head before the lesson's own day only (_day_of). A backup of an exam or event is nobody's own request"""
+    return _cover.planned_by(x) == by or (_cover.state(r, x, x) in ("open", "waiting") and not _day_of(r, x, by, team))
 
 
-def may_choose_again(r, x, me, pub) -> bool:
-    """me may choose (or choose again) the relief teacher of lesson x of record r on the Relief Planning tab: one lesson, not split,
-    needed, not started, and nobody approved for it yet or it is still me's own choice (choose)"""
+def _day_of(r, x, by, team=False):
+    """the lesson's own day has come, when only the relief team and the head who entered the request (never a backup) choose"""
+    if team or (r.get("by") == by and not r.get("exams")): return False
+    return datetime.date.fromisoformat(str(x["date"])) <= _lessons.today()
+
+
+def may_choose_again(r, x, me, pub, team=False) -> bool:
+    """me may choose (or choose again) the relief teacher of lesson x of record r: one lesson, not split, needed, not started, and
+    nobody approved for it yet or it is still me's own choice (choose); on the lesson's own day see _may_choose. team: me is on
+    the relief team"""
     try:
-        if r.get("cancelled") or x.get("parts") or not x.get("needed") or not _may_choose(r, x, me): return False
+        if r.get("cancelled") or x.get("parts") or not x.get("needed") or not _may_choose(r, x, me, team): return False
         if datetime.date.fromisoformat(str(x["date"])) < _lessons.today(): return False
         from relief import fill as _fill
         return not _started(pub, x, _fill._when(_now()))
     except (KeyError, TypeError, ValueError): return False
 
 
-def choose(id, key, relief_name, by, pub, links=None, combine=False):
-    """the planner's choice; relief_name None or "" takes it off; the caller checks the relief.plan right. On a planned absence
-    the choice is approved and sent out at once by the planner (cover.chose); on a teacher's own it is a pick waiting for the
-    relief team, as before, with no approval, send out, acknowledgement or request to change left on it. Allowed while nobody
-    is approved for the lesson, or on a planned absence while it is still by's own choice (cover.planned_by), else
-    APPROVED_ALREADY: it is changed on the team's Today's Relief Assignments tab (choosing their own choice again changes
-    nothing, so nobody is told twice); refused once the team has split the
-    lesson (IS_SPLIT) and once its first period has begun (STARTED). Taking an approved choice off writes it down as dropped
-    and the cover goes back to open, for the AI to pick and the team to approve. A lesson an approved exam or event stops
-    (links.stopped) gets no relief teacher (taking one off still works). combine: relief_name teaches another class then and takes this one in with
-    it (_can_take)"""
+def choose(id, key, relief_name, by, pub, links=None, combine=False, team=False):
+    """a head's choice; relief_name None or "" takes it off; the caller checks the relief.plan right, and team says by is on the
+    relief team. It is final: approved and sent out at once by the head (cover.chose), on a teacher's own request, a planned
+    absence and a backup alike. Only the absent person's own choice is not (nobody has the final word on their own cover): it is
+    a pick waiting for the relief team, with no approval, send out, acknowledgement or request to change left on it. Allowed while
+    nobody is approved for the lesson, or while it is still by's own choice (cover.planned_by), else APPROVED_ALREADY: it is
+    changed on the team's Today's Relief Assignments tab (choosing their own choice again changes nothing, so nobody is told
+    twice). On the lesson's own day only the relief team and the head who entered the request choose, and whose choice it
+    already is (_may_choose), else DAY_OF. Refused once the team has split the lesson (IS_SPLIT) and once its first period has
+    begun (STARTED). Taking an approved choice off writes it down as dropped and the cover goes back to open, for the AI to pick
+    and the team to approve. A lesson an approved exam or event stops (links.stopped) gets no relief teacher (taking one off
+    still works). combine: relief_name teaches another class then and takes this one in with it (_can_take)"""
     pub = _pub(pub)
     with _LOCK:
         r = _editable(id)
@@ -789,7 +799,7 @@ def choose(id, key, relief_name, by, pub, links=None, combine=False):
         _past(x)
         if not x["needed"]: raise ValueError(NO_NEED)
         if x.get("parts"): raise ValueError(IS_SPLIT)
-        if not _may_choose(r, x, by): raise ValueError(APPROVED_ALREADY)
+        if not _may_choose(r, x, by, team): raise ValueError(DAY_OF if _cover.state(r, x, x) in ("open", "waiting") else APPROVED_ALREADY)
         from relief import fill as _fill
         if _started(pub, x, _fill._when(_now())): raise ValueError(STARTED)
         stopped = links.stopped(x) if links is not None and relief_name else ""
@@ -802,7 +812,7 @@ def choose(id, key, relief_name, by, pub, links=None, combine=False):
             x.update(_cover.OPEN)
         else:
             co = _can_take(pub, _settings.load(pub), all_records(), dict(x, date=datetime.date.fromisoformat(x["date"])), r["teacher"], relief_name, combine, links)
-            if r.get("how") == "planned":
+            if by != r["teacher"]:
                 if relief_name == x.get("relief") and _cover.planned_by(x) == by and co == (x.get("combined") or None): return r    # chosen already: nothing new to tell
                 _cover.chose(r, x, x, relief_name, by, now, co)
                 _save(r)

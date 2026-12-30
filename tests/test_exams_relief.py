@@ -2253,5 +2253,23 @@ def their_day_shows_duties_and_not_the_lessons_that_stop():
     assert [(b["p"], b["n"], b["start"]) for b in late["people"][BEN] if b["kind"] == "duty"] == [(None, 0, "18:20")], late
 
 
+@t
+def a_backup_is_assigned_by_another_head_before_the_day_only():
+    _fresh()
+    with published(PUB):
+        id = _made_exam([_duty([DANIEL])])["id"]; _send_approve(committee(), id)
+        b = _backups(id)[0]["id"]; state = lambda: CV.state(*_cov(b, DKEY))
+        AB.choose(b, DKEY, BEN, DANIEL, PUB, links=_links())        # the absent head's own choice is only a suggestion
+        assert state() == "waiting"
+        AB.choose(b, DKEY, CHLOE, GRACE, PUB, links=_links())
+        assert state() == "approved" and CV.planned_by(_cov(b, DKEY)[2]) == GRACE
+        AB.choose(b, DKEY, None, GRACE, PUB, links=_links())
+        r = AB.load(b); r["by"] = GRACE; AB._save(r)                # she runs the event: a backup is still not a request she entered
+        old = LS.today; LS.today = lambda: MON
+        try: raises(ValueError, lambda: AB.choose(b, DKEY, BEN, GRACE, PUB, links=_links()), AB.DAY_OF)
+        finally: LS.today = old
+        assert state() == "open"
+
+
 _clear()
 print(f"{COUNT} exams and relief tests passed")

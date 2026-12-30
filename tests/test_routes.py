@@ -73,12 +73,12 @@ KINDS = {
     "personal student": (dict(role="personal", sid="S001"), {"own"}),
     "committee by password": (person(CORA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}),
     "committee by code": (person(CORA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
-    "hod by password": (person(HAL, "password"), BASE | {"codes.look", "staff.reset", "relief.plan", "relief.settings", "setup", "history.dept", "history.own", "views"}),
-    "hod by code": (person(HAL, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "history.own"}),
-    "leader by password": (person(LEE, "password"), BASE | {"codes.look", "relief.plan", "relief.settings", "history.own"}),
+    "hod by password": (person(HAL, "password"), BASE | {"codes.look", "staff.reset", "relief.view", "relief.plan", "relief.settings", "setup", "history.dept", "history.own", "views"}),
+    "hod by code": (person(HAL, "code"), BASE | {"codes.look", "relief.view", "relief.plan", "relief.settings", "history.own"}),
+    "leader by password": (person(LEE, "password"), BASE | {"codes.look", "relief.view", "relief.plan", "relief.settings", "history.own"}),
     "teacher by code": (person(TINA, "code"), BASE | {"codes.look", "history.own"}),
     "executive by code": (person(EVE, "code"), {"codes.look", "timetable", "files", "history.own"}),
-    "teacher on the relief team": (person(RIA, "code"), BASE | {"codes.look", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}),
+    "teacher on the relief team": (person(RIA, "code"), BASE | {"codes.look", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}),
     "teacher on exams until tomorrow": (person(ELI, "code"), BASE | {"codes.look", "exams", "history.own"}),
     "teacher whose exams ended yesterday": (person(MAX, "code"), BASE | {"codes.look", "history.own"}),
     "admin by password": (person(ADA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "admin", "history.own", "options", "options.manage"}),
@@ -435,7 +435,7 @@ GUARDS = {
     "timetable": ('timetable',),
     "timetable_views": ('views',),
     "timetable_views_save": ('views',),
-    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'events', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'setup', 'staff.reset', 'timetable', 'views',),
+    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'events', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'relief.view', 'setup', 'staff.reset', 'timetable', 'views',),
 }
 
 @t
@@ -731,13 +731,15 @@ def no_account_field_reaches_a_page_that_is_not_the_admin_page():
 PLAN_ONLY = "Only management and the relief team plan relief for a colleague."
 CHOOSE_ONLY = "Only management and the relief team choose relief teachers."
 TEAM_ONLY = "Only the relief team can open this."
+VIEW_ONLY = "Only management and the relief team can open this."
 RELIEF_INSIDE = {("GET", "/api/relief/free"): ("relief.plan", CHOOSE_ONLY), ("GET", "/api/relief/combine"): ("relief.plan", CHOOSE_ONLY), ("GET", "/api/relief/absences/planned"): ("relief.plan", PLAN_ONLY),
-                 ("GET", "/api/relief/planned.csv"): ("relief.plan", PLAN_ONLY), ("GET", "/api/relief/absences"): ("relief.team", TEAM_ONLY),
-                 ("POST", "/api/relief/absences/seen"): ("relief.team", TEAM_ONLY)}
+                 ("GET", "/api/relief/planned.csv"): ("relief.plan", PLAN_ONLY), ("GET", "/api/relief/absences"): ("relief.view", VIEW_ONLY),
+                 ("POST", "/api/relief/absences/seen"): ("relief.view", VIEW_ONLY),
+                 ("GET", "/api/relief/today"): ("relief.view", VIEW_ONLY), ("GET", "/api/relief/ahead"): ("relief.view", VIEW_ONLY)}
 # relief stage 3: the relief team's routes (Today, approving, changing, splitting, Fill now, the load tracker)
 _X, _K = "abcdef123456", urllib.parse.quote("2026-10-13/Even Tue/5/2/1A/Science/", safe="")
 RELIEF_INSIDE.update({(m, u): ("relief.team", TEAM_ONLY) for m, u in (
-    ("GET", f"/api/relief/absences/{_X}/covers/{_K}/combine"), ("GET", "/api/relief/today"), ("GET", "/api/relief/ahead"), ("POST", f"/api/relief/absences/{_X}/covers/{_K}/approve"), ("POST", "/api/relief/today/approve-all"),
+    ("GET", f"/api/relief/absences/{_X}/covers/{_K}/combine"), ("POST", f"/api/relief/absences/{_X}/covers/{_K}/approve"), ("POST", "/api/relief/today/approve-all"),
     ("PUT", f"/api/relief/absences/{_X}/covers/{_K}/relief"), ("GET", f"/api/relief/absences/{_X}/covers/{_K}/free"),
     ("POST", f"/api/relief/absences/{_X}/lessons/{_K}/split"), ("POST", f"/api/relief/absences/{_X}/lessons/{_K}/join"),
     ("POST", f"/api/relief/absences/{_X}/covers/{_K}/keep"), ("POST", "/api/relief/today/fill"), ("GET", "/api/relief/load"),
@@ -752,7 +754,7 @@ def relief_requests_ask_the_narrower_right_inside():
         if "relief" not in have: continue
         c = client(keys)
         j = c.get("/api/relief/me").get_json()
-        assert (j["can_plan"], j["can_team"]) == ("relief.plan" in have, "relief.team" in have), (kind, j)
+        assert (j["can_plan"], j["can_view"], j["can_team"]) == ("relief.plan" in have, "relief.view" in have, "relief.team" in have), (kind, j)
         for (method, url), (right, sentence) in RELIEF_INSIDE.items():
             r = c.open(url, method=method, json={})
             if right in have: assert r.status_code not in (401, 403, 500), (kind, method, url, r.status_code, r.get_data(as_text=True)[:200])

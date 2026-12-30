@@ -150,7 +150,7 @@ def _must_change_first():
 
 # every right a session can hold (accounts/rights.py gives them); need() refuses any other name when the app starts
 RIGHTS = frozenset({"committee", "setup", "timetable", "files", "history", "history.dept", "history.own", "codes", "admin", "own", "exams", "events",
-                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage", "views"})
+                    "relief", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage", "views"})
 
 def need(*names):
     """the route needs one of these rights: the server decides, from the records, on every request. Without one, the
@@ -2651,7 +2651,7 @@ def relief_me():
     if p is None: return {"error": "Please sign in again."}, 401
     pub_ = store.published(); pub = bool(pub_)   # nothing published: a publish may be swapping folders, so no departments, but the person still answers
     return jsonify(name=p["name"], depts=_relief_depts(pub_, p) if pub else [], published=pub, on_team=bool(p["extras"].get("relief")), on_management=p["group"] in people.MANAGEMENT,
-                   can_settings=has("relief.save"), can_plan=has("relief.plan"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
+                   can_settings=has("relief.save"), can_plan=has("relief.plan"), can_view=has("relief.view"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
                    covering=relief_web.to_acknowledge(p["name"], pub_), **relief_inweb.counts(p["name"], has("relief.team"), pub_))
 
 @app.get("/relief/settings")

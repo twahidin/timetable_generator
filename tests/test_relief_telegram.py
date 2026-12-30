@@ -5532,7 +5532,8 @@ def today_says_whether_the_bot_is_connected():
         os.environ.pop("TELEGRAM_BOT_TOKEN"); opened = []
         with stand_in(tgdb, "db", lambda read=False: opened.append(1)): assert day_()["telegram"] is False and opened == [], "no token: the store is not opened"
         os.environ["TELEGRAM_BOT_TOKEN"] = "practice"; assert day_()["telegram"] is True
-        for name, code in ((HUGO, 403), (SAM, 403)): assert "telegram" not in call(name, "get", f"/api/relief/today?date={D13}", code=code), name
+        assert "telegram" not in call(SAM, "get", f"/api/relief/today?date={D13}", code=403)
+        assert call(HUGO, "get", f"/api/relief/today?date={D13}")["telegram"] is False, "a head looks: what the bot sent is the team's"
 
 @t
 def the_telegram_pages_are_there():
@@ -8894,7 +8895,7 @@ def a_head_s_choice_of_the_same_teacher_again_tells_nobody_twice():
         before = covered(i, K5)[2]; at("09:30"); on_lesson(HUGO, i, K5, "relief", dict(relief=SAM)); swept()
         assert covered(i, K5)[2] == before and told_of("relief") == [("relief", SAM)]
 
-# ---- Send-out, Task 8 fix round 1: choosing again only on a planned absence, and no old approval on a new relief ----
+# ---- Send-out, Task 8 fix round 1: choosing again while it is one's own choice, and no old approval on a new relief ----
 def taken_over_choice(ack=False):
     """a head's own choice (Mr Sam Tan) on Eve's exam backup, approved and sent out at once and told; then Eve's own absence takes the
     lesson over with that cover -> Eve's own absence's id"""
@@ -8909,18 +8910,19 @@ def taken_over_choice(ack=False):
     return j
 
 @t
-def a_head_cannot_choose_again_once_the_teachers_own_absence_took_the_lesson_over():
+def a_heads_choice_stays_theirs_once_the_teachers_own_absence_took_the_lesson_over():
     for ack in (False, True):
         with exam_school(SAM, MAYA, EVE, TEAM):
-            j = taken_over_choice(ack); at("09:10"); swept(); before, n = absences.load(j), len(outs())
+            j = taken_over_choice(ack); at("09:10"); swept(); n = len(outs())
             got = next(x for x in call(HUGO, "get", f"/api/relief/absences/{j}")["lessons"] if x["key"] == K5)
-            assert got["may_choose"] is False and got["planned"] is None, "the Plan page offers no chooser on her own absence"
-            assert on_lesson(HUGO, j, K5, "relief", dict(relief=MAYA), code=400)["error"] == absences.APPROVED_ALREADY, ack
-            assert on_lesson(HUGO, j, K5, "relief", dict(relief=""), code=400)["error"] == absences.APPROVED_ALREADY, ack
-            assert absences.load(j) == before and covered(j, K5)[2]["relief"] == SAM and covering_of(MAYA) == [] and covering_of(SAM) == [K5]
-            assert swept() == 0 and len(outs()) == n and told_of(name=MAYA) == [], "nobody new is told"
+            assert got["may_choose"] is True and got["covers"][0]["planned"] == SAM, got
+            assert on_lesson(EVE, j, K5, "relief", dict(relief=MAYA), code=403)["error"], "the absent teacher never chooses"
+            assert swept() == 0 and len(outs()) == n, "nobody new is told"
+            on_lesson(HUGO, j, K5, "relief", dict(relief=MAYA)); swept()
+            assert covered(j, K5)[2]["relief"] == MAYA and CV.planned_by(covered(j, K5)[2]) == HUGO and covering_of(MAYA) == [K5] and covering_of(SAM) == []
+            assert told_of("moved") == [("moved", SAM)] and told_of("relief", MAYA) == [("relief", MAYA)]
             seen = next(x for x in call(EVE, "get", f"/api/relief/absences/{j}")["lessons"] if x["key"] == K5)
-            assert (seen["relief"], seen["covers"][0]["relief"]) == (SAM, SAM), seen
+            assert (seen["relief"], seen["covers"][0]["relief"]) == (MAYA, MAYA), seen
 
 @t
 def every_change_of_relief_by_choose_is_approved_anew_or_waiting_clean():
@@ -8934,9 +8936,10 @@ def every_change_of_relief_by_choose_is_approved_anew_or_waiting_clean():
         CV.acknowledge(i, K5, MAYA); at("09:10"); on_lesson(HUGO, i, K5, "relief", dict(relief=SAM)); check(i, SAM, True)   # acknowledged
         j = absent(by=HUGO, dates=["2026-10-16"]); waiting_choice(j, KF, SAM, HUGO); at("09:15")
         on_lesson(HUGO, j, KF, "relief", dict(relief=MAYA)); r, x, c = covered(j, KF); assert c["approved"]["at"] == clock.now == c["sent_out"]["approved_at"], "a choice from before"
-        absences.cancel(i, "Back", HUGO); k = absent(); at("09:20"); on_lesson(HUGO, k, K5, "relief", dict(relief=SAM)); check(k, SAM, False)          # a teacher's own, open
+        absences.cancel(i, "Back", HUGO); k = absent(); at("09:20"); on_lesson(HUGO, k, K5, "relief", dict(relief=SAM)); check(k, SAM, True)          # a teacher's own request, open: a head's choice is final
+        absences.cancel(k, "Back", EVE); k = absent(); absences.choose(k, K5, SAM, EVE, SCHOOL); check(k, SAM, False)          # the absent head's own choice waits
         change_record(k, lambda r: [x.update(sent_out=dict(by=TEAM, at="x", approved_at="x"), ack=dict(at="x"), change=dict(why="x", at="x", pick=None)) for x in r["lessons"] if x["key"] == K5])
-        at("09:25"); on_lesson(HUGO, k, K5, "relief", dict(relief=MAYA)); check(k, MAYA, False)                     # a teacher's own, waiting (marks left by hand)
+        at("09:25"); absences.choose(k, K5, MAYA, EVE, SCHOOL); check(k, MAYA, False)                     # and so does another of theirs (marks left by hand)
 
 @t
 def choosing_the_same_teacher_again_writes_no_history_and_asks_for_no_sweep():
@@ -10026,5 +10029,13 @@ def with_the_hubs_address_set_every_button_that_opens_relief_goes_by_the_open_ad
             assert OB._keyboard(OPEN_TODAY) == [[dict(text="Open Today's Relief Assignments", url=BASE + "/relief/open/today")]]
     finally:
         for k in ("HUB_API_URL", "HUB_URL"): os.environ.pop(k, None)
+
+@t
+def a_relief_a_head_assigns_on_an_early_request_is_told_and_repeated():
+    with school(SAM):
+        i = absent(dates=("2026-10-14",)); swept(); assert told_of("relief") == []
+        absences.choose(i, KW, SAM, HUGO, SCHOOL); swept(); assert told_of("relief") == [("relief", SAM)]
+        at("08:30", day=13); swept(); assert repeat_keys() == [("before", SAM, "sent")]
+        at("06:45", day=14); swept(); assert repeat_keys() == [("before", SAM, "sent"), ("morning", SAM, "sent")]
 
 print(f"{COUNT} relief telegram tests passed")

@@ -672,6 +672,7 @@ def staff(name):
 PLAN_ONLY = "Only management and the relief team plan relief for a colleague."
 CHOOSE_ONLY = "Only management and the relief team choose relief teachers."
 TEAM_ONLY = "Only the relief team can open this."
+VIEW_ONLY = "Only management and the relief team can open this."
 NOT_YOURS = "This absence is not yours to open."
 GONE_ABS = "That absence is not there any more."
 NO_PUB = "Publish the timetable first: relief reads the teachers from it."
@@ -765,7 +766,7 @@ def planning_needs_the_right():
         no(sam.get(f"/api/relief/lessons?teacher=Mr%20Nobody&dates=2026-10-13"), 403, PLAN_ONLY)
         no(sam.get("/api/relief/absences/planned"), 403, PLAN_ONLY)
         no(sam.get("/api/relief/planned.csv"), 403, PLAN_ONLY)
-        no(sam.get("/api/relief/absences"), 403, TEAM_ONLY)
+        no(sam.get("/api/relief/absences"), 403, VIEW_ONLY)
         assert files_in(ADIR) == before
         free = ok(grace.get(f"/api/relief/free?absent={q(EVE)}&key={q(K5)}"))
         assert set(free["day"]["people"]) == {x["name"] for g in free["groups"] for x in g["people"]} and free["day"]["periods"][0]["p"] == 0, free["day"]
@@ -830,10 +831,11 @@ def a_team_member_sees_whats_in_and_new_since():
             assert ok(team.post("/api/relief/absences/seen"))["seen"].endswith("+08:00")
             got = ok(team.get("/api/relief/absences"))
             assert not any(x["new"] for x in got["absences"] if x["id"] in (one, two))
-            no(grace.get("/api/relief/absences"), 403, TEAM_ONLY)
-            no(grace.post("/api/relief/absences/seen"), 403, TEAM_ONLY)
-            no(sam.post("/api/relief/absences/seen"), 403, TEAM_ONLY)
+            no(sam.post("/api/relief/absences/seen"), 403, VIEW_ONLY)
             assert set(store.read_json(SEEN)) == {TEAMER}
+            assert all(x["new"] for x in ok(grace.get("/api/relief/absences"))["absences"]), "a head's new marks are their own"
+            ok(grace.post("/api/relief/absences/seen"))
+            assert set(store.read_json(SEEN)) == {TEAMER, GRACE}
             cancel_all(eve, one); cancel_all(grace, two)
     finally: AB._now = old_now
 
@@ -1062,13 +1064,13 @@ def nothing_published_and_signed_out_answers():
     assert A.NO_RELIEF_PUB == NO_PUB
 
 @t
-def me_has_can_plan_and_can_team():
+def me_has_can_plan_can_view_and_can_team():
     with published(APUB):
         for name, plan, team in ((EVE, False, False), (GRACE, True, False), (TEAMER, True, True)):
             me = ok(staff(name).get("/api/relief/me"))
-            assert (me["can_plan"], me["can_team"]) == (plan, team), (name, me)
+            assert (me["can_plan"], me["can_view"], me["can_team"]) == (plan, plan, team), (name, me)
         me = ok(staff(EVE).get("/api/relief/me"))
-        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_team", "today", "covering", "hours_asked"}, me
+        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_view", "can_team", "today", "covering", "hours_asked"}, me
         assert me["today"] == "2026-10-12", "the school's date, from relief.lessons.today()"
         with A.app.test_request_context():
             _session["role"], _session["who"] = "staff", GRACE

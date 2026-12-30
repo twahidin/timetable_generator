@@ -64,12 +64,13 @@ def rights_table():
     pbase = base | {"codes.look"}   # anyone signed in by name looks up a student's code (Student codes)
     assert R.rights(person("executive"), "code") == pbase | {"history.own"}
     assert R.rights(person("teacher"), "code") == pbase | {"relief", "history.own"}
-    assert R.rights(person("leader"), "code") == pbase | {"relief", "relief.plan", "relief.settings", "history.own"}
-    assert R.rights(person("hod"), "code") == pbase | {"relief", "relief.plan", "relief.settings", "history.own"}
+    assert R.rights(person("leader"), "code") == pbase | {"relief", "relief.view", "relief.plan", "relief.settings", "history.own"}
+    assert R.rights(person("hod"), "code") == pbase | {"relief", "relief.view", "relief.plan", "relief.settings", "history.own"}
+    assert "relief.view" in R.rights(person("sh"), "code") and "relief.view" not in R.rights(person("teacher"), "code") | R.rights(person("executive"), "code") | R.rights(member(), "password")
     c = R.rights(member(), "code")
     assert c == pbase | {"relief", "relief.settings", "relief.save", "history.own"} and not c & {"committee", "setup", "admin", "history", "codes"}
     assert "relief.plan" in R.rights(person("hod"), "code") and "setup" not in R.rights(person("hod"), "code")
-    assert R.rights(person("executive", relief=True) if False else dict(person("executive"), extras=dict(relief=True, exams=None, admin=False)), "code") == pbase | {"relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}
+    assert R.rights(person("executive", relief=True) if False else dict(person("executive"), extras=dict(relief=True, exams=None, admin=False)), "code") == pbase | {"relief", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}
     cs = R.rights(member(), "password")
     assert cs == pbase | {"relief", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}
     assert "admin" in R.rights(dict(member(), extras=dict(relief=False, exams=None, admin=True, timetable=True)), "password")
@@ -223,6 +224,7 @@ def old_rights(person, via, shared=None, today=None):
             r |= {"committee", "setup", "history", "codes", "options", "options.manage"}
             if ex.get("admin"): r.add("admin")
         if g in ("hod", "sh"): r |= {"setup", "history.dept", "staff.reset", "views"}   # staff.reset: added with Reset a password (27 Nov 2026); views: with My views (23 Dec 2026)
+    if "relief.plan" in r: r.add("relief.view")    # added with the view for management (30 Dec 2026)
     r.add("history.own")   # anyone signed in by name can change something (ask for relief, start an event), so sees their own history
     r.add("codes.look")    # added with Student codes (27 Nov 2026): the same for everyone, so the comparison still tests the migration
     return frozenset(r)
@@ -254,7 +256,7 @@ def nobody_s_rights_change_on_the_day():
 def what_a_role_and_committees_give():
     T = datetime.date(2026, 11, 23)
     hod = dict(group="hod", extras=dict(timetable=False, relief=False, exams=None, admin=False), off=False)
-    assert [g["text"] for g in R.gives(hod, ["MA"], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: plans cover, as management.",
+    assert [g["text"] for g in R.gives(hod, ["MA"], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: plans cover, as management, and sees every request and arrangement.",
         "Setup: changes the teaching groups of MA only.", "History: sees their departments' changes.", "Passwords: gives staff in their departments a new temporary password.", "My views: keeps up to 4 views of the timetable."]
     assert R.gives(hod, [], T)[3] == {"text": "Setup: no department ticked yet, so nothing to change.", "strong": True}
     full = dict(group="hod", extras=dict(timetable=True, relief=True, exams="2026-12-31", events=None, admin=True), off=False)

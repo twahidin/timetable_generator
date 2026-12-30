@@ -24,9 +24,9 @@ def rights(person, via, shared=None, today=None):
     g, ex = person.get("group"), person.get("extras") or {}
     r = {"timetable", "files"}
     if g in ("teacher", "leader", "hod", "sh") or ex.get("timetable"): r.add("relief")
-    if g in ("leader", "hod", "sh"): r |= {"relief.plan", "relief.settings"}
+    if g in ("leader", "hod", "sh"): r |= {"relief.view", "relief.plan", "relief.settings"}
     if ex.get("timetable"): r |= {"relief.settings", "relief.save"}
-    if ex.get("relief"): r |= {"relief", "relief.plan", "relief.settings", "relief.save", "relief.team"}
+    if ex.get("relief"): r |= {"relief", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team"}
     on = (today or school_today()).isoformat()
     for k in ("exams", "events"):
         if ex.get(k) and ex[k] >= on: r.add(k)
@@ -69,7 +69,7 @@ def gives(person, depts, today=None):
     def add(text, strong=False): out.append({"text": text, "strong": strong})
     if "codes.look" in r: add("Student codes: looks up a student's forgotten code.")
     if "relief.team" in r: add("Relief: runs it, with the team's pages and settings.")
-    elif "relief.plan" in r: add("Relief: plans cover, as management.")
+    elif "relief.plan" in r: add("Relief: plans cover, as management, and sees every request and arrangement.")
     elif "relief" in r: add("Relief: opens the relief page and asks for cover.")
     if "setup" in r and "committee" not in r:
         add(f"Setup: changes the teaching groups of {', '.join(depts)} only." if depts else "Setup: no department ticked yet, so nothing to change.", True)
