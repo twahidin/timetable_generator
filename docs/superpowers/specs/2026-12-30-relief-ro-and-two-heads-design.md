@@ -47,7 +47,8 @@ Everything marked **my call** below was not said by the lead.
 - A head's own request goes to the other head. With no other, it goes to the relief team (**my call**).
 - Backups for exams and events are not relief requests, so they are the relief team's and the AI's (**my call**).
 - As in piece 1: what a head assigns is final, only before the lesson's own day, and never over the relief team's approval.
-- An MC sent in on the day itself goes straight to the relief team; the heads are not told (**my call**).
+- An MC sent in on the day itself: the relief team assigns, and the two heads are told, for their information (**the lead**: "Heads will
+  still know if someone sends MC").
 - Planned Relief Assignments opens on **My department** for the two heads, with **Whole school** beside it (**my call**).
 
 ## NTL
@@ -64,6 +65,7 @@ A request is dealt with when each of its lessons that needs relief has somebody 
 | When | To the two heads |
 |---|---|
 | A new request, or a change that opens a lesson again | At once, from 06:45 to 22:00; else at 06:45 (**my call**). A new request for the next school day goes at any time until midnight. |
+| An MC for today | At once, from 06:00 (**my call**): who is away, how many lessons, and that the relief team is arranging relief. Once only, with nothing to do. |
 | 3 school days before the lesson, 07:30 | Only while something is not dealt with |
 | 1 school day before, 07:30 | Only while something is not dealt with |
 | 18:00 on the school day before | Always, when somebody in the department is away: what is still open, "The AI picks for these from 19:00", and who has been assigned |
