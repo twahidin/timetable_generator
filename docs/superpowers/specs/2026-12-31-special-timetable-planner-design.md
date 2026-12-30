@@ -1,6 +1,7 @@
-# A special timetable from an Excel sheet: design
+# Special timetable planner: drag and drop, templates and Excel: design
 
 Written 31 December 2026 for the lead. Branch `special-upload` from main 63619d0. Made-up names only.
+Mockup to click: `2026-12-31-special-timetable-planner-mockup.html`.
 Status: waiting for the lead's approval. Changes `2026-12-08-special-timetable-design.md` where "What this reverses" says so.
 
 ## Why
@@ -15,11 +16,14 @@ The first use is orientation, Mon 4 to Wed 6 Jan 2027. It must be uploaded, chec
 ## What the lead decided
 
 1. Any teacher should find it easy to make a timetable for certain levels and classes (30 December).
-2. For Monday: the upload and the recess fix first, the planner after (31 December, "Yes, by Monday").
+2. The first use is Monday (31 December, "Yes, by Monday").
+3. It is not for one event: "a template a teacher can use daily which is easy like drag and drops interface" (31 December). So the
+   planner comes first, and Excel is one way to fill it.
 
 ## Goals
 
-- A teacher fills a special timetable from a sheet like the lead's, checks it on one page, and sends it for approval.
+- A teacher makes a special day, for any date, by dragging blocks onto a page with time down the side and levels across.
+- They start from a template, a blank day or an Excel sheet, and can save what they made as a template for another date.
 - An activity can sit on a usual recess or lunch, and recess can be put at another time.
 - "Own classrooms" gives each class its home room and its Class Parents without typing.
 - An activity can be in several places at once.
@@ -27,7 +31,7 @@ The first use is orientation, Mon 4 to Wed 6 Jan 2027. It must be uploaded, chec
 
 ## Non-goals (this stage)
 
-- The planner (draw blocks on a levels-by-time page). It is stage 2, with its own design and a clickable mockup first.
+- A new app or a rewrite. The planner is a new page on today's special timetables; approval, relief, Telegram and the main site stay.
 - Anything outside the timetable's day (07:40 to 16:20): an evening for parents stays out.
 - Lessons that start or end off the 20-minute periods.
 - Reading the sheet with AI. Approval, rights, relief and Telegram work as they do now.
@@ -41,19 +45,44 @@ The first use is orientation, Mon 4 to Wed 6 Jan 2027. It must be uploaded, chec
 
 ## Approaches
 
-- **A. Upload first, planner after (picked by the lead for Monday).** A reader turns the sheet into the special lessons the app
-  already has. Least new page; gives the exact programme by Monday. Changing a block means changing the sheet and uploading
-  again, or editing lessons one by one on today's page.
-- **B. Planner first.** The better page for the long run, but the most new screen, and the one the lead most needs to try
-  before it is built. Too much to get right before Monday.
-- **C. Enter this one sheet by script.** Fastest for Monday, but still needs the recess change, and helps no other teacher.
+- **A. The planner on top of today's special timetables (recommended).** A block is saved as today's special lessons, so everything
+  after Send works as now. Excel and templates both open in the planner.
+- **B. Upload first, planner after.** Proposed for Monday earlier on 31 December; the lead then asked for drag and drop for daily use. A
+  change would mean editing the sheet and uploading again.
+- **C. A new tool from scratch.** Approval, relief, clash checks and the hub's room booking would all have to be made again.
 
 ## The design
 
+### Starting one (mockup, first page)
+
+Start from: **Blank**, a **template**, or **an Excel sheet**. Then the name, first day, how many school days, and the levels. That opens the
+planner. An existing draft opens in it too.
+
+### The planner (mockup, second page)
+
+- A tab per date, 20-minute rows down the side, a column per level. **Split** opens a level into its classes.
+- Tiles to drag on: Class time (own classrooms with Class Parents), Hall talk, Workshop, Recess, Lunch, Go home. Dragging on an empty
+  space draws a block. On a phone, tap a tile, then tap where it goes.
+- Drag a block to move it, its bottom edge to make it longer, its right edge to add levels. Click it for its name, places, who is with
+  the class, and classes. Duplicate, Delete, Undo, Copy to next day. All of it works from the keyboard and the panel too.
+- Blank space means normal lessons carry on. The usual recess and lunch show as stripes.
+- Clashes show in red at once, in a list with Show; Send waits until they are sorted.
+- Each change is saved to the draft, as today. On an approved one nothing changes for anyone until the change is approved.
+- A block is one activity; it is saved as special lessons that share a block number (one a class for own classrooms, else one for all its
+  classes). A lesson made on today's page without a number shows as a block of its own.
+- Today's class-by-class page stays one click away, for moving a single normal lesson. The planner is what opens first.
+
+### Templates
+
+- Ready ones: Long assembly, Half day, Orientation. **Save as template** keeps a teacher's own: its days, blocks, places and who (Class
+  Parents stays "Class Parents", so next year's fill in). No dates.
+- A teacher sees their own and the school's. The Events committee can make one a school template, and delete it.
+- Using one on new dates copies it; changing the copy never changes the template. A class or place that is gone is listed.
+
 ### Fill from Excel
 
-On a special timetable's page, for whoever may change it: **Fill from Excel**. It takes an .xlsx and answers with the check
-page. Nothing is saved until **Put these in**.
+On the start page, and on the planner for whoever may change it. It takes an .xlsx and shows what it read in the planner, as the
+"check page" below. Nothing is saved until **Put these in**.
 
 **What it reads.** On each visible tab, a table with a heading row holding "Time" and level names, a date above it, times like
 "0800 - 0820" down the side, and activities in the cells. A merged cell is one activity for its whole length. "Sec 4/5" reads as
@@ -79,7 +108,7 @@ Places are in square brackets or after "@", sometimes on the second line. A cell
 
 ### The check page
 
-Laid out like the sheet: a tab per date, time down the side, a column per level. Above it, what needs a look:
+The planner itself, with a list above it of what needs a look:
 
 - a place that is not a venue ("West Room"): pick one or more, or leave it with no room;
 - several places that may mean a choice ("Gym / own classrooms"): pick;
@@ -157,13 +186,13 @@ fingerprint, Withdraw and History are unchanged.
   clashes, both in the hall on the Wednesday; about 202 class
   lessons; no main lesson lost outside the space; the Thursday, the Friday and the next week unchanged.
 - With nothing approved: the snapshot test and timings hold.
-- A browser walk on a made-up school, computer and phone: upload, check, put in, send, approve, a class's, a teacher's and a
+- A browser walk on a made-up school, computer and a real phone's touch: make a day from blank and from a template, upload, check, put in, send, approve, a class's, a teacher's and a
   student's day, Withdraw.
 
 ## If time runs short
 
 Everything must be on the live site by Saturday 2 January, evening, so the lead has Sunday to check and approve. First to drop:
-choices kept between uploads, then changing an activity on the check page (today's lesson form does it). Never dropped: the list
+choices kept between uploads, then saving your own templates (the ready ones stay), then Copy to next day. Never dropped: drag and drop, the list
 of what was left out, breaks, own classrooms, several places. If the page is not walked through in a browser by then, the same
 reader fills the existing draft by script, with the lead's word, and the page follows.
 
@@ -182,3 +211,4 @@ reader fills the existing draft by script, with the lead's word, and the page fo
 - Breaks show no teacher on duty.
 - Owners listed on another tab are not read.
 - Blacked-out cells mean students go home.
+- Every special timetable still needs the Events committee's approval, however small.

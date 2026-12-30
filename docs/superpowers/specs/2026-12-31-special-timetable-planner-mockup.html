@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Special timetable planner: mockup</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#1d1d1f;--soft:#5b6472;--line:#dde3eb;--blue:#2563eb;--navy:#1f3f66;--bg:#f6f8fb;--row:30px;color-scheme:light}
+body{margin:0;font:15px/1.4 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+button,input,select{font:inherit;color:inherit}
+button{border:1px solid #c9d2de;background:#fff;border-radius:9px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:#8fa5c0}
+button:focus-visible,input:focus-visible,select:focus-visible,.b:focus-visible{outline:3px solid #93b4f5;outline-offset:1px}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.mock{background:#fff3d6;color:#6b4a00;font-size:13px;padding:6px 16px;text-align:center}
+main{max-width:1320px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:18px 0 8px}
+.muted{color:var(--soft);font-size:13px}
+.line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grow{flex:1}
+input[type=text],input[type=date],select{border:1px solid #c9d2de;border-radius:8px;padding:7px 9px;background:#fff}
+.chip{border-radius:999px;padding:5px 12px;font-size:14px}
+.chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+/* start */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.tcard{text-align:left;padding:12px;border-radius:12px;display:flex;flex-direction:column;gap:6px}
+.tcard.on{border-color:var(--blue);box-shadow:0 0 0 2px #bcd0fb}
+.tcard b{font-size:15px}
+.mini{position:relative;height:88px;background:#f3f5f8;border-radius:7px;overflow:hidden}
+.mini i{position:absolute;border-radius:2px;border:1px solid #fff}
+.box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px}
+.f{display:grid;grid-template-columns:90px 1fr;gap:10px 12px;align-items:center}
+/* planner */
+.plan{display:grid;grid-template-columns:176px minmax(0,1fr) 280px;gap:12px;align-items:start;margin-top:10px}
+.pal,.side{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;position:sticky;top:8px}
+.pal h3,.side h3{font-size:14px;margin:0 0 6px}
+.tile{display:block;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;border-left-width:5px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.tile small{display:block;color:var(--soft);font-size:12px}
+.tile.k-home small{color:#d5dbe4}
+.tile.armed{box-shadow:0 0 0 2px var(--blue)}
+.wrap{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px}
+.sheet{display:grid;grid-template-columns:52px 1fr;min-width:var(--minw,560px)}
+.heads{display:flex;grid-column:2}
+.heads>div{flex:1;text-align:center;font-weight:600;padding:2px 2px 6px;min-width:0}
+.heads button{padding:1px 8px;font-size:12px;font-weight:400;margin-left:4px}
+.times div{height:var(--row);font-size:12px;color:var(--soft);text-align:right;padding-right:7px;transform:translateY(-8px)}
+.area{position:relative;touch-action:pan-x pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.cell{position:absolute;height:var(--row);border-top:1px solid #edf0f4;border-left:1px solid var(--line);font-size:11px;color:#97a0ad;padding:2px 6px;overflow:hidden}
+.cell.br{background:repeating-linear-gradient(135deg,#f0f1f4 0 5px,#e6e8ed 5px 10px)}
+.cell.as{background:#eef1f5}
+.b{position:absolute;border-radius:7px;padding:3px 7px;overflow:hidden;cursor:grab;touch-action:none;border:1px solid;border-left-width:5px;font-size:12.5px;line-height:1.25;text-align:left;box-shadow:0 1px 2px #0001}
+.b b{display:block;font-weight:600}
+.b.sel{box-shadow:0 0 0 2px var(--blue);z-index:5}
+.b.bad{border-color:#c0392b;box-shadow:0 0 0 2px #f1b4ad}
+.b.drag{opacity:.85;cursor:grabbing;z-index:9}
+.h{position:absolute;touch-action:none}
+.h.s{left:0;right:0;bottom:0;height:9px;cursor:ns-resize}
+.h.e{top:0;bottom:0;right:0;width:9px;cursor:ew-resize}
+.h.s::after{content:"";position:absolute;left:50%;bottom:2px;width:22px;margin-left:-11px;height:3px;border-radius:2px;background:#0003}
+.h.e::after{content:"";position:absolute;top:50%;right:2px;height:22px;margin-top:-11px;width:3px;border-radius:2px;background:#0003}
+.k-own{background:#e3edfb;border-color:#6f97d6}.k-place{background:#e6f5ea;border-color:#62a878}.k-other{background:#f3e9fb;border-color:#a57fc9}
+.k-break{background:#fff3d6;border-color:#d9a93c}.k-home{background:#3b4350;border-color:#1d232c;color:#fff}
+.side label{display:block;font-size:13px;color:var(--soft);margin:10px 0 4px}
+.side input[type=text],.side select{width:100%}
+.side .chip{padding:4px 9px;font-size:13px;margin:0 2px 5px 0}
+.say{border-radius:10px;padding:9px 12px;margin-top:10px;font-size:14px}
+.say.ok{background:#dff3e4;color:#1d5b30}.say.no{background:#fdeae7;color:#8c2b20}
+.say ul{margin:4px 0 0;padding-left:18px}
+.say button{padding:1px 8px;font-size:13px;margin-left:6px}
+#ghost{position:fixed;pointer-events:none;z-index:50;padding:7px 12px;border-radius:8px;border:1px solid;border-left-width:5px;font-size:13px;display:none;box-shadow:0 4px 14px #0003}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:10px;padding:10px 16px;font-size:14px;display:none;z-index:60;max-width:90vw}
+.closeside{display:none}
+@media(max-width:980px){
+ .plan{grid-template-columns:minmax(0,1fr)}
+ .pal{position:static;display:flex;gap:6px;overflow-x:auto;padding:8px}.pal h3,.pal .muted{display:none}
+ .tile{width:auto;flex:0 0 auto;margin:0;white-space:nowrap;touch-action:pan-x}
+ .side{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:30;border-radius:16px 16px 0 0;max-height:62vh;overflow:auto;box-shadow:0 -6px 24px #0003;display:none}
+ .side.open{display:block}.closeside{display:inline-block;float:right}
+ main{padding:10px}.cards{grid-template-columns:1fr 1fr}.mini{height:56px}
+}
+</style>
+</head>
+<body>
+<div class="mock">Mockup to try, with made-up classes. Nothing here is saved or sent.</div>
+<main id="main"></main>
+<div id="ghost"></div><div id="toast" role="status"></div>
+<script>
+"use strict";
+const LEVELS={"Sec 1":["1A","1B","1C","1D"],"Sec 2":["2A","2B","2C","2D"],"Sec 3":["3A","3B","3C","3D"],"Sec 4":["4A","4B","4C"]};
+const RECESS={"Sec 1":[7,2],"Sec 2":[7,2],"Sec 3":[4,2],"Sec 4":[4,2]},LUNCH={"Sec 1":[18,2],"Sec 2":[18,2],"Sec 3":[15,2],"Sec 4":[15,2]};
+const PLACES=["Own classrooms","Hall","Studio","Gym","Field","Library"],STAFF=["Ms Ash","Mr Birch","Mdm Cedar","Mr Elm"],NP=23,ROW=30;
+const TILES=[["Class time","own","Own classrooms · Class Parents",3],["Hall talk","place","Hall",2],["Workshop","other","Pick a place",4],["Recess","break","",1.5],["Lunch","break","",2],["Go home","home","No lessons after this",0]];
+const $=(s,r=document)=>r.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clock=p=>{const m=460+p*20,h=Math.floor(m/60);return((h+11)%12+1)+"."+String(m%60).padStart(2,"0")};
+const all=l=>LEVELS[l].slice(),S1=["Sec 1"],S2=["Sec 2"],S3=["Sec 3"],S4=["Sec 4"],LO=["Sec 1","Sec 2"],UP=["Sec 3","Sec 4"],EV=["Sec 1","Sec 2","Sec 3","Sec 4"];
+/* a template's activity: day, levels, first period, length, name, kind, places, who */
+const T=(d,lv,p,n,name,kind,places,who)=>({d,lv,p,n,name,kind,places:places||[],who:who||[]});
+const CP=["Class Parents"],OWN=["Own classrooms"];
+let TEMPLATES=[
+ {name:"Blank",note:"Normal lessons everywhere. Add what is different.",days:1,rows:[]},
+ {name:"Long assembly",note:"A talk in the Hall first thing, then normal lessons",days:1,rows:[T(0,EV,1,3,"Talk","place",["Hall"])]},
+ {name:"Half day",note:"Class time and an activity, home at 11.40",days:1,rows:[T(0,EV,1,3,"Class time","own",OWN,CP),T(0,LO,4,3,"Activity 1","place",["Hall"]),T(0,UP,4,2,"Recess","break"),T(0,LO,7,2,"Recess","break"),T(0,UP,6,3,"Activity 1","place",["Gym"]),T(0,LO,9,3,"Class time","own",OWN,CP),T(0,UP,9,3,"Class time","own",OWN,CP),T(0,EV,12,NP-12,"Go home","home")]},
+ {name:"Orientation",note:"Three days, each level with its own programme",days:3,rows:[
+  T(0,EV,1,2,"Welcome","place",["Hall"]),T(0,S1,3,3,"Ice breakers","own",OWN,CP),T(0,["Sec 2","Sec 3"],3,1,"Routines briefing","place",["Hall"]),T(0,["Sec 2","Sec 3"],4,2,"Recess","break"),T(0,S4,4,3,"Year head briefing","place",["Hall"]),T(0,S1,6,1,"Level talk","place",["Studio"]),T(0,S1,7,2,"Recess","break"),T(0,["Sec 2","Sec 3"],6,3,"Getting to know you","own",OWN,CP),T(0,S4,7,2,"Recess","break"),T(0,S4,9,3,"Getting to know you","own",OWN,CP),T(0,S1,9,3,"Getting to know you","own",OWN,CP),T(0,["Sec 2","Sec 3"],9,3,"Goal setting","own",OWN,CP),T(0,S1,12,4,"School tour","other",[],CP),T(0,["Sec 2","Sec 3","Sec 4"],12,4,"House matters","place",["Hall"]),T(0,EV,16,NP-16,"Go home","home"),
+  T(1,S1,1,8,"Team games","place",["Field","Gym"]),T(1,S1,9,2,"Recess","break"),T(1,S2,1,6,"Strengths workshop","own",OWN,CP),T(1,S2,7,2,"Recess","break"),T(1,S3,1,6,"Class breakfast and bonding","own",OWN,CP),T(1,S3,7,2,"Recess","break"),T(1,S4,1,6,"Confidence workshop","place",["Hall"]),T(1,S4,7,2,"Recess","break"),
+  T(2,S1,1,2,"Laptop briefing","place",["Hall"]),T(2,S4,1,7,"Future day","place",["Hall","Studio"]),T(2,S4,8,2,"Recess","break"),T(2,S1,3,4,"Survey and class time","own",OWN,CP),T(2,S1,7,2,"Recess","break")]}];
+let picked=3,name="",first="2027-01-04",ndays=1,lv=EV.slice(),blocks=[],day=0,sel=null,open={},undo=[],next=1,armed=null,screen="start",drag=null;
+const dates=()=>{const out=[],d=new Date(first+"T00:00:00Z");while(out.length<ndays){if(d.getUTCDay()%6)out.push(d.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}).replace(",",""));d.setUTCDate(d.getUTCDate()+1)}return out};
+const units=()=>lv.flatMap(l=>open[l]?LEVELS[l].map(c=>({l,name:c,cls:[c]})):[{l,name:l,cls:all(l)}]);
+const today=()=>blocks.filter(b=>b.d===day),kindOf=b=>b.kind==="break"||b.kind==="home"?b.kind:b.places.includes("Own classrooms")?"own":b.places.length?"place":"other";
+const save=()=>{undo.push(JSON.stringify(blocks));if(undo.length>60)undo.shift()};
+const toast=t=>{const x=$("#toast");x.textContent=t;x.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>x.style.display="none",3200)};
+
+function mini(t){return `<div class="mini">${t.rows.filter(r=>r.d===0).map(r=>r.lv.map(l=>`<i class="k-${r.kind}" style="left:${EV.indexOf(l)*25}%;width:25%;top:${r.p/NP*100}%;height:${r.n/NP*100}%"></i>`).join("")).join("")}</div>`}
+function start(){
+ $("#main").innerHTML=`<h1>New special timetable</h1><p class="muted">For any day that is different: a talk, a half day, a camp, orientation.</p>
+ <h2>1. Start from</h2><div class="cards">${TEMPLATES.map((t,i)=>`<button class="tcard ${i===picked?"on":""}" data-t="${i}" aria-pressed="${i===picked}">${mini(t)}<b>${esc(t.name)}</b><span class="muted">${esc(t.note)}</span></button>`).join("")}
+ <button class="tcard" id="xl"><div class="mini" style="display:grid;place-items:center;font-size:26px;color:#62a878">.xlsx</div><b>An Excel sheet</b><span class="muted">One you already have: time down the side, levels across</span></button></div>
+ <h2>2. When and who</h2><div class="box f"><label for="nm">Name</label><input type="text" id="nm" value="${esc(name||TEMPLATES[picked].name)}"><label for="fd">First day</label><div class="line"><input type="date" id="fd" value="${first}"><select id="nd" aria-label="How many days">${[1,2,3,4,5].map(n=>`<option value="${n}" ${n===ndays?"selected":""}>${n===1?"1 day":n+" school days"}</option>`).join("")}</select></div><span>Levels</span><div class="line">${EV.map(l=>`<button class="chip ${lv.includes(l)?"on":""}" data-lv="${l}" aria-pressed="${lv.includes(l)}">${l}</button>`).join("")}</div></div>
+ <p><button class="primary" id="go">Open the planner</button></p>`;
+ document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{keep();picked=+b.dataset.t;ndays=TEMPLATES[picked].days;name="";start()});
+ document.querySelectorAll("[data-lv]").forEach(b=>b.onclick=()=>{keep();const l=b.dataset.lv;lv=lv.includes(l)?lv.filter(x=>x!==l):EV.filter(x=>x===l||lv.includes(x));if(!lv.length)lv=[l];start()});
+ $("#xl").onclick=()=>{keep();picked=3;ndays=3;name="From my sheet";go();toast("The real page reads your sheet. Here it opens the Orientation example.")};
+ $("#go").onclick=()=>{keep();go()};
+}
+function keep(){name=$("#nm").value;first=$("#fd").value||first;ndays=+$("#nd").value}
+function go(){const t=TEMPLATES[picked];blocks=t.rows.filter(r=>r.d<ndays).map(r=>({id:next++,d:r.d,p:r.p,n:r.n,name:r.name,kind:r.kind,places:r.places.slice(),who:r.who.slice(),cls:r.cls?r.cls.slice():r.lv.filter(l=>lv.includes(l)).flatMap(all)})).filter(b=>b.cls.length);day=0;sel=null;undo=[];open={};screen="plan";planner()}
+
+function problems(){
+ const out=[],bad=new Set(),ds=dates(),hit=(a,b)=>a.p<b.p+b.n&&b.p<a.p+a.n;
+ blocks.forEach((a,i)=>blocks.slice(i+1).forEach(b=>{if(a.d!==b.d||!hit(a,b))return;
+  const c=a.cls.filter(x=>b.cls.includes(x)),r=a.places.filter(x=>x!=="Own classrooms"&&b.places.includes(x)),at=`${ds[a.d]}, ${clock(Math.max(a.p,b.p))}`;
+  if(c.length){out.push([`${c.length>3?c.length+" classes have":c.join(", ")+(c.length>1?" have":" has")} two things at once: ${a.name} and ${b.name} (${at})`,b]);bad.add(a.id).add(b.id)}
+  if(r.length){out.push([`${r.join(", ")} is used twice: ${a.name} and ${b.name} (${at})`,b]);bad.add(a.id).add(b.id)}}));
+ return{out,bad};
+}
+function planner(){
+ const ds=dates();
+ $("#main").innerHTML=`<div class="line"><button id="back">‹ Start again</button><h1>${esc(name)}</h1><span class="chip" style="background:#eef1f5">Draft</span><span class="grow"></span><button id="un" ${undo.length?"":"disabled"}>Undo</button><button id="copy" ${ndays>1?"":"disabled"}>Copy to next day</button><button id="tpl">Save as template</button><button class="primary" id="send">Send for approval</button></div>
+ <div class="line" style="margin-top:10px">${ds.map((d,i)=>`<button class="chip ${i===day?"on":""}" data-day="${i}" aria-pressed="${i===day}">${d}</button>`).join("")}</div>
+ <div id="say"></div>
+ <div class="plan"><div class="pal"><h3>Drag onto the day</h3>${TILES.map((t,i)=>`<button class="tile k-${t[1]}" data-tile="${i}">${t[0]}${t[2]?`<small>${t[2]}</small>`:""}</button>`).join("")}<p class="muted">Or drag on an empty space to draw a block.</p></div>
+ <div class="wrap"><div class="sheet"><div></div><div class="heads"></div><div class="times"></div><div class="area"></div></div><p class="muted" style="margin:8px 4px 0">Blank space means normal lessons carry on. Stripes are the usual recess and lunch.</p></div>
+ <div class="side"></div></div>`;
+ $("#back").onclick=()=>{screen="start";start()};
+ $("#un").onclick=back;$("#send").onclick=()=>toast(problems().out.length?"Sort out the red items first.":"The real page sends it to the Events committee, as now.");
+ $("#copy").onclick=()=>{const to=(day+1)%ndays;save();blocks=blocks.filter(b=>b.d!==to).concat(today().map(b=>({...JSON.parse(JSON.stringify(b)),id:next++,d:to})));day=to;sel=null;planner();toast(`Copied to ${ds[to]}. Undo puts it back.`)};
+ $("#tpl").onclick=()=>{TEMPLATES.push({name:name+" (mine)",note:"Saved by you",days:ndays,rows:blocks.map(b=>({...JSON.parse(JSON.stringify(b)),lv:EV.filter(l=>LEVELS[l].some(c=>b.cls.includes(c)))}))});toast("Saved. It is now on the start page, ready for any date.")};
+ document.querySelectorAll("[data-day]").forEach(b=>b.onclick=()=>{day=+b.dataset.day;sel=null;planner()});
+ document.querySelectorAll("[data-tile]").forEach(b=>{b.onpointerdown=e=>tileDown(e,+b.dataset.tile,b);b.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();arm(+b.dataset.tile)}}});
+ $(".area").onpointerdown=areaDown;
+ draw();panel();
+}
+function back(){if(undo.length){blocks=JSON.parse(undo.pop());if(!blocks.some(b=>b.id===sel))sel=null;planner()}}
+function segs(b,u){const out=[];u.forEach((x,i)=>{const n=x.cls.filter(c=>b.cls.includes(c)).length;if(!n)return;const full=n===x.cls.length,last=out[out.length-1];if(full&&last&&last.full&&last.b===i-1)last.b=i;else out.push({a:i,b:i,full})});return out}
+function draw(){
+ const u=units(),W=100/u.length,{out,bad}=problems(),A=$(".area");
+ $(".sheet").style.setProperty("--minw",Math.max(300,52+u.length*104)+"px");
+ $(".heads").innerHTML=lv.map(l=>open[l]?LEVELS[l].map((c,i)=>`<div>${c}${i===0?`<button data-open="${l}">Join</button>`:""}</div>`).join(""):`<div>${l}<button data-open="${l}" title="Show each class of ${l}">Split</button></div>`).join("");
+ document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{open[b.dataset.open]=!open[b.dataset.open];draw()});
+ $(".times").innerHTML=Array.from({length:NP},(_,p)=>`<div>${clock(p)}</div>`).join("");
+ A.style.height=NP*ROW+"px";let h="";
+ u.forEach((x,i)=>{for(let p=0;p<NP;p++){const r=RECESS[x.l],l=LUNCH[x.l],inn=q=>p>=q[0]&&p<q[0]+q[1];h+=`<div class="cell ${p===0?"as":inn(r)||inn(l)?"br":""}" style="left:${i*W}%;width:${W}%;top:${p*ROW}px">${p===0?"Assembly":p===r[0]?"usual recess":p===l[0]?"usual lunch":""}</div>`}});
+ const list=today().sort((a,b)=>a.p-b.p||a.id-b.id);
+ list.forEach(b=>segs(b,u).forEach((s,k,ss)=>{
+  const cs=u.slice(s.a,s.b+1).flatMap(x=>x.cls),mates=list.filter(o=>o.p<b.p+b.n&&b.p<o.p+o.n&&segs(o,u).some(t=>t.a<=s.b&&s.a<=t.b)&&(o===b||!s.full||cs.some(c=>o.cls.includes(c)))),lane=mates.indexOf(b),n=mates.length,w=(s.b-s.a+1)*W;
+  const part=s.full?"":b.cls.filter(c=>cs.includes(c)).join(", "),where=b.places.join(", "),tm=`${clock(b.p)} to ${clock(b.p+b.n)}`;
+  h+=`<div class="b k-${kindOf(b)} ${b.id===sel?"sel":""} ${bad.has(b.id)?"bad":""} ${drag&&drag.id===b.id?"drag":""}" tabindex="0" role="button" aria-label="${esc(b.name)}, ${tm}" data-b="${b.id}" style="left:calc(${s.a*W+w*lane/n}% + 2px);width:calc(${w/n}% - 4px);top:${b.p*ROW+1}px;height:${b.n*ROW-2}px"><b>${esc(b.name)}${b.n===1&&(part||where)?`<span style="font-weight:400"> · ${esc([part,where].filter(Boolean).join(" · "))}</span>`:""}</b>${b.n>1?[part,where].filter(Boolean).map(t=>`<div>${esc(t)}</div>`).join(""):""}${b.n>2&&b.kind!=="home"?`<div style="opacity:.7">${tm}</div>`:""}${b.kind==="home"?"":`<span class="h s" data-h="s"></span>`}${k===ss.length-1&&s.full?`<span class="h e" data-h="e"></span>`:""}</div>`}));
+ A.innerHTML=h;
+ A.querySelectorAll(".b").forEach(e=>e.onkeydown=ev=>{const b=blocks.find(x=>x.id==e.dataset.b),k=ev.key;if(k==="Enter"){choose(b.id)}else if(k==="Delete"||k==="Backspace"){ev.preventDefault();del(b.id)}else if(k==="ArrowDown"||k==="ArrowUp"){ev.preventDefault();save();shift(b,b.p+(k==="ArrowDown"?1:-1));choose(b.id);const f=$(`[data-b="${b.id}"]`);f&&f.focus()}});
+ $("#say").innerHTML=out.length?`<div class="say no"><b>${out.length} to sort out before sending</b><ul>${out.slice(0,5).map(([t,b])=>`<li>${esc(t)}<button data-show="${b.id}">Show</button></li>`).join("")}</ul></div>`:`<div class="say ok">No clashes.</div>`;
+ document.querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>{const x=blocks.find(y=>y.id==b.dataset.show);day=x.d;sel=x.id;planner()});
+ $("#un").disabled=!undo.length;
+}
+function shift(b,p){if(b.kind==="home"){b.p=Math.max(1,Math.min(NP-1,p));b.n=NP-b.p}else b.p=Math.max(1,Math.min(NP-b.n,p))}
+function choose(id){sel=id;draw();panel()}
+function del(id){save();blocks=blocks.filter(b=>b.id!==id);sel=null;draw();panel();toast("Deleted. Undo puts it back.")}
+function panel(focus){
+ const s=$(".side"),b=blocks.find(x=>x.id===sel);s.classList.toggle("open",!!b);
+ if(!b){s.innerHTML=`<h3>Nothing selected</h3><p class="muted">Click a block to change its name, place or teachers. Drag it to move it. Drag its bottom edge to make it longer, or its right edge to add levels.</p>`;return}
+ const act=b.kind!=="break"&&b.kind!=="home",on=(x,l)=>l.includes(x)?"on":"";
+ s.innerHTML=`<button class="closeside" id="cl">Done</button><h3>${b.kind==="home"?"Go home":b.kind==="break"?"Break":"Activity"}</h3>
+ ${act?`<label for="bn">Name</label><input type="text" id="bn" value="${esc(b.name)}">`:""}
+ <label>Time</label><div class="line"><select id="bp" style="width:auto" aria-label="Starts">${Array.from({length:NP-1},(_,i)=>`<option value="${i+1}" ${i+1===b.p?"selected":""}>${clock(i+1)}</option>`).join("")}</select>${b.kind==="home"?"":`<button id="mi" aria-label="Shorter">−</button><span>${b.n*20} min</span><button id="pl" aria-label="Longer">+</button>`}</div>
+ ${act?`<label>Where (tap all that apply)</label>${PLACES.map(p=>`<button class="chip ${on(p,b.places)}" data-pl="${p}">${p}</button>`).join("")}<label>Who is with them</label>${["Class Parents",...STAFF].map(p=>`<button class="chip ${on(p,b.who)}" data-wh="${p}">${p}</button>`).join("")}${b.places.includes("Own classrooms")||b.who.includes("Class Parents")?`<div class="muted">Each class gets its own${b.places.includes("Own classrooms")?" room":""}${b.places.includes("Own classrooms")&&b.who.includes("Class Parents")?" and":""}${b.who.includes("Class Parents")?" Class Parents":""}. You don't type them.</div>`:""}`:""}
+ <label>Classes</label>${lv.map(l=>`<div><button class="chip ${LEVELS[l].every(c=>b.cls.includes(c))?"on":""}" data-l="${l}"><b>${l}</b></button>${LEVELS[l].map(c=>`<button class="chip ${on(c,b.cls)}" data-c="${c}">${c}</button>`).join("")}</div>`).join("")}
+ <div class="line" style="margin-top:12px"><button id="du">Duplicate</button><button id="de" style="color:#a4281b">Delete</button></div>`;
+ const ch=f=>{save();f();draw();panel()},tog=(k,v)=>ch(()=>{b[k]=b[k].includes(v)?b[k].filter(x=>x!==v):b[k].concat(v)});
+ $("#cl").onclick=()=>{sel=null;draw();panel()};
+ const n=$("#bn");if(n){n.onfocus=()=>save();n.oninput=()=>{b.name=n.value;draw()};n.onkeydown=e=>{if(e.key==="Enter")n.blur()};if(focus){n.focus();n.select()}}
+ $("#bp").onchange=e=>ch(()=>shift(b,+e.target.value));
+ if($("#mi")){$("#mi").onclick=()=>ch(()=>b.n=Math.max(1,b.n-1));$("#pl").onclick=()=>ch(()=>b.n=Math.min(NP-b.p,b.n+1))}
+ s.querySelectorAll("[data-pl]").forEach(x=>x.onclick=()=>tog("places",x.dataset.pl));s.querySelectorAll("[data-wh]").forEach(x=>x.onclick=()=>tog("who",x.dataset.wh));
+ s.querySelectorAll("[data-c]").forEach(x=>x.onclick=()=>{if(b.cls.length===1&&b.cls[0]===x.dataset.c)return toast("An activity needs at least one class.");tog("cls",x.dataset.c)});
+ s.querySelectorAll("[data-l]").forEach(x=>x.onclick=()=>{const c=LEVELS[x.dataset.l],full=c.every(y=>b.cls.includes(y)),rest=b.cls.filter(y=>!c.includes(y));if(full&&!rest.length)return toast("An activity needs at least one class.");ch(()=>b.cls=full?rest:rest.concat(c))});
+ $("#du").onclick=()=>ch(()=>{const c={...JSON.parse(JSON.stringify(b)),id:next++};shift(c,b.p+b.n);blocks.push(c);sel=c.id});$("#de").onclick=()=>del(b.id);
+}
+/* where the pointer is on the day: column and period */
+function spot(e){const r=$(".area").getBoundingClientRect(),u=units();return{i:Math.max(0,Math.min(u.length-1,Math.floor((e.clientX-r.left)/r.width*u.length))),p:Math.max(1,Math.min(NP-1,Math.floor((e.clientY-r.top)/ROW))),inside:e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}}
+function make(t,at){const x=TILES[t],n=x[1]==="home"?NP-at.p:Math.min(Math.ceil(x[3]),NP-at.p);save();const b={id:next++,d:day,p:at.p,n,name:x[0],kind:x[1],places:x[1]==="own"?OWN.slice():x[1]==="place"?["Hall"]:[],who:x[1]==="own"?CP.slice():[],cls:units()[at.i].cls.slice()};blocks.push(b);sel=b.id;draw();panel()}
+function arm(i){armed=armed===i?null:i;document.querySelectorAll("[data-tile]").forEach(b=>b.classList.toggle("armed",+b.dataset.tile===armed));if(armed!==null)toast(`Now tap where ${TILES[i][0]} goes.`)}
+function track(move,up){const m=e=>move(e),end=e=>{removeEventListener("pointermove",m);removeEventListener("pointerup",end);removeEventListener("pointercancel",stop);up(e,false)},stop=e=>{removeEventListener("pointermove",m);removeEventListener("pointerup",end);removeEventListener("pointercancel",stop);up(e,true)};addEventListener("pointermove",m);addEventListener("pointerup",end);addEventListener("pointercancel",stop)}
+function tileDown(e,i,el){const g=$("#ghost"),x0=e.clientX,y0=e.clientY;let moved=false;if(e.pointerType==="mouse")e.preventDefault();
+ track(ev=>{if(!moved&&Math.hypot(ev.clientX-x0,ev.clientY-y0)<6)return;moved=true;g.className=el.className;g.textContent=TILES[i][0];Object.assign(g.style,{display:"block",width:"auto",left:ev.clientX+8+"px",top:ev.clientY+8+"px"})},
+ (ev,cancel)=>{g.style.display="none";if(cancel)return;if(!moved)return arm(i);const at=spot(ev);if(at.inside)make(i,at)})}
+function areaDown(e){
+ if(e.button)return;const at=spot(e),el=e.target.closest(".b");
+ if(armed!==null){const t=armed;arm(t);make(t,at);return}
+ if(!el){
+  if(e.pointerType!=="mouse"){const x=e.clientX,y=e.clientY;return track(()=>{},(ev,c)=>{if(!c&&Math.hypot(ev.clientX-x,ev.clientY-y)<8)fresh(at,at)})}
+  e.preventDefault();let to=at;save();const b={id:next++,d:day,p:at.p,n:1,name:"New activity",kind:"other",places:[],who:[],cls:[]};blocks.push(b);
+  const set=()=>{const a=Math.min(at.i,to.i),z=Math.max(at.i,to.i);b.p=Math.min(at.p,to.p);b.n=Math.abs(at.p-to.p)+1;b.cls=units().slice(a,z+1).flatMap(x=>x.cls)};set();sel=b.id;draw();
+  return track(ev=>{to=spot(ev);set();draw()},()=>{if(b.n===1)b.n=Math.min(2,NP-b.p);draw();panel(true)})}
+ e.preventDefault();const b=blocks.find(x=>x.id==el.dataset.b),h=e.target.dataset.h,p0=b.p,n0=b.n,c0=b.cls.slice(),u=units(),was=JSON.stringify(blocks);
+ const cover=u.map((x,i)=>x.cls.every(c=>c0.includes(c))?i:-1).filter(i=>i>=0),whole=cover.flatMap(i=>u[i].cls).length===c0.length;let moved=false;
+ track(ev=>{const q=spot(ev);if(!moved&&q.i===at.i&&q.p===at.p)return;moved=true;drag=b;
+  if(h==="s")b.n=Math.max(1,Math.min(NP-b.p,q.p-p0+1));
+  else if(h==="e"){const a=cover[0];b.cls=u.slice(a,Math.max(a,q.i)+1).flatMap(x=>x.cls)}
+  else{b.n=n0;shift(b,p0+q.p-at.p);if(whole){const lo=cover[0],hi=cover[cover.length-1],dx=Math.max(-lo,Math.min(u.length-1-hi,q.i-at.i));b.cls=cover.flatMap(i=>u[i+dx].cls)}}
+  sel=b.id;draw()},
+ ()=>{drag=null;if(moved&&JSON.stringify(blocks)!==was)undo.push(was);choose(b.id)})}
+function fresh(at){save();const b={id:next++,d:day,p:at.p,n:Math.min(2,NP-at.p),name:"New activity",kind:"other",places:[],who:[],cls:units()[at.i].cls.slice()};blocks.push(b);sel=b.id;draw();panel(true)}
+addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.key==="z"&&screen==="plan"&&!/INPUT/.test(document.activeElement.tagName)){e.preventDefault();back()}});
+ndays=TEMPLATES[picked].days;start();
+</script>
+</body>
+</html>
