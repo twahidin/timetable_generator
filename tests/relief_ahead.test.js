@@ -25,7 +25,7 @@ async function open(answer, span = "weeks") {
   RF.setToday(TODAY);
   let tab = null;
   const p = { answer, doc, focusLog, urls, shows, gos, html: () => el("ahBox").innerHTML };
-  window.Relief = { cur: "ahead", tab: (name, mod) => { assert.strictEqual(name, "ahead"); tab = mod; }, plural: (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`, say: m => (m ? RF.esc(m.text) : ""), json: (method, body) => ({ method, body }),
+  window.Relief = { me: { can_team: true }, cur: "ahead", tab: (name, mod) => { assert.strictEqual(name, "ahead"); tab = mod; }, plural: (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`, say: m => (m ? RF.esc(m.text) : ""), json: (method, body) => ({ method, body }),
     api: async url => { urls.push(url); const a = await (typeof p.answer === "function" ? p.answer(url) : p.answer); return a.ok === false ? a : { ok: true, data: a }; },
     go: n => gos.push(n), showDay: d => shows.push(d) };
   vm.runInContext(read("relief-ahead.js"), ctx);
@@ -213,6 +213,78 @@ t("every day's table has the one fixed layout", async () => {
   const html = (await open(answer([dayOf("2026-10-13", [row()]), dayOf("2026-10-14", [row()])]))).html();
   assert.strictEqual(html.split('<table class="rtable ah">').length - 1, 2);
   assert.ok(/table\.ah\{[^}]*table-layout:fixed[^}]*min-width:640px/.test(fs.readFileSync(path.join(__dirname, "..", "static", "relief.html"), "utf8")));
+});
+
+/* ---------------------------------------------------------------- a head assigns, on the Relief page itself (tests/dom.js) */
+const dom = require("./dom.js"), GRACE = "Ms Grace Wong", D13 = "2026-10-13", KEY = "2026-10-13/Even Tue/5/2/1A/Science/";
+const ok = data => ({ status: 200, data }), refused = error => ({ status: 400, data: { error } });
+const LIST = { groups: [{ title: "Teaches Science", people: [SAM, MAYA].map(name => ({ name, depts: ["Science"], subjects: [], today: 0 })) }], teaching: [], busy: [] };
+const BOTH = { groups: [{ title: "Teaches Science", people: [{ name: SAM, classes: ["2A"], subject: "Science", room: "R2" }] }], left: [] };
+const openRow = more => row(Object.assign({ key: KEY, ckey: KEY, state: "open", pick: null, approved: null, out: null, assign: "choose", own: false }, more));
+async function head(rows, me) {
+  const p = dom.open("relief.html", { now: "2026-10-12T09:00:00+08:00", hash: "#ahead", server: c => {
+    if (c.url === "/api/relief/me") return ok(Object.assign({ name: GRACE, depts: [], published: true, today: TODAY, can_team: false, can_view: true, can_plan: true }, me));
+    if (c.url.startsWith("/api/relief/ahead")) return typeof p.list === "function" ? p.list(c) : ok(answer([dayOf(D13, p.list)]));
+    if (c.url.startsWith("/api/relief/free")) return p.free;
+    if (c.url.startsWith("/api/relief/combine")) return ok(BOTH);
+    if (c.method === "PUT") return typeof p.put === "function" ? p.put(c) : p.put;
+    return ok(c.url === "/api/relief/people" ? [] : { absences: [], covers: [], lessons: [], periods: [] });
+  } });
+  p.list = rows; p.free = ok(LIST); p.put = ok({});
+  p.run("relief-form.js", "relief.js", "relief-day.js", "relief-plan.js", "relief-ahead.js");
+  await p.settle();
+  p.labels = () => p.all("#pane-ahead table button").map(b => p.text(b));
+  p.puts = () => p.calls.filter(c => c.method === "PUT").map(c => [c.url, c.body]);
+  p.reads = () => p.calls.filter(c => c.url.startsWith("/api/relief/ahead")).length;
+  p.said = () => p.all("#pane-ahead table .msg").map(e => p.text(e));
+  p.choose = name => p.click(p.all('#pane-ahead [data-pl="choose"]').find(b => b.dataset.name === name));
+  return p;
+}
+const URL = `/api/relief/absences/a1/lessons/${encodeURIComponent(KEY)}/relief`;
+
+t("a head has Assign and Combine where they may choose, Change and Take off on their own choice, nothing elsewhere; the team has none", async () => {
+  assert.deepStrictEqual((await head([openRow()])).labels(), ["Assign", "Combine"]);
+  assert.deepStrictEqual((await head([row({ assign: "change", planned_by: GRACE })])).labels(), ["Change", "Combine", "Take off"]);
+  assert.deepStrictEqual((await head([openRow({ assign: null })])).labels(), []); assert.deepStrictEqual((await head([openRow()], { can_team: true })).labels(), []);
+});
+t("whom a relief waits for: the relief team, for a head", async () => {
+  const p = await head([openRow({ state: "waiting", pick: { who: SAM, by: "ai", reason: "x" } })]); assert.ok(p.text("#pane-ahead").includes("Waiting for the relief team") && !p.text("#pane-ahead").includes("for you"));
+});
+t("Assign asks who is free, under the day's table, and Choose saves that name once; the list is read again", async () => {
+  const p = await head([openRow()]); await p.click("#pane-ahead button", "Assign");
+  assert.ok(p.calls.some(c => c.url === `/api/relief/free?absent=${encodeURIComponent(EVE)}&key=${encodeURIComponent(KEY)}`)); assert.strictEqual(p.find("#pane-ahead .pl-list").closest("table"), null, "a phone reaches every button");
+  assert.strictEqual(p.text(p.focus()), "Close the list");
+  const wait = dom.later(); p.put = wait.answer; const n = p.reads(); await p.choose(SAM); assert.ok(p.all('#pane-ahead [data-pl="choose"]').every(b => b.disabled)); await p.choose(SAM); await p.choose(MAYA);
+  p.list = [row({ key: KEY, ckey: KEY, assign: "change", planned_by: GRACE })]; wait.give(200, {}); await p.settle();
+  assert.deepStrictEqual(p.puts(), [[URL, { relief: SAM }]]); assert.strictEqual(p.reads(), n + 1); assert.strictEqual(p.all("#pane-ahead .pl-list").length, 0);
+  assert.deepStrictEqual(p.said(), [`${SAM} is assigned. They are told at the usual time.`]); assert.deepStrictEqual(p.labels(), ["Change", "Combine", "Take off"]); assert.strictEqual(p.text(p.focus()), "Change");
+});
+t("the person the app picked can be chosen too", async () => {
+  const p = await head([openRow({ state: "waiting", pick: { who: SAM, by: "ai", reason: "x" } })]); await p.click("#pane-ahead button", "Assign"); await p.choose(SAM); assert.deepStrictEqual(p.puts(), [[URL, { relief: SAM }]]);
+});
+t("Combine sends that it is combined; Take off sends nobody", async () => {
+  const p = await head([row({ key: KEY, ckey: KEY, assign: "change", planned_by: GRACE })]); await p.click("#pane-ahead button", "Combine"); assert.ok(p.calls.some(c => c.url.startsWith("/api/relief/combine?absent="))); await p.choose(SAM);
+  await p.click("#pane-ahead button", "Take off"); assert.deepStrictEqual(p.puts(), [[URL, { relief: SAM, combine: true }], [URL, { relief: null }]]); assert.deepStrictEqual(p.said(), ["Taken off. The relief team will assign."]);
+});
+t("a head's own absence: what they choose is a suggestion", async () => {
+  const p = await head([openRow({ own: true })]); await p.click("#pane-ahead button", "Assign"); await p.choose(SAM); assert.deepStrictEqual(p.said(), [`${SAM} is suggested. The relief team approves it, since this is your own absence.`]);
+});
+t("a refusal is said as it is, and the list is read again", async () => {
+  const p = await head([openRow()]); await p.click("#pane-ahead button", "Assign"); const n = p.reads(); p.put = refused("This lesson's relief is approved already: ask the relief team to change it."); p.list = [row({ key: KEY, ckey: KEY, assign: null })];
+  await p.choose(SAM); assert.strictEqual(p.reads(), n + 1); assert.deepStrictEqual(p.said(), ["This lesson's relief is approved already: ask the relief team to change it."]); assert.strictEqual(p.all("#pane-ahead .pl-list").length, 0);
+});
+t("a refusal on a lesson still open brings who is free now", async () => {
+  const p = await head([openRow()]); await p.click("#pane-ahead button", "Assign"); p.put = refused(`${SAM} is not free for 1A Science then.`); p.free = ok({ groups: [{ title: "x", people: [{ name: MAYA, today: 0 }] }], teaching: [], busy: [] });
+  await p.choose(SAM); assert.deepStrictEqual(p.said(), [`${SAM} is not free for 1A Science then.`]); assert.deepStrictEqual(p.all('#pane-ahead [data-pl="choose"]').map(b => b.dataset.name), [MAYA]);
+});
+t("another span chosen while a save is on its way: the newest list stays", async () => {
+  const p = await head([openRow()]); await p.click("#pane-ahead button", "Assign"); const wait = dom.later(); p.put = wait.answer; await p.choose(SAM);
+  p.list = c => ok(answer([dayOf(c.url.endsWith("term") ? "2026-11-02" : D13, [row({ assign: null })])])); await p.click('[data-ah="span"][data-v="term"]'); wait.give(200, {}); await p.settle();
+  assert.ok(p.text("#pane-ahead").includes("Mon 2 Nov") && !p.text("#pane-ahead").includes("Tue 13 Oct")); assert.strictEqual(p.puts().length, 1); assert.strictEqual(p.all("#pane-ahead .pl-list").length, 0);
+});
+t("who is free answered after the list was closed is dropped; one that fails can be tried again", async () => {
+  const p = await head([openRow()]), wait = dom.later(); p.free = wait.answer; await p.click("#pane-ahead button", "Assign"); await p.click('#pane-ahead [data-pl="close"]'); wait.give(200, LIST); await p.settle(); assert.strictEqual(p.all("#pane-ahead .pl-list").length, 0); assert.strictEqual(p.text(p.focus()), "Assign");
+  p.free = refused("Try again."); await p.click("#pane-ahead button", "Assign"); assert.ok(p.text("#pane-ahead .pl-list").includes("Try again.")); p.free = ok(LIST); await p.click('#pane-ahead .pl-list [data-pl="free"]'); assert.strictEqual(p.all('#pane-ahead [data-pl="choose"]').length, 2);
 });
 
 (async () => {
