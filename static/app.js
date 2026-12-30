@@ -3246,7 +3246,18 @@ function stuBar() {
     <button data-bulk="sadd" ${g ? "" : "disabled"} title="A group in a band takes the place of the student's other group in that band">Add to group</button><button data-bulk="srm" ${g ? "" : "disabled"}>Remove from group</button>
     ${g ? `<span class="small ${g[0].students && (n[P.g] || 0) > Number(g[0].students) ? "over" : "muted"}">${esc(P.g)}: ${n[P.g] || 0} of ${g[0].students || "?"} students</span>` : ""}
     <span class="muted">·</span> class <select id="pickC">${opt("", P.c, "pick…")}${classNames().map(c => opt(c, P.c)).join("")}</select><button data-bulk="scls" ${P.c ? "" : "disabled"}>Move to class</button>
-    <button class="small ghost" data-bulk="snone">Clear ticks</button></div>`;
+    <button class="small ghost" data-bulk="snone">Clear ticks</button><button class="small danger" data-bulk="sdel" title="Takes them off this list only: their hub accounts are not touched">Delete ticked</button></div>`;
+}
+function stuDelTicked(ix) {   /* asked first, as Remove all is; one alone is asked, and leaves the published timetable, as its own ✕ does */
+  const L = S.spec.students, n = ix.length, f = S.stu, q = f.q.trim().toLowerCase();
+  if (n === 1) { if (!stuDelOk(ix[0])) return; }
+  else {
+    const per = {}; ix.forEach(i => { const c = L[i].class || "no class"; per[c] = (per[c] || 0) + 1; });
+    const away = ix.filter(i => (f.cls && L[i].class !== f.cls) || (q && !stuHit(L[i], q))).length;   /* ticked before the class or the search was changed */
+    if (!confirm(`Delete the ${n} ticked students from the list (${Object.entries(per).map(([c, k]) => `${c}: ${k}`).join(", ")})?${away ? ` ${away} of them ${away === 1 ? "is" : "are"} not shown now.` : ""} Their hub accounts are not touched.${pubHasStudents() ? PUB_KEEPS : ""}`)) return;
+  }
+  const gone = new Set(ix); S.spec.students = L.filter((s, i) => !gone.has(i)); unpick(); save(); if (n === 1) syncNow(); render();
+  toast(`Deleted ${n} student${n === 1 ? "" : "s"}. Undo takes it back.`);
 }
 function bulk(k) {   // one change for every ticked row, so one Undo takes it all back
   const P = S.pick, s1 = n => n === 1 ? "" : "s";
@@ -3280,6 +3291,7 @@ function bulk(k) {   // one change for every ticked row, so one Undo takes it al
     return;
   }
   const L = S.spec.students, ix = [...P.students].filter(i => L[i]); if (!ix.length) return;
+  if (k === "sdel") { stuDelTicked(ix); return; }
   if (k === "scls") {
     const c = P.c; if (!c) return; ix.forEach(i => { L[i].class = c; L[i].level = clsLevel(c) || null; }); save(); render();
     const { out } = issues(), bad = ix.filter(i => (out.students[i] || []).some(m => m.includes(`not for class ${c}`))).length;

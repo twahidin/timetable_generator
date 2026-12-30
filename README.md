@@ -214,7 +214,8 @@ The student list goes in on the **Students** step, after the timetable is made (
 not saved on the site (it reads them from the school's hub as a page is made). See "Student names" in docs/DEPLOY.md for what a deploy does about names already saved.
 To fill groups in the app, tick students (shift-click for a run, or the top box for everyone shown) and **Add to group**,
 **Remove from group** or **Move to class** for all of them at once; a group in a band replaces the student's other group
-in that band.
+in that band. **Delete ticked** takes them off the list after a question; their hub accounts are not touched, and several deleted
+together stay on the published timetable until **Update the published timetable** is pressed.
 Things to fix lists students who are in none of the groups of a band over their class (so they would miss that
 subject), one note per band. Having the subject in another band counts; a Note with "Exempt" and the subject ("Exempt
 from MTL") excuses them; untick **Everyone takes one** on a band that is an option (it starts unticked for a band named
