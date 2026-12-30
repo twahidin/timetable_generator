@@ -29,8 +29,13 @@ open; Relief Planning lists only what a head entered themselves.
 
 - **SMC and school leaders**: everyone whose group in this app is School leader, HOD or SH (`accounts.people.MANAGEMENT`), the
   people who hold `relief.plan` today. One definition for the view, the assigning and the email (**my call**: the hub's role
-  list is a second one, and the two differ while `HUB_ROLES` is off). The lead has been asked to say if SHs are to be left out.
-- **EAS staff**: people whose group is Executive and who teach nothing on the published timetable.
+  list is a second one, and the two differ while `HUB_ROLES` is off). **Open, for the lead: are SHs in?** Written
+  here as in. If they are out, SHs keep all they can do today (planning relief for a colleague included) and get none of what is
+  new: `relief.view` and Assign go to School leaders and HODs, and the email to them alone.
+- **EAS staff**: people whose group is Executive.
+- **No-cover absence**: an absence with no lesson to cover: every EAS absence, and a teacher's, HOD's or school leader's when they
+  have no lesson or duty in that time. The lead asked for "all absences", and today the app refuses these, so the daily email would
+  leave those people out without saying so.
 - **Early request**: a teacher's own request, for a lesson on a date after today (school time).
 - **RO**: the reporting officer.
 
@@ -63,7 +68,7 @@ the day's email; an email that silently stops going; a real staff name in the re
 accounts, and one mailbox is set up once. It needs both apps changed. (b) *This app sends by itself*, to addresses typed in the
 settings: one app, but the list goes out of date, and someone who changes role keeps getting absence reasons.
 
-**Where an EAS absence is kept.** (a) *A store of its own* (`DATA/relief/eas`, module `relief/eas.py`), read by the few pages
+**Where a no-cover absence is kept.** (a) *A store of its own* (its own folder under `DATA/relief`, its own module), read by the few pages
 that show both. **My call.** (b) *An absence record with no lessons*: about thirty places read every absence record, and each
 would have to learn to skip it; one missed is a wrong count or a wrong message. `absences.new` also refuses dates outside the
 school calendar and an absence with nothing to cover, both normal for EAS. (c) *In the hub*: two places for staff absences.
@@ -93,11 +98,13 @@ event backups (**my call**: all of these are planned relief).
 - The assigner may change or take off their own choice until the lesson starts, as with relief they planned. Taken off, the
   lesson is open again and the AI picks for the relief team to approve.
 - The relief team gets no extra message. The row says "Planned by {name}" and they can still Change it.
-- **From the start of the lesson's own day**, only the relief team assigns a teacher's own request (**my call**: on the day the
-  team is rearranging everything, and two groups assigning at once would collide). A head's right over a request they entered
-  themselves stays as it is now, on the day too: that is the lead's "unless it is planned relief".
-- A head asking for **their own** absence and choosing their own relief teacher still waits for the relief team, as now (**my
-  call**: nobody should have the final word on their own cover). Another SMC member may make it final.
+- **On the lesson's own day** only the relief team assigns, whoever entered the request, exam and event backups included (**my
+  call**: the team is rearranging everything then, and two groups assigning at once would collide). The one exception is the
+  lead's "unless it is planned relief": a head keeps, on the day too, what they can do now with a request they entered
+  themselves, and with a choice that is already their own. The server lets a head choose on others' requests that day at present;
+  that is closed.
+- **Nobody has the final word on their own cover** (**my call**). When the head is the absent person, whoever entered the absence
+  and also for their own exam or event backup, their choice waits for the relief team. Another SMC member may make it final.
 
 This changes two earlier decisions: that on a teacher's own request a head's choice waits for the relief team (20 November), and
 that Planned Relief Assignments is the relief team's and view only (27 November). The code pairs "planned by a head" with the
@@ -115,11 +122,12 @@ school leaders see it, as they see the settings now).
   people who are busy are listed, they show as "Left out of relief until {last day}", never with the note.
 - It is by the lesson's date, not the day the choice is made. It ends by itself. Past lines are folded away, not deleted.
 - **Relief already given** inside the dates: a pick still waiting is dropped and picked again. An approved one stays and can be
-  sent out (**my call**: the teacher may have been told). Saving lists those that stay, so the relief team can change them.
+  sent out (**my call**: the teacher may have been told), so the check that
+  someone is still free when a relief is sent out must not refuse it, nor Today mark it as out of date, for this reason alone. Saving lists those that stay, so the relief team can change them.
 - Their own absences, exam duties and events are not affected, and their lessons are still covered when they are away.
 - A settings page left open since before this must not wipe the list when it is saved (`settings.SINCE`).
 
-## Piece 3: EAS absences
+## Piece 3: EAS absences, and others with nothing to cover
 
 **The form.** EAS staff open Relief (the hub's Timetable Relief link already shows for all staff) and see two tabs, **My
 absences** and **Submit absence**:
@@ -134,15 +142,21 @@ absences** and **Submit absence**:
 It says plainly: "No relief will be arranged." A new right, `absence.own`, opens this and nothing else of relief. An executive who
 is also on the relief team keeps the team's tabs and uses this form for themselves.
 
+**Others with nothing to cover** (**my call**, from "all absences"). A school leader or HOD who teaches nothing gets the same short
+form. A teacher keeps the form they have; when they have no lesson or duty in the time chosen, it no longer refuses but says
+"You have no lessons then, so no relief will be arranged", sends the absence as a no-cover one and tells the RO. Dates that are not
+school days stay refused for people who teach. An Executive who does teach gets the teacher's form, so their lessons are covered.
+
 **The RO is told at once** on Telegram: who, which days, what time, and the reason as chosen from the list; "Other" says only
-"Other", as for teachers today. If the RO is not on Telegram the form says so, until piece 4 adds the email. A change of dates or a
+"Other", as for teachers today. If the RO is not on Telegram the form says so, so the person tells them (piece 4 adds the email). A change of dates or a
 cancellation is told to an RO who was told of the absence.
 
 **Changing it.** The person, and the relief team, may change the days and times or cancel, until the last day is over; a cancel
 takes an optional reason. The relief team, SMC and school leaders may submit for an EAS colleague who has rung in sick (**my
-call**). Two absences of one person that overlap are refused.
+call**); as for teachers, whoever entered it may correct or cancel it too, and the colleague is told on Telegram if they are on
+it. Two absences of one person that overlap are refused.
 
-**Where it shows.** On All Relief Requests, marked "EAS · no relief needed", for the relief team, SMC and school leaders; not on
+**Where it shows.** On All Relief Requests, marked "No relief needed" (and "EAS" for EAS staff), for the relief team, SMC and school leaders; not on
 Today's or Planned Relief Assignments. It is in the daily email. It is in none of the relief counts, the morning message, the
 weekly summary, the term report, the AI's work, or what the hub's assistant reads.
 
@@ -188,12 +202,13 @@ sends a key once, so a repeat after a lost answer is not a second copy. A failur
 settings page says so and the relief team is told on Telegram. If this app was down at the time it sends when it is back, until
 noon. Neither app writes the email's text or an address in its logs.
 
-**The RO by email.** An RO who is not on Telegram, for a teacher's or an EAS absence, is emailed the same words instead. Only when
+**The RO by email**, with a switch of its own in Relief settings, off to start with (**my call**: turning the daily email off must
+not stop ROs being told, and nothing goes to staff before the lead has seen the test). Once on, an RO who is not on Telegram, for a teacher's or an EAS absence, is emailed the same words instead. Only when
 the hub has no address either does the form say to tell them yourself.
 
 **Getting it live, in this order**: the hub's sender goes to its production without the loan form feature it was written with; the
 lead sets the Gmail address and app password in Railway; Send me a test arrives in the lead's inbox; the lead looks at the list of
-people with no address; the setting is switched on. The staging hub holds copies of real staff and has no key for this app, so the
+people with no address; the two settings are switched on. The staging hub holds copies of real staff and has no key for this app, so the
 test button is how it is checked, not staging. `docs/DEPLOY.md` says what is emailed, to whom, and that every copy also stays in
 the school Gmail's Sent folder, so whoever can open that account can read the reasons.
 
