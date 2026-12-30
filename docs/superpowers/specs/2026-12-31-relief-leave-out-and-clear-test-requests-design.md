@@ -1,4 +1,4 @@
-# Relief: leaving someone out for some dates, and clearing test requests
+# Relief: leaving someone out for some dates, clearing test requests, and who reads the reason
 
 Date: 31 December 2026. Status: **waiting for the lead's approval**. What is not in the lead's words is marked **my call**.
 
@@ -7,6 +7,10 @@ Date: 31 December 2026. Status: **waiting for the lead's approval**. What is not
 - "Need a way for certain people to be excluded for relief for a certain period of time so that we can exclude them from relief
   ( Under relief settings )"
 - "also I need a purge data entry as some of it are test data"
+- Asked who can read absence reasons, now any school leader, HOD or SH: "RO and Relief Team".
+- Asked whether the head who pressed NTL is told when somebody else assigns the lesson: "No need". Nothing changes.
+- Asked whether EAS staff report to someone who is not a school leader, HOD or SH: "Yes they an RO too". For the EAS piece: see the
+  note at the top of `2026-12-30-relief-eas-email-and-smc-view-design.md`.
 
 ## Part 1: leaving someone out for some dates
 
@@ -42,6 +46,19 @@ by mistake can be saved). A request whose teacher has another over the same less
 
 **Who.** The timetable committee and the relief team, those who can save Relief settings now, signed in by name (**my call**).
 
+## Part 3: who reads the reason
+
+The reason of an absence, chosen and typed, is sent only to: the absent teacher, their RO, the relief team, and whoever entered the
+request (**my call**: they typed it). The RO is the one on the request, or the one set for the person now.
+
+- Every other school leader, HOD and SH, the department's two heads too, still opens the request, sees who is away, when and which
+  lessons, and assigns as now. In place of the reason: "Only their RO and the relief team can see the reason."
+- The remarks follow the same rule (**my call**: people write the reason there), in the planned relief download too.
+- The server leaves them out; the page does not merely hide them. What an exam or event writes as its reason (the duty) is not
+  private and stays.
+- Telegram: nothing to change. Only the RO's message has the kind of reason.
+- The daily email, not built, goes to all of SMC, so it will carry no reason.
+
 ## Approaches
 
 1. A list to tick, with 30 days to put back. **Recommended.** Test and real entries sit side by side, and only a person can tell.
@@ -52,4 +69,4 @@ by mistake can be saved). A request whose teacher has another over the same less
 
 Out on the first and last day, in the day before and after; a page left open does not wipe the list; an approved relief stays,
 goes out and is not flagged; clearing touches no other request; no message is sent; put back restores it whole, files included;
-someone without the right is refused; a clearing while the AI is picking does not bring the request back.
+someone without the right is refused; every route that sends a request, asked as each kind of person, for the reason and remarks; a clearing while the AI is picking does not bring the request back.
