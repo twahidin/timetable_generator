@@ -40,7 +40,7 @@
         <label><input type="checkbox" id="clOnly"${C.only ? " checked" : ""}> Cancelled only</label></div>
       ${L.length ? `<div class="tablewrap cal"><table><thead><tr><th></th><th>Away</th><th>Dates</th><th>Lessons</th><th>Sent by</th><th>State</th></tr></thead><tbody>${L.map(row).join("")}</tbody></table></div>` : `<p class="muted">No request matches.</p>`}
       ${all.length > L.length ? `<button type="button" class="small" data-cl="more">Show all ${all.length}</button>` : ""}
-      ${C.ask ? question() : `<div class="line" style="margin-top:8px"><button type="button" data-cl="all"${C.busy || !L.length ? " disabled" : ""}>Tick all ${L.length} shown</button><button type="button" class="danger" data-cl="ask"${C.busy || !n ? " disabled" : ""}>Clear the ticked${n ? ` (${n})` : ""}</button></div>`}`;
+      ${C.ask ? question() : `<div class="line"><button type="button" data-cl="all"${C.busy || !L.length ? " disabled" : ""}>Tick all ${L.length} shown</button><button type="button" class="danger" data-cl="ask"${C.busy || !n ? " disabled" : ""}>Clear the ticked${n ? ` (${n})` : ""}</button></div>`}`;
   }
   function kept() {
     const L = C.data.held;
