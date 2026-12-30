@@ -158,14 +158,17 @@ def _check_heads(v, able):
 
 
 def rename_heads(moves) -> bool:
-    """a head whose name changed at a publish (moves: {old: new}) stays the head -> whether anything changed"""
+    """whoever's name changed at a publish (moves: {old: new}) stays a head, on the never list and left out -> whether anything changed"""
     with _LOCK:
         saved = store.read_json(PATH, None)
-        heads = saved.get("heads") if isinstance(saved, dict) else None
-        if not isinstance(heads, dict): return False
-        new = {k: [moves.get(n, n) if isinstance(n, str) else n for n in v] if isinstance(v, list) else v for k, v in heads.items()}
-        if new == heads: return False
-        store.write_json(PATH, dict(saved, heads=new))
+        if not isinstance(saved, dict): return False
+        def names(v): return [moves.get(n, n) if isinstance(n, str) else n for n in v] if isinstance(v, list) else v
+        new, heads, limits, out = dict(saved), saved.get("heads"), saved.get("limits"), saved.get("left_out")
+        if isinstance(heads, dict): new["heads"] = {k: names(v) for k, v in heads.items()}
+        if isinstance(limits, dict) and "never" in limits: new["limits"] = dict(limits, never=names(limits["never"]))
+        if isinstance(out, list): new["left_out"] = [dict(x, who=moves.get(x["who"], x["who"])) if isinstance(x, dict) and isinstance(x.get("who"), str) else x for x in out]
+        if new == saved: return False
+        store.write_json(PATH, new)
         return True
 
 

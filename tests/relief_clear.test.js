@@ -24,6 +24,7 @@ t("nothing is ticked at first, and only what is on screen can be", async () => {
   assert.strictEqual(p.all('[data-cl="tick"]').length, 3); assert.ok(p.all('[data-cl="tick"]').every(b => !b.checked)); assert.ok(p.$('[data-cl="ask"]').disabled);
   await p.click("button", "Tick all 3 shown"); assert.strictEqual(p.text('[data-cl="ask"]'), "Clear the ticked (3)");
   await p.type("#clName", "sam"); assert.strictEqual(p.text('[data-cl="ask"]'), "Clear the ticked (2)"); await p.type("#clName", ""); assert.strictEqual(p.text('[data-cl="ask"]'), "Clear the ticked (2)", "the hidden one is not ticked again");
+  const box = p.$("#clFrom"); await p.type("#clFrom", "0002-10-06"); assert.strictEqual(p.$("#clFrom"), box, "a date half typed: its box is not drawn anew");
   await p.type("#clFrom", "2026-10-02"); assert.strictEqual(p.all('[data-cl="tick"]').length, 2); await p.type("#clTo", "2026-10-05"); assert.strictEqual(p.all('[data-cl="tick"]').length, 1);
 });
 t("CLEAR is typed, what was shown is sent, and what was left is said", async () => {

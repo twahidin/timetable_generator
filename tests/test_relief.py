@@ -975,4 +975,12 @@ def someone_who_has_left_is_named_and_a_bad_file_is_read():
     assert got["left_out"] == [good] and "Ms Gone Now" in got["missing"], got
     store.write_json(S.PATH, dict(saved, left_out="x")); assert S.load(PUB)["left_out"] == []
 
+@t
+def a_renamed_person_stays_left_out_and_never_asked():
+    fresh(); line = dict(who="Ms Old Name", start="2026-10-13", end="2026-10-20", note=""); S.save(base(), PUB, "x"); saved = store.read_json(S.PATH, {})
+    store.write_json(S.PATH, dict(saved, left_out=[line, 5], limits=dict(saved["limits"], never=["Ms Old Name"])))
+    assert S.rename_heads({"Ms Old Name": "Ms Evelyn Koh"}) is True
+    got = S.load(PUB); assert got["left_out"] == [dict(line, who="Ms Evelyn Koh")] and got["limits"]["never"] == ["Ms Evelyn Koh"] and got["missing"] == [], got
+    assert S.rename_heads({"Ms Old Name": "Ms Evelyn Koh"}) is False
+
 print(f"{COUNT} relief tests passed")

@@ -2272,7 +2272,7 @@ def the_sweep_is_hooked_only_with_the_jobs_on():
     def go(jobs):
         env = dict(os.environ, DATA_DIR=tempfile.mkdtemp(), RELIEF_JOBS=jobs, TELEGRAM_BOT_TOKEN="")
         return subprocess.Popen([sys.executable, "-c", code], env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    for p, want in zip([go("on"), go(""), go("off")], ["[True, False] [False, True]", "[] []", "[] []"]):
+    for p, want in zip([go("on"), go(""), go("off")], ["[False, True] [True, False]", "[] []", "[] []"]):
         out, err = p.communicate(timeout=120); assert p.returncode == 0 and out.strip().splitlines()[-1] == want, (want, out[-200:], err[-300:])
 
 @contextlib.contextmanager

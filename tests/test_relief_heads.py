@@ -375,4 +375,25 @@ def the_ro_of_the_request_or_of_the_person_now_and_the_sender_read_it():
     assert w(DAN) and w(ROB) and w(EVE) and w(TIM) and not w(ANN) and not w(CAY)
     assert who(ANN).may_read(dict(r, by=ANN)) and who(ANN).may_read(dict(r, exams=dict(id="e", kind="exam"))), "an exam's duty is no private reason"
 
+@t
+def a_typed_why_is_as_private_as_the_reason():
+    r = ask(by=ROB); AB.not_needed(r["id"], K5, WHY, ROB, pub=PUB); CV.change(r["id"], K2, FAY, TIM, PUB, RS.load(PUB)); one = f"/api/relief/absences/{r['id']}"
+    assert WHY not in says(ANN, one) and WHY in says(ROB, one) and ok(as_(ANN).get(one))["lessons"][1]["not_needed"]["by"] == ROB
+    AB.cancel(r["id"], WHY, ROB); assert WHY not in says(ANN, one) and WHY not in says(ANN, "/api/relief/absences") and WHY in says(TIM, one)
+    got = ok(as_(ANN).get(one)); assert got["cancelled"]["by"] == ROB and "why" not in got["cancelled"]
+    r = ask(SAM); AB._save(dict(AB.load(r["id"]), cancelled=dict(at=NOW[0], by="app", why="Moved."), changes=[dict(at=NOW[0], by=ROB, why=WHY)]))
+    got = ok(as_(CAY).get(f"/api/relief/absences/{r['id']}")); assert got["cancelled"]["why"] == "Moved." and WHY not in str(got), "what the app says of itself stays"
+
+@t
+def an_approved_choice_sent_again_after_they_are_left_out_changes_nothing():
+    r = ask(); ok(as_(ANN).put(les_url(r, K2), json=dict(relief=FAY))); was, s = AB.load(r["id"]), store.read_json(RS.PATH)
+    store.write_json(RS.PATH, dict(s, left_out=[dict(who=FAY, start=TUE13, end=TUE13, note="Made-up note")]))
+    try:
+        ok(as_(ANN).put(les_url(r, K2), json=dict(relief=FAY))); assert AB.load(r["id"]) == was
+        CV.change(r["id"], K2, FAY, TIM, PUB, RS.load(PUB)); assert les(r, K2)["relief"] == FAY
+        assert as_(ANN).put(les_url(r, K5), json=dict(relief=FAY)).status_code == 400
+        assert "Made-up note" not in says(ANN, "/api/relief/settings") and "Made-up note" in says(TIM, "/api/relief/settings")
+        AB._save(dict(AB.load(r["id"]), id="bad1", lessons=[None, dict(date="2026-12-01"), *was["lessons"]])); assert len(ok(as_(TIM).get("/api/relief/settings"))["left_out_stays"]) == 2, "a record changed by hand is passed over"
+    finally: store.write_json(RS.PATH, s)
+
 print(f"{COUNT} relief heads tests passed")

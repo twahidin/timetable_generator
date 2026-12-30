@@ -70,3 +70,10 @@ request (**my call**: they typed it). The RO is the one on the request, or the o
 Out on the first and last day, in the day before and after; a page left open does not wipe the list; an approved relief stays,
 goes out and is not flagged; clearing touches no other request; no message is sent; put back restores it whole, files included;
 someone without the right is refused; every route that sends a request, asked as each kind of person, for the reason and remarks; a clearing while the AI is picking does not bring the request back.
+
+## Settled while building (31 December 2026)
+
+- What a person types as the why of a cancel, a change or a lesson not needed can hold the reason too, so it is kept from the same people.
+- Somebody whose name changes at a publish stays left out (and stays on "Never give relief to").
+- The clearing box also names whoever was told of a relief that is off since, and has not been told so yet.
+- The note on a leave-out line is sent only to who may save Relief settings.

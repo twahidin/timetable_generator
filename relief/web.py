@@ -282,11 +282,28 @@ def _out(r, pub, me, cal=None, links=None):
     if not _rights(pub, me).may_read(r):
         for k in ("reason", "reason_text", "remarks"): v.pop(k, None)
         v["private"] = True
+        _no_typed_why(v)
     hide = me == r.get("teacher") and not _sees_all()
     now = _fill._when(_absences._now())
     reached = _reached(pub, now) if hide else None
     v["lessons"] = [dict(_lesson_out(r, x, pub, hide, me, reached), over=_lesson_over(pub, x, now)) for x in v["lessons"]]
     return v
+
+
+def _no_typed_why(v):
+    """in the record about to be sent (v, nothing of the saved one changed): what a person typed as the why of a cancel, a change
+    or a lesson not needed, which may say why somebody is away, left out; what the app says of itself stays"""
+    def bare(d): return {k: y for k, y in d.items() if k != "why"} if isinstance(d, dict) and d.get("by") != "app" else d
+    def cover(c): return dict(c, history=[bare(h) if isinstance(h, dict) and h.get("what") == "dropped" else h for h in c["history"]]) if isinstance(c.get("history"), list) else c
+    if v.get("cancelled"): v["cancelled"] = bare(v["cancelled"])
+    if isinstance(v.get("changes"), list): v["changes"] = [bare(c) for c in v["changes"]]
+    out = []
+    for x in v["lessons"]:
+        x = cover(x)
+        if isinstance(x.get("parts"), list): x["parts"] = [cover(c) for c in x["parts"]]
+        if x.get("not_needed") and not x["not_needed"].get("self_study"): x["not_needed"] = bare(x["not_needed"])
+        out.append(x)
+    v["lessons"] = out
 
 
 def _lesson_over(pub, x, now):

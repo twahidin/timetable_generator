@@ -19,7 +19,7 @@
   const HOURS_UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early.";
   const mods = {};
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays, hoursCount, coverCount, HOURS_UNREAD, SELF_STUDY: "Self-study, no relief teacher", selfStudy: x => !x.needed && !!x.not_needed && x.not_needed.self_study === true };
+  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays, cancelledWhy, hoursCount, coverCount, HOURS_UNREAD, SELF_STUDY: "Self-study, no relief teacher", selfStudy: x => !x.needed && !!x.not_needed && x.not_needed.self_study === true };
 
   /* The relief line of a lesson to cover, read cover by cover (x.covers, in time order, never x.parts[i]): the relief teacher
      once approved (approved, acknowledged or asked to change) and the name is sent ("Being arranged" while it is not: the absent
@@ -133,7 +133,7 @@
   function needAck(r) { return r.how === "planned" && !r.acknowledged && !r.cancelled && r.teacher === R.me.name; }
 
   function status(r) {
-    if (r.cancelled) return [`Cancelled${r.cancelled.by === "app" ? "" : ` by ${who(r.cancelled.by)}`}: ${r.cancelled.why}`, "st-off"];   /* by the app: a takeover, a duty changed */
+    if (r.cancelled) return [`Cancelled${r.cancelled.by === "app" ? "" : ` by ${who(r.cancelled.by)}`}${cancelledWhy(r.cancelled)}`, "st-off"];   /* by the app: a takeover, a duty changed */
     if (r.how === "planned" && !r.acknowledged) return [r.teacher === R.me.name ? "Please acknowledge and set work" : "Not acknowledged yet", "st-warn"];
     if (r.how === "planned") return ["Acknowledged", "st-ok"];
     return ["With the relief team", "st-ok"];
@@ -146,6 +146,7 @@
     return a === b ? `P${a}` : `P${a}–P${b}`;
   }
 
+  function cancelledWhy(c) { return c.why ? `: ${c.why}` : ""; }   /* left out for who may not read the reason */
   function reason(r) {   /* the server left it out: private (relief/heads.py, may_read) */
     if (r.private) return "Only their RO and the relief team can see the reason.";
     const t = r.reason_text || "";

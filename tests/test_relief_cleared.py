@@ -146,6 +146,39 @@ def a_pick_made_meanwhile_does_not_bring_it_back():
         except ValueError: pass
     assert AB.load(a["id"]) is None
 
+@t
+def who_still_thinks_they_have_a_relief_is_named():
+    a = ask(); AB.cancel(a["id"], "Back", EVE); own = TE.relief_key(EVE, K2, NOW[0]); ref = dict(who=FAY, approved_at=NOW[0], ends="2026-10-13T10:00:00+08:00")
+    told(own, a["id"], **ref); assert CL.rows()[0]["told"] == [FAY], "cancelled, and the message that it is off has not gone yet"
+    told("gone:" + own, a["id"], kind="gone", **ref); assert CL.rows()[0]["told"] == []
+    with tgdb.db() as c: c.execute("DELETE FROM outbox WHERE key LIKE 'gone:%'")
+    NOW[0] = "2026-10-13T10:00:01+08:00"; assert CL.rows()[0]["told"] == [], "the lesson is over"
+
+@t
+def many_messages_do_not_hold_everybody_up():
+    a, b = ask(), ask(SAM); asked = []; real = TE._holder
+    for n in range(30): told(f"relief:{n}", b["id"], absent=SAM)
+    told("relief:a", a["id"]); shown = pick(a["id"]); TE._holder = lambda records, ref: asked.append(ref["absent"]) or real(records, ref)
+    try: CL.clear(shown, TIM)
+    finally: TE._holder = real
+    assert asked == [EVE] and len(keys()) == 30
+
+@t
+def one_that_cannot_be_cleared_does_not_stop_the_rest():
+    a, b = ask(), ask(SAM); told("relief:a", a["id"]); told("relief:b", b["id"], absent=SAM); shown = pick(a["id"], b["id"]); real = os.remove
+    def remove(p, *k):
+        if p.endswith(a["id"] + ".json") and "absences" in p: raise PermissionError("made up")
+        return real(p, *k)
+    os.remove = remove
+    try: assert CL.clear(shown, TIM) == dict(cleared=[b["id"]], left=[a["id"]])
+    finally: os.remove = real
+    assert AB.load(a["id"]) and keys() == ["relief:a"] and [v["id"] for v in CL.held()] == [b["id"]]
+
+@t
+def stopped_half_way_its_messages_come_back():
+    a = ask(); told("relief:a", a["id"]); was = raw(a["id"]); CL.clear(pick(a["id"]), TIM); open(os.path.join(AB.DIR, a["id"] + ".json"), "w").write(was); assert keys() == []
+    CL.expire(); assert keys() == ["relief:a"] and os.listdir(CL.DIR) == [], "at once, not after 30 days"
+
 # ---- the routes
 @t
 def who_may_and_what_it_takes():

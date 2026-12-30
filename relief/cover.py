@@ -200,10 +200,11 @@ def left_out_stays(pub, settings, records, today):
     out = []
     for r in records:
         for x in r.get("lessons") or []:
-            if str(x.get("date")) < today.isoformat(): continue
-            for c in covers(x):
-                if state(r, x, c) in APPROVED and _settings.out_until(settings, c["relief"], x["date"]):
-                    out.append((x["date"], c["relief"], int(c["p"]), dict(who=c["relief"], absent=r["teacher"], date=x["date"], lesson=_words.class_group(x), periods=_words.periods_text(c))))
+            try:
+                if x["date"] < today.isoformat(): continue
+                out += [(x["date"], c["relief"], int(c["p"]), dict(who=c["relief"], absent=r["teacher"], date=x["date"], lesson=_words.class_group(x), periods=_words.periods_text(c)))
+                        for c in covers(x) if state(r, x, c) in APPROVED and _settings.out_until(settings, c["relief"], x["date"])]
+            except (AttributeError, KeyError, TypeError, ValueError): continue        # changed by hand: the settings are read all the same
     return [v[-1] for v in sorted(out, key=lambda v: v[:3])]
 
 
@@ -404,11 +405,11 @@ def change(id, ckey, who, by, pub, settings, links=None, combine=False):
         r, x, c = _open(id, ckey)
         if not x.get("needed"): raise ValueError(_absences.NO_NEED)
         _happens(links, x)
-        records, co = _absences.all_records(), None
+        records, co, kept = _absences.all_records(), None, who == c.get("relief") and state(r, x, c) in APPROVED
         if combine:
-            co = _combine.find(pub, settings, records, x, c, ckey, r["teacher"], who, links=links)
+            co = _combine.find(pub, settings, records, x, c, ckey, r["teacher"], who, links=links, kept=kept)
             if co is None: raise ValueError(NOT_BOTH.format(name=who))
-        elif not still_free(pub, settings, records, r, x, c, who, links=links): raise ValueError(NOT_FREE.format(name=who))
+        elif not still_free(pub, settings, records, r, x, c, who, links=links, kept=kept): raise ValueError(NOT_FREE.format(name=who))
         _settle(r, c)
         now = _absences._now()
         for gone in booked(c):                  # the relief and a request's new pick it replaces end here

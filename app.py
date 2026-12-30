@@ -2674,6 +2674,7 @@ def _relief_settings_reply(pub, settings):
     settings = {k: v for k, v in settings.items() if k != "in_hours"}
     m = pub["model"]; rights = _relief_rights(pub) or (False, False, None)
     lists = _relief_lists(pub)
+    if not rights[1]: settings["left_out"] = [dict(x, note="") for x in settings.get("left_out") or []]     # the note is for who may save
     stays = relief_cover.left_out_stays(pub, settings, relief_absences.all_records(), relief_lessons.today())
     return jsonify(settings=settings, left_out_stays=stays, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), departments=sorted({d for ds in people.departments(pub).values() for d in ds}), can_head=relief_settings.can_head(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
                    published=dict(at=pub["meta"].get("published_at"), source=pub["meta"].get("source")), today=relief_lessons.today().isoformat(),
@@ -2763,8 +2764,8 @@ app.register_blueprint(relief_clearweb.bp)
 relief_outbox.UNLINKED.append(lambda name: _relief_entry("telegram unlinked", f"Telegram unlinked for {name}: the bot was blocked", via="app"))   # from the sender's thread
 relief_bot.at_start()                                             # what was typed in a Telegram conversation that has run out is deleted, whatever is on
 if os.environ.get("RELIEF_JOBS") == "on":                         # relief picks when due, every minute (the Dockerfile sets it; tests and local runs never do)
-    relief_fill.AFTER.append(relief_tell.sweep)                   # and then what there is to say on Telegram (nothing while the bot is off)
     relief_fill.AFTER.append(relief_cleared.expire)               # what was cleared 30 days ago is deleted for good
+    relief_fill.AFTER.append(relief_tell.sweep)                   # and then what there is to say on Telegram (nothing while the bot is off)
     relief_fill.start()
 if os.environ.get("RELIEF_JOBS") == "on" and relief_tg.on():
     relief_tell.MINUTE.append(relief_tell.sweep)                  # what there is to say by the clock, every minute, whatever the picks are waiting for

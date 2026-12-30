@@ -35,10 +35,12 @@
       <button type="button" class="danger" data-cl="go"${C.busy || C.word.trim() !== "CLEAR" ? " disabled" : ""}>${C.busy ? "Clearing…" : "Clear"}</button><button type="button" data-cl="no"${off()}>Keep them</button></div>`;
   }
   function list() {
-    const all = shown(), L = drawn(), n = C.ticked.size;
     return `<div class="line"><input type="search" id="clName" value="${esc(C.name)}" placeholder="Name" aria-label="Name"><label>From <input type="date" id="clFrom" value="${esc(C.from)}"></label><label>to <input type="date" id="clTo" value="${esc(C.to)}"></label>
-        <label><input type="checkbox" id="clOnly"${C.only ? " checked" : ""}> Cancelled only</label></div>
-      ${L.length ? `<div class="tablewrap cal"><table><thead><tr><th></th><th>Away</th><th>Dates</th><th>Lessons</th><th>Sent by</th><th>State</th></tr></thead><tbody>${L.map(row).join("")}</tbody></table></div>` : `<p class="muted">No request matches.</p>`}
+        <label><input type="checkbox" id="clOnly"${C.only ? " checked" : ""}> Cancelled only</label></div><div id="clList">${found()}</div>`;
+  }
+  function found() {
+    const all = shown(), L = drawn(), n = C.ticked.size;
+    return `${L.length ? `<div class="tablewrap cal"><table><thead><tr><th></th><th>Away</th><th>Dates</th><th>Lessons</th><th>Sent by</th><th>State</th></tr></thead><tbody>${L.map(row).join("")}</tbody></table></div>` : `<p class="muted">No request matches.</p>`}
       ${all.length > L.length ? `<button type="button" class="small" data-cl="more">Show all ${all.length}</button>` : ""}
       ${C.ask ? question() : `<div class="line"><button type="button" data-cl="all"${C.busy || !L.length ? " disabled" : ""}>Tick all ${L.length} shown</button><button type="button" class="danger" data-cl="ask"${C.busy || !n ? " disabled" : ""}>Clear the ticked${n ? ` (${n})` : ""}</button></div>`}`;
   }
@@ -88,13 +90,12 @@
     else if (act === "go") step(API, { rows: chosen().map(v => ({ id: v.id, mark: v.mark })), word: C.word.trim() }, j => `${many(j.cleared, "request")} cleared.${j.left ? ` ${many(j.left, "request")} changed since you opened the list, so ${j.left === 1 ? "it was" : "they were"} left.` : ""}`);
     else if (act === "back") step(API + "/back", { id: b.dataset.id }, () => "Put back.");
   });
-  box.addEventListener("input", e => {
+  box.addEventListener("input", e => {   /* only the list is drawn anew: a date half typed keeps its box */
     const el = e.target;
     if (el.id === "clWord") { C.word = el.value; const go = box.querySelector('[data-cl="go"]'); go.disabled = C.busy || C.word.trim() !== "CLEAR"; return; }
     const k = { clName: "name", clFrom: "from", clTo: "to", clOnly: "only" }[el.id]; if (!k) return;
     C[k] = k === "only" ? el.checked : el.value; C.ask = false; tidy();
-    const at = el.id === "clName" ? el.selectionStart : null; draw("#" + el.id);
-    const now = box.querySelector("#" + el.id); if (at !== null && now.setSelectionRange) now.setSelectionRange(at, at);
+    box.querySelector("#clList").innerHTML = found();
   });
 
   call(API).then(j => { C.data = j; draw(); });

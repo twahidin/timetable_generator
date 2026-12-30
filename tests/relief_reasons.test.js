@@ -28,4 +28,5 @@ p.run("relief.js");
 const R = p.window.Relief;
 assert.strictEqual(R.reason({ reason: "Other", reason_text: "Made up" }), "Made up");
 assert.strictEqual(R.reason({ private: true }), "Only their RO and the relief team can see the reason.");
+assert.strictEqual(R.cancelledWhy({ by: "x" }), ""); assert.strictEqual(R.cancelledWhy({ by: "x", why: "Made up" }), ": Made up");
 console.log("relief reasons: all passed");
