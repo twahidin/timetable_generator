@@ -266,6 +266,10 @@ t("Combine sends that it is combined; Take off sends nobody", async () => {
   const p = await head([row({ key: KEY, ckey: KEY, assign: "change", planned_by: GRACE })]); await p.click("#pane-ahead button", "Combine"); assert.ok(p.calls.some(c => c.url.startsWith("/api/relief/combine?absent="))); await p.choose(SAM);
   await p.click("#pane-ahead button", "Take off"); assert.deepStrictEqual(p.puts(), [[URL, { relief: SAM, combine: true }], [URL, { relief: null }]]); assert.deepStrictEqual(p.said(), ["Taken off. The relief team will assign."]);
 });
+t("a lesson the AI waits for says from when it picks", async () => {
+  const ai_from = "2026-10-12T19:00:00+08:00", p = await head([openRow({ ai_from }), row({ id: "a2", state: "change", ai_from, change: { why: "x", at: ai_from, pick: null } }), openRow({ id: "a3", ai_from: null })]);
+  assert.strictEqual(p.text("#pane-ahead").split("The AI picks from Mon 12 Oct, 19:00").length - 1, 2);
+});
 t("a head's own absence: what they choose is a suggestion", async () => {
   const p = await head([openRow({ own: true })]); await p.click("#pane-ahead button", "Assign"); await p.choose(SAM); assert.deepStrictEqual(p.said(), [`${SAM} is suggested. The relief team approves it, since this is your own absence.`]);
 });

@@ -3227,7 +3227,7 @@ def an_ask_waits_for_the_pick_then_goes():
         assert json.loads(a["buttons"]) == json.loads(b["buttons"]) == ask_buttons(i)
         at("09:30"); assert swept() == 0 and len(said(TEAM)) == 1 and said(MAYA) == [] and said(SAM) == [RELIEF_K5], "only the team, once, with that pick"
         on_cover(TEAM, i, K5, "approve", dict(who=MAYA)); on_cover(TEAM, i, K5, "send-out", dict(who=MAYA)); send(); assert said(SAM) == [RELIEF_K5, MOVED_K5] and said(MAYA) == [RELIEF_K5] and len(said(TEAM)) == 1
-    with school(SAM, TEAM):                                                                # asked in the app: the pick is in with the answer
+    with school(SAM, TEAM, times=dict(pick_from="09:00")):                                                                # asked in the app: the pick is in with the answer
         with stand_in(FL, "AFTER", [TE.sweep]): i = asked()
         new = covered(i, K5)[2]["change"]["pick"]; r, = outs("ask")
         assert r["text"] == ASK_K5 + f"New pick: {new['who']}\n{new['reason']}" and json.loads(r["buttons"])[0][0]["who"] == new["who"]
@@ -4061,7 +4061,7 @@ def a_rights_change_between_is_honoured():
 
 @t
 def request_to_change_asks_why_then_sends():
-    with school(SAM, TEAM):
+    with school(SAM, TEAM, times=dict(pick_from="09:00")):
         i, key = told_relief(); h, was = Since(), file_of(i); at("09:10"); token = tok(SAM, "change"); m = under(token)
         assert talk_to(SAM, lambda: press(SAM, "change")) == [(WHY_CHANGE, FORCE)] and answers() == [(None, None)]
         until = datetime.datetime.fromisoformat(clock.now).timestamp() + 900
@@ -8732,7 +8732,7 @@ def the_morning_message_counts_what_it_can_read_and_never_the_reason():
         i = absent()
         change_record(i, lambda r: [x.update(needed=False) for x in r["lessons"]]); assert ticked_m("06:30") == [] and outs("morning") == [], "nothing needed: no message"
     for pick_, lines in ((True, ["• 2 waiting for your approval"]), (False, ["• 1 with nobody free: choose someone in the app", "• 1 sent out already"])):
-        with school(SAM, MAYA, TEAM):                                                      # a request to change: with its new pick it waits for the team (and the app picked K2 then)
+        with school(SAM, MAYA, TEAM, times=dict(pick_from="09:00")):                                                      # a request to change: with its new pick it waits for the team (and the app picked K2 then)
             asked(pick=pick_); ticked_m("06:30"); text = outs("morning")[0]["text"]
             assert text.split("\n")[1:] == ["1 absence · 2 lessons to cover", *lines, "Away: Ms Evelyn Koh (whole day)"], text
     with school(TEAM, LEE):
@@ -9166,6 +9166,14 @@ def relief_needed_again_is_not_made_before_the_morning_time_nor_after_the_cut_of
         i = absent(by=HUGO, lessons=[dict(key=K5, relief=SAM)]); swept()
         at("10:00"); absent(teacher=SAM, dates=("2026-10-13",)); FL.run(); swept()
         assert sorted(n for k, n in told_of("needed")) == [LEE, TEAM] and outs("needed")[0]["text"] == NEEDED_K5, "a later lesson found in the team's window: at once"
+
+@t
+def relief_needed_again_while_the_ai_waits_says_so():
+    with school(SAM, TEAM, LEE):
+        i = absent(by=HUGO, lessons=[dict(key=K5, relief=SAM)]); swept()
+        at("10:00"); absent(teacher=SAM, dates=("2026-10-13",)); FL.tick(); at("10:05"); swept()
+        assert CV.state(*covered(i, K5)) == "open" and len(told_of("needed")) == 2
+        assert outs("needed")[0]["text"].endswith("Mr Sam Tan was to cover it and is away then. The AI picks from Mon 12 Oct, 19:00, or choose someone in the app."), outs("needed")[0]["text"]
 
 @t
 def relief_needed_again_with_nobody_free_waits_five_minutes_and_goes_once():

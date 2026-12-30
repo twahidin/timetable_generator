@@ -89,6 +89,7 @@
     return `${own("morning_at", "Morning message to the relief team at", "One message on Telegram with everything waiting for today. Not on weekends or holidays.")}
       ${own("send_from", "Earliest send-out to relief teachers", "Nothing reaches a relief teacher before this time of a school day, whenever Send out was pressed. School hours for relief teachers run from here to the cut-off.")}
       ${own("cut_off", "Cut-off for the day's relief", "After it, nobody on the team is pinged about today, and the team works on the next school day. Until the next morning message, the team is not disturbed.")}
+      ${own("pick_from", "The AI starts picking at", "On the school day before the lesson. Until then management can assign first. A request sent after it, or on the day, is picked for at once, and Fill now never waits.")}
       <div class="line">Remind the absent teacher to acknowledge and set work at ${t("remind_at")} the school day before</div>
       <div class="line">${WORK} ${t("work_eve", WORK + ", the evening before")} the evening before, and ${t("work_day", WORK + ", on the day")} on the day<div class="small muted" style="flex-basis:100%">Only while a lesson of that day has no work. Any absence, asked or planned.</div></div>
       <div class="line">Report "not yet acknowledged" every <input type="number" min="5" max="60" step="1" data-t="report_every" value="${T.report_every == null ? "" : esc(T.report_every)}" aria-label="Report every how many minutes"> minutes</div>

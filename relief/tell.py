@@ -147,6 +147,7 @@ APPROVED = ("approved", "acknowledged", "change")                        # the s
 NO_WORK = "No work set yet: look in Reliefs I'm covering."
 NOBODY_ELSE = "Nobody else is free then: choose someone in the app."
 NO_PICK = "No new pick yet: open the app."
+AI_FROM = "The AI picks from {at}, or choose someone in the app."
 ACK, CHANGE, SET_WORK, NOT_NEEDED, OPEN = "✅ Acknowledge", "↩ Request to change", "✅ Acknowledge and set work", "❌ Not needed: cancel", "Open in the app"
 NOT_TOLD = "{officer} is not on Telegram: please tell them yourself."                 # said to a teacher (the form, /relief) when their reporting officer is not on Telegram
 OPEN_TODAY = "Open Today's Relief Assignments"   # the button to that tab (relief/report.py's too)
@@ -274,10 +275,10 @@ def late_text(absent, away, n):
     return f"🆕 Late request for today · {absent}\n{away}\n" + (f"{n} lessons are" if n != 1 else "1 lesson is") + " waiting for your approval. Approve, then Send out."
 
 
-def needed_text(day, lesson, periods, absent, who, waiting):
+def needed_text(day, lesson, periods, absent, who, waiting, picks=None):
     """Relief needed again: who, the approved relief teacher, is away then and the lesson is open again; waiting: a new pick waits
-    for the team's approval, else nobody else is free then"""
-    then = "A new pick is waiting for your approval. Approve, then Send out." if waiting else NOBODY_ELSE
+    for the team's approval; picks: from when the app picks, while it still waits, else nobody else is free then"""
+    then = "A new pick is waiting for your approval. Approve, then Send out." if waiting else (AI_FROM.format(at=f"{words.day(picks.date().isoformat())}, {picks:%H:%M}") if picks else NOBODY_ELSE)
     return f"🔁 Relief needed again · {day}\n{lesson} · {periods} · for {absent}\n{_cover.AWAY.format(name=who)}. {then}"
 
 
@@ -868,7 +869,8 @@ def _needed(w, r, x, c, ckey):
     at, s = _time(away["at"]), _cover.state(r, x, c)
     if x["date"] == w.today.isoformat() and at < _hours.at(w.today, _hours.of(w.settings).morning): return
     if s == "open" and w.now - at < NEW_WAIT: return
-    text = needed_text(words.day(x["date"]), words.class_group(x), words.periods_text(c), r["teacher"], away["who"], s == "waiting")
+    text = needed_text(words.day(x["date"]), words.class_group(x), words.periods_text(c), r["teacher"], away["who"], s == "waiting",
+                       _fill.waits_until(w.settings, w.pub, r, x, c, w.now))
     ref = dict(id=r["id"], absent=r["teacher"], ckey=ckey, at=away["at"], ends=_ends(x, c, w.bnds).isoformat())
     for n in (n for n in w.team if n not in (away["who"], r["teacher"])):
         key = f"needed:{r['teacher']}:{ckey}:{away['at']}:{n}"

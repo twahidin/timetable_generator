@@ -151,7 +151,7 @@ def defaults_pick_the_adjunct_role_and_the_schools_rules():
     d = S.defaults(PUB)
     assert d["fat_role"] == "FAJT" and d["rules"] == S.DEFAULT_RULES and d["rules"] is not S.DEFAULT_RULES
     assert d["limits"] == dict(fat_per_day=3, other_per_day=None, never=[])
-    assert d["times"] == dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00", morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00")
+    assert d["times"] == dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00", morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00")
     assert S.defaults(P.fake_pub([dict(name="A B")]))["fat_role"] == ""
     assert S.load(PUB)["saved_at"] is None
 
@@ -815,10 +815,17 @@ def slips_are_ten_to_a_page_and_a_new_page_per_department():
     assert pages(buf.getvalue()) == 1
 
 @t
+def the_ai_starts_picking_at_a_time_of_its_own():
+    fresh(); S.save(base(times=dict(pick_from="18:30")), PUB, "x"); assert S.load(PUB)["times"]["pick_from"] == "18:30"
+    raises(ValueError, lambda: S.save(base(times=dict(pick_from="7pm")), PUB, "x"), "7pm is not a time like 15:00.")
+    fresh(); os.makedirs(os.path.dirname(S.PATH), exist_ok=True); store.write_json(S.PATH, dict(times=dict(fill_at="15:00")))
+    assert S.load(PUB)["times"]["pick_from"] == "19:00", "the old fill time is not this one"
+
+@t
 def settings_edge_cases():
     fresh()
     for k, label in (("remind_at", "Remind the absent teacher at"), ("weekly_at", "Weekly summary at"), ("morning_at", "Morning message to the relief team at"), ("send_from", "Earliest send-out to relief teachers"),
-                     ("cut_off", "Cut-off for the day's relief"), ("work_eve", "Remind the absent teacher to set work at"), ("work_day", "Remind the absent teacher to set work at")):
+                     ("cut_off", "Cut-off for the day's relief"), ("work_eve", "Remind the absent teacher to set work at"), ("work_day", "Remind the absent teacher to set work at"), ("pick_from", "The AI starts picking at")):
         raises(ValueError, lambda: S.save(base(times={k: ""}), PUB, "x"), f"Give a time for {label}.")
     raises(ValueError, lambda: S.save(base(times=dict(cut_off="25:00")), PUB, "x"), "25:00 is not a time like 15:00.")
     for bad_json in ("[]", '"text"'):

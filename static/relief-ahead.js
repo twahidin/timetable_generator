@@ -28,16 +28,18 @@
     return `${day(d)}${/^\d{2}:\d{2}$/.test(t) ? `, ${t}` : ""}`;
   }
 
+  const aiFrom = r => (stamp(r.ai_from) ? `The AI picks from ${stamp(r.ai_from)}` : "");   /* it waits, so that heads assign first */
+
   function status(r) {   /* [words, chip class, small line under it] */
     switch (r.state) {
-      case "open": return ["No relief teacher yet", "st-amber"];
+      case "open": return ["No relief teacher yet", "st-amber", aiFrom(r)];
       case "waiting": return [waitsFor().replace("w", "W"), "st-amber"];
       case "approved":
         if (r.out === "unsent") return ["Approved · not sent out", ""];
         if (r.out === "held" && stamp(r.goes_at)) return [`Approved · will be sent ${stamp(r.goes_at)}`, ""];
         return r.out === "sent" ? ["Approved · sent out", ""] : ["Approved · not sent out", ""];
       case "acknowledged": return ["✓ Acknowledged", "st-ok"];
-      case "change": return ["Asked to change", "st-blue"];
+      case "change": return ["Asked to change", "st-blue", aiFrom(r)];
       case "stopped": return ["Not happening", "st-off", r.stopped];
       case "self-study": return ["Self-study", "st-off", "No relief teacher: the class works on its own"];
       default: return null;

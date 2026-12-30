@@ -581,6 +581,13 @@ t("a head's own choice: Planned by them before its line, and no Send out", async
 });
 
 /* ---- Send-out, Task 10 ---- */
+t("a lesson the AI waits for says from when it picks; nobody free, or being picked now, says that", async () => {
+  const relief = (p, k) => p.text(p.row(k).querySelector(".td-relief")), ai_from = "2026-10-12T19:00:00+08:00", o = more => inState("open", Object.assign({ ai_from }, more));
+  const asked = inState("change", { ai_from, ckey: "k3", key: "k3" }); asked.change = Object.assign({}, asked.change, { pick: null });
+  const rows = [o(), o({ ckey: "k2", key: "k2", nobody: true, warn: "Nobody is free then." }), asked], p = await today(day(rows));
+  assert.strictEqual(relief(p, "k5"), "The AI picks from Mon 12 Oct, 19:00."); assert.strictEqual(relief(p, "k2"), "Nobody is free then."); assert.ok(relief(p, "k3").endsWith("The AI picks from Mon 12 Oct, 19:00."), relief(p, "k3"));
+  assert.strictEqual(relief(await today(day([o()], { filling: true })), "k5"), "Being picked…");
+});
 t("a relief whose teacher is away: named above the new pick, or above an open row, and nowhere else", async () => {
   const relief = (p, k = "k5") => p.text(p.row(k).querySelector(".td-relief"));
   const p = await today(day([inState("waiting", { away: SAM, pick: { who: MAYA, by: "ai", reason: "Teaches Science." } }), maya(inState("open", { away: SAM, ckey: "k2", key: "k2" }))]));

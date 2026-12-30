@@ -42,7 +42,8 @@ FORMULA = ("=", "+", "-", "@", "\t", "\r")     # what a spreadsheet reads as the
 ORDER = "The morning message comes at or before the earliest send-out, and both before the cut-off."
 TIMES = (("remind_at", "Remind the absent teacher at"), ("weekly_at", "Weekly summary at"), ("morning_at", "Morning message to the relief team at"),
          ("send_from", "Earliest send-out to relief teachers"), ("cut_off", "Cut-off for the day's relief"),
-         ("work_eve", "Remind the absent teacher to set work at"), ("work_day", "Remind the absent teacher to set work at"))   # the times a save checks, and their labels
+         ("work_eve", "Remind the absent teacher to set work at"), ("work_day", "Remind the absent teacher to set work at"),
+         ("pick_from", "The AI starts picking at"))   # the times a save checks, and their labels
 
 
 def _fat_role(pub):
@@ -63,7 +64,7 @@ def defaults(pub) -> dict:
     return dict(fat_role=_fat_role(pub), rules=list(DEFAULT_RULES),
                 limits=dict(fat_per_day=3, other_per_day=None, never=[]),
                 times=dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00",
-                           morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00"),
+                           morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00"),
                 ask_change=False, whatsapp=WHATSAPP,
                 calendar=dict(terms=[], holidays=[]), saved_at=None, saved_by=None)
 

@@ -108,19 +108,24 @@
     return away + pickLines(r);
   }
 
+  function aiFrom(r) {   /* the AI waits, so that heads assign first: from when it picks */
+    const s = String(r.ai_from || ""), d = s.slice(0, 10), t = s.slice(11, 16);
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && /^\d{2}:\d{2}$/.test(t) ? `The AI picks from ${day(d)}, ${t}.` : "";
+  }
+
   function pickLines(r) {
     const filling = !!(T.data && T.data.filling), warn = r.warn ? `<div class="td-warn">${esc(r.warn)}</div>` : "";
     const picking = `<span class="td-busy">Being picked…</span>`;
     if (r.state === "self-study") return `<span class="muted">No relief teacher: the class works on its own.</span>`;
     if (r.state === "cancelled" || r.state === "stopped") return `<span class="muted">${r.pick ? esc(r.pick.who) : "—"}</span>`;
-    if (r.state === "open") return warn || (filling ? picking : `<span class="muted">Not picked yet.</span>`);   /* warn: nobody free, or only people over a limit */
+    if (r.state === "open") return warn || (filling ? picking : `<span class="muted">${esc(aiFrom(r) || "Not picked yet.")}</span>`);   /* warn: nobody free, or only people over a limit */
     const p = r.pick || {};
     if (r.state === "change") {
       const ch = r.change || {}, np = ch.pick;
       const first = `<div><s class="muted">${esc(p.who)}</s> asked to change${ch.why ? `: <i>“${esc(ch.why)}”</i>` : ""}</div>${warn}`;
       const next = np
         ? `<div class="td-new"><b>New pick: ${esc(np.who)}</b>${byLine(np)}${ch.stale ? `<div class="td-warn">${esc(`${np.who} is no longer free then. Choose someone else.`)}</div>` : ""}</div>`
-        : `<div class="td-new">${filling ? picking : `<span class="muted">No new pick yet.</span>`}</div>`;
+        : `<div class="td-new">${filling ? picking : `<span class="muted">${esc(aiFrom(r) || "No new pick yet.")}</span>`}</div>`;
       return first + next;
     }
     const both = r.combined ? `<div class="small td-both">${esc(`Combined with ${r.combined.what}`)}</div>` : "";

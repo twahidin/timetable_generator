@@ -1318,7 +1318,7 @@ def soon_runs_only_when_on_or_asked():
         i = absent(dates=["2026-10-13"])["id"]
         PK.CALL = first
         assert FL.soon() is False and st(i, K2) == "open", "RELIEF_JOBS is not on: an automatic trigger does nothing"
-        assert FL.soon(force=True) is True and (st(i, K2), st(i, K5)) == ("waiting", "waiting"), "Fill now and a request to change run at once"
+        assert FL.soon(force=True, early=True) is True and (st(i, K2), st(i, K5)) == ("waiting", "waiting"), "Fill now runs at once"
         j = absent(teacher=RUTH, dates=["2026-10-13"])["id"]
         FL.ON = True
         assert FL.soon() is True and (st(j, KR2), st(j, KR6)) == ("waiting", "waiting"), "with RELIEF_JOBS on, a new absence for today is picked at once"
@@ -1338,7 +1338,7 @@ def two_absences_at_once_never_give_one_teacher_two_places():
         i, j = two()
         FL.SYNC = False; PK.CALL = first
         try:
-            assert FL.soon(ids=[j], force=True) is True and FL.soon(ids=[i], force=True) is True
+            assert FL.soon(ids=[j], force=True, early=True) is True and FL.soon(ids=[i], force=True, early=True) is True
             wait_fill()
         finally: FL.SYNC = True; PK.CALL = None
         assert sorted([relief_of(i, K5) or "", relief_of(j, KR6) or ""]) == ["", SAM] and sams() in (1, 2), (relief_of(i, K5), relief_of(j, KR6))
@@ -1379,7 +1379,7 @@ def a_run_while_another_runs_returns_busy():
         # a run asked for meanwhile waits for this one: it is not lost
         FL.SYNC = False
         m = absent(teacher=MAYA, dates=["2026-10-16"])["id"]; km = key(MAYA, 0, D16)          # a new absence while the run is going
-        assert FL.soon(date=D16, force=True) is True and FL.soon(date=D16, force=True) is True
+        assert FL.soon(date=D16, force=True, early=True) is True and FL.soon(date=D16, force=True, early=True) is True
         assert len([x for x in threading.enumerate() if x.name == "relief-fill"]) == 1, "the same run asked for twice is one run"
         assert st(i, KF) == "open" and st(m, km) == "open" and FL.filling() is True
     finally:
@@ -1400,7 +1400,7 @@ def no_model_call_is_made_while_the_lock_is_held():
     i = absent(by=GRACE)["id"]
     FL.SYNC = False; PK.CALL = first
     try:
-        FL.soon(force=True, date=D13); wait_fill()
+        FL.soon(force=True, date=D13, early=True); wait_fill()
     finally: FL.SYNC = True; PK.CALL = None
     assert len(CALLS) == 2 and not any(c["locked"] for c in CALLS) and (st(i, K2), st(i, K5)) == ("waiting", "waiting")
     assert FL.filling() is False and not AB._LOCK.locked()
@@ -1536,7 +1536,7 @@ def filling_is_true_from_fill_now_until_its_run_ends():
     FL.SYNC = False
     try:
         assert FL.filling() is False
-        assert FL.soon(date=D16, force=True) is True and FL.filling() is True, "at once after Fill now"
+        assert FL.soon(date=D16, force=True, early=True) is True and FL.filling() is True, "at once after Fill now"
         assert inside.wait(10) and FL._busy.locked()
         assert FL.filling() is True, "while the run reads the timetable, before any pick"
     finally:
@@ -1676,7 +1676,7 @@ def rt(f):
         store.published = old; FL.SYNC = False; FL.ON = False; PK.CALL = None; PK._seen.clear()
 
 ROW = {"id", "ckey", "key", "split", "absent", "classes", "subject", "group", "room", "p", "n", "start", "end", "work_set", "state", "pick",
-       "approved", "ack", "change", "stale", "over_now", "nobody", "warn", "stopped", "duty", "told", "linked", "out", "goes_at", "sent_out", "asked_after", "planned_by", "away", "over", "combined"}   # over: the lesson has ended (relief piece 2)
+       "approved", "ack", "change", "stale", "over_now", "nobody", "warn", "stopped", "duty", "told", "linked", "out", "goes_at", "sent_out", "asked_after", "planned_by", "away", "over", "combined", "ai_from"}   # over: the lesson has ended (relief piece 2)
 
 class app_logged:
     """the records the app's logger gets in a block"""
@@ -1712,7 +1712,7 @@ def today_lists_covers_in_time_order_with_counts_and_no_reason():
                       start="10:30", end="11:30", work_set=True, state="approved",
                       pick=dict(who=SAM, by="planner", reason=f"Planned by {GRACE} on Mon 12 Oct."), approved=dict(by=TEAMER, at=NOW),
                       ack=None, change=None, stale=True, over_now=False, nobody=False, warn=STALE.format(name=SAM), stopped="", duty="", told=None, linked=False,
-                      out="unsent", goes_at=None, sent_out=None, asked_after=None, planned_by=None, away=None, over=False, combined=None), r5
+                      out="unsent", goes_at=None, sent_out=None, asked_after=None, planned_by=None, away=None, over=False, combined=None, ai_from=None), r5
     r2, r6 = rows[1], rows[4]
     assert (r2["state"], r2["pick"]["who"], r2["pick"]["by"], r2["stale"], r2["over_now"], r2["work_set"]) == ("approved", FLEX, "team", False, True, False), r2
     assert (r6["id"], r6["state"], r6["pick"], r6["approved"], r6["over_now"], r6["warn"]) == (
@@ -1955,12 +1955,12 @@ def acknowledge_and_ask_change_are_the_relief_teachers_alone():
     for bad in (dict(why=" "), dict(why="x" * 201), {}):
         no(sam.post(cover_url(i, K5, "ask-change"), json=bad), 400, CV.CHANGE_WHY)
     assert CALLS == []
-    r = sam.post(cover_url(i, K5, "ask-change"), json=dict(why="A parents' meeting then"))
+    with saved_settings(times=dict(pick_from="09:00")): r = sam.post(cover_url(i, K5, "ask-change"), json=dict(why="A parents' meeting then"))
     got = ok(r)
     assert (got["state"], got["ack"], got["change"]) == ("change", None, dict(why="A parents' meeting then", at=NOW)), got
     assert "pick" not in r.get_data(as_text=True) and "reason" not in r.get_data(as_text=True)
     new = cov(i, K5)[2]["change"]["pick"]
-    assert len(CALLS) == 1 and new and new["who"] not in (SAM, None), "a request to change gets a new pick at once (Fill now's force)"
+    assert len(CALLS) == 1 and new and new["who"] not in (SAM, None), "a request to change gets a new pick at once, from the time the picks start"
     assert ok(sam.get("/api/relief/covering"))["covers"][0]["change"] == dict(why="A parents' meeting then", at=NOW)
     no(sam.post(cover_url(i, K5, "ask-change"), json=dict(why="Again")), 400, CV.ASKED_ALREADY)
     got = notes()[n:]
@@ -2436,7 +2436,7 @@ def a_request_to_change_runs_the_picks_of_its_own_absence_alone():
         calls.append((a, kw)); return real(*a, **kw)
     FL.soon, PK.CALL = spy, first
     try:
-        with at("2026-10-12T15:30:00+08:00"):                                # past the fill time: Tuesday's picks are all due
+        with at("2026-10-12T19:30:00+08:00"):                                # past the time the picks start: Tuesday's are all due
             ok(sam.post(cover_url(i, K5, "ask-change"), json=dict(why="A meeting")))
     finally: FL.soon = real
     assert calls == [((), dict(ids=[i], force=True))], calls
@@ -2825,6 +2825,83 @@ def ahead_offers_nothing_for_a_lesson_no_longer_on_the_timetable():
     AB._save(r)
     gone = [x["key"] for x in AB.matches_now(r, PUB, CAL)["lessons"] if x["changed"]]
     assert gone and all(assigns(staff(GRACE))[k] == (None, False) for k in gone)
+
+
+# ---- the AI waits until the evening before (times.pick_from), so that heads assign first
+
+@ft
+def the_ai_waits_for_the_evening_before():
+    fresh(); i = absent()["id"]; PK.CALL = first
+    FL.tick(now=mon("18:59")); assert (st(i, K2), st(i, K5)) == ("open", "open") and CALLS == []
+    FL.tick(now=mon("19:00")); assert (st(i, K2), st(i, K5)) == ("waiting", "waiting")
+
+@ft
+def the_nearest_day_is_picked_while_a_later_one_waits():
+    fresh(); i = absent(dates=["2026-10-13", "2026-10-16"])["id"]; PK.CALL = first
+    FL.tick(now=mon("19:00")); assert (st(i, K5), st(i, KF)) == ("waiting", "open")
+
+@ft
+def a_monday_lesson_waits_for_friday_evening():
+    pub = world([L(next(d for d in DAYS if d.startswith("Odd") and d.endswith("Mon")), 2, 1, ["1A"], "Science", [EVE])]); store.published = lambda: pub
+    off = dict(CAL, holidays=list(CAL["holidays"]) + [dict(start="2026-10-16", end="2026-10-16", name="A made-up day")])
+    for cal, before, then in ((CAL, "2026-10-16T18:59:00+08:00", "2026-10-16T19:00:00+08:00"), (off, "2026-10-15T18:59:00+08:00", "2026-10-15T19:00:00+08:00")):
+        with saved_settings(calendar=cal):
+            fresh(); r = AB.new(body(dates=["2026-10-19"]), pub, EVE, "asked"); PK.CALL = first; PK._seen.clear()
+            states = lambda: {st(r["id"], x["key"]) for x in AB.load(r["id"])["lessons"] if x["needed"]}
+            for iso, want in ((before, {"open"}), (then, {"waiting"})):
+                with at(iso): FL.tick()
+                assert states() == want, (iso, states())
+
+@rt
+def after_the_time_or_on_the_day_it_picks_at_once():
+    for iso, want in ((mon("10:00"), "open"), (mon("19:01"), "waiting"), ("2026-10-13T07:00:00+08:00", "waiting")):
+        fresh(); FL.ON, PK.CALL = True, first; PK._seen.clear(); del CALLS[:]
+        with at(iso): ok(staff(EVE).post("/api/relief/absences", json=body()))
+        i = AB.all_records()[0]["id"]; assert st(i, K5) == want, iso
+        assert bool(CALLS) == (want == "waiting")
+
+@ft
+def a_head_who_chose_first_is_left_alone():
+    fresh(); i = absent()["id"]; PK.CALL = first
+    for k in (K2, K5): AB.choose(i, k, SAM, GRACE, PUB)
+    FL.tick(now=mon("19:00")); assert CALLS == [] and (st(i, K5), relief_of(i, K5)) == ("approved", SAM)
+
+@ft
+def a_request_to_change_waits_too():
+    fresh(); i = absent()["id"]; PK.CALL = first; CV.change(i, K5, SAM, TEAMER, PUB, ST); CV.ask_change(i, K5, "A meeting", SAM)
+    FL.soon(ids=[i], force=True); assert cov(i, K5)[2]["change"].get("pick") is None and CALLS == []
+    with at(mon("19:00")): FL.soon(ids=[i], force=True)
+    assert cov(i, K5)[2]["change"]["pick"]["by"] == "ai"
+
+@rt
+def fill_now_does_not_wait():
+    fresh(); i = absent()["id"]; PK.CALL = first
+    ok(staff(TEAMER).post("/api/relief/today/fill", json=dict(date="2026-10-13"))); assert st(i, K5) == "waiting"
+
+@t
+def a_run_that_waits_and_one_that_does_not_are_two():
+    FL.SYNC = False
+    try:
+        with FL._busy:
+            FL.soon(date=D13, force=True); FL.soon(date=D13, force=True, early=True); assert len(FL._asked) == 2
+        wait_fill()
+    finally: FL.SYNC = True
+
+@ft
+def a_relief_whose_teacher_is_away_still_ends_at_once():
+    fresh(); i = absent()["id"]; PK.CALL = first; CV.change(i, K5, SAM, TEAMER, PUB, ST); absent(teacher=SAM)
+    FL.tick(now=mon("10:00")); assert st(i, K5) == "open" and CV.was_away(cov(i, K5)[2])["who"] == SAM and CALLS == []
+    FL.tick(now=mon("19:00")); assert st(i, K5) == "waiting" and relief_of(i, K5) != SAM
+
+@rt
+def a_row_says_from_when_the_ai_picks():
+    fresh(); i = absent()["id"]; team = staff(TEAMER); CV.change(i, K5, SAM, TEAMER, PUB, ST)
+    def froms(): return [{r["ckey"]: r["ai_from"] for r in rows} for rows in (ok(team.get("/api/relief/today?date=2026-10-13"))["rows"], ok(team.get("/api/relief/ahead"))["days"][0]["rows"])]
+    with at(mon("10:00")): assert froms() == [{K2: mon("19:00"), K5: None}] * 2, froms()
+    CV.ask_change(i, K5, "A meeting", SAM)
+    with at(mon("10:00")): assert froms() == [{K2: mon("19:00"), K5: mon("19:00")}] * 2
+    with at(mon("19:00")): assert froms() == [{K2: None, K5: None}] * 2
+    with saved_settings(times=dict(pick_from="16:30")), at(mon("10:00")): assert froms()[0][K2] == mon("16:30"), "the time is a setting"
 
 assert REAL == [], "a test reached the real call"
 

@@ -1,19 +1,21 @@
 """The relief request routes (stage 2): a teacher asks for relief and sets work for each lesson; management and the
 relief team plan relief for a colleague and choose relief teachers; the absent teacher acknowledges, sets work or
-cancels; the relief team sees All Relief Requests. Registered from app.py after init(has=..., me=..., need=...).
+cancels; the relief team and management see All Relief Requests. Registered from app.py after init(has=..., me=..., need=...).
 
 Every route answers 401 {"error": "Please sign in again."} without a person signed in by name who has the relief right
 (app.py's need("relief"), as every other route of the app), 409 with NO_PUB when nothing is published, 403 {"error":
-sentence} without the narrower right (relief.plan, relief.team) and 400 {"error": sentence} on a refusal.
+sentence} without the narrower right (relief.plan, relief.view, relief.team) and 400 {"error": sentence} on a refusal.
 The absence reason reaches only the absent teacher, whoever planned it, relief.plan and relief.team: every route that
 answers a record or one of its files asks _record first, and the lists are the caller's own, the caller's planned ones,
-or (relief.team) everything. The remarks are for the relief team: a record sent to someone who is only its absent
+or (relief.view) everything. The remarks are for the relief team: a record sent to someone who is only its absent
 teacher (not its sender, not relief.plan, not relief.team) leaves them out (_out).
 
 Rights come from the accounts (accounts/rights.py): every permission question here goes through has(right), app.py's
 `has`, passed in with init(has=..., me=..., need=...). Any teacher, school leader, HOD/SH or committee member signed in
-by name has relief (an executive only with the Relief team extra); school leaders, HODs and SHs have relief.plan; the
-Relief team extra gives relief, relief.plan and relief.team. The relief team's right to change any
+by name has relief (an executive only with the Relief team extra); school leaders, HODs and SHs have relief.plan
+and relief.view (All Relief Requests, Today and Planned, to look at); the Relief team extra gives relief, relief.plan, relief.view and
+relief.team. A head's choice of relief teacher before the day is final, on a colleague's own request too (absences.choose);
+on the head's own absence it waits for the relief team. The relief team's right to change any
 absence (not needed, needed again, cancel) is asked here too, has("relief.team"), and passed into relief.absences as
 team=...; relief.absences never reads who is on the team itself.
 
@@ -47,7 +49,8 @@ reached them (cover.reached: the team approved it and sent it out, and its time 
 before the team approves it and sends it out, and nothing they are sent carries the absence's reason, remarks, reporting officer, a pick's
 reason or a cover's history. Picks are made by relief.fill in the background; a new absence, needed again and cancel ask
 for a run (automatic: only with RELIEF_JOBS on), Fill now and a request to change (for its own absence alone) ask with
-force, always after the save and the absences lock. Each save here is one history entry; the background picks write none.
+force, always after the save and the absences lock. Before times.pick_from on the school day before a lesson only Fill now picks
+for it (fill.waits_until), so that heads assign first. Each save here is one history entry; the background picks write none.
 
 Combining and self-study: a head planning reads GET /combine?absent=&key= as they do /free, and sends relief with combine: true (in
 lessons of POST /absences, or PUT …/lessons/<key>/relief); POST …/lessons/<key>/self-study (relief.plan) says the class works on its own
@@ -1086,6 +1089,15 @@ def _released(settings, pub, x, c, s, now):
     return ("sent" if goes is not None and _fill._when(now) >= goes else "held"), goes.isoformat() if goes else None, dict(by=so.get("by"), at=so.get("at"))
 
 
+def _ai_from(settings, pub, r, x, c, now):
+    """when the app first picks for the cover (fill.waits_until), an ISO stamp, or None: it has come, or nothing is to be picked"""
+    try: at = _fill.waits_until(settings, pub, r, x, c, now)
+    except Exception as e:                       # a calendar or record changed by hand: nothing to say, never the page's failure
+        current_app.logger.error("relief: when the picks start could not be worked out (%s)", type(e).__name__)
+        return None
+    return at.isoformat() if at else None
+
+
 def _row(pub, settings, records, r, x, c, i, links=None, now=None, light=False):
     """one cover as Today lists it. state "stopped" (stopped: why) for a lesson an approved exam or event stops: nothing is
     to be done for it, and its pick or relief (pick) is shown as it was; duty: why its teacher is not there when they are in
@@ -1096,7 +1108,7 @@ def _row(pub, settings, records, r, x, c, i, links=None, now=None, light=False):
     to, who is away then, while it is open or waiting again since (cover.was_away), else None; out, goes_at and sent_out (_released, at
     now: absences._now() when None). light: the row as it stands before who is free is worked out (stale, over_now, nobody False,
     warn None: a term's list stays quick). One free_then for the cover gives them all; never the absence's reason. told and linked:
-    today() puts them there. combined: dict(what: the class it is taken in with, and its room, room), else None. state "self-study"
+    today() puts them there. ai_from: _ai_from. combined: dict(what: the class it is taken in with, and its room, room), else None. state "self-study"
     (self_study: dict(by, at)): the class works on its own, one row for the whole lesson"""
     s = _cover.state(r, x, c)
     ckey, p, n = x["key"] if c is x else _cover.cover_key(x, i), int(c["p"]), int(c.get("n") or 1)
@@ -1118,6 +1130,7 @@ def _row(pub, settings, records, r, x, c, i, links=None, now=None, light=False):
                told=None, linked=False, out=out, goes_at=goes, sent_out=so, planned_by=_cover.planned_by(c) if s in APPROVED else None,
                away=(_cover.was_away(c) or {}).get("who") if s in ("open", "waiting") else None,
                combined=dict(what=_cover.with_whom(c), room=_cover.room(x, c)) if c.get("combined") else None,
+               ai_from=_ai_from(settings, pub, r, x, c, now),
                over=_lesson_over(pub, x, _fill._when(now)))        # the whole lesson (every part) has ended: no Relief not needed
     alone = not r.get("cancelled") and _absences.self_study(x)
     if s == "cancelled" and not alone: return row
@@ -1477,7 +1490,7 @@ def fill_now():
     if err: return err
     try: date = _date_in(_body().get("date"))
     except ValueError as e: return _refusal(e)
-    started = _soon(date=date, force=True)
+    started = _soon(date=date, force=True, early=True)
     return jsonify(date=date.isoformat(), started=bool(started), filling=_fill.filling())
 
 
@@ -1566,7 +1579,7 @@ def cover_acknowledge(id, ckey):
 @bp.post("/api/relief/absences/<id>/covers/<path:ckey>/ask-change")
 @need("relief")
 def ask_change(id, ckey):
-    """{why}: a line; the relief stays theirs until the team acts, and a new pick is made at once (fill.soon for this
+    """{why}: a line; the relief stays theirs until the team acts, and a new pick is made, at once from the time the picks start (fill.soon for this
     absence alone, with force, after the save); the history entry never holds the why; refused with cover.ASK_TEAM while relief
     settings do not let them ask"""
     def do(r, x, c, me, b, pub, reached):
