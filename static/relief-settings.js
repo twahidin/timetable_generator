@@ -87,11 +87,19 @@
     const H = S.f.heads || {}, all = [...new Set([...(S.data.departments || []), ...Object.keys(H)])].sort(), can = S.data.can_head || [];
     const none = all.filter(d => !(H[d] || []).some(Boolean)).length, gone = S.f.heads_missing || [];
     if (!all.length) return `<span class="muted small">No teacher on the timetable has a department yet.</span>`;
+    const T = S.f.times, n = (k, label) => `<input type="number" min="1" max="10" step="1" data-t="${k}" value="${T[k] == null ? "" : esc(T[k])}" aria-label="${label}">`, at = (k, label) => `<input type="time" data-t="${k}" value="${esc(T[k] || "")}" aria-label="${label}">`;
     const pick = (d, i) => `<select data-head="${esc(d)}" data-i="${i}" aria-label="${esc(`${i ? "Second" : "First"} head for ${d}`)}">${opt("", (H[d] || [])[i] || "", "–")}${can.map(n => opt(n, (H[d] || [])[i] || "")).join("")}</select>`;
     return `<div class="small muted">Only these two assign relief for their department, on Planned Relief Assignments, before the day. The relief team still can.</div>
       ${gone.length ? `<p class="notice">${esc(gone.join(", "))} can no longer assign relief: they have left, are switched off, or are no longer a school leader, HOD or SH.</p>` : ""}
       ${none ? `<p class="notice">${none === 1 ? "1 department has" : `${none} departments have`} no heads chosen.</p>` : ""}
-      ${all.map(d => `<div class="line"><b style="min-width:120px">${esc(d)}</b> ${pick(d, 0)} ${pick(d, 1)}${(H[d] || []).some(Boolean) ? "" : `<span class="small muted">No heads chosen: the relief team and the AI arrange it.</span>`}</div>`).join("")}`;
+      ${all.map(d => `<div class="line"><b style="min-width:120px">${esc(d)}</b> ${pick(d, 0)} ${pick(d, 1)}${(H[d] || []).some(Boolean) ? "" : `<span class="small muted">No heads chosen: the relief team and the AI arrange it.</span>`}</div>`).join("")}
+      <div class="line" style="margin-top:12px">Remind them on Telegram ${n("head_first", "First reminder, school days before")} and ${n("head_second", "Second reminder, school days before")} school days before, at ${at("head_at", "Remind the two heads at")}, and at ${at("head_eve", "The heads' last reminder at")} the school day before<div class="small muted" style="flex-basis:100%">The first two only while something is not dealt with. They are also told of each new request. The last comes before the AI starts picking.</div></div>
+      <p class="small" id="headsTg">${headsTg()}</p>`;
+  }
+
+  function headsTg() {   /* the chosen heads who get no reminder, from the Telegram card's own list (read on its own: drawn again when it comes) */
+    const out = TG.data ? tgRows(TG.data.not_linked) : [], chosen = [...new Set(Object.values((S.f || {}).heads || {}).flat())].filter(n => n && out.includes(n)).sort();
+    return chosen.length ? esc(`Not on Telegram, so not reminded: ${chosen.join(", ")}`) : "";
   }
 
   function times() {
@@ -273,7 +281,7 @@
     if (ds.ask) { f.ask_change = el.checked; changed(); return; }
     if (ds.lim) { f.limits[ds.lim] = num(v); changed(); return; }
     if (ds.head !== undefined) { const H = f.heads = f.heads || {}, two = [0, 1].map(j => j === i ? v : (H[ds.head] || [])[j] || ""); H[ds.head] = two; redraw(); const back = [...document.querySelectorAll("[data-head]")].find(x => x.dataset.head === ds.head && x.dataset.i === ds.i); if (back) back.focus(); return; }
-    if (ds.t) { f.times[ds.t] = ds.t === "report_every" ? num(v) : v; changed(); return; }
+    if (ds.t) { f.times[ds.t] = ["report_every", "head_first", "head_second"].includes(ds.t) ? num(v) : v; changed(); return; }
     if (ds.term) { f.calendar.terms[i][ds.term] = ds.term === "open" ? el.checked : ds.term === "starts_as" ? (v || null) : v; changed(); return; }
     if (ds.hol) { f.calendar.holidays[i][ds.hol] = v; changed(); return; }
   }
@@ -418,6 +426,7 @@
   function tgFind(act, name) { return [...TG.box.querySelectorAll(`[data-tg="${act}"]`)].find(b => name === undefined || b.dataset.name === name); }
 
   function tgPaint() {
+    const hs = $("#headsTg"); if (hs) hs.innerHTML = headsTg();
     const d = TG.data;
     TG.box.hidden = !d && !TG.err;   /* an empty one is no region of the page */
     if (TG.box.hidden) { TG.box.innerHTML = ""; TG.drawn = {}; return; }

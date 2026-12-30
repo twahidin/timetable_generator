@@ -128,6 +128,8 @@ from relief import fill as _fill
 from relief import hours as _hours
 from relief import inschool as _inschool
 from relief import free as _free
+from relief import heads as _heads
+from relief import headtell as _headtell
 from relief import lessons as _lessons
 from relief import links as _links
 from relief import outbox, tgdb
@@ -152,7 +154,7 @@ ACK, CHANGE, SET_WORK, NOT_NEEDED, OPEN = "✅ Acknowledge", "↩ Request to cha
 NOT_TOLD = "{officer} is not on Telegram: please tell them yourself."                 # said to a teacher (the form, /relief) when their reporting officer is not on Telegram
 OPEN_TODAY = "Open Today's Relief Assignments"   # the button to that tab (relief/report.py's too)
 TOLD = ("relief:", "gone:", "moved:", "stopped:", "again:", "ask:", "planned:", "remind:", "officer:", "covered:", "needed:", "unlinked:", "work:",
-        "hours:", "changed:", "notneeded:", "edited:", "late:")      # the keys due must know of
+        *(k + ":" for k in _headtell.KINDS), "hours:", "changed:", "notneeded:", "edited:", "late:")      # the keys due must know of
 SENT = ("sent", "unsure")                       # the states in which a person was told, or may have been
 WAITING = ("queued", "sending")                 # ... in which they will be by itself, or are now
 LIVE = (*SENT, *WAITING)
@@ -914,24 +916,26 @@ def _nobody_else(w, r, x, c, ckey):
     return not any(q["name"] != c["relief"] for g in got["groups"] for q in g["people"])
 
 
-def due(pub, settings, records, now, reach, told, since, team=(), base="", shorts=None, unread=(), links=None, alerts=None, school_hours=None):
+def due(pub, settings, records, now, reach, told, since, team=(), base="", shorts=None, unread=(), links=None, alerts=None, school_hours=None, heads=None):
     """every message there should be now and is not there yet -> [dict(key, name, kind, text, buttons, files, ref)], as
     outbox.queue takes them, in the order to queue them. Pure. reach: {name: chat} of the people who can be reached; told:
     what outbox.told_for gives for the TOLD keys; since: when the bot was connected (unknown: now); team: the names on the
     relief team; base: the app's address; shorts: {name: short name}; unread: the ids of the records that could not be read (a
     relief that should be in one of them is not said to be gone); links: what approved exams and events stop (fill._links;
     None: they cannot be read); alerts: the blocked-bot alerts noted (links.alerts); school_hours: dict(people: the scheduled hours'
-    record, terms: {id: name} of the terms not over), or None: nothing is said of them"""
+    record, terms: {id: name} of the terms not over), or None: nothing is said of them; heads: a heads.Who, for the messages to the
+    two heads of each department (relief/headtell.py), or None: none are made"""
     now = _fill._when(now)
     w = types.SimpleNamespace(pub=pub, settings=settings, records=records, now=now, today=now.date(), reach=reach, told=told, since=_time(since) or now,
                               team=sorted(n for n in set(team) if n in reach), base=base or "", shorts=shorts or {}, unread=unread, links=links,
-                              bnds=bounds((pub or {}).get("model") or {}), said=Said(told), alerts=alerts or {})
+                              bnds=bounds((pub or {}).get("model") or {}), said=Said(told), alerts=alerts or {}, heads=heads)
     still = list(_each(sorted(records, key=lambda r: (str(r.get("at")), str(r.get("dates")))), lambda r: [r] if _last(r) >= w.today.isoformat() else []))
     covers = sorted(_each(still, lambda r: [t for t in _fill._covers([r], None, None, now, w.bnds) if not _stopped(links, t[1])]), key=lambda t: (t[1]["date"], int(t[2]["p"]), str(t[0]["id"]), t[3]))
     out = list(_each(_told_reliefs(w), lambda v: _of_told(w, *v)))       # what is theirs no more comes before what is theirs now
     out += _each(still, lambda r: _absence(w, r))
     out += _each(covers, lambda t: _of_cover(w, *t))
     out += _each(sorted(w.alerts.items()), lambda v: _unlinked(w, *v[0], v[1]))
+    out += _headtell.due(types.SimpleNamespace(**dict(vars(w), records=still)))
     if school_hours:                            # last, so that everything else goes first
         out += _each(sorted(school_hours["people"].items()), lambda v: _school_hours(w, *v, school_hours["terms"]))
     return [i for i in out if not _there(told, i["key"]) and _may(i, now, settings, pub)]
@@ -1038,7 +1042,7 @@ def _sweep(now):
     now, settings, people = _fill._when(now), _settings.load(pub), _accounts.staff(pub)
     more = dict(team=[p["name"] for p in people if "relief.team" in _rights.rights(p, _links.VIA)], base=bot["base"], shorts={p["name"]: p["short"] for p in people},
                 links=_fill._links(pub, settings.get("calendar") or {}), alerts=_links.alerts(now.date() - datetime.timedelta(days=_hours.AHEAD)),
-                school_hours=_hours_now(settings, now.date()))
+                school_hours=_hours_now(settings, now.date()), heads=_heads.Who(pub, settings, None))
     records, unread = _records() if os.path.isdir(_absences.DIR) else ([], {})          # none yet
     for kind in sorted(set(unread.values())): _log.warning("an absence could not be read (%s)", kind)
     items = due(pub, settings, records, now, reach, told, bot["at"], unread=unread, **more)
@@ -1164,6 +1168,7 @@ GATES = {**{kind: _lesson_may for kind in TEACHER_KINDS}, "ask": _ask_may, "askp
          "cancelled": lambda now, settings, pub, ref: not ref.get("team") or _team_may(now, settings, pub),     # the team's copy alone
          "unlinked": lambda now, settings, pub, ref: _team_may(now, settings, pub),          # the blocked-bot alert: made again in its window (_unlinked)
          "edited": lambda now, settings, pub, ref: _team_may(now, settings, pub),            # a teacher changed today's request: to the team in their window, made again in it
+         **_headtell.GATES,                              # to the heads of a department: each at its moment (relief/headtell.py)
          **{kind: _covered_may for kind in HOURS},       # scheduled hours: to the teacher, as Who covers you, in the holidays too
          "covered": _covered_may}                       # Who covers you: from send_from (06:45) to before work_eve (18:00), any day; an acknowledgement
                                                         # outside that is told at the next send_from, if still so (the lead's answer 2, 24 Nov)
@@ -1407,12 +1412,23 @@ def _school_true(kind):
     return check
 
 
+def _head_true(kind):
+    """the check of that kind of message to a head (headtell.true), of the requests it is about as they are now"""
+    def check(ref, name):
+        if not _accounts.readable(): raise ValueError("the accounts could not be read")
+        records = [r for r in map(_read, ref["ids"] if "ids" in ref else [ref["id"]]) if r is not None]
+        pub, _, links = _exams()
+        if not pub: raise ValueError("nothing is published")
+        return _headtell.true(kind, ref, name, records, links, _heads.Who(pub, _settings.load(pub), None), _fill._when(None))
+    return check
+
+
 # what is asked of a queued message, by its kind, before it goes: CHECK(its ref, its person) -> bool. A kind not here is always
 # true (relief/report.py puts report, clear and weekly here, relief/morning.py morning)
 CHECKS = dict(relief=_relief_true, repeat=_repeat_true, gone=_ended_true, moved=_ended_true, stopped=_stopped_true, again=_again_true, kept=_kept_true, ask=_ask_true,
               askpick=_ask_true, planned=lambda ref, name: _absence_now(ref) is not None, remind=_remind_true,
               officer=_officer_true, cancelled=_cancelled_true, changed=_changed_true, notneeded=_notneeded_true, edited=_edited_true, late=_late_true, needed=_needed_true, covered=_covered_true,
-              unlinked=_unlinked_true, work=_work_true, **{kind: _school_true(kind) for kind in HOURS},
+              unlinked=_unlinked_true, work=_work_true, **{kind: _school_true(kind) for kind in HOURS}, **{kind: _head_true(kind) for kind in _headtell.KINDS},
               new=lambda ref, name: False)            # new: the ping the late request replaced; one still queued from before is dropped
 
 

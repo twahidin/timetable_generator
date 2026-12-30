@@ -2235,7 +2235,7 @@ def the_module_stands_alone():
     assert p.stdout.strip() == "[] True False", (p.stdout, p.stderr[-400:])
     assert not hasattr(TE, "links") and TE._links is links, "due has a parameter of that name: the module goes by another"
     assert OB.VALID is TE.still_true and TE.still_true(dict(key="any")) is True and TE.still_true(dict(key="x", kind="exam-duty", ref=None)) is True
-    assert {"relief", "repeat", "gone", "moved", "stopped", "again", "kept", "planned", "remind", "officer", "cancelled", "ask", "askpick", "new", "late", "morning", "report", "clear", "weekly", "needed", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept"} == set(TE.CHECKS)
+    assert {"relief", "repeat", "gone", "moved", "stopped", "again", "kept", "planned", "remind", "officer", "cancelled", "ask", "askpick", "new", "late", "morning", "report", "clear", "weekly", "needed", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} == set(TE.CHECKS)
 
 # ---- the hooks: fill.AFTER, tell.soon, and who asks for a sweep
 @t
@@ -7907,7 +7907,7 @@ def the_settings_say_what_could_not_be_sent_since_monday():
         assert u == dict(failed=3, unsure=1, since="2026-10-12", more=0, items=[
             dict(what="Relief planned", name=EVE, at="2026-10-13T07:10:00+08:00", state="failed"), dict(what="To the reporting officer", name=ROSA, at="2026-10-12T15:00:00+08:00", state="unsure"),
             dict(what="Weekly summary", name=TEAM, at="2026-10-12T15:00:00+08:00", state="failed"), dict(what="Message", name=ROSA, at="2026-10-12T09:00:00+08:00", state="failed")]), u
-        assert set(tgweb.UNSENT) == {"planned", "remind", "officer", "ask", "askpick", "kept", "cancelled", "gone", "moved", "stopped", "again", "weekly", "late", "morning", "repeat", "needed", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept"} and tgweb.UNSENT["covered"] == "Who covers you" and tgweb.UNSENT["needed"] == "Relief needed again" and tgweb.UNSENT["late"] == "Late request for today" and tgweb.UNSENT["morning"] == "Morning message"
+        assert set(tgweb.UNSENT) == {"planned", "remind", "officer", "ask", "askpick", "kept", "cancelled", "gone", "moved", "stopped", "again", "weekly", "late", "morning", "repeat", "needed", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} and tgweb.UNSENT["covered"] == "Who covers you" and tgweb.UNSENT["needed"] == "Relief needed again" and tgweb.UNSENT["late"] == "Late request for today" and tgweb.UNSENT["morning"] == "Morning message"
         call(EVE, "get", ADMIN, code=401)                                                  # need("relief.save"): as before
 
 @t
@@ -10056,5 +10056,35 @@ def a_relief_a_head_assigns_on_an_early_request_is_told_and_repeated():
         absences.choose(i, KW, SAM, HUGO, SCHOOL); swept(); assert told_of("relief") == [("relief", SAM)]
         at("08:30", day=13); swept(); assert repeat_keys() == [("before", SAM, "sent")]
         at("06:45", day=14); swept(); assert repeat_keys() == [("before", SAM, "sent"), ("morning", SAM, "sent")]
+
+def heads_of(at_="2026-10-12T08:30:00+08:00"):
+    h = {p["dept"]: [HUGO] for p in SCHOOL["model"]["teachers"] if p.get("dept")}; return dict(heads=h, heads_at={d: at_ for d in h})
+@t
+def the_head_is_told_of_a_new_request_through_the_queue_once():
+    with school(HUGO, **heads_of()):
+        i = absent(dates=("2026-10-14",)); assert swept() >= 1 and told_of("headnew") == [("headnew", HUGO)] and outs("headnew")[0]["state"] == "sent"
+        assert said(HUGO)[0].startswith("Relief needed in your department\n\u2022 ") and "/relief#ahead" in outs("headnew")[0]["buttons"]
+        at("09:05"); swept(); assert len(outs("headnew")) == 1
+        at("07:30", 13); swept(); at("18:00", 13); swept(); at("18:05", 13); swept(); assert [k for k, _ in told_of() if k.startswith("head")] == ["headnew", "headsoon", "headeve"]
+        at("06:00", 14); swept(); assert told_of("headday") == []
+
+@t
+def a_queued_one_to_a_head_is_checked_as_it_goes():
+    with school(HUGO, **heads_of()):
+        i = absent(dates=("2026-10-14",)); TE.sweep(); assert outs("headnew")[0]["state"] == "queued"
+        for x in absences.load(i)["lessons"]: absences.set_ntl(i, [x["key"]], True, HUGO, SCHOOL)
+        send(); assert outs("headnew")[0]["state"] == "dropped" and said(HUGO) == []
+        at("18:00", 13); TE.sweep(); send(); assert "Left to the relief team:" in said(HUGO)[0]
+    with school(HUGO, **heads_of()):
+        absent(dates=("2026-10-14",)); TE.sweep(); at("22:30"); send(); assert said(HUGO) == [], "never in the night"
+        at("06:45", 13); swept(); assert [k for k, _ in told_of() if k.startswith("head")] == ["headnew"] and len(said(HUGO)) == 1
+    with school(HUGO, **heads_of()):
+        at("06:10", 13); absent(); swept(); assert told_of("headday") == [("headday", HUGO)] and "is away today" in said(HUGO)[0]
+
+@t
+def one_to_a_head_that_could_not_be_sent_is_in_relief_settings():
+    with school(TEAM, HUGO):
+        at("09:00", day=13); unsent_rows((f"headeve:2026-10-12:{HUGO}", HUGO, "headeve", "failed", "2026-10-12T18:00:00+08:00"))
+        assert [x["what"] for x in call(TEAM, "get", ADMIN)["unsent"]["items"]] == ["Evening reminder to the heads"]
 
 print(f"{COUNT} relief telegram tests passed")

@@ -151,7 +151,8 @@ def defaults_pick_the_adjunct_role_and_the_schools_rules():
     d = S.defaults(PUB)
     assert d["fat_role"] == "FAJT" and d["rules"] == S.DEFAULT_RULES and d["rules"] is not S.DEFAULT_RULES
     assert d["limits"] == dict(fat_per_day=3, other_per_day=None, never=[])
-    assert d["times"] == dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00", morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00")
+    assert d["times"] == dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00", morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00",
+                              head_first=3, head_second=1, head_at="07:30", head_eve="18:00")
     assert S.defaults(P.fake_pub([dict(name="A B")]))["fat_role"] == ""
     assert S.load(PUB)["saved_at"] is None
 

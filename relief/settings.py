@@ -41,10 +41,12 @@ UNREAD = "The settings could not be read. Reload the page and try again."
 NAMELESS = "Give each term and holiday a name."
 FORMULA = ("=", "+", "-", "@", "\t", "\r")     # what a spreadsheet reads as the start of a formula
 ORDER = "The morning message comes at or before the earliest send-out, and both before the cut-off."
+HEAD_ORDER = "The heads' last reminder comes before the AI starts picking."
+HEAD_DAYS = "The heads are reminded from 1 to 10 school days before, the first time earlier than the second."
 TIMES = (("remind_at", "Remind the absent teacher at"), ("weekly_at", "Weekly summary at"), ("morning_at", "Morning message to the relief team at"),
          ("send_from", "Earliest send-out to relief teachers"), ("cut_off", "Cut-off for the day's relief"),
          ("work_eve", "Remind the absent teacher to set work at"), ("work_day", "Remind the absent teacher to set work at"),
-         ("pick_from", "The AI starts picking at"))   # the times a save checks, and their labels
+         ("pick_from", "The AI starts picking at"), ("head_at", "Remind the two heads at"), ("head_eve", "The heads' last reminder at"))   # the times a save checks, and their labels
 
 
 def _fat_role(pub):
@@ -65,7 +67,7 @@ def defaults(pub) -> dict:
     return dict(fat_role=_fat_role(pub), rules=list(DEFAULT_RULES),
                 limits=dict(fat_per_day=3, other_per_day=None, never=[]),
                 times=dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00",
-                           morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00"),
+                           morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00", head_first=3, head_second=1, head_at="07:30", head_eve="18:00"),
                 ask_change=False, whatsapp=WHATSAPP, heads={}, heads_at={},
                 calendar=dict(terms=[], holidays=[]), saved_at=None, saved_by=None)
 
@@ -211,6 +213,8 @@ def _check(new, pub):
         if times[k] is None or str(times[k]).strip() == "": raise ValueError(f"Give a time for {label}.")
         if not _TIME.match(str(times[k])): raise ValueError(f"{times[k]} is not a time like 15:00.")
     if not times["morning_at"] <= times["send_from"] < times["cut_off"]: raise ValueError(ORDER)
+    if not times["head_eve"] < times["pick_from"]: raise ValueError(HEAD_ORDER)
+    if not all(_int_in(times[k], 1, 10) for k in ("head_first", "head_second")) or times["head_first"] <= times["head_second"]: raise ValueError(HEAD_DAYS)
     if not _int_in(times["report_every"], 5, 60): raise ValueError("Report every 5 to 60 minutes.")
     if times["weekly_day"] not in ("Mon", "Tue", "Wed", "Thu", "Fri"): raise ValueError("The weekly summary goes out on a weekday.")
     ask = _of(new, "ask_change", bool, base["ask_change"])

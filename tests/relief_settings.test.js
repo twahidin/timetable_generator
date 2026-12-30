@@ -277,4 +277,15 @@ t("a head who is one no more is named", async () => {
   assert.ok(p.text("#main").includes("2 departments have no heads chosen"));
 });
 
+t("when the two heads are reminded, and who of them is not on Telegram", async () => {
+  const times = Object.assign({}, SETTINGS.settings.times, { head_first: 3, head_second: 1, head_at: "07:30", head_eve: "18:00" });
+  const s = Object.assign({}, HEADS, { settings: Object.assign({}, HEADS.settings, { heads: { Science: [EVE, MAYA] }, times }) }), p = await opened({ "GET admin": ok(CONNECTED) }, ok(s));
+  assert.strictEqual(p.text("#headsTg"), `Not on Telegram, so not reminded: ${EVE}`);
+  await p.type('[data-t="head_first"]', "5"); await p.type('[data-t="head_eve"]', "17:30"); assert.strictEqual(p.text("#headsTg"), `Not on Telegram, so not reminded: ${EVE}`);
+  await p.click(p.all('[data-act="save"]')[0]); const sent = p.calls.filter(c => c.method === "PUT")[0].body.times; assert.deepStrictEqual([sent.head_first, sent.head_second, sent.head_at, sent.head_eve], [5, 1, "07:30", "17:30"]);
+  await p.type('select[data-head="Science"][data-i="0"]', ""); assert.strictEqual(p.text("#headsTg"), "", "drawn again with who is chosen now");
+  const all = await opened({ "GET admin": ok(Object.assign({}, CONNECTED, { not_linked: [RUTH] })) }, ok(s)); assert.strictEqual(all.text("#headsTg"), "");
+  const cannot = await opened({ "GET admin": no(403, "No.") }, ok(s)); assert.strictEqual(cannot.text("#headsTg"), "");
+});
+
 run(all);

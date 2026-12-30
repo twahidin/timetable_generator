@@ -16,6 +16,7 @@ class Who:
     def __init__(self, pub, settings, me, team=False):
         data = _accounts.load()
         self.me, self.team, self.heads = me, bool(team), settings.get("heads") or {}
+        self._heads_at = settings.get("heads_at") or {}
         self._officers, self._depts = _accounts.officers(pub, data), _accounts.departments(pub, data)
 
     @property
@@ -38,6 +39,10 @@ class Who:
     def heads_for(self, absent) -> list:
         """who assigns the relief of absent: the heads of each of their departments, never absent themselves"""
         return [n for n in dict.fromkeys(n for d in self._depts.get(absent, []) for n in self.heads.get(d, [])) if n != absent]
+
+    def chosen_at(self, absent, name):
+        """since when name is a head of absent's: the first, of their departments, that its heads were last changed; None: not known"""
+        return min((self._heads_at[d] for d in self._depts.get(absent, []) if name in self.heads.get(d, []) and isinstance(self._heads_at.get(d), str)), default=None)
 
     def may_assign_for(self, absent) -> bool:
         return self.team or self.me in self.heads_for(absent)

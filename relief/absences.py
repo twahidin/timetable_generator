@@ -751,7 +751,7 @@ def needed_again(id, key, by, *, team=False, pub=None, may=None):
         _past(x)
         _not_over(pub, x)
         _no_overlap([o for o in all_records() if o["id"] != r["id"]], r["teacher"], [x])
-        x["needed"], x["not_needed"] = True, None
+        x["needed"], x["not_needed"], x["needed_at"] = True, None, dict(by=by, at=_now())      # needed_at: since when again (relief/headtell.py)
         _save(r)
     return r
 
