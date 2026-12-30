@@ -187,6 +187,24 @@ def the_other_head_does_not_undo_a_choice_with_self_study():
     ok(as_(ANN).post(les_url(r, K2, "self-study"))); assert AB.self_study(les(r, K2))
 
 @t
+def a_head_does_not_undo_the_relief_teams_self_study():
+    r = ask(); ok(as_(TIM).post(les_url(r, K2, "self-study"))); got = as_(ANN).post(les_url(r, K2, "needed")); assert got.status_code == 400 and AB.self_study(les(r, K2)), got.get_json()
+    ok(as_(TIM).post(les_url(r, K2, "needed"))); ok(as_(ANN).post(les_url(r, K2, "self-study"))); ok(as_(BEN).post(les_url(r, K2, "needed"))); assert les(r, K2)["needed"], "one of the two heads' own mark: either takes it off"
+
+@t
+def a_page_open_since_before_another_save_does_not_wipe_the_heads():
+    was = store.read_json(RS.PATH, {})
+    try:
+        c = as_(TIM); first = ok(c.get("/api/relief/settings"))["settings"]; second = dict(first)
+        H.store.now, real = (lambda: "2026-10-12T09:30:00+08:00"), H.store.now
+        try: ok(c.put("/api/relief/settings", json=dict(first, heads={"Science": [ANN]})))
+        finally: H.store.now = real
+        no(c.put("/api/relief/settings", json=dict(second, heads={})), 400, RS.CHANGED.format(name=TIM)); assert RS.load(PUB)["heads"] == {"Science": [ANN]}
+        again = ok(c.get("/api/relief/settings"))["settings"]; ok(c.put("/api/relief/settings", json=dict(again, heads={"Science": [BEN]})))
+        old = {k: v for k, v in second.items() if k not in ("heads", "heads_at")}; ok(c.put("/api/relief/settings", json=old)); assert RS.load(PUB)["heads"] == {"Science": [BEN]}, "a page from before heads were a setting: as before"
+    finally: store.write_json(RS.PATH, was)
+
+@t
 def a_head_takes_self_study_off_again():
     r = ask(); ok(as_(ANN).post(les_url(r, K2, "self-study"))); no(as_(DAN).post(les_url(r, K2, "needed")), 400, AB.NOT_YOURS)
     ok(as_(BEN).post(les_url(r, K2, "needed"))); assert les(r, K2)["needed"]

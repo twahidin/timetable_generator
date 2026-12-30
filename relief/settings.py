@@ -41,6 +41,7 @@ UNREAD = "The settings could not be read. Reload the page and try again."
 NAMELESS = "Give each term and holiday a name."
 FORMULA = ("=", "+", "-", "@", "\t", "\r")     # what a spreadsheet reads as the start of a formula
 ORDER = "The morning message comes at or before the earliest send-out, and both before the cut-off."
+CHANGED = "{name} saved these settings after you opened this page, so nothing was saved. Reload the page, then make your change again."
 HEAD_ORDER = "The heads' last reminder comes before the AI starts picking."
 HEAD_DAYS = "The heads are reminded from 1 to 10 school days before, the first time earlier than the second."
 TIMES = (("remind_at", "Remind the absent teacher at"), ("weekly_at", "Weekly summary at"), ("morning_at", "Morning message to the relief team at"),
@@ -328,6 +329,9 @@ def _with_saved_times(new, old):
 def save(new, pub, by):
     with _LOCK:
         old = store.read_json(PATH, {})
+        # the page sends all of it back as it read it: one opened before another save would take that away, the heads (who may assign) too
+        if isinstance(new, dict) and "heads" in new and "saved_at" in new and isinstance(old, dict) and new["saved_at"] != old.get("saved_at"):
+            raise ValueError(CHANGED.format(name=old.get("saved_by") or "Somebody"))
         clean = _check(_with_saved_times(new, old), pub)
         clean.update(saved_at=store.now(), saved_by=by)
         _mark(clean["calendar"]["terms"], _saved_terms(old))

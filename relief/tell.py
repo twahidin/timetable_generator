@@ -935,7 +935,7 @@ def due(pub, settings, records, now, reach, told, since, team=(), base="", short
     out += _each(still, lambda r: _absence(w, r))
     out += _each(covers, lambda t: _of_cover(w, *t))
     out += _each(sorted(w.alerts.items()), lambda v: _unlinked(w, *v[0], v[1]))
-    out += _headtell.due(types.SimpleNamespace(**dict(vars(w), records=still)))
+    out += _each([types.SimpleNamespace(**dict(vars(w), records=still))], _headtell.due)
     if school_hours:                            # last, so that everything else goes first
         out += _each(sorted(school_hours["people"].items()), lambda v: _school_hours(w, *v, school_hours["terms"]))
     return [i for i in out if not _there(told, i["key"]) and _may(i, now, settings, pub)]

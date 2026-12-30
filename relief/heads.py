@@ -57,6 +57,10 @@ class Who:
         """me may choose, or leave to the relief team, lesson x of record r, as far as who they are and the day go"""
         return self.team or (_absences.before_its_day(r, x) and not self.refused(r))
 
+    def may_undo(self, r, x) -> bool:
+        """me may take self-study off lesson x: as may_assign, and it is a head's own mark, not the relief team's"""
+        return self.team or (self.may_assign(r, x) and (x.get("not_needed") or {}).get("by") in self.heads_for(r["teacher"]))
+
 
 def unsettled(r, x, links=None) -> bool:
     """lesson x of record r is still for its heads to deal with: it needs relief, is happening, is not left to the relief team

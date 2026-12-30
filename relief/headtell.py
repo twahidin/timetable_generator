@@ -131,6 +131,7 @@ def due(w) -> list:
     def read(r):
         if r.get("exams") or r.get("cancelled"): return []
         names = [n for n in w.heads.heads_for(r["teacher"]) if n in w.reach]
+        for x in r.get("lessons") or []: words.periods_text(x)          # a lesson with no period: the record is passed over
         return [(r, names, [(x, _heads.unsettled(r, x, w.links), _openings(r, x)) for x in r.get("lessons") or [] if x["date"] >= today and _needs(r, x, w.links)])] if names else []
     got = _safe(w.records, read)
     return _of_requests(w, got, today) + _of_days(w, got, today)
@@ -143,9 +144,8 @@ def _of_requests(w, got, today):
         now = [x for x, _, _ in lessons if x["date"] == today]
         came = [_arrived(r, x) for x in now]
         for n in names:
-            chosen = w.heads.chosen_at(r["teacher"], n)
-            if chosen is None: continue                                  # not known since when: nothing is told as new
-            since = max(w.since, _fill._when(chosen))
+            try: since = max(w.since, _fill._when(w.heads.chosen_at(r["teacher"], n) or "not known"))
+            except ValueError: continue                                  # not known since when: nothing is told as new
             stamps = [(t, at) for x, o in later for t, by, at in o if by != n and t >= since]
             if stamps:
                 out.append(_item(w, f"headnew:{r['id']}:{max(stamps)[1]}:{n}", n, "headnew", ["Relief needed in your department", *_away([(r, x) for x, _ in later]), ASSIGN],

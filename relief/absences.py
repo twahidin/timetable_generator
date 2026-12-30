@@ -742,8 +742,8 @@ def set_self_study(id, key, by, *, team=False, pub=None, may=None):
 
 
 def needed_again(id, key, by, *, team=False, pub=None, may=None):
-    """the lesson needs relief again (one the app marked, a co-teacher being there, too); refused once it is over (OVER). Whoever
-    may choose its relief teacher (may, as in choose) may take self-study off it too"""
+    """the lesson needs relief again (one the app marked, a co-teacher being there, too); refused once it is over (OVER).
+    may(r, x): by may take self-study off it (heads.Who.may_undo)"""
     with _LOCK:
         r = _editable(id)
         x = _lesson(r, key)

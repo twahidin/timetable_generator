@@ -143,6 +143,19 @@ def not_on_telegram_makes_nothing():
 def one_bad_record_stops_nobody_elses():
     assert kinds([dict(id="bad", teacher=EVE, at="x", dates=[I(15)], lessons=[dict(date=I(15), needed=True)]), rec(I(15))], T(1, "09:05"), told={}) == BOTH("headnew")
 
+@t
+def nothing_damaged_stops_the_other_messages():
+    good = rec(I(12), id="a2", teacher=SAM)
+    for p in ("x", None):
+        bad = rec(lessons=[assigned(les(I(12)))]); bad["lessons"][0]["p"] = p; got = due([bad, good], T(9, "18:00"), told={}); assert [i["name"] for i in got if i["kind"] == "headeve"] == [ANN, BEN] and all(SAM in i["text"] for i in got if i["kind"] == "headeve"), (p, got)
+    bad = rec(lessons=[assigned(les(I(12)))]); del bad["lessons"][0]["p"]; assert "headeve" in [k for k, _ in kinds([bad, good], T(9, "18:00"))]
+    assert kinds(rec(I(12)), T(9, "18:00"), told={}, s=st(at="yesterday")) == BOTH("headeve"), "not known since when: nothing as new"
+    real = HT.due
+    def boom(w): raise RuntimeError("made up")
+    HT.due = boom
+    try: assert [i["kind"] for i in TE.due(PUB, st(), [dict(rec(I(12)), reporting_officer=ROB)], T(9, "09:00"), {ROB: 1}, {}, OLD, base=BASE, heads=HD.Who(PUB, st(), None))] == ["officer"]
+    finally: HT.due = real
+
 # ---- the words
 LINK = [[dict(text="Open in the app", url=BASE + "/relief#ahead")]]
 @t

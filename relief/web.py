@@ -776,7 +776,7 @@ def not_needed(id, key):
 @bp.post("/api/relief/absences/<id>/lessons/<path:key>/needed")
 @need("relief")
 def needed(id, key):
-    return _change(id, lambda r, me, pub, b: _absences.needed_again(r["id"], key, me, team=_has("relief.team"), pub=pub, may=_rights(pub, me).may_assign if _has("relief.plan") else None),
+    return _change(id, lambda r, me, pub, b: _absences.needed_again(r["id"], key, me, team=_has("relief.team"), pub=pub, may=_rights(pub, me).may_undo if _has("relief.plan") else None),
                    "needed", lambda r: f"{_lesson_words(r, key)} needed again", after=lambda r, pub: _soon())
 
 
