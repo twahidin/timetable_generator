@@ -21,7 +21,7 @@ from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
 import exams.relief_links as exams_relief_links
-from specials import files as special_files, review as special_review, rules as special_rules
+from specials import blocks as special_blocks, files as special_files, review as special_review, rules as special_rules
 from plan import ai as plan_ai, steps as plan_steps, web as plan_web
 from ttgen import choices
 import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
@@ -5157,6 +5157,13 @@ def _special_review(pub, sp):
         print(f"WARNING: what a special timetable changes could not be worked out ({type(e).__name__})", file=sys.stderr, flush=True)
         return None
 
+def _special_blocks(sp, iso):
+    """the date's activities for the planner (specials.blocks); None after a fault (one WARNING line): the class page still opens"""
+    try: return special_blocks.blocks_of(sp, iso)
+    except Exception as e:
+        print(f"WARNING: a special timetable's activities could not be read ({type(e).__name__})", file=sys.stderr, flush=True)
+        return None
+
 @app.get("/api/specials/<id>")
 @need("committee", "timetable")
 def specials_get(id):
@@ -5168,7 +5175,8 @@ def specials_get(id):
     st = _special_state(pub, sp, name, every)
     unsent = sp.get("status") == "approved" and bool(sp.get("approved")) and special_rules.fp(sp) != special_rules.fp(sp["approved"])   # W5: Send's test (M8)
     return jsonify(special=sp, rev=sp.get("rev"), label=special_rules.label(sp, _exams_today().isoformat()), review=_special_review(pub, sp), unsent=unsent,
-                   grid=_special_grid(pub, sp, iso), readonly=not st["can_change"],
+                   grid=_special_grid(pub, sp, iso), blocks=_special_blocks(sp, iso), parents=special_blocks.parents_of(pub["model"]),
+                   homes=special_blocks.homes_of(pub["model"]), readonly=not st["can_change"],
                    teachers=[p["name"] for p in relief_staff(pub)], rooms=[r["name"] for r in pub["model"].get("rooms") or []],
                    times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(pub["model"])],
                    levels=pub["model"].get("levels") or [], classes=[[c["name"], c["level"]] for c in pub["model"].get("classes") or []], **st)   # levels, classes: the Change form's ticks (as the list's)
@@ -5223,6 +5231,14 @@ def _sp_copy_day(pub, sp, name, now, b):
 @app.post("/api/specials/<id>/copy-day")
 @need("committee", "timetable")
 def specials_copy_day(id): return _special_do(id, _sp_copy_day)
+
+def _sp_blocks(pub, sp, name, now, b):
+    if not isinstance(b.get("days"), dict) or not isinstance(b.get("fresh") or [], list): raise ValueError(SPECIAL_WRONG)
+    return dict(numbers=special_blocks.set_days(sp, pub["model"], _exam_cal(pub), b["days"], b.get("fresh") or []))
+
+@app.post("/api/specials/<id>/blocks")
+@need("committee", "timetable")
+def specials_blocks(id): return _special_do(id, _sp_blocks)
 
 def _sp_send(pub, sp, name, now, b):
     special_rules.send(sp, name, now, special_rules.refusals(sp, pub["model"], _exam_cal(pub), _special_others(sp)))

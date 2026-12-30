@@ -390,6 +390,20 @@ def put_lesson(sp, model, cal, lesson, frees=None) -> int:
     if lid is None:
         lid = _take_id(sp)
     row = dict(id=lid, date=date, p=p, n=n, name=name, classes=classes, teachers=teachers, room=room, group=group)
+    old = next((x for x in sp["lessons"] if x["id"] == lid), None)
+    kind = lesson.get("kind") if "kind" in lesson else (old or {}).get("kind")
+    if kind not in (None, "", BREAK, HOME, FREE):
+        raise TypeError("not a kind")
+    if kind:
+        row.update(kind=kind, teachers=[], room="")
+    if old:
+        if old.get("rooms") and old["room"] == row["room"]:
+            row["rooms"] = list(old["rooms"])
+        number = lambda x: x["block"] if x.get("block") is not None else x["id"]
+        if any(x is not old and number(x) == number(old) for x in sp["lessons"]):
+            row["block"] = _take_id(sp)       # changed on its own: no longer one with the rest of its activity
+        elif old.get("block") is not None:
+            row["block"] = old["block"]
     if lesson.get("id") is None:
         sp["lessons"].append(row)
     else:
