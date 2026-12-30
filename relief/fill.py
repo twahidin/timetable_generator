@@ -79,8 +79,8 @@ def picks_from(settings, pub, date, today=None):
 
 def waits_until(settings, pub, r, x, c, now):
     """when the app first picks for the cover, while that is still to come and it has no pick (open, or a request to change
-    with no new pick); else None"""
-    if _cover.state(r, x, c) != "open" and not _asks_change(r, x, c): return None
+    with no new pick); else None. A lesson its heads left to the relief team (NTL: absences.set_ntl) does not wait"""
+    if x.get("ntl") or (_cover.state(r, x, c) != "open" and not _asks_change(r, x, c)): return None
     now = _when(now)
     at = picks_from(settings, pub, x["date"], today=now.date())
     return at if at > now else None

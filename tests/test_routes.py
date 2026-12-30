@@ -356,7 +356,7 @@ GUARDS = {
     "relief_web.planned": ('relief',),
     "relief_web.planned_csv": ('relief',),
     "relief_web.relief": ('relief',),
-    "relief_web.combine": ('relief',), "relief_web.cover_combine": ('relief',), "relief_web.self_study": ('relief',),
+    "relief_web.combine": ('relief',), "relief_web.cover_combine": ('relief',), "relief_web.self_study": ('relief',), "relief_web.ntl": ('relief',),
     "relief_web.school_days": ('relief',),
     "relief_web.seen": ('relief',),
     "relief_web.upload": ('relief',),
@@ -754,7 +754,7 @@ def relief_requests_ask_the_narrower_right_inside():
         if "relief" not in have: continue
         c = client(keys)
         j = c.get("/api/relief/me").get_json()
-        assert (j["can_plan"], j["can_view"], j["can_team"]) == ("relief.plan" in have, "relief.view" in have, "relief.team" in have), (kind, j)
+        assert (j["can_plan"], j["can_view"], j["can_team"]) == ("relief.team" in have, "relief.view" in have, "relief.team" in have), (kind, j)      # Relief Planning is a head's once they are somebody's reporting officer
         for (method, url), (right, sentence) in RELIEF_INSIDE.items():
             r = c.open(url, method=method, json={})
             if right in have: assert r.status_code not in (401, 403, 500), (kind, method, url, r.status_code, r.get_data(as_text=True)[:200])

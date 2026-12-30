@@ -353,12 +353,18 @@ os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
 store.write_json(RS.PATH, dict(calendar=CAL, limits=dict(fat_per_day=3, other_per_day=None, never=[]), fat_role=FAT))
 # management and the relief team come from the accounts: Grace a school leader (relief.plan), Team Lee the Relief team extra
 AP.update(lambda d: d["people"].update({GRACE: dict(group="leader"), TEAMER: dict(extras=dict(relief=True, exams=None, admin=False))}))
+def standing(pub):
+    """Ms Grace Wong is everyone's reporting officer and a chosen head of every department (relief/heads.py)"""
+    staff = AP.listing(pub)
+    AP.update(lambda d: [d["people"].setdefault(p["name"], {}).update(ro=GRACE) for p in staff if p["name"] != GRACE])
+    store.write_json(RS.PATH, dict(store.read_json(RS.PATH, {}), heads={d: [GRACE] for p in staff for d in p["depts"]}))
 
 def awf(rows_extra=()):
     pub = world(rows=people_rows() + [dict(name=GRACE, dept="Mathematics"), dict(name=TEAMER, dept="Mathematics")] + list(rows_extra),
                 extra=[L(TUE, 8, 1, ["5A"], "Art", [EVE, BUSY])])
     return pub
 APUB = awf()
+standing(APUB)
 ADIR = os.path.join(DATA, "relief", "absences")
 
 def files_in(d):
@@ -473,8 +479,10 @@ def every_refusal_says_its_sentence_and_writes_nothing():
     refuses(why, new(reason="Holiday")); refuses(why, new(reason="Other")); refuses(why, new(reason="Other", reason_text="  "))
     refuses(why, new(reason="Medical", reason_text="x" * 201))
     refuses("Keep the remarks under 300 characters.", new(remarks="x" * 301))
+    AP.update(lambda d: d["people"][EVE].pop("ro"))                 # asked for only while the account has none
     refuses("Choose your reporting officer.", new(reporting_officer=""))
     refuses("Choose your reporting officer.", new(reporting_officer="Mr Nobody"))
+    AP.update(lambda d: d["people"][EVE].update(ro=GRACE))
     refuses("There are no lessons to cover in that time.", new(periods=[3, 4]))
     refuses("There are no lessons to cover in that time.", new(dates=["2026-10-13"], lessons=[dict(key=lk(APUB, 8), needed=False)], periods=[8, 8]))
     refuses(AB.CHANGED, new(lessons=[dict(key="2026-10-13/x/0/1/1A/Art/", needed=True)]))
@@ -1070,7 +1078,7 @@ def me_has_can_plan_can_view_and_can_team():
             me = ok(staff(name).get("/api/relief/me"))
             assert (me["can_plan"], me["can_view"], me["can_team"]) == (plan, plan, team), (name, me)
         me = ok(staff(EVE).get("/api/relief/me"))
-        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_view", "can_team", "today", "covering", "hours_asked"}, me
+        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_view", "can_team", "today", "covering", "hours_asked", "reports", "heads_for", "ro"}, me
         assert me["today"] == "2026-10-12", "the school's date, from relief.lessons.today()"
         with A.app.test_request_context():
             _session["role"], _session["who"] = "staff", GRACE

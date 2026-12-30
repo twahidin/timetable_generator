@@ -58,7 +58,7 @@ def fresh(terms=None):
     shutil.rmtree(AB.DIR, ignore_errors=True)
     if os.path.exists(S.PATH): os.remove(S.PATH)
     os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
-    store.write_json(RS.PATH, dict(fat_role=FAT, calendar=dict(CAL, terms=CAL["terms"] if terms is None else terms)))
+    store.write_json(RS.PATH, dict(fat_role=FAT, calendar=dict(CAL, terms=CAL["terms"] if terms is None else terms), heads=dict(Science=[HEAD])))
 
 COUNT = 0
 def t(f):

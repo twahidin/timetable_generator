@@ -185,6 +185,12 @@ os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
 store.write_json(RS.PATH, dict(calendar=CAL, limits=dict(fat_per_day=3, other_per_day=None, never=[]), fat_role="", ask_change=True))
 # management comes from the accounts (as tests/test_relief_requests.py): Grace a school leader, who plans relief (relief.plan)
 ACC.update(lambda d: d["people"].update({GRACE: dict(group="leader")}))
+def standing(pub):
+    """Ms Grace Wong is everyone's reporting officer and a chosen head of every department (relief/heads.py)"""
+    staff = ACC.listing(pub)
+    ACC.update(lambda d: [d["people"].setdefault(p["name"], {}).update(ro=GRACE) for p in staff if p["name"] != GRACE])
+    store.write_json(RS.PATH, dict(store.read_json(RS.PATH, {}), heads={d: [GRACE] for p in staff for d in p["depts"]}))
+standing(PUB)
 SETTINGS = dict(fat_role="", limits=dict(fat_per_day=3, other_per_day=None, never=[]), calendar=CAL)
 
 def _need(p, n=1, absent=DANIEL):

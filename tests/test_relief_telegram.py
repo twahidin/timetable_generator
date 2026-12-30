@@ -2103,7 +2103,7 @@ def school(*linked, since="2026-10-12T08:00:00+08:00", base=BASE, **settings):
     old = LS.today, absences._now, FL.SYNC, FL.ON, PK.CALL
     PK._seen.clear()                                                                       # a full guard now holds picks back: every school starts with an empty one
     shutil.rmtree(absences.DIR, ignore_errors=True)
-    store.write_json(RS.PATH, dict(dict(calendar=TERM), **settings))
+    store.write_json(RS.PATH, dict(dict(calendar=TERM, heads={p["dept"]: [HUGO] for p in SCHOOL["model"]["teachers"] if p.get("dept")}), **settings))      # the made-up head assigns for everybody
     LS.today, absences._now = lambda: datetime.date.fromisoformat(clock.now[:10]), lambda: clock.now
     FL.SYNC, FL.ON, PK.CALL = True, False, lambda data: dict(label="Teacher 1", reason="Teacher 1 is free then.")
     at("09:00")
@@ -2120,9 +2120,12 @@ def school(*linked, since="2026-10-12T08:00:00+08:00", base=BASE, **settings):
 def absent(teacher=EVE, by=None, lessons=(), dates=("2026-10-13",), **kw):
     """an absence asked by the teacher (by None), or planned by by with the relief teachers in lessons -> its id"""
     d = dict(dict(teacher=teacher, dates=list(dates), periods=None, reason="Medical", reason_text="", remarks="", reporting_officer=ROSA, lessons=list(lessons)), **kw)
-    return absences.new(d, SCHOOL, by or teacher, "planned" if by else "asked", may_choose=bool(by))["id"]
+    return absences.new(d, SCHOOL, by or teacher, "planned" if by else "asked", may_choose=bool(by), team=bool(by))["id"]
 
 def rs(): return RS.load(SCHOOL)
+def as_officer(name, f):
+    """f() while name is the made-up absent teacher's reporting officer"""
+    with record(EVE, ro=name): return f()
 def give(i, ckey, who_, by=TEAM):                                                          # chosen, approved and sent out
     CV.change(i, ckey, who_, by, SCHOOL, rs()); return CV.send_out(i, ckey, who_, by, SCHOOL, rs())
 def out(i, ckey, by=TEAM): return CV.send_out(i, ckey, covered(i, ckey)[2]["relief"], by, SCHOOL, rs())   # the cover's approval sent out
@@ -2364,7 +2367,7 @@ def every_save_asks_for_a_sweep_once_after_its_history_entry():
             assert len(asked) == n and all(x == (before + n, False) for x in asked), (asked, before)
             return got
         body = dict(teacher=EVE, dates=["2026-10-13"], periods=None, reason="Medical", reporting_officer=ROSA, lessons=[])
-        i = after(lambda: call(HUGO, "post", "/api/relief/absences", body))["id"]
+        i = as_officer(HUGO, lambda: after(lambda: call(HUGO, "post", "/api/relief/absences", body)))["id"]
         after(lambda: call(EVE, "post", f"/api/relief/absences/{i}/acknowledge"))
         after(lambda: call(EVE, "post", f"/api/relief/absences/{i}/acknowledge", code=400), 0)                  # refused: nothing saved
         after(lambda: on_lesson(EVE, i, K5, "work", dict(text="Read", link="", files=[], known=[])))
@@ -5907,7 +5910,7 @@ def a_lesson_stopped_when_its_absence_was_sent_is_told_once_it_is_on():
     def sent_by(who_, **kw): return call(who_, "post", "/api/relief/absences", dict(dict(dates=[D13], reason="Medical", reporting_officer=ROSA, lessons=[]), **kw))["id"]
     for planned in (True, False):
         with exam_school(EVE, SAM, MAYA, TEAM, LEE):
-            at("15:30"); e = exam(); i = sent_by(HUGO, teacher=EVE, lessons=[dict(key=K5, relief=SAM)]) if planned else sent_by(EVE)
+            at("15:30"); e = exam(); i = as_officer(HUGO, lambda: sent_by(HUGO, teacher=EVE, lessons=[dict(key=K5, relief=SAM)])) if planned else sent_by(EVE)
             x = covered(i, K5)[1]; assert (x["needed"], x["not_needed"], x["relief"], state_of(i)) == (True, None, None, "open"), x
             swept(); assert said(EVE) == ([PLANNED_N(1)] if planned else [])
             # nothing of it while it is stopped: no pick, no message, no line of the report, nothing on Today
@@ -5922,7 +5925,7 @@ def a_lesson_stopped_when_its_absence_was_sent_is_told_once_it_is_on():
             assert ticked("07:30") == keyed("0730", LEE, TEAM) and texts_to()[-1] == head("07:30", 1) + SAM_LINE + "sent 07:20" and press(SAM, "ack") == ("✅ Acknowledged 07:30.", False)
             again_on(e); swept(); assert said(SAM)[1:] == [STOPPED_K5] and row()["told"] is None
     with exam_school(EVE, SAM, TEAM):                                                      # every lesson of it stopped: the absence is taken, and says nothing of them
-        exam("1A", "1B", "1C"); i = sent_by(HUGO, teacher=EVE); swept(); assert told_of() == [("planned", EVE)] and said(EVE) == [PLANNED_N(0)] and FL.run(ids=[i]) == dict(picked=0, nobody=0) and swept() == 0
+        exam("1A", "1B", "1C"); i = as_officer(HUGO, lambda: sent_by(HUGO, teacher=EVE)); swept(); assert told_of() == [("planned", EVE)] and said(EVE) == [PLANNED_N(0)] and FL.run(ids=[i]) == dict(picked=0, nobody=0) and swept() == 0
         absences.cancel(i, "x", HUGO); swept(); assert said(EVE)[1:] == [CANCELLED_OWN.format(HUGO)] and said(TEAM) == [CANCELLED_EVE.format(HUGO)] and said(SAM) == []
 
 # ---- Task 6b, fix round 1
@@ -7405,6 +7408,13 @@ def losing_the_right_or_the_link_mid_way():
             got = says(EVE, "x"); assert got in ([(NOT_READ, None)], [(WENT_WRONG, None)]) and mine() == [] and says(EVE, "/cancel")[0][0] in (NOTHING_SENT, NOT_READ) and relief_() == [(HI, DAY_ROWS)], bad
 
 @t
+def the_officer_in_the_account_is_not_asked_about():
+    with school(EVE, ROSA, HUGO), record(EVE, ro=HUGO):
+        relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); tap(EVE, "Whole day")
+        got = tap(EVE, "Personal - Medical Leave / Hospitalisation Leave"); assert WHO_IS not in str(got) and "1C" in got[0][0], got
+        assert f"Reporting officer: {HUGO}" in str(tap(EVE, "Later for all the rest")); sends(); assert mine()[0]["reporting_officer"] == HUGO
+
+@t
 def a_publish_mid_way_never_loses_the_conversation():
     with school(EVE, ROSA):
         relief_(); was = talks()
@@ -7769,7 +7779,7 @@ def the_form_says_when_the_officer_is_not_on_telegram():
     with school(EVE, ROSA): assert "officer_not_told" not in call(EVE, "post", "/api/relief/absences", ASKED), "she will be told"
     with school(EVE):
         tgdb.set_state("bot", None); assert "officer_not_told" not in call(EVE, "post", "/api/relief/absences", ASKED), "no bot: nothing is said of it"
-    with school(EVE):
+    with school(EVE), record(EVE, ro=HUGO):
         assert "officer_not_told" not in call(HUGO, "post", "/api/relief/absences", dict(ASKED, teacher=EVE, reporting_officer="")), "no officer named"
         assert "officer_not_told" not in call(HUGO, "post", "/api/relief/absences", dict(ASKED, teacher=EVE, dates=["2026-10-14"], reporting_officer=HUGO)), "the officer sent it"
     with school(EVE):
@@ -8836,7 +8846,7 @@ def the_planner_may_choose_again_until_the_lesson_starts():
         give(i, K5, LEE); assert on_lesson(HUGO, i, K5, "relief", dict(relief=SAM), code=400)["error"] == absences.APPROVED_ALREADY, "the team's now"
     with school(SAM):
         i = absent(by=HUGO, lessons=[dict(key=K5, relief=SAM)]); at("10:30", day=13)
-        assert on_lesson(HUGO, i, K5, "relief", dict(relief=MAYA), code=400)["error"] == "This lesson has started: ask the relief team to change it."
+        assert on_lesson(HUGO, i, K5, "relief", dict(relief=MAYA), code=400)["error"] == absences.DAY_OF
 
 @t
 def a_head_s_choice_changed_before_it_goes_tells_only_the_new_teacher():
@@ -8886,7 +8896,7 @@ def the_planner_takes_their_own_choice_off_and_the_plan_page_shows_it():
         i = absent(by=HUGO, lessons=[dict(key=K5, relief=SAM)]); at("10:30", day=13)
         got = next(r for r in call(HUGO, "get", "/api/relief/absences/planned")["absences"] if r["id"] == i)
         assert next(x for x in got["lessons"] if x["key"] == K5)["may_choose"] is False, "started"
-        assert on_lesson(HUGO, i, K5, "relief", dict(relief=""), code=400)["error"] == absences.STARTED
+        assert on_lesson(HUGO, i, K5, "relief", dict(relief=""), code=400)["error"] == absences.DAY_OF
 
 @t
 def a_head_s_choice_of_the_same_teacher_again_tells_nobody_twice():
@@ -8900,7 +8910,7 @@ def taken_over_choice(ack=False):
     """a head's own choice (Mr Sam Tan) on Eve's exam backup, approved and sent out at once and told; then Eve's own absence takes the
     lesson over with that cover -> Eve's own absence's id"""
     exam("5A", name=EXAM2, duties=[(EVE, 630, 690)]); RL.sync_all(SCHOOL, TERM, LS.today()); b, = [r["id"] for r in absences.all_records() if r.get("exams")]
-    on_lesson(HUGO, b, K5, "relief", dict(relief=SAM)); r, x, c = covered(b, K5)
+    absences.choose(b, K5, SAM, HUGO, SCHOOL, links=exam_links()); r, x, c = covered(b, K5)      # from before backups were the relief team's alone
     assert CV.state(r, x, c) == "approved" and CV.planned_by(c) == HUGO and CV.sent_out(c)["by"] == HUGO, "a head's own choice on a backup: approved and sent out at once"
     swept(); assert told_of("relief") == [("relief", SAM)]
     if ack: CV.acknowledge(b, K5, SAM)
@@ -8953,9 +8963,10 @@ def choosing_the_same_teacher_again_writes_no_history_and_asks_for_no_sweep():
 def a_started_lesson_is_not_offered_to_choose():
     with school(SAM):
         i = absent(by=HUGO); at("09:10", day=13)                                            # P3-P5 (09:00) has begun, P6-P7 has not
-        got = {x["key"]: x["may_choose"] for x in next(r for r in call(HUGO, "get", "/api/relief/absences/planned")["absences"] if r["id"] == i)["lessons"]}
-        assert (got[K2], got[K5]) == (False, True), got
-        assert on_lesson(HUGO, i, K2, "relief", dict(relief=SAM), code=400)["error"] == absences.STARTED
+        offered = lambda who_: {x["key"]: x["may_choose"] for x in call(who_, "get", f"/api/relief/absences/{i}")["lessons"]}
+        got = offered(TEAM); assert (got[K2], got[K5]) == (False, True), got
+        assert on_lesson(TEAM, i, K2, "relief", dict(relief=SAM), code=400)["error"] == absences.STARTED
+        assert set(offered(HUGO).values()) == {False}, "on the day it is the relief team's"
 
 # ---- Send-out, Task 9: the repeats ----
 SHORT_14 = "⏰ Reminder · your relief on Wed 14 Oct\n2A Science · P2 · 08:30–09:00 · Room 2-05\nFor Ms Evelyn Koh. The work is in the app."

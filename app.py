@@ -2651,7 +2651,7 @@ def relief_me():
     if p is None: return {"error": "Please sign in again."}, 401
     pub_ = store.published(); pub = bool(pub_)   # nothing published: a publish may be swapping folders, so no departments, but the person still answers
     return jsonify(name=p["name"], depts=_relief_depts(pub_, p) if pub else [], published=pub, on_team=bool(p["extras"].get("relief")), on_management=p["group"] in people.MANAGEMENT,
-                   can_settings=has("relief.save"), can_plan=has("relief.plan"), can_view=has("relief.view"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
+                   can_settings=has("relief.save"), **relief_web.standing(pub_, p["name"]), can_view=has("relief.view"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
                    covering=relief_web.to_acknowledge(p["name"], pub_), **relief_inweb.counts(p["name"], has("relief.team"), pub_))
 
 @app.get("/relief/settings")

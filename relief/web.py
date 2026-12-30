@@ -77,6 +77,7 @@ from relief import day as _their_day
 from relief import files as _files
 from relief import fill as _fill
 from relief import free as _free
+from relief import heads as _heads
 from relief import hours as _hours
 from relief import lessons as _lessons
 from relief import links as _chats
@@ -162,6 +163,27 @@ def _gate(right="relief", refused=None):
 
 def _sees_all():
     return _has("relief.plan") or _has("relief.team")
+
+
+def _rights(pub, me):
+    """what me may do for whom (heads.Who), worked out once a request"""
+    got = _g.get("relief_rights")
+    if got is None or got.me != me: got = _g.relief_rights = _heads.Who(pub, _settings.load(pub), me, _has("relief.team"))
+    return got
+
+
+def _not_theirs(pub, name, no):
+    """the refusal of something about name that is not this person's to do: no, or that name is nobody on the staff list"""
+    try: _on_staff(pub, name)
+    except ValueError as e: return _refusal(e)
+    return {"error": no.format(name=name)}, 403
+
+
+def _may_assign_of(r, me, pub):
+    """None when me may assign the relief of record r (a head of its teacher's department, on a request; the relief team), else
+    the 403 answer; the lesson's own day is choose's and set_self_study's to refuse"""
+    no = _rights(pub, me).refused(r)
+    return ({"error": no}, 403) if no else None
 
 
 def _record(id, name):
@@ -278,7 +300,7 @@ def _planned(r, c, s):
 def _hidden(c, named):
     """cover (or lesson) c as the absent teacher alone sees it: no pick, request to change or history; the relief when named
     (cover.named)"""
-    out = {k: v for k, v in c.items() if k not in ("pick", "change", "history")}
+    out = {k: v for k, v in c.items() if k not in ("pick", "change", "history", "ntl")}
     if not named and "relief" in out: out.update(relief=None, relief_by=None)
     if not named: out.pop("combined", None)          # it names their class and room
     return out
@@ -301,7 +323,7 @@ def _lesson_out(r, x, pub, hide, me=None, reached=None):
     parts = sorted(({**(_hidden(c, _cover.named(r, x, c)) if hide else c), "ckey": _cover.cover_key(x, i)} for i, c in enumerate(x.get("parts") or [])),
                    key=lambda c: int(c["p"]))
     if not hide:
-        out = dict(x, covers=covers, may_choose=_absences.may_choose_again(r, x, me, pub, team=_has("relief.team")))
+        out = dict(x, covers=covers, may_choose=_absences.may_choose_again(r, x, me, pub, may=_rights(pub, me).may_assign))
         if parts: out["parts"] = parts
         else: out["planned"] = covers[0]["planned"]
         return out
@@ -452,11 +474,14 @@ def _periods(pub):
 def lessons():
     """a teacher's lessons on the dates (a,b) and periods (from, to), with every period of the day ({p, start, end}) for the
     forms' "Some periods"; each lesson's others are its other teachers who are there then (absences.as_now; none while the scheduled hours cannot be read: a shared lesson needs no relief
-    only while one of them is there); relief for yourself, relief.plan for anyone else"""
+    only while one of them is there); relief for yourself, relief.plan and being their reporting officer or one of their heads for anyone else"""
     pub, me, err = _gate()
     if err: return err
     teacher = request.args.get("teacher") or me
-    if teacher != me and not _has("relief.plan"): return {"error": PLAN_ONLY}, 403
+    if teacher != me:
+        if not _has("relief.plan"): return {"error": PLAN_ONLY}, 403
+        w = _rights(pub, me)
+        if not w.may_submit_for(teacher) and not w.may_assign_for(teacher): return _not_theirs(pub, teacher, _heads.NOT_RO)
     try:
         settings = _settings.load(pub)
         _on_staff(pub, teacher)
@@ -499,10 +524,11 @@ def _lesson_of(pub, settings, absent, key):
 @need("relief")
 def free():
     """who is free for one lesson (its key) of the absent teacher, grouped and ranked; hours_unread: the scheduled hours cannot be
-    read, so nobody is left out by them; relief.plan"""
+    read, so nobody is left out by them; relief.plan, for the absent teacher's heads and the relief team"""
     pub, me, err = _gate("relief.plan", CHOOSE_ONLY)
     if err: return err
     absent, key = request.args.get("absent") or "", request.args.get("key") or ""
+    if not _rights(pub, me).may_assign_for(absent): return _not_theirs(pub, absent, _heads.NOT_HEAD)      # before anything is worked out
     try:
         settings = _settings.load(pub)
         lesson = _lesson_of(pub, settings, absent, key)
@@ -515,10 +541,11 @@ def free():
 @bp.get("/api/relief/combine")
 @need("relief")
 def combine():
-    """who teaches another class then and could take one lesson (its key) of the absent teacher in with it (combine.then); relief.plan"""
+    """who teaches another class then and could take one lesson (its key) of the absent teacher in with it (combine.then); as free"""
     pub, me, err = _gate("relief.plan", CHOOSE_ONLY)
     if err: return err
     absent, key = request.args.get("absent") or "", request.args.get("key") or ""
+    if not _rights(pub, me).may_assign_for(absent): return _not_theirs(pub, absent, _heads.NOT_HEAD)
     try:
         settings = _settings.load(pub)
         x = _lesson_of(pub, settings, absent, key)
@@ -562,7 +589,8 @@ def created(how, r, pub, by=None):
 @bp.post("/api/relief/absences")
 @need("relief")
 def create():
-    """asked when the teacher is yourself (or left out); planned for a colleague with relief.plan"""
+    """asked when the teacher is yourself (or left out); planned for a colleague with relief.plan, by their reporting officer or the relief team;
+    a relief teacher or self-study goes with it only from one of the absent teacher's heads or the relief team"""
     pub, me, err = _gate()
     if err: return err
     data = request.get_json(force=True, silent=True)
@@ -572,8 +600,12 @@ def create():
     plan = _has("relief.plan")
     how = "asked" if teacher == me else "planned"
     if how == "planned" and not plan: return {"error": PLAN_ONLY}, 403
-    try: r = _absences.new(dict(data, teacher=teacher), pub, me, how, may_choose=plan, links=_links_or_none(pub, _cal(pub)))
-    except ValueError as e: return _refusal(e)
+    w = _rights(pub, me)
+    if not w.may_submit_for(teacher): return _not_theirs(pub, teacher, _heads.NOT_RO)
+    try: r = _absences.new(dict(data, teacher=teacher), pub, me, how, may_choose=plan and w.may_assign_for(teacher), links=_links_or_none(pub, _cal(pub)), team=w.team)
+    except ValueError as e:
+        if plan and str(e) == _absences.CHOOSE_ONLY: return {"error": _heads.NOT_HEAD.format(name=teacher)}, 403
+        return _refusal(e)
     except BAD_INPUT as e: return _odd(e, "sending an absence")
     created(how, r, pub)
     out = _out(r, pub, me); said = _not_told(r, pub)
@@ -700,7 +732,7 @@ def one(id):
 
 def _change(id, do, what, words, right=None, refused=None, gate=("relief", None), after=None, same_is_nothing=False, may=None):
     """gate (the relief team's routes: TEAM, asked before the absence is opened, so a teacher gets TEAM_ONLY whatever the
-    id), open the absence (403/404 as _record), check the right, and may(record, me) -> the refusing answer or None, then
+    id), open the absence (403/404 as _record), check the right, and may(record, me, pub) -> the refusing answer or None, then
     do(record, me, pub, body) -> the saved record, then its history entry: what, and words(the saved record); then
     after(the saved record, pub) and _tell_soon, the absences lock released. same_is_nothing: when do answers the record
     as it was opened (nothing was saved), no history entry and no sweep"""
@@ -709,7 +741,7 @@ def _change(id, do, what, words, right=None, refused=None, gate=("relief", None)
     r, err = _record(id, me)
     if err: return err
     if right and not _has(right): return {"error": refused}, 403
-    err = may(r, me) if may else None
+    err = may(r, me, pub) if may else None
     if err: return err
     opened = r
     try: r = do(r, me, pub, _body())
@@ -742,22 +774,38 @@ def not_needed(id, key):
 @bp.post("/api/relief/absences/<id>/lessons/<path:key>/needed")
 @need("relief")
 def needed(id, key):
-    return _change(id, lambda r, me, pub, b: _absences.needed_again(r["id"], key, me, team=_has("relief.team"), pub=pub),
+    return _change(id, lambda r, me, pub, b: _absences.needed_again(r["id"], key, me, team=_has("relief.team"), pub=pub, may=_rights(pub, me).may_assign if _has("relief.plan") else None),
                    "needed", lambda r: f"{_lesson_words(r, key)} needed again", after=lambda r, pub: _soon())
 
 
 @bp.post("/api/relief/absences/<id>/lessons/<path:key>/self-study")
 @need("relief")
 def self_study(id, key):
-    """no relief teacher: the class works on its own (absences.set_self_study); relief.plan, for a head's own plan or the relief team"""
-    return _change(id, lambda r, me, pub, b: _absences.set_self_study(r["id"], key, me, team=_has("relief.team"), pub=pub), "self-study",
-                   lambda r: f"{_lesson_words(r, key)} is self-study, no relief teacher", right="relief.plan", refused=CHOOSE_ONLY, same_is_nothing=True)
+    """no relief teacher: the class works on its own (absences.set_self_study); relief.plan, for the absent teacher's heads and the relief team"""
+    return _change(id, lambda r, me, pub, b: _absences.set_self_study(r["id"], key, me, team=_has("relief.team"), pub=pub, may=_rights(pub, me).may_assign), "self-study",
+                   lambda r: f"{_lesson_words(r, key)} is self-study, no relief teacher", right="relief.plan", refused=CHOOSE_ONLY, same_is_nothing=True, may=_may_assign_of)
 
 
 def _choose(r, key, me, pub, b):
     name = b.get("relief")
     if name is not None and not isinstance(name, str): raise ValueError(_absences.WRONG)
-    return _absences.choose(r["id"], key, name or None, me, pub, links=_links_or_none(pub, _cal(pub)), combine=b.get("combine") is True, team=_has("relief.team"))
+    return _absences.choose(r["id"], key, name or None, me, pub, links=_links_or_none(pub, _cal(pub)), combine=b.get("combine") is True, may=_rights(pub, me).may_assign)
+
+
+def _ntl_words(r, b):
+    n = len(set(b.get("keys") or []))
+    lessons_ = "1 lesson" if n == 1 else f"{n} lessons"
+    return f"{lessons_} left to the relief team (NTL)" if b.get("on") else f"{lessons_} not left to the relief team any more (NTL taken off)"
+
+
+@bp.put("/api/relief/absences/<id>/ntl")
+@need("relief")
+def ntl(id):
+    """{keys, on}: leaves lessons to the relief team and the AI, or takes that off (absences.set_ntl); relief.plan, for the absent
+    teacher's heads and the relief team"""
+    b = _body()
+    return _change(id, lambda r, me, pub, _: _absences.set_ntl(r["id"], b.get("keys"), b.get("on"), me, pub, may=_rights(pub, me).may_assign), "ntl",
+                   lambda r: _ntl_words(r, b), right="relief.plan", refused=CHOOSE_ONLY, same_is_nothing=True, may=_may_assign_of, after=lambda r, pub: _soon())
 
 
 def _chosen_words(r, key):
@@ -769,7 +817,7 @@ def _chosen_words(r, key):
 @need("relief")
 def relief(id, key):
     return _change(id, lambda r, me, pub, b: _choose(r, key, me, pub, b), "relief", lambda r: _chosen_words(r, key),
-                   right="relief.plan", refused=CHOOSE_ONLY, same_is_nothing=True)
+                   right="relief.plan", refused=CHOOSE_ONLY, same_is_nothing=True, may=_may_assign_of)
 
 
 def _cancelled(r, pub):
@@ -787,7 +835,7 @@ def cancel(id):
 
 
 # ---- changing a request's dates and times (relief piece 2)
-def _may_change(r, me):
+def _may_change(r, me, pub=None):
     """None when me may change absence r (its absent teacher, the head who planned it, the relief team), else the 403 answer:
     absences.NOT_YOURS, the sentence absences.change itself refuses with"""
     return None if _absences._owner(r, me) or _has("relief.team") else ({"error": _absences.NOT_YOURS}, 403)
@@ -1282,13 +1330,21 @@ def today():
 def _assign(pub, cal, r, x, c, row, me):
     """what me may do about the relief of a lesson to come, on Planned Relief Assignments: "change" their own approved choice,
     "choose" for one nobody is approved for, else None: a split lesson, one the relief team or another head has settled, one
-    that is not happening or needs nobody, and one no longer on the published timetable. None for the relief team, who open the
+    that is not happening or needs nobody, one of a teacher they are no head of, a backup, and one no longer on the published timetable. None for the relief team, who open the
     day on Today's Relief Assignments"""
     if _has("relief.team") or not _has("relief.plan"): return None
     mine = row["state"] in APPROVED and _cover.planned_by(c) == me
-    if not (mine or row["state"] in ("open", "waiting")) or not _absences.may_choose_again(r, x, me, pub): return None
+    if not (mine or row["state"] in ("open", "waiting")) or not _absences.may_choose_again(r, x, me, pub, may=_rights(pub, me).may_assign): return None
     if not _lessons.still_there(pub, cal, r["teacher"], x): return None
     return "change" if mine else "choose"
+
+
+def _ntl(pub, r, x, row, me):
+    """for a row of Planned Relief Assignments: mine, me is one of the two heads of the absent person's department; ntl, who left
+    the lesson to the relief team and when, while nobody is approved for it, else None; may_ntl, me may leave it or take that off"""
+    mine, open_ = me in _rights(pub, me).heads_for(r.get("teacher")), row["state"] in ("open", "waiting")
+    return dict(mine=mine, ntl=(x.get("ntl") or None) if open_ else None,
+                may_ntl=mine and open_ and not r.get("exams") and _absences.before_its_day(r, x) and _absences.nobody_yet(r, x))
 
 
 @bp.get("/api/relief/ahead")
@@ -1298,8 +1354,8 @@ def ahead():
     term today is in, else of the first term that starts later, else as weeks) -> dict(as_of, span, until, days=[dict(date,
     away: how many different teachers are absent that day, not counting a row an exam or event stops, counts: as Today's, rows: one a cover of an absence not cancelled, _row light, in
     (p, absent, ckey) order)]); a date with no row is left out. Who is free is not worked out, and told and linked are left empty. Each row also has
-    assign, what the person asking may do about its relief here (_assign), and own: they are the absent teacher, so what they
-    choose waits for the relief team; relief.view"""
+    assign, what the person asking may do about its relief here (_assign), and own: they are the absent teacher, so nothing
+    here is theirs to choose; and mine, ntl and may_ntl (_ntl); relief.view"""
     pub, me, err = _gate(*VIEW)
     if err: return err
     settings, now = _settings.load(pub), _absences._now()
@@ -1324,7 +1380,7 @@ def ahead():
                     for i, c in enumerate(_day_covers(x)):
                         try: row = _row(pub, settings, records, r, x, c, i, links, now, light=True)
                         except Exception as e: bad.add(type(e).__name__); continue
-                        row.update(assign=_assign(pub, cal, r, x, c, row, me), own=r.get("teacher") == me)
+                        row.update(assign=_assign(pub, cal, r, x, c, row, me), own=r.get("teacher") == me, **_ntl(pub, r, x, row, me))
                         by_day.setdefault(x["date"], []).append(row)         # a date is made only by a row
                 except Exception as e: bad.add(type(e).__name__)             # a record changed by hand: passed over, never the page's failure
         except Exception as e: bad.add(type(e).__name__)
@@ -1526,6 +1582,16 @@ def covering():
                 if c.get("relief") == me and _cover.state(r, x, c) in APPROVED and reached(r, x, c): out.append(_covering_item(pub, r, _cover.cover_key(x, i)))
     out.sort(key=lambda v: (v["date"], v["p"], v["absent"], v["ckey"]))
     return jsonify(covers=out, ask_change=_settings.load(pub).get("ask_change") is True)
+
+
+def standing(pub, me) -> dict:
+    """whom me asks for relief for and assigns it for, for the page: reports (whose reporting officer they are), heads_for (the
+    departments they are one of the two heads of), ro (their own reporting officer or None) and can_plan: Relief Planning is
+    theirs, as the relief team, a reporting officer, or with a request they entered still to come"""
+    if not pub: return dict(reports=[], heads_for=[], ro=None, can_plan=_has("relief.team"))
+    w, today = _rights(pub, me), _lessons.today().isoformat()
+    left = lambda: any(not r.get("cancelled") and any(str(d) >= today for d in r.get("dates") or []) for r in _absences.planned_by(me))
+    return dict(reports=w.reports, heads_for=w.departments, ro=w.officer(me), can_plan=w.team or (_has("relief.plan") and (bool(w.reports) or left())))
 
 
 def to_acknowledge(name, pub):

@@ -84,7 +84,7 @@ def absent(teacher=EVE, by=None, lessons=(), dates=("2026-10-13",), **kw):
     """an absence of teacher: asked by them (by None), or planned by by with the relief teachers in lessons (stage 2's absences.new)"""
     d = dict(teacher=teacher, dates=list(dates), periods=None, reason="Medical", reason_text="", remarks="", reporting_officer=GRACE, lessons=list(lessons))
     d.update(kw)
-    return AB.new(d, PUB, by, "planned", may_choose=True) if by else AB.new(d, PUB, teacher, "asked")
+    return AB.new(d, PUB, by, "planned", may_choose=True, team=True) if by else AB.new(d, PUB, teacher, "asked")
 
 def waiting_choice(i, key, who, by):
     """a planner's choice waiting for the relief team, written as a record from before a head's own choice was approved at once
@@ -1629,6 +1629,11 @@ import access, history as H  # noqa: E402
 from relief import files as RF  # noqa: E402
 # who plans and who is on the team: the accounts. Grace is a school leader (relief.plan); Mr Team Lee has the Relief team extra
 AP.update(lambda d: d["people"].update({GRACE: dict(group="leader"), TEAMER: dict(extras=dict(relief=True, exams=None, admin=False))}))
+def standing():
+    """Ms Grace Wong is everyone's reporting officer and a chosen head of every department (relief/heads.py)"""
+    AP.update(lambda d: [d["people"].setdefault(r["name"], {}).update(ro=GRACE) for r in ROWS if r["name"] != GRACE])
+    store.write_json(RS.PATH, dict(store.read_json(RS.PATH, {}), heads={d: [GRACE, HEAD2] for r in ROWS for d in (r.get("dept"), r.get("dept2")) if d}))
+standing()
 TEAM_ONLY = "Only the relief team can open this."
 VIEW_ONLY = "Only management and the relief team can open this."
 NOT_YOURS = "This absence is not yours to open."
@@ -2721,7 +2726,7 @@ def the_relief_teams_approval_stands_against_a_head():
     raises(ValueError, lambda: AB.choose(i, K5, SAM, GRACE, PUB), AB.APPROVED_ALREADY)
 
 @t
-def on_the_day_only_the_team_and_the_one_who_entered_it_choose():
+def on_the_day_only_the_team_chooses():
     fresh(); asked = absent()["id"]
     with at("2026-10-13T00:05:00+08:00"):
         before = snap()
@@ -2729,18 +2734,18 @@ def on_the_day_only_the_team_and_the_one_who_entered_it_choose():
         raises(ValueError, lambda: AB.choose(asked, K5, None, GRACE, PUB), AB.DAY_OF)
         assert snap() == before
         assert not AB.may_choose_again(AB.load(asked), AB._lesson(AB.load(asked), K5), GRACE, PUB)
-        assert AB.may_choose_again(AB.load(asked), AB._lesson(AB.load(asked), K5), TEAMER, PUB, team=True)
-        AB.choose(asked, K5, SAM, TEAMER, PUB, team=True); assert st(asked, K5) == "approved"
+        team = lambda r, x: True
+        assert AB.may_choose_again(AB.load(asked), AB._lesson(AB.load(asked), K5), TEAMER, PUB, may=team)
+        AB.choose(asked, K5, SAM, TEAMER, PUB, may=team); assert st(asked, K5) == "approved"
     fresh(); mine = absent(by=GRACE)["id"]
     with at("2026-10-13T00:05:00+08:00"):
-        raises(ValueError, lambda: AB.choose(mine, K5, SAM, HEAD2, PUB), AB.DAY_OF)
-        AB.choose(mine, K5, SAM, GRACE, PUB); assert st(mine, K5) == "approved"
+        for head in (HEAD2, GRACE): raises(ValueError, lambda: AB.choose(mine, K5, SAM, head, PUB), AB.DAY_OF)      # who entered it too
 
 @t
-def a_heads_own_choice_stays_theirs_on_the_day():
+def a_heads_own_choice_is_the_teams_to_change_on_the_day():
     fresh(); i = absent()["id"]; AB.choose(i, K5, SAM, GRACE, PUB)
     with at("2026-10-13T00:05:00+08:00"):
-        AB.choose(i, K5, MAYA, GRACE, PUB); assert (st(i, K5), AB._lesson(AB.load(i), K5)["relief"]) == ("approved", MAYA)
+        raises(ValueError, lambda: AB.choose(i, K5, MAYA, GRACE, PUB), AB.DAY_OF); assert (st(i, K5), AB._lesson(AB.load(i), K5)["relief"]) == ("approved", SAM)
 
 @t
 def a_head_away_does_not_settle_their_own_cover():
@@ -2815,7 +2820,7 @@ def ahead_says_what_a_head_may_assign():
 @rt
 def ahead_marks_the_viewers_own_cover():
     fresh(); absent(teacher=RUTH)
-    with second_head() as ruth: assert set(assigns(ruth).values()) == {("choose", True)}
+    with second_head() as ruth: assert set(assigns(ruth).values()) == {(None, True)}, "the other head's"
     assert set(assigns(staff(GRACE)).values()) == {("choose", False)}
 
 @rt

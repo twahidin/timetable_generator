@@ -4,9 +4,10 @@ on a request, never on a backup of an exam or event, before the lesson's own day
 The relief team does both for anyone, on any day. Every route and page asks Who, built once a request: the right relief.plan alone
 says nothing of whom. The lead's design of 30 December 2026 (docs/superpowers/specs/2026-12-30-relief-ro-and-two-heads-design.md)"""
 from accounts import people as _accounts
-from relief import absences as _absences, cover as _cover, lessons as _lessons
+from relief import absences as _absences, cover as _cover
 
 NOT_RO = "You can submit relief only for staff you are the reporting officer of."
+BACKUP = "Only the relief team assigns the relief of an exam or event."
 NOT_HEAD = "Only the two heads of {name}'s department and the relief team assign this relief."
 
 
@@ -41,9 +42,15 @@ class Who:
     def may_assign_for(self, absent) -> bool:
         return self.team or self.me in self.heads_for(absent)
 
+    def refused(self, r) -> str:
+        """why me may not assign the relief of record r on any day, or "" """
+        if self.team: return ""
+        if r.get("exams"): return BACKUP
+        return "" if self.may_assign_for(r["teacher"]) else NOT_HEAD.format(name=r["teacher"])
+
     def may_assign(self, r, x) -> bool:
         """me may choose, or leave to the relief team, lesson x of record r, as far as who they are and the day go"""
-        return self.team or (not r.get("exams") and str(x["date"]) > _lessons.today().isoformat() and self.may_assign_for(r["teacher"]))
+        return self.team or (_absences.before_its_day(r, x) and not self.refused(r))
 
 
 def unsettled(r, x, links=None) -> bool:

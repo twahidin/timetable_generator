@@ -458,6 +458,11 @@ from relief import cover as CV  # noqa: E402
 from relief import web as W  # noqa: E402
 # who plans and who is on the team: the accounts. Grace is a school leader (relief.plan); Mr Team Lee has the Relief team extra
 AP.update(lambda d: d["people"].update({GRACE: dict(group="leader"), TEAMER: dict(extras=dict(relief=True, exams=None, admin=False))}))
+def standing():
+    """Ms Grace Wong is everyone's reporting officer and a chosen head of every department (relief/heads.py)"""
+    AP.update(lambda d: [d["people"].setdefault(r["name"], {}).update(ro=GRACE) for r in ROWS if r["name"] != GRACE])
+    store.write_json(RS.PATH, dict(store.read_json(RS.PATH, {}), heads={d: [GRACE] for r in ROWS for d in (r.get("dept"), r.get("dept2")) if d}))
+standing()
 SIGN_IN = "Please sign in again."
 NOT_OPEN = "This absence is not yours to open."          # web.NOT_YOURS: _record, for someone who may not open the absence at all
 
