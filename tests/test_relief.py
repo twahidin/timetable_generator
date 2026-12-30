@@ -557,7 +557,7 @@ def settings_rights_by_the_accounts():
         r = com.put("/api/relief/settings", json=base(team=["Ms Evelyn Koh"], management=["Ms Evelyn Koh"], extra_staff=[dict(name="Mr Sent Anyway")]))
         assert r.status_code == 200, r.get_json()
         j = com.get("/api/relief/settings").get_json()
-        assert set(j) == {"settings", "lists", "can_admin", "people", "roles", "weeks", "can_save", "can_codes", "published", "today", "primary"}, list(j)
+        assert set(j) == {"settings", "departments", "can_head", "lists", "can_admin", "people", "roles", "weeks", "can_save", "can_codes", "published", "today", "primary"}, list(j)
         assert j["lists"] == dict(management=["Ms Grace Wong"], team=["Mr Darren Lim"], added=[]) and j["can_admin"] is False, j["lists"]
         assert not {"management", "team", "extra_staff"} & set(j["settings"]) and "Mr Sent Anyway" not in str(j["people"])
         assert j["can_save"] is True and j["can_codes"] is True and j["roles"] == ["FAJT"] and j["weeks"] == 2
@@ -883,5 +883,67 @@ def a_teacher_only_period_is_no_lesson_for_relief():
     after = ([(x["p"], x["n"]) for x in LS.on_date(pub, cal, "Ms Evelyn Koh", date)], LS.teaching_periods(pub, cal, "Ms Evelyn Koh", date))
     assert before == after and before[0] == [(0, 1)] and before[1] == 1, (before, after)
 
+
+# ---- the two heads of a department (Relief settings), who assign its relief
+@contextlib.contextmanager
+def managers(**groups):
+    """the people of PUB with these groups in the accounts, put back after"""
+    had = store.read_json(AP.PATH, None)
+    def go(d):
+        for name, g in groups.items(): d["people"].setdefault(name, {}).update(group=g)
+    AP.update(go)
+    try: yield
+    finally:
+        if had is None: os.remove(AP.PATH)
+        else: store.write_json(AP.PATH, had)
+
+EVE_H, DAR_H, GRA_H = "Ms Evelyn Koh", "Mr Darren Lim", "Ms Grace Wong"
+GROUPS = {EVE_H: "hod", DAR_H: "sh", GRA_H: "leader"}
+
+@t
+def a_page_from_before_keeps_the_heads_and_every_time():
+    with managers(**GROUPS):
+        fresh(); S.save(base(heads={"Science": [EVE_H, DAR_H]}, times=dict(base().get("times") or {}, pick_from="18:30")), PUB, "x")
+        old = {k: v for k, v in base().items() if k != "heads"}; old["times"] = {k: v for k, v in S.defaults(PUB)["times"].items() if k != "pick_from"}
+        S.save(old, PUB, "x"); d = S.load(PUB)
+        assert d["heads"] == {"Science": [EVE_H, DAR_H]} and d["times"]["pick_from"] == "18:30", (d["heads"], d["times"])
+
+@t
+def at_most_two_heads_and_only_management():
+    with managers(**GROUPS):
+        fresh()
+        raises(ValueError, lambda: S.save(base(heads={"Science": [EVE_H, DAR_H, GRA_H]}), PUB, "x"), "Choose at most two heads for Science.")
+        AP.update(lambda d: d["people"][DAR_H].update(group="teacher"))
+        raises(ValueError, lambda: S.save(base(heads={"Science": [DAR_H]}), PUB, "x"), f"{DAR_H} is not a school leader, HOD or SH.")
+        for bad in ([], {"Science": EVE_H}, {"Science": [3]}, None): raises(ValueError, lambda: S.save(base(heads=bad), PUB, "x"), S.UNREAD)
+        assert S.save(base(heads={"Science": [EVE_H, f" {EVE_H} ", ""], "Art": []}), PUB, "x")["heads"] == {"Science": [EVE_H]}, "twice is once, an empty one is none"
+
+@t
+def a_head_who_left_or_was_switched_off_is_missing_not_kept():
+    with managers(**GROUPS):
+        fresh(); S.save(base(heads={"Science": [EVE_H, DAR_H]}), PUB, "x")
+        AP.update(lambda d: d["people"][EVE_H].update(off=True)); d = S.load(PUB)
+        assert d["heads"] == {"Science": [DAR_H]} and d["heads_missing"] == [EVE_H] and EVE_H not in d["missing"], d
+        AP.update(lambda d: d["people"][DAR_H].update(group="teacher")); d = S.load(PUB)
+        assert d["heads"] == {} and d["heads_missing"] == [EVE_H, DAR_H], d
+    for bad in ("x", {"Science": "x"}, {"Science": [4, None]}): store.write_json(S.PATH, dict(heads=bad, heads_at=bad)); d = S.load(PUB); assert d["heads"] == {} and isinstance(d["heads_at"], dict), bad
+
+@t
+def a_renamed_head_stays_a_head():
+    with managers(**GROUPS):
+        fresh(); assert S.rename_heads({EVE_H: "New Name"}) is False and not os.path.exists(S.PATH)
+        S.save(base(heads={"Science": [EVE_H, DAR_H]}), PUB, "x"); was = store.read_json(S.PATH, {})
+        assert S.rename_heads({"Nobody": "X"}) is False and S.rename_heads({EVE_H: "New Name"}) is True
+        now = store.read_json(S.PATH, {}); assert now == dict(was, heads={"Science": ["New Name", DAR_H]}), now
+
+@t
+def heads_at_moves_only_for_a_department_that_changed():
+    with managers(**GROUPS):
+        fresh(); real = S._stamp
+        try:
+            S._stamp = lambda: "one"; S.save(base(heads={"Science": [EVE_H], "Art": [DAR_H]}), PUB, "x")
+            S._stamp = lambda: "two"; S.save(base(heads={"Science": [EVE_H, GRA_H], "Art": [DAR_H]}, heads_at={"Art": "sent"}), PUB, "x")
+        finally: S._stamp = real
+        assert S.load(PUB)["heads_at"] == {"Science": "two", "Art": "one"}, S.load(PUB)["heads_at"]
 
 print(f"{COUNT} relief tests passed")

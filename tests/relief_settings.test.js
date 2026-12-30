@@ -259,4 +259,22 @@ t("Singapore's terms and holidays are filled in beside what is there, and nothin
   const r = await opened({}, data({ today: "2030-01-01" })); assert.strictEqual(r.$('[data-act="sgHolidays"]'), null, "no dates known: no button"); assert.strictEqual(r.$('[data-act="sgTerms"]'), null);
 });
 
+const HEADS = Object.assign({}, SETTINGS, { departments: ["English", "Science"], can_head: [EVE, MAYA], settings: Object.assign({}, SETTINGS.settings, { heads: { Science: [EVE] }, heads_missing: [] }) });
+t("the two heads of each department: who is chosen, who can be, and how many departments have none", async () => {
+  const p = await opened({ "GET admin": ok(OFF) }, ok(HEADS)), text = p.text("#main");
+  assert.ok(text.includes("Who assigns relief in each department") && text.includes("1 department has no heads chosen"), text);
+  assert.ok(text.includes("No heads chosen: the relief team and the AI arrange it."), text);
+  const first = p.$('select[data-head="Science"][data-i="0"]'), second = p.$('select[data-head="Science"][data-i="1"]');
+  const chosen = el => [...el.innerHTML.matchAll(/<option value="([^"]*)" selected/g)].map(m => m[1]);
+  assert.deepStrictEqual([chosen(first), chosen(second)], [[EVE], [""]]);
+  await p.type('select[data-head="Science"][data-i="1"]', MAYA);
+  await p.click(p.all('[data-act="save"]')[0]);
+  assert.deepStrictEqual(p.calls.filter(c => c.method === "PUT")[0].body.heads, { Science: [EVE, MAYA] });
+});
+t("a head who is one no more is named", async () => {
+  const p = await opened({ "GET admin": ok(OFF) }, ok(Object.assign({}, HEADS, { settings: Object.assign({}, HEADS.settings, { heads: {}, heads_missing: [SAM] }) })));
+  assert.ok(p.text("#main").includes(`${SAM} can no longer assign relief: they have left, are switched off, or are no longer a school leader, HOD or SH.`), p.text("#main"));
+  assert.ok(p.text("#main").includes("2 departments have no heads chosen"));
+});
+
 run(all);

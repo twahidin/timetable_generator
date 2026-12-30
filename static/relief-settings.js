@@ -83,6 +83,17 @@
       <div class="line" style="margin-top:12px">Never give relief to</div>${chips("never", "the never list")}`;
   }
 
+  function heads() {   /* who assigns each department's relief: two lists a department, of the leaders, HODs and SHs */
+    const H = S.f.heads || {}, all = [...new Set([...(S.data.departments || []), ...Object.keys(H)])].sort(), can = S.data.can_head || [];
+    const none = all.filter(d => !(H[d] || []).some(Boolean)).length, gone = S.f.heads_missing || [];
+    if (!all.length) return `<span class="muted small">No teacher on the timetable has a department yet.</span>`;
+    const pick = (d, i) => `<select data-head="${esc(d)}" data-i="${i}" aria-label="${esc(`${i ? "Second" : "First"} head for ${d}`)}">${opt("", (H[d] || [])[i] || "", "–")}${can.map(n => opt(n, (H[d] || [])[i] || "")).join("")}</select>`;
+    return `<div class="small muted">Only these two assign relief for their department, on Planned Relief Assignments, before the day. The relief team still can.</div>
+      ${gone.length ? `<p class="notice">${esc(gone.join(", "))} can no longer assign relief: they have left, are switched off, or are no longer a school leader, HOD or SH.</p>` : ""}
+      ${none ? `<p class="notice">${none === 1 ? "1 department has" : `${none} departments have`} no heads chosen.</p>` : ""}
+      ${all.map(d => `<div class="line"><b style="min-width:120px">${esc(d)}</b> ${pick(d, 0)} ${pick(d, 1)}${(H[d] || []).some(Boolean) ? "" : `<span class="small muted">No heads chosen: the relief team and the AI arrange it.</span>`}</div>`).join("")}`;
+  }
+
   function times() {
     const T = S.f.times, t = (k, label) => `<input type="time" data-t="${k}" value="${esc(T[k])}" aria-label="${esc(label || (k === "remind_at" ? "Remind the absent teacher at" : "Weekly summary at"))}">`;
     const own = (k, label, help) => `<div class="line">${esc(label)} ${t(k, label)}<div class="small muted" style="flex-basis:100%">${esc(help)}</div></div>`, WORK = "Remind the absent teacher to set work at";
@@ -172,6 +183,7 @@
       ${setting("Relief rules", `<span>The AI follows these in order and quotes them in its reasons.</span>`, rules())}
       ${setting("Checked limits", `<span>The app checks these itself.</span>`, limits())}
       ${setting("Reporting officer", "", `Is told on Telegram, when they have linked it, when someone who names them asks for relief.`)}
+      ${setting("Who assigns relief in each department", `<span>Up to two heads each.</span>`, heads())}
       ${setting("Times", "", times())}
       ${setting("If they cannot take a relief", "", asking())}
       ${setting("Message for WhatsApp", `<span>What the team posts every morning.</span>`, whatsapp())}
@@ -260,6 +272,7 @@
     if (ds.wa) { f.whatsapp = v; fit(el); changed(); return; }
     if (ds.ask) { f.ask_change = el.checked; changed(); return; }
     if (ds.lim) { f.limits[ds.lim] = num(v); changed(); return; }
+    if (ds.head !== undefined) { const H = f.heads = f.heads || {}, two = [0, 1].map(j => j === i ? v : (H[ds.head] || [])[j] || ""); H[ds.head] = two; redraw(); const back = [...document.querySelectorAll("[data-head]")].find(x => x.dataset.head === ds.head && x.dataset.i === ds.i); if (back) back.focus(); return; }
     if (ds.t) { f.times[ds.t] = ds.t === "report_every" ? num(v) : v; changed(); return; }
     if (ds.term) { f.calendar.terms[i][ds.term] = ds.term === "open" ? el.checked : ds.term === "starts_as" ? (v || null) : v; changed(); return; }
     if (ds.hol) { f.calendar.holidays[i][ds.hol] = v; changed(); return; }

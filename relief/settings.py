@@ -4,6 +4,7 @@ as it was, for the record, and never read; so is the old fill time (times.fill_a
 relief/hours.py's. Each term carries a lasting mark, "id" (8 hex characters), for what is filed under a term: it stays
 through a rename and new dates."""
 import datetime, os, re, secrets, threading
+from zoneinfo import ZoneInfo
 
 import store
 from relief import inschool as _inschool
@@ -65,7 +66,7 @@ def defaults(pub) -> dict:
                 limits=dict(fat_per_day=3, other_per_day=None, never=[]),
                 times=dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00",
                            morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00"),
-                ask_change=False, whatsapp=WHATSAPP,
+                ask_change=False, whatsapp=WHATSAPP, heads={}, heads_at={},
                 calendar=dict(terms=[], holidays=[]), saved_at=None, saved_by=None)
 
 
@@ -79,7 +80,8 @@ def _merged(pub, saved) -> dict:
     return d
 
 
-SINCE = ("ask_change", "whatsapp")                # a page open since before these were settings does not send them: save keeps what is saved
+SINCE = ("ask_change", "whatsapp", "heads")  # heads: {department: the one or two who assign its relief}; heads_at: when each department's last changed
+                  # a page open since before these were settings does not send them: save keeps what is saved
 KEPT = ("management", "team", "extra_staff")      # the old lists: stored untouched, never read
 KEPT_TIMES = ("fill_at",)                         # old times: kept in the file by save, never read
 
@@ -90,7 +92,10 @@ def load(pub) -> dict:
     for k in KEPT: d.pop(k, None)
     for k in KEPT_TIMES:
         if isinstance(d["times"], dict): d["times"].pop(k, None)     # times of the wrong shape stay as they are, as before
-    known = {p["name"] for p in _accounts.staff(pub)}
+    staff = _accounts.staff(pub)
+    known = {p["name"] for p in staff}
+    d["heads"], d["heads_missing"] = _heads_now(d["heads"], _can_head(staff))
+    if not isinstance(d["heads_at"], dict): d["heads_at"] = {}
     missing = []
     def keep(names):
         out = []
@@ -104,9 +109,56 @@ def load(pub) -> dict:
     return d
 
 
+def _can_head(staff):
+    """who of the staff may be one of a department's two heads: school leaders, HODs and SHs not switched off"""
+    return {p["name"] for p in staff if p["group"] in _accounts.MANAGEMENT and not p["off"]}
+
+
+def can_head(pub) -> list: return sorted(_can_head(_accounts.staff(pub)))
+
+
+def _heads_now(saved, able):
+    """({department: its heads who may be one still}, those who may not, each once), from what is stored, whatever its shape"""
+    out, gone = {}, []
+    for dept, names in (saved.items() if isinstance(saved, dict) else ()):
+        names = [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+        if any(n in able for n in names): out[dept] = [n for n in names if n in able]
+        gone += [n for n in names if n not in able and n not in gone]
+    return out, gone
+
+
+def _check_heads(v, able):
+    """the heads as sent, clean: names stripped, each once in a department, a department with none left out"""
+    out = {}
+    for dept, names in v.items():
+        if not isinstance(names, list): raise ValueError(UNREAD)
+        names = list(dict.fromkeys(n for n in map(_text, names) if n))
+        if len(names) > 2: raise ValueError(f"Choose at most two heads for {dept}.")
+        for n in names:
+            if n not in able: raise ValueError(f"{n} is not a school leader, HOD or SH.")
+        if names: out[dept] = names
+    return out
+
+
+def rename_heads(moves) -> bool:
+    """a head whose name changed at a publish (moves: {old: new}) stays the head -> whether anything changed"""
+    with _LOCK:
+        saved = store.read_json(PATH, None)
+        heads = saved.get("heads") if isinstance(saved, dict) else None
+        if not isinstance(heads, dict): return False
+        new = {k: [moves.get(n, n) if isinstance(n, str) else n for n in v] if isinstance(v, list) else v for k, v in heads.items()}
+        if new == heads: return False
+        store.write_json(PATH, dict(saved, heads=new))
+        return True
+
+
 def calendar(pub) -> dict:
     """the school calendar alone, as load(pub)["calendar"] holds it, without listing the staff (the store reads it every time the settings file changes)"""
     return _merged(pub, store.read_json(PATH, {}))["calendar"]
+
+
+def _stamp():
+    return datetime.datetime.now(ZoneInfo(os.environ.get("SCHOOL_TZ") or "Asia/Singapore")).isoformat(timespec="seconds")
 
 
 def _date(s):
@@ -137,7 +189,9 @@ def _check(new, pub):
     a value of the wrong JSON type (a list where an object belongs, None where a list belongs) is UNREAD"""
     if not isinstance(new, dict): raise ValueError(UNREAD)
     base = defaults(pub)
-    known = {p["name"] for p in _accounts.staff(pub)}
+    staff = _accounts.staff(pub)
+    known = {p["name"] for p in staff}
+    heads = _check_heads(_of(new, "heads", dict, {}), _can_head(staff))
     limits = _of(new, "limits", dict, {})
     never = []
     for n in _of(limits, "never", list, []):
@@ -190,7 +244,7 @@ def _check(new, pub):
         holidays.append(dict(start=a.isoformat(), end=b.isoformat(), name=name))
     return dict(fat_role=role, rules=rules,
                 limits=dict(fat_per_day=lim["fat_per_day"], other_per_day=lim["other_per_day"], never=never),
-                times={k: times[k] for k in base["times"]}, ask_change=ask, whatsapp=whatsapp,
+                times={k: times[k] for k in base["times"]}, ask_change=ask, whatsapp=whatsapp, heads=heads,
                 calendar=dict(terms=clean_terms, holidays=holidays))
 
 
@@ -257,17 +311,29 @@ def ensure_term_ids(pub) -> None:
         store.write_json(PATH, saved)
 
 
+def _with_saved_times(new, old):
+    """new with the saved time for each one it does not send, so that a page open since before a time was a setting never puts it
+    back to its default"""
+    was, sent = old.get("times") if isinstance(old, dict) else None, new.get("times", {}) if isinstance(new, dict) else None
+    if not isinstance(was, dict) or not isinstance(sent, dict): return new
+    first, labelled = defaults(None)["times"], dict(TIMES)
+    def good(k): return k in was and type(was[k]) is type(first[k]) and (k not in labelled or _TIME.match(was[k]))
+    return dict(new, times={**{k: was[k] for k in first if good(k)}, **sent})
+
+
 def save(new, pub, by):
-    clean = _check(new, pub)
-    clean.update(saved_at=store.now(), saved_by=by)
     with _LOCK:
         old = store.read_json(PATH, {})
+        clean = _check(_with_saved_times(new, old), pub)
+        clean.update(saved_at=store.now(), saved_by=by)
         _mark(clean["calendar"]["terms"], _saved_terms(old))
         if isinstance(old, dict):
             for k in KEPT + tuple(k for k in SINCE if k not in new):
                 if k in old: clean[k] = old[k]
             was = old.get("times") if isinstance(old.get("times"), dict) else {}
             clean["times"].update({k: was[k] for k in KEPT_TIMES if k in was})
+        had, at = ((old.get(k) if isinstance(old, dict) and isinstance(old.get(k), dict) else {}) for k in ("heads", "heads_at"))
+        clean["heads_at"] = {k: at.get(k) if had.get(k) == v and k in at else _stamp() for k, v in clean["heads"].items()}
         os.makedirs(os.path.dirname(PATH), exist_ok=True)
         store.write_json(PATH, clean)
     return load(pub)

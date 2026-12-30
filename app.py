@@ -2031,6 +2031,7 @@ def draft_publish():
             app.logger.exception("publishing the draft"); return {"error": f"Could not publish the timetable: {e}"}, 500
         pub = store.published()
         lines = _apply_renames(pairs, choices, pub) if pairs and pub else []
+        if pub: _rename_in_heads(was, pub, choices)
         if pub: _rename_in_views(was, pub, choices)   # after the accounts: a joined one has its views by now
         try: store.published_note("renamed", lines)   # an empty list too, so an older list never lingers
         except Exception as e: print(f"WARNING: what followed the renamed teachers could not be kept ({type(e).__name__})", file=sys.stderr, flush=True)
@@ -2673,7 +2674,7 @@ def _relief_settings_reply(pub, settings):
     settings = {k: v for k, v in settings.items() if k != "in_hours"}
     m = pub["model"]; rights = _relief_rights(pub) or (False, False, None)
     lists = _relief_lists(pub)
-    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
+    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), departments=sorted({d for ds in people.departments(pub).values() for d in ds}), can_head=relief_settings.can_head(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
                    published=dict(at=pub["meta"].get("published_at"), source=pub["meta"].get("source")), today=relief_lessons.today().isoformat(),
                    primary=((store.setup_record().get("spec") or {}).get("school") or {}).get("type") == "primary")   # Children's Day is a holiday for primary schools only
 
@@ -3502,6 +3503,13 @@ def _rename_in_views(was, pub, choices):
         if not moves or (people.readable() and not any(go(people.load()))): return   # tried on a copy read for this
         people.update(go)
     except Exception as e: print(f"WARNING: the new names could not be put into saved views after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
+
+def _rename_in_heads(was, pub, choices):
+    """after a publish: a renamed teacher who is one of a department's two heads (Relief settings) stays one. Never a failed publish"""
+    try:
+        moves = renames.moves(was, pub["model"].get("setup"), choices)
+        if moves: relief_settings.rename_heads(moves)
+    except Exception as e: print(f"WARNING: the new names could not be put into the relief heads after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
 
 def _rename_pairs():
     """renames.pairs for the setup as it is now against the timetable published now, for the person signed in; [] when
