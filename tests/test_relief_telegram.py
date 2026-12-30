@@ -2235,7 +2235,7 @@ def the_module_stands_alone():
     assert p.stdout.strip() == "[] True False", (p.stdout, p.stderr[-400:])
     assert not hasattr(TE, "links") and TE._links is links, "due has a parameter of that name: the module goes by another"
     assert OB.VALID is TE.still_true and TE.still_true(dict(key="any")) is True and TE.still_true(dict(key="x", kind="exam-duty", ref=None)) is True
-    assert {"relief", "repeat", "gone", "moved", "stopped", "again", "kept", "planned", "remind", "officer", "cancelled", "ask", "askpick", "new", "late", "morning", "report", "clear", "weekly", "needed", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} == set(TE.CHECKS)
+    assert {"relief", "repeat", "gone", "moved", "stopped", "again", "kept", "planned", "remind", "officer", "cancelled", "ask", "askpick", "new", "late", "morning", "report", "clear", "weekly", "needed", "clash", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} == set(TE.CHECKS)
 
 # ---- the hooks: fill.AFTER, tell.soon, and who asks for a sweep
 @t
@@ -3792,7 +3792,7 @@ def the_sweep_is_quick():
             if n % 2: r.update(dates=["2026-10-01"], lessons=[dict(x, date="2026-10-01", key=x["key"].replace("2026-10-13", "2026-10-01")) for x in r["lessons"][:3]])
             absences._save(r)
         began = time.process_time(); n = TE.sweep(); first = time.process_time() - began    # this process's own time: a busy machine does not count
-        assert n == 300, n                                                                 # 100 to come: two reliefs and the officer's, each
+        assert n == 700, n                                                                 # 100 to come: two reliefs and the officer's, each; and each relief, all at once for Sam, a clash to the two of the team
         began = time.process_time(); assert TE.sweep() == 0; second = time.process_time() - began
         assert first < 2.0 and second < 2.0, (first, second)
 
@@ -7907,7 +7907,7 @@ def the_settings_say_what_could_not_be_sent_since_monday():
         assert u == dict(failed=3, unsure=1, since="2026-10-12", more=0, items=[
             dict(what="Relief planned", name=EVE, at="2026-10-13T07:10:00+08:00", state="failed"), dict(what="To the reporting officer", name=ROSA, at="2026-10-12T15:00:00+08:00", state="unsure"),
             dict(what="Weekly summary", name=TEAM, at="2026-10-12T15:00:00+08:00", state="failed"), dict(what="Message", name=ROSA, at="2026-10-12T09:00:00+08:00", state="failed")]), u
-        assert set(tgweb.UNSENT) == {"planned", "remind", "officer", "ask", "askpick", "kept", "cancelled", "gone", "moved", "stopped", "again", "weekly", "late", "morning", "repeat", "needed", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} and tgweb.UNSENT["covered"] == "Who covers you" and tgweb.UNSENT["needed"] == "Relief needed again" and tgweb.UNSENT["late"] == "Late request for today" and tgweb.UNSENT["morning"] == "Morning message"
+        assert set(tgweb.UNSENT) == {"planned", "remind", "officer", "ask", "askpick", "kept", "cancelled", "gone", "moved", "stopped", "again", "weekly", "late", "morning", "repeat", "needed", "clash", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} and tgweb.UNSENT["covered"] == "Who covers you" and tgweb.UNSENT["needed"] == "Relief needed again" and tgweb.UNSENT["late"] == "Late request for today" and tgweb.UNSENT["morning"] == "Morning message"
         call(EVE, "get", ADMIN, code=401)                                                  # need("relief.save"): as before
 
 @t
@@ -9147,6 +9147,81 @@ def a_relief_teacher_who_falls_sick_after_acknowledging():
         assert (c["approved"], c["sent_out"], c["ack"], c["change"]) == (None, None, None, None), "nothing of the old approval stands"
         r_ = outs("needed", TEAM)[0]; assert r_["key"] == f"needed:{EVE}:{K5}:2026-10-13T07:00:00+08:00:{TEAM}" and buttons_of(r_) == [[dict(text="Open Today's Relief Assignments", url=BASE + "/relief#today")]]
         assert json.loads(r_["ref"]) == dict(id=i, absent=EVE, ckey=K5, at="2026-10-13T07:00:00+08:00", ends="2026-10-13T11:30:00+08:00")
+
+# ---- a relief teacher who is no longer free then, and not away ----
+CLASH_K5 = ("⚠️ Relief teacher no longer free · Tue 13 Oct\n1A, 1B Science (G2) · P6–P7 · for Ms Evelyn Koh\nMr Sam Tan can no longer cover it: Invigilating: Made-up exam.\n"
+            "The relief is still with them. Choose someone else.")
+
+@contextlib.contextmanager
+def on_duty(name, why="Invigilating: Made-up exam"):
+    """name has a duty all the time, by an approved exam"""
+    from exams import relief_links as XL
+    old = XL.Links.busy; XL.Links.busy = lambda self, n, *a, **k: why if n == name else old(self, n, *a, **k)
+    try: yield
+    finally: XL.Links.busy = old
+
+@t
+def a_relief_teacher_given_a_duty_is_told_to_the_team_once():
+    with school(SAM, TEAM, LEE, EVE, HUGO):
+        i = absent(by=HUGO); give(i, K5, SAM); swept(); assert told_of("clash") == []
+        with on_duty(SAM):
+            swept(); assert sorted(n for k, n in told_of("clash")) == [LEE, TEAM], "the team chose: not the head, nor who is away"
+            o = outs("clash", TEAM)[0]; assert o["text"] == CLASH_K5 and buttons_of(o) == [[dict(text="Open Today's Relief Assignments", url=BASE + "/relief#today")]], o["text"]
+            assert covered(i, K5)[2]["relief"] == SAM and state_of(i) == "approved", "it stays with them until somebody changes it"
+            at("10:00"); swept(); at("08:00", day=13); swept(); assert len(told_of("clash")) == 2, "once"
+        swept(); assert len(told_of("clash")) == 2
+        with on_duty(SAM, "At event: Made-up trip"): swept(); assert len(told_of("clash")) == 4, "another duty is told"
+
+@t
+def a_clash_with_a_heads_own_choice_is_told_to_that_head_too():
+    with school(SAM, TEAM, HUGO):
+        i = absent(by=HUGO, lessons=[dict(key=K5, relief=SAM)]); swept()
+        with on_duty(SAM):
+            at("15:00"); swept(); assert told_of("clash") == [("clash", HUGO)], "after the cut-off: the team in the morning, the head till 22:00"
+            o = outs("clash")[0]; assert o["text"] == CLASH_K5.replace("The relief is still with them. Choose", "You chose them, and the relief is still with them. Choose") and buttons_of(o) == [[dict(text="Open Planned Relief Assignments", url=BASE + "/relief#ahead")]], o
+            at("07:00", day=13); swept(); assert sorted(told_of("clash")) == sorted([("clash", HUGO), ("clash", TEAM)])
+    with school(SAM, TEAM, HUGO):
+        i = absent(by=HUGO, lessons=[dict(key=K5, relief=SAM)]); swept(); at("22:00")
+        with on_duty(SAM):
+            swept(); assert told_of("clash") == [], "never in the night"
+            at("06:45", day=13); swept(); assert ("clash", HUGO) in told_of("clash") and outs("clash", HUGO)[0]["text"].endswith("You chose them, and the relief is still with them. The relief team changes it today.")
+
+@t
+def each_cause_of_a_clash_is_said_in_its_own_words():
+    with school(SAM, TEAM):
+        i = absent(by=HUGO); give(i, K5, SAM); swept(); r, x, c = covered(i, K5)
+        def why(st=None, records=None): return CV.clash(SCHOOL, st or rs(), records or absences.all_records(), r, x, c, links=FL._links(SCHOOL, rs()["calendar"]))
+        assert why() is None
+        st = rs(); st["limits"] = dict(st["limits"], never=[SAM]); assert why(st) == "they are on the list of people who never take relief"
+        other = json.loads(json.dumps(absences.load(i))); other.update(id="0123456789ab", teacher=RUTH); assert why(records=[absences.load(i), other]) == "they have another relief then"
+        with on_duty(SAM):
+            assert why() == "Invigilating: Made-up exam"
+            st = rs(); st["in_hours"] = dict(st["in_hours"], unread=True); assert why(st) is None, "nothing is said while the scheduled hours cannot be read"
+        real = CV.stale
+        def closed(*a, **k): raise ValueError("no school that day")
+        try: CV.stale = closed; assert why() is None, "a holiday since: nothing, and no error"
+        finally: CV.stale = real
+
+@t
+def no_clash_is_told_of_one_away_stopped_waiting_or_put_right():
+    with school(SAM, TEAM):
+        i = absent(by=HUGO); give(i, K5, SAM); swept(); at("10:00"); absent(teacher=SAM); swept()
+        assert told_of("clash") == [], "away: Relief needed again says it"
+    with school(SAM, TEAM):
+        i = absent(by=HUGO); CV.set_pick(i, K5, dict(who=SAM, by="ai", reason="x"), SCHOOL, rs())
+        with on_duty(SAM): swept(); assert told_of("clash") == [], "a waiting pick is made again by itself"
+    with school(SAM, TEAM):
+        i = absent(by=HUGO); give(i, K5, SAM); swept()
+        with on_duty(SAM):
+            TE.sweep(); item = lambda: (lambda o: dict(key=o["key"], name=o["name"], kind=o["kind"], ref=json.loads(o["ref"])))(outs("clash")[0])
+            assert TE.still_true(item()) is True
+            old = FL._links; FL._links = lambda *a: None
+            try: assert TE.still_true(item()) is False and [m for m in dues() if m["kind"] == "clash"] == [], "the exams cannot be read"
+            finally: FL._links = old
+        assert TE.still_true(item()) is False, "put right before it went"
+        with on_duty(SAM):
+            CV.change(i, K5, MAYA, TEAM, SCHOOL, rs()); assert TE.still_true(item()) is False, "changed before it went"
+    assert "clash" in TE.GATES and "clash" not in TE.ANY_HOUR and "clash:" in TE.TOLD and WO.KINDS["clash"] == "Relief teacher no longer free"
 
 @t
 def only_away_sends_an_approved_relief_back():

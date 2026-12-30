@@ -1156,8 +1156,8 @@ def _row(pub, settings, records, r, x, c, i, links=None, now=None, light=False):
     these, and OVER_ONLY for an open cover whose free people are all over a limit (the app picks none of them); change: a
     request to change, with its new pick (stale too when that person is no longer free); away: the relief teacher it was approved
     to, who is away then, while it is open or waiting again since (cover.was_away), else None; out, goes_at and sent_out (_released, at
-    now: absences._now() when None). light: the row as it stands before who is free is worked out (stale, over_now, nobody False,
-    warn None: a term's list stays quick). One free_then for the cover gives them all; never the absence's reason. told and linked:
+    now: absences._now() when None). light: who is free is not worked out (over_now, nobody False: a term's list stays quick), only whether
+    its relief teacher still is (stale, and warn for that). One free_then for the cover gives them all; never the absence's reason. told and linked:
     today() puts them there. ai_from: _ai_from. combined: dict(what: the class it is taken in with, and its room, room), else None. state "self-study"
     (self_study: dict(by, at)): the class works on its own, one row for the whole lesson"""
     s = _cover.state(r, x, c)
@@ -1187,7 +1187,14 @@ def _row(pub, settings, records, r, x, c, i, links=None, now=None, light=False):
     why = _cover.stopped(links, x)
     if why: return dict(row, state="stopped", stopped=why, out=None, goes_at=None, sent_out=None)
     if alone: return dict(row, state="self-study", split=False, self_study=dict(by=x["not_needed"].get("by"), at=x["not_needed"].get("at") or r.get("at")))
-    if light: return row
+    if light:
+        links = _tell.known(links, x["date"])
+        if s == "open" or links is None: return row             # nobody is marked while the exams of that day cannot be read
+        try: row["stale"] = _cover.stale(pub, settings, records, r, x, c, links=links)
+        except ValueError: return row            # no longer a school day in the calendar
+        if row["stale"]: row["warn"] = _cover.not_free(c, c["relief"], _cover.NOT_FREE if s == "waiting" else STALE)
+        if new: row["change"]["stale"] = _cover.stale(pub, settings, records, r, x, c, into="change", links=links)
+        return row
     try: got = _free.free_then(pub, settings, records, dict(x, key=ckey, p=p, n=n), r["teacher"], links=links)
     except ValueError: return row                # no longer a school day in the calendar: nothing to say
     free = {q["name"]: q for g in got["groups"] for q in g["people"]}
@@ -1355,7 +1362,7 @@ def ahead():
     """the covers of every school day after today up to until (?span=weeks: today + 14 days, the default; ?span=term: the end of the
     term today is in, else of the first term that starts later, else as weeks) -> dict(as_of, span, until, days=[dict(date,
     away: how many different teachers are absent that day, not counting a row an exam or event stops, counts: as Today's, rows: one a cover of an absence not cancelled, _row light, in
-    (p, absent, ckey) order)]); a date with no row is left out. Who is free is not worked out, and told and linked are left empty. Each row also has
+    (p, absent, ckey) order)]); a date with no row is left out. Who else is free is not worked out, and told and linked are left empty. Each row also has
     assign, what the person asking may do about its relief here (_assign), and own: they are the absent teacher, so nothing
     here is theirs to choose; and mine, ntl and may_ntl (_ntl); relief.view"""
     pub, me, err = _gate(*VIEW)

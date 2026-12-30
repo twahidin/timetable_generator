@@ -55,6 +55,10 @@
     }
   }
 
+  const lostPick = r => !!(r.change && r.change.stale && r.change.pick);
+  const notFree = r => r.stale === true || lostPick(r);   /* the relief teacher has something else then since: the server says so */
+  const warn = r => (r.stale === true && r.warn ? `<div class="td-warn">${esc(r.warn)}</div>` : "") + (lostPick(r) ? `<div class="td-warn">${esc(`${r.change.pick.who} is no longer free then. Choose someone else.`)}</div>` : "");
+
   function teacher(r) {
     const who = r.pick && r.pick.who, planned = r.planned_by ? `<div class="small muted">${esc(`Planned by ${r.planned_by}`)}</div>` : "";
     if (r.state === "change") {
@@ -90,14 +94,14 @@
     const state = s ? `<span class="chip ${s[1]}">${esc(s[0])}</span>${s[2] ? `<div class="small muted">${esc(s[2])}</div>` : ""}` : `<span class="muted">—</span>`;
     return `<tr><td><b>${esc(RF.periods(r))}</b>${time ? `<div class="small muted">${esc(time)}</div>` : ""}</td>
       <td><b>${esc(RF.title(r))}</b>${r.room ? ` <span class="small muted">· ${esc(r.room)}</span>` : ""}</td>
-      <td>${esc(r.absent)}${r.duty && typeof r.duty === "string" ? `<div class="small muted">${esc(`(${r.duty})`)}</div>` : ""}</td><td>${teacher(r)}${steps(r)}</td><td>${state}</td></tr>`;
+      <td>${esc(r.absent)}${r.duty && typeof r.duty === "string" ? `<div class="small muted">${esc(`(${r.duty})`)}</div>` : ""}</td><td>${teacher(r)}${warn(r)}${steps(r)}</td><td>${state}</td></tr>`;
   }
 
   function block(d) {
-    const c = d.counts || {}, rows = Array.isArray(d.rows) ? d.rows : [];
-    const chips = [num(c.waiting) ? `<span class="chip st-amber">${esc(`${num(c.waiting)} ${waitsFor()}`)}</span>` : "", num(c.open) ? `<span class="chip st-amber">${esc(`${num(c.open)} no relief teacher yet`)}</span>` : "",
+    const c = d.counts || {}, rows = Array.isArray(d.rows) ? d.rows : [], lost = rows.filter(notFree).length;
+    const chips = [lost ? `<span class="chip st-warn">${esc(`${lost} no longer free`)}</span>` : "", num(c.waiting) ? `<span class="chip st-amber">${esc(`${num(c.waiting)} ${waitsFor()}`)}</span>` : "", num(c.open) ? `<span class="chip st-amber">${esc(`${num(c.open)} no relief teacher yet`)}</span>` : "",
       num(c.unsent) ? `<span class="chip">${esc(`${num(c.unsent)} approved, not sent out`)}</span>` : "", num(c.change) ? `<span class="chip st-blue">${esc(`${num(c.change)} asked to change`)}</span>` : "",
-      num(c.need) > 0 && !num(c.waiting) && !num(c.open) && !num(c.unsent) && !num(c.change) ? `<span class="chip st-ok">all approved</span>` : ""].filter(Boolean).join(" ");
+      num(c.need) > 0 && !lost && !num(c.waiting) && !num(c.open) && !num(c.unsent) && !num(c.change) ? `<span class="chip st-ok">all approved</span>` : ""].filter(Boolean).join(" ");
     return `<div class="ah-day"><div class="ah-h"><b>${esc(day(d.date))}</b> <span class="small muted">${esc(`${R.plural(num(d.away), "teacher")} away · ${R.plural(typeof c.need === "number" ? c.need : rows.length, "lesson")}`)}</span> ${chips}</div>
       <button type="button" class="small" data-ah="open" data-date="${esc(d.date)}" aria-label="${esc(`Open ${day(d.date)} on Today's Relief Assignments`)}">Open this day</button></div>
       <div class="tablewrap"><table class="rtable ah"><thead><tr><th>Time</th><th>Lesson</th><th>For</th><th>Relief teacher</th><th>Status</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table></div>${listHTML(d)}`;

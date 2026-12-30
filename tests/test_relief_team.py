@@ -2621,6 +2621,30 @@ def ahead_lists_the_days_after_today():
     with at("2026-10-13T09:00:00+08:00"): assert get()["days"] == [], "the absence of today (Tue 13) is never in the list"
 
 @rt
+def ahead_marks_a_relief_teacher_who_is_no_longer_free():
+    fresh(); team = staff(TEAMER)
+    with at("2026-10-12T09:00:00+08:00"):
+        i = absent()["id"]; CV.change(i, K5, SAM, TEAMER, PUB, ST)
+        get = lambda: next(r for r in ok(team.get("/api/relief/ahead"))["days"][0]["rows"] if r["ckey"] == K5)
+        r = get(); assert (r["state"], r["stale"], r["warn"]) == ("approved", False, None), r
+        with saved_settings(limits=dict(ST["limits"], never=[SAM])):
+            r = get(); assert (r["state"], r["pick"]["who"], r["stale"], r["warn"]) == ("approved", SAM, True, STALE.format(name=SAM)), r
+            assert ok(team.get("/api/relief/today?date=2026-10-13"))["rows"] and r["nobody"] is False
+            from relief import web as WB; old = WB._links_or_none; WB._links_or_none = lambda *a: None
+            try: assert (get()["stale"], get()["warn"]) == (False, None), "not marked while the exams cannot be read"
+            finally: WB._links_or_none = old
+        assert get()["warn"] is None, "free again: the mark goes by itself"
+
+@rt
+def free_then_of_one_person_is_what_it_says_of_everybody():
+    fresh(); i = absent()["id"]; r, x, c = cov(i, K5); recs = AB.all_records()
+    whole = FR.free_then(PUB, ST, recs, x, r["teacher"]); free = {p["name"] for g in whole["groups"] for p in g["people"]}
+    names = [p["name"] for p in FR._people(PUB, [])]; assert free and whole["teaching"] and len(names) > 3
+    for n in names:
+        one = FR.free_then(PUB, ST, recs, x, r["teacher"], only=n)
+        assert {p["name"] for g in one["groups"] for p in g["people"]} == free & {n} and one["teaching"] == [t for t in whole["teaching"] if t == n] and one["busy"] == [b for b in whole["busy"] if b["name"] == n], n
+
+@rt
 def ahead_this_term_reaches_the_end_of_the_term_and_over_a_holiday_the_next():
     fresh(); team = staff(TEAMER)
     term = RC.term_of(ST["calendar"], D13)

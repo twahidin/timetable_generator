@@ -69,7 +69,7 @@ Stage 3 is the relief team's module and everyone's cover list:
   **Keep** the relief when a teacher asks to change it, or **Fill now** to pick at once. **Copy WhatsApp message** copies the
   team's morning message with the date of the day shown and the name of whoever is on duty (changed in the box that opens); its wording
   is in Relief settings, with `{date}` and `{name}` where those go.
-- **Planned Relief Assignments** (the relief team, school leaders, HODs and SHs): every relief on the school days after today, by date, for the next two weeks or the rest of the term. School leaders, HODs and SHs assign here before the day itself: **Assign**, **Combine**, and **Change** or **Take off** on their own choice. What they choose is final, with no approval, except on their own absence, where it is a suggestion the relief team approves. They cannot change a relief that somebody else has settled. For the relief team the tab only shows. **Open this day** goes to Today's Relief Assignments on that date. The tab does not work out again who is free, so a warning such as "no longer free then" shows only after **Open this day**.
+- **Planned Relief Assignments** (the relief team, school leaders, HODs and SHs): every relief on the school days after today, by date, for the next two weeks or the rest of the term. School leaders, HODs and SHs assign here before the day itself: **Assign**, **Combine**, and **Change** or **Take off** on their own choice. What they choose is final, with no approval, except on their own absence, where it is a suggestion the relief team approves. They cannot change a relief that somebody else has settled. For the relief team the tab only shows. **Open this day** goes to Today's Relief Assignments on that date. A relief teacher who has since been given a duty, an event or a lesson then is marked "no longer free then: change it", and the day's heading counts them; the relief stays theirs until somebody changes it.
 - **Reliefs I'm covering** (every teacher): the reliefs sent out to them (below), with **Acknowledge**, the work and its files.
   **Request to change** shows only while **Let relief teachers ask to change** is ticked in Relief settings (it starts off); else
   they are told to contact the relief team directly. Requests already made stay for the team to settle.
@@ -102,7 +102,7 @@ Telegram card.
 - **The relief team** gets the morning message (06:30, a setting; not a member away the whole day) with everything
   waiting for today and who is away; a
   late request for an absence for today sent after the morning message and before the cut-off (14:00, a setting), once
-  its picks wait for approval; "Relief needed again" when an approved relief's teacher is away then; an alert when a
+  its picks wait for approval; "Relief needed again" when an approved relief's teacher is away then; "Relief teacher no longer free" when they have something else then (to the head who chose them, too); an alert when a
   teacher blocks the bot; each request to change with its new pick and an **Approve** button, a report of who has not
   acknowledged (every 15 minutes, a setting, from an hour before the first period) with **Remind them again**, one all
   clear, what was cancelled by a person, and a weekly summary (Friday 15:00, a setting). Between the cut-off and the
