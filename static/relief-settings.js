@@ -10,6 +10,7 @@
   const NAMES = "Write people by their full name. The app replaces names with labels before the rules go to the AI.";
   const S = { data: null, f: null, dirty: false, busy: false, msg: "", bad: false, open: null, q: "", hold: false, scrolled: false };   /* hold: a publish is running, so nothing is typed or saved */
 
+  const FRESH = new WeakSet();   /* the leave-out lines added since the last save: never folded away as past while they are typed */
   const clone = x => JSON.parse(JSON.stringify(x));
   const listOf = key => S.f.limits.never;   /* the only list kept on this page: the never list */
   const opt = (v, cur, label) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(label ?? v)}</option>`;
@@ -80,7 +81,24 @@
     const L = S.f.limits, num = v => v == null ? "" : esc(v);
     return `<div class="line"><label for="limFat">Most relief periods a day for a Flexi Adjunct Teacher</label><input id="limFat" type="number" min="1" max="20" step="1" data-lim="fat_per_day" value="${num(L.fat_per_day)}"></div>
       <div class="line"><label for="limOther">for anyone else</label><input id="limOther" type="number" min="1" max="20" step="1" data-lim="other_per_day" value="${num(L.other_per_day)}" placeholder="none"><span class="muted small">empty: no limit</span></div>
-      <div class="line" style="margin-top:12px">Never give relief to</div>${chips("never", "the never list")}`;
+      <div class="line" style="margin-top:12px">Never give relief to</div>${chips("never", "the never list")}
+      ${leftOut()}`;
+  }
+
+  function leftOut() {   /* lines of a person and a first and last day; the past ones are folded away, never dropped */
+    const L = S.f.left_out = S.f.left_out || [], today = S.data.today || "", stays = S.data.left_out_stays || [], people = everyone().map(p => p.name);
+    const row = (x, i) => `<tr><td data-label="Person"><select data-out="who" data-i="${i}" aria-label="Who to leave out">${opt("", x.who, "Choose")}${(x.who && !people.includes(x.who) ? [x.who] : []).concat(people).map(n => opt(n, x.who)).join("")}</select></td>
+      <td class="d" data-label="First day"><input type="date" data-out="start" data-i="${i}" value="${esc(x.start)}" aria-label="First day"></td>
+      <td class="d" data-label="Last day"><input type="date" data-out="end" data-i="${i}" value="${esc(x.end)}" aria-label="Last day"></td>
+      <td data-label="Note"><input data-out="note" data-i="${i}" maxlength="100" value="${esc(x.note)}" placeholder="optional, shown only here" aria-label="Note"></td>
+      <td class="x"><button type="button" class="small danger" data-unout="${i}" title="Take this line off" aria-label="Take this line off">✕</button></td></tr>`;
+    const table = rows => `<div class="tablewrap cal"><table><thead><tr><th>Person</th><th>First day</th><th>Last day</th><th>Note</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    const over = x => !!(x.end && today && x.end < today && !FRESH.has(x)), now = L.map((x, i) => over(x) ? "" : row(x, i)).join(""), past = L.map((x, i) => over(x) ? row(x, i) : ""), n = past.filter(Boolean).length;
+    return `<div class="line" style="margin-top:12px">Leave out of relief for some dates</div>
+      <div class="small muted" style="margin-bottom:6px">Nobody can give them relief on those dates, and it ends by itself. Both days count.</div>
+      ${now ? table(now) : ""}<button type="button" class="small add" data-act="addOut">+ Leave someone out</button>
+      ${n ? `<details id="outPast"${S.past ? " open" : ""}><summary class="small">Past (${n})</summary>${table(past.join(""))}</details>` : ""}
+      ${stays.length ? `<p class="notice" id="outStays">Relief approved already stays with them. Change it if they should not take it:<br>${stays.map(v => esc(`${v.who} · ${dayOf(v.date)} · ${v.periods} · ${v.lesson}, for ${v.absent}`)).join("<br>")}</p>` : ""}`;
   }
 
   function heads() {   /* who assigns each department's relief: two lists a department, of the leaders, HODs and SHs */
@@ -263,6 +281,8 @@
     if (ds.up !== undefined) { move(f.rules, Number(ds.up), -1); redraw(`[data-up="${Number(ds.up) - 1}"]`); return; }
     if (ds.down !== undefined) { move(f.rules, Number(ds.down), 1); redraw(`[data-down="${Number(ds.down) + 1}"]`); return; }
     if (ds.unrule !== undefined) { f.rules.splice(Number(ds.unrule), 1); redraw(); return; }
+    if (ds.act === "addOut") { const x = { who: "", start: "", end: "", note: "" }; FRESH.add(x); f.left_out.push(x); redraw(`[data-out="who"][data-i="${f.left_out.length - 1}"]`); return; }
+    if (ds.unout !== undefined) { f.left_out.splice(Number(ds.unout), 1); S.past = !!($("#outPast") || {}).open; redraw(`[data-act="addOut"]`); return; }
     if (ds.act === "addTerm") { f.calendar.terms.push({ name: "", start: "", end: "", starts_as: null, open: false, id: null }); redraw(`[data-term="name"][data-i="${f.calendar.terms.length - 1}"]`); return; }
     if (ds.unterm !== undefined) { f.calendar.terms.splice(Number(ds.unterm), 1); redraw(); return; }
     if (ds.act === "addHoliday") { f.calendar.holidays.push({ name: "", start: "", end: "" }); redraw(`[data-hol="name"][data-i="${f.calendar.holidays.length - 1}"]`); return; }
@@ -282,6 +302,7 @@
     if (ds.lim) { f.limits[ds.lim] = num(v); changed(); return; }
     if (ds.head !== undefined) { const H = f.heads = f.heads || {}, two = [0, 1].map(j => j === i ? v : (H[ds.head] || [])[j] || ""); H[ds.head] = two; redraw(); const back = [...document.querySelectorAll("[data-head]")].find(x => x.dataset.head === ds.head && x.dataset.i === ds.i); if (back) back.focus(); return; }
     if (ds.t) { f.times[ds.t] = ["report_every", "head_first", "head_second"].includes(ds.t) ? num(v) : v; changed(); return; }
+    if (ds.out) { f.left_out[i][ds.out] = v; changed(); return; }
     if (ds.term) { f.calendar.terms[i][ds.term] = ds.term === "open" ? el.checked : ds.term === "starts_as" ? (v || null) : v; changed(); return; }
     if (ds.hol) { f.calendar.holidays[i][ds.hol] = v; changed(); return; }
   }

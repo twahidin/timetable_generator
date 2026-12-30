@@ -8,8 +8,12 @@ from relief import cover as _cover        # cover imports this module too: neith
 from relief import inschool as _inschool
 from relief import left as _left          # left imports this module too, as cover does
 from relief import lessons as _lessons
+from relief import settings as _settings
+from relief import words as _words        # words imports absences, which imports this module: no name of its is read at import
 from relief.calendar import school_day, term_of, week_of
 from relief.people import people as _people
+
+LEFT_OUT = "Left out of relief until {day}"
 
 
 def _date(d):
@@ -87,6 +91,12 @@ def not_in(settings, name, date, p, n, bnds):
     return _inschool.why_out(slot, *span(p, n, bnds)) if slot is not None else ""
 
 
+def left_out(settings, name, iso):
+    """"Left out of relief until Wed 14 Oct" when name is, that date, by relief settings (never the note); else "" """
+    until = _settings.out_until(settings, name, iso)
+    return LEFT_OUT.format(day=_words.day(until)) if until else ""
+
+
 def there_then(records, names, date, p, n, links=None, settings=None, pub=None):
     """the names (a lesson's other teachers) not away on date (a date or an ISO string) at any of the periods p..p+n-1,
     (with links) not on an exam duty or at an event then, and (with settings and pub) in school for all of them by their
@@ -126,13 +136,14 @@ def _rule_hits(rule, day, p, n):
     return _overlap(a, b - a + 1, p, n)
 
 
-def free_then(pub, settings, records, lesson, absent, links=None, only=None):
+def free_then(pub, settings, records, lesson, absent, links=None, only=None, keep=None):
     """the people free for the lesson (a dict from lessons.on_date) of the absent teacher; "teaches {subject}" compares
     subject families (ttgen.spec.family: Mathematics G2 teaches a Mathematics G3 lesson), the title keeps the lesson's own subject:
     -> dict(groups=[dict(title, people=[dict(name, depts, subjects, fat, week, today, term, marks, over, load)])], teaching=[names],
     busy=[dict(name, why)]); links (exams.relief_links.Links) lets a lesson that stops free its teacher and keeps out
     people on an exam duty or at an event then (busy), as someone whose confirmed scheduled hours leave out any of the lesson is;
-    load: left.loads, and each group is in left.order, the unmarked first; only: a name, when that person alone is asked about (quick)"""
+    load: left.loads, and each group is in left.order, the unmarked first; only: a name, when that person alone is asked about (quick);
+    someone left out of relief that date (settings.out_until) is in busy too, but keep: who has the relief already, approved"""
     cal = settings.get("calendar") or {}
     lim = settings.get("limits") or {}
     fat_role = settings.get("fat_role") or ""
@@ -164,7 +175,7 @@ def free_then(pub, settings, records, lesson, absent, links=None, only=None):
         if why:
             busy.append(dict(name=name, why=why)); continue
         if _absent_then(records, name, iso, p, n, links=links) or _chosen_then(records, name, iso, p, n, lesson.get("key"), absent, links=links) or name in never: continue
-        why = not_in(settings, name, date, p, n, bnds)
+        why = (left_out(settings, name, iso) if name != keep else "") or not_in(settings, name, date, p, n, bnds)
         if why:
             busy.append(dict(name=name, why=why)); continue
         marks, blocked, staff = [], False, ""

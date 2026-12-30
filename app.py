@@ -16,7 +16,7 @@ from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VE
 import access, checks, compare, draft, history, hubrooms, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
 import names_clean   # report() only: the clean itself is started at the bottom of this file
 from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
-from relief import bot as relief_bot, codes as relief_codes, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
+from relief import bot as relief_bot, codes as relief_codes, cover as relief_cover, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
@@ -2674,7 +2674,8 @@ def _relief_settings_reply(pub, settings):
     settings = {k: v for k, v in settings.items() if k != "in_hours"}
     m = pub["model"]; rights = _relief_rights(pub) or (False, False, None)
     lists = _relief_lists(pub)
-    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), departments=sorted({d for ds in people.departments(pub).values() for d in ds}), can_head=relief_settings.can_head(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
+    stays = relief_cover.left_out_stays(pub, settings, relief_absences.all_records(), relief_lessons.today())
+    return jsonify(settings=settings, left_out_stays=stays, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), departments=sorted({d for ds in people.departments(pub).values() for d in ds}), can_head=relief_settings.can_head(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
                    published=dict(at=pub["meta"].get("published_at"), source=pub["meta"].get("source")), today=relief_lessons.today().isoformat(),
                    primary=((store.setup_record().get("spec") or {}).get("school") or {}).get("type") == "primary")   # Children's Day is a holiday for primary schools only
 
@@ -2702,6 +2703,7 @@ def relief_settings_put():
     except ValueError as e: return {"error": str(e)}, 400
     try: history.add({"kind": "relief", "what": "settings", "where": "Relief settings", "text": "Relief settings saved", "link": "/relief", **by()})
     except Exception as x: print(f"WARNING: relief settings could not be recorded in the history ({type(x).__name__})", file=sys.stderr, flush=True)
+    relief_fill.soon()                    # a waiting pick of someone left out since is made again now, not a minute later
     return _relief_settings_reply(pub, saved)
 
 def _relief_codes_refused():

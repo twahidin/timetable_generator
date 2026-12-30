@@ -1201,7 +1201,7 @@ def _row(pub, settings, records, r, x, c, i, links=None, now=None, light=False):
         if row["stale"]: row["warn"] = _cover.not_free(c, c["relief"], _cover.NOT_FREE if s == "waiting" else STALE)
         if new: row["change"]["stale"] = _cover.stale(pub, settings, records, r, x, c, into="change", links=links)
         return row
-    try: got = _free.free_then(pub, settings, records, dict(x, key=ckey, p=p, n=n), r["teacher"], links=links)
+    try: got = _free.free_then(pub, settings, records, dict(x, key=ckey, p=p, n=n), r["teacher"], links=links, keep=c.get("relief") if s in APPROVED else None)
     except ValueError: return row                # no longer a school day in the calendar: nothing to say
     free = {q["name"]: q for g in got["groups"] for q in g["people"]}
     if s == "open":

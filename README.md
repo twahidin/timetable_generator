@@ -165,7 +165,8 @@ Telegram the reporting officer is told its kind alone (the one chosen from the l
 kept in `relief/absences.py` and `static/relief-form.js` (the two are the same). Each
 relief save is one line in the **History**, never with the reason. Relief reads the teachers from the published timetable, so publish first. **Relief settings**
 (the committee page's header link, or the Relief home for the relief team) hold the Flexi Adjunct Teachers' role, the
-relief rules in words, the limits the app checks, the times and the school calendar (terms, which week each term
+relief rules in words, the limits the app checks, who is left out of relief from one day to another (**+ Leave someone out**, under "Never give relief to": nobody, the AI included, can give
+them relief on those dates, it ends by itself, and relief approved to them already stays and is listed there), the times and the school calendar (terms, which week each term
 starts as, holidays; **Add MOE's 2027 terms** and **Add MOE's 2027 holidays** fill in the dates kept in `static/sgcalendar.js`, where each new year is added
 by hand from MOE's and MOM's releases, and nothing is saved until Save); they connect the Telegram bot, list who is linked and who is not, and show the relief team the messages
 that could not be sent, or may not have been, since Monday (not reliefs, reports or all clears); they show management, the

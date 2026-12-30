@@ -24,6 +24,7 @@ from relief import fill as _fill               # fill imports this module too: n
 from relief import free as _free
 from relief import hours as _hours             # hours imports fill, which imports this module: no name of theirs is read at import
 from relief import lessons as _lessons
+from relief import settings as _settings
 from relief import words as _words             # words imports absences: no name of its is read at import
 
 NOT_FREE = "{name} is no longer free then. Choose someone else."
@@ -131,19 +132,20 @@ def clear(record, x, by, why, at):
     x.pop("ntl", None)
 
 
-def still_free(pub, settings, records, record, x, c, who, links=None):
-    """who is in free.free_then for the cover's periods; the cover itself (its key, this absent teacher) takes nobody's time"""
+def still_free(pub, settings, records, record, x, c, who, links=None, kept=False):
+    """who is in free.free_then for the cover's periods; the cover itself (its key, this absent teacher) takes nobody's time; kept:
+    it is approved to them already, so being left out of relief since does not count"""
     lesson = dict(x, key=_key_of(x, c), p=int(c["p"]), n=int(c.get("n") or 1))
-    got = _free.free_then(pub, settings, records, lesson, record["teacher"], links=links, only=who)
+    got = _free.free_then(pub, settings, records, lesson, record["teacher"], links=links, only=who, keep=who if kept else None)
     return who in [p["name"] for g in got["groups"] for p in g["people"]]
 
 
 def holds(pub, settings, records, record, x, c, links=None):
     """the cover's relief teacher can still take it: free then (still_free), or, when it is combined with a lesson of theirs, still
-    teaching that lesson, in the room the class was sent to, and able to take it in (combine.find)"""
-    co = c.get("combined")
-    if not co: return still_free(pub, settings, records, record, x, c, c["relief"], links=links)
-    now = _combine.find(pub, settings, records, x, c, _key_of(x, c), record["teacher"], c["relief"], key=co.get("key"), links=links)
+    teaching that lesson, in the room the class was sent to, and able to take it in (combine.find). One left out of relief since it was approved keeps it"""
+    co, kept = c.get("combined"), state(record, x, c) in APPROVED
+    if not co: return still_free(pub, settings, records, record, x, c, c["relief"], links=links, kept=kept)
+    now = _combine.find(pub, settings, records, x, c, _key_of(x, c), record["teacher"], c["relief"], key=co.get("key"), links=links, kept=kept)
     return now is not None and now["room"] == (co.get("room") or "")
 
 
@@ -192,6 +194,19 @@ def stale(pub, settings, records, record, x, c, into="pick", links=None):
     return state(record, x, c) not in ("cancelled", "open") and not holds(pub, settings, records, record, x, c, links=links)
 
 
+def left_out_stays(pub, settings, records, today):
+    """the reliefs from today (a date) on that stay with someone left out of relief on their date, for the settings page:
+    [dict(who, absent, date, lesson, periods)], by date, name and period"""
+    out = []
+    for r in records:
+        for x in r.get("lessons") or []:
+            if str(x.get("date")) < today.isoformat(): continue
+            for c in covers(x):
+                if state(r, x, c) in APPROVED and _settings.out_until(settings, c["relief"], x["date"]):
+                    out.append((x["date"], c["relief"], int(c["p"]), dict(who=c["relief"], absent=r["teacher"], date=x["date"], lesson=_words.class_group(x), periods=_words.periods_text(c))))
+    return [v[-1] for v in sorted(out, key=lambda v: v[:3])]
+
+
 def clash(pub, settings, records, record, x, c, links=None):
     """why the relief teacher approved for the cover can no longer take it, "" when the cause has no words, or None when they can. None too
     when they are away then (the relief goes back to open by itself, and that is told: back_to_open), once they asked to change, while
@@ -203,7 +218,7 @@ def clash(pub, settings, records, record, x, c, links=None):
     who, p, n = c["relief"], int(c["p"]), int(c.get("n") or 1)
     if _free._absent_then(records, who, x["date"], p, n, links=links): return None
     if c.get("combined"): return "they are not teaching the class it is combined with then, or that class or its room has changed"
-    got = _free.free_then(pub, settings, records, dict(x, key=_key_of(x, c), p=p, n=n), record["teacher"], links=links, only=who)
+    got = _free.free_then(pub, settings, records, dict(x, key=_key_of(x, c), p=p, n=n), record["teacher"], links=links, only=who, keep=who)
     if who in got["teaching"]: return "they teach then"
     if got["busy"]: return got["busy"][0]["why"]
     if who in ((settings.get("limits") or {}).get("never") or []): return "they are on the list of people who never take relief"

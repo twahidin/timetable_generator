@@ -10162,4 +10162,12 @@ def one_to_a_head_that_could_not_be_sent_is_in_relief_settings():
         at("09:00", day=13); unsent_rows((f"headeve:2026-10-12:{HUGO}", HUGO, "headeve", "failed", "2026-10-12T18:00:00+08:00"))
         assert [x["what"] for x in call(TEAM, "get", ADMIN)["unsent"]["items"]] == ["Evening reminder to the heads"]
 
+@t
+def someone_left_out_since_is_no_clash():
+    with school(SAM, TEAM):
+        i = absent(by=HUGO); give(i, K5, SAM); swept()
+        old = store.read_json(RS.PATH, {}); store.write_json(RS.PATH, dict(old, left_out=[dict(who=SAM, start="2026-10-12", end="2026-10-30", note="")]))
+        try: swept(); assert told_of("clash") == [] and covered(i, K5)[2]["relief"] == SAM
+        finally: store.write_json(RS.PATH, old)
+
 print(f"{COUNT} relief telegram tests passed")
