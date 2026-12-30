@@ -277,6 +277,11 @@ t("a refusal is said as it is, and the list is read again", async () => {
   const p = await head([openRow()]); await p.click("#pane-ahead button", "Assign"); const n = p.reads(); p.put = refused("This lesson's relief is approved already: ask the relief team to change it."); p.list = [row({ key: KEY, ckey: KEY, assign: null })];
   await p.choose(SAM); assert.strictEqual(p.reads(), n + 1); assert.deepStrictEqual(p.said(), ["This lesson's relief is approved already: ask the relief team to change it."]); assert.strictEqual(p.all("#pane-ahead .pl-list").length, 0);
 });
+t("a refusal whose lesson has left the list is said above it, until the list is read again", async () => {
+  const DAY_OF = "Only the relief team chooses on the day itself: ask them.", p = await head([openRow()]); await p.click("#pane-ahead button", "Assign"); p.put = refused(DAY_OF); p.list = () => ok(answer([]));
+  await p.choose(SAM); assert.ok(p.text("#pane-ahead").includes(`1A Science, P6–P7, Tue 13 Oct: ${DAY_OF}`), p.text("#pane-ahead"));
+  await p.click('[data-ah="span"][data-v="term"]'); assert.ok(!p.text("#pane-ahead").includes(DAY_OF));
+});
 t("a refusal on a lesson still open brings who is free now", async () => {
   const p = await head([openRow()]); await p.click("#pane-ahead button", "Assign"); p.put = refused(`${SAM} is not free for 1A Science then.`); p.free = ok({ groups: [{ title: "x", people: [{ name: MAYA, today: 0 }] }], teaching: [], busy: [] });
   await p.choose(SAM); assert.deepStrictEqual(p.said(), [`${SAM} is not free for 1A Science then.`]); assert.deepStrictEqual(p.all('#pane-ahead [data-pl="choose"]').map(b => b.dataset.name), [MAYA]);

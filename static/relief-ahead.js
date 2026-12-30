@@ -12,7 +12,7 @@
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent;
   const $ = (s, el = document) => el.querySelector(s);
   const A = { pane: null, data: null, err: null, span: "weeks", seq: 0, loading: false, keep: "",
-    list: null, busy: new Set(), msg: new Map() };   /* list: the open list, {k, combine, loading, data, err, find, teaching, duty, their}; busy: the rows (rowId) a save is on its way for; msg: what to say on a row */
+    list: null, busy: new Set(), msg: new Map(), lost: null };   /* list: the open list, {k, combine, loading, data, err, find, teaching, duty, their}; busy: the rows (rowId) a save is on its way for; msg: what to say on a row; lost: a refusal whose row has left the list, said above it */
   const SPANS = [["weeks", "Next 2 weeks"], ["term", "This term"]];
   const EMPTY = { weeks: "No relief on the school days after today.", term: "No relief for the rest of the term." };
   const num = v => Number(v) || 0;
@@ -21,6 +21,8 @@
   const waitsFor = () => `waiting for ${team() ? "you" : "the relief team"}`;
   const rowId = r => `${r.id}\n${r.key}`;
   const findRow = k => { for (const d of (A.data && Array.isArray(A.data.days) ? A.data.days : [])) for (const r of Array.isArray(d.rows) ? d.rows : []) if (r.assign && rowId(r) === k) return Object.assign({}, r, { date: d.date }); return null; };
+
+  const listed = k => (A.data && Array.isArray(A.data.days) ? A.data.days : []).some(d => (Array.isArray(d.rows) ? d.rows : []).some(r => rowId(r) === k));
 
   function stamp(iso) {   /* "Mon 12 Oct, 09:00" from a school-time stamp */
     const s = String(iso || ""), d = s.slice(0, 10), t = s.slice(11, 16);
@@ -104,7 +106,7 @@
     if (!box) return;
     const D = A.data, days = D && Array.isArray(D.days) ? D.days : [];
     const seg = SPANS.map(([k, label]) => `<button type="button" data-ah="span" data-v="${k}" class="${k === A.span ? "on" : ""}" aria-pressed="${k === A.span ? "true" : "false"}">${esc(label)}</button>`).join("");
-    const body = (A.err ? `<p>${R.say(A.err)} <button type="button" data-ah="reload">Try again</button></p>` : "")
+    const body = (A.lost ? `<p>${R.say(A.lost)}</p>` : "") + (A.err ? `<p>${R.say(A.err)} <button type="button" data-ah="reload">Try again</button></p>` : "")
       + (D ? (days.length ? days.map(block).join("") : A.err ? "" : `<p class="muted">${esc(EMPTY[A.span] || EMPTY.weeks)}</p>`) : A.err ? "" : `<p class="muted">Loading…</p>`);
     box.innerHTML = `<div class="card">
       <div class="ab-top"><div><h2>Planned Relief Assignments</h2><div class="small muted">${esc(`Every relief on the school days after today${D && /^\d{4}-\d{2}-\d{2}$/.test(String(D.until)) ? `, up to ${day(D.until)}` : ""}${D && stamp(D.as_of) ? ` · as of ${stamp(D.as_of)}` : ""}`)}</div></div>
@@ -155,7 +157,7 @@
   async function save(k, name) {
     const r = findRow(k), L = A.list && A.list.k === k ? A.list : null;
     if (!r || A.busy.has(k)) return;
-    A.busy.add(k); A.msg.delete(k); paint();
+    A.busy.add(k); A.msg.delete(k); A.lost = null; paint();
     const res = await R.api(`/api/relief/absences/${enc(r.id)}/lessons/${enc(r.key)}/relief`, R.json("PUT", name && L && L.combine ? { relief: name, combine: true } : { relief: name }));
     A.busy.delete(k);
     if (!res.ok) A.msg.set(k, { text: res.error, bad: true, status: res.status });
@@ -164,6 +166,7 @@
       if (L && A.list === L) A.list = null;
     }
     await load();
+    if (!res.ok && !A.err && !listed(k)) { A.lost = { text: `${RF.title(r)}, ${RF.periods(r)}, ${day(r.date)}: ${res.error}`, bad: true, status: res.status }; paint(); }
     if (!res.ok && L && A.list === L) await openList(k, L.combine);
     else if (!document.activeElement || document.activeElement === document.body) focusOn(k, "assign");
   }
@@ -200,11 +203,11 @@
     const a = b.dataset.ah;
     if (a === "span") {
       if (!SPANS.some(s => s[0] === b.dataset.v) || b.dataset.v === A.span) return;
-      A.span = b.dataset.v; A.data = null; A.err = null; A.list = null; A.msg.clear(); A.keep = sel(b);   /* the other span's list is not kept: it would be under the wrong name */
+      A.span = b.dataset.v; A.data = null; A.err = null; A.list = null; A.lost = null; A.msg.clear(); A.keep = sel(b);   /* the other span's list is not kept: it would be under the wrong name */
       load();
       return;
     }
-    if (a === "reload") { A.keep = sel(b) || `[data-ah="reload"]`; load(); return; }
+    if (a === "reload") { A.lost = null; A.keep = sel(b) || `[data-ah="reload"]`; load(); return; }
     if (a === "assign" || a === "combine") {
       const L = A.list, k = b.dataset.k;
       if (L && L.k === k && L.combine === (a === "combine")) closeList(); else { A.msg.delete(k); openList(k, a === "combine"); }

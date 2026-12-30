@@ -97,7 +97,8 @@ event backups (**my call**: all of these are planned relief).
 - A pick by the AI still waiting is replaced. The AI never moves a head's choice.
 - If the relief team has approved someone already, or another head has assigned: refused with the existing sentence that it is
   approved already. Whoever saves first stands. A split lesson stays the relief team's.
-- The assigner may change or take off their own choice until the lesson starts, as with relief they planned. Taken off, the
+- The assigner may change or take off their own choice until the lesson starts, as with relief they planned (as built: on Planned Relief
+  Assignments, so up to the evening before; on the day itself Today is view only for them, as the lead asked, and they tell the relief team). Taken off, the
   lesson is open again and the AI picks for the relief team to approve.
 - The relief team gets no extra message. The row says "Planned by {name}" and they can still Change it.
 - **On the lesson's own day** only the relief team assigns, whoever entered the request, exam and event backups included (**my
