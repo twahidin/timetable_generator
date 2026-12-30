@@ -174,6 +174,9 @@ relief team and the other staff who teach no lessons, which are set
 on the admin page (roles, the **Relief team** tick, and the staff added there). The committee downloads the
 personal teacher codes there as a list (CSV) or as slips to print. Like the personal student codes, they are made from
 each name and `SECRET_KEY`, and are off without it.
+**Clear test requests**, on the same page, takes relief requests that were only tests out of the app: whoever may save the settings ticks them,
+types CLEAR, and they go with their relief, files and Telegram messages; nobody is messaged. A request changed since the list was opened is left.
+They are kept 30 days with **Put back**, then deleted for good. Requests that come from an exam or event are not offered. The History says who cleared how many.
 
 **My views.** On the published timetable, a head of department or subject head who signs in by name has a **My views** tab:
 up to 4 saved views, each a row for every chosen teacher or class over the Odd and Even weeks on one page. A view starts from
