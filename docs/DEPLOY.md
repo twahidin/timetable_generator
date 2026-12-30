@@ -233,10 +233,16 @@ unread.
   of a department who assigns a relief teacher needs no Approve or Send out: the choice is approved and sent out at once.
 - **The two heads of a department** are told of a new request from the earliest send-out time to 22:00 (until midnight when it has a
   lesson the next school day), and of an MC sent in today from 06:00. Nothing sent before a department's heads were chosen is told as new.
-- **Before the two heads can work** (once, when this version goes live): 1. fill in each person's **reporting officer** on **People**, and
-  choose up to two heads for each department in **Relief settings**: until then heads can neither submit for others nor assign, and the relief
-  team and the AI arrange everything. 2. The heads link Telegram; Relief settings names those who have not, and they get no reminder.
-  3. Relief already assigned and requests already sent stay as they are.
+- **Before the two heads can work** (once, when this version goes live): 1. fill in each person's **reporting officer** on **People**.
+  2. The heads link Telegram: somebody chosen first and linked later is told of every request still open since they were chosen, each as
+  new. 3. Choose up to two heads for each department in **Relief settings**, which names those not on Telegram (they get no reminder). Until
+  then heads can neither submit for others nor assign, and the relief team and the AI arrange everything. Relief already assigned and
+  requests already sent stay as they are.
+- **The first days of a term.** The heads' reminders go on school days only, so a lesson on the first school day of a term has none, and one
+  on its next days has fewer: only the new-request message, and nothing for a request sent before the heads were chosen. They look at
+  **My department** on Planned Relief Assignments before the term starts.
+- **Before rolling back**, copy `settings.json` of the relief data: the first Relief settings save of the older version drops the heads and
+  their reminder times.
 - **School hours for relief teachers** are from the earliest send-out time to the cut-off of a school day. After the
   cut-off, only a message about a lesson of that same day still to come goes. Anything to a relief teacher (the relief,
   its reminders, moved, kept, no longer needed, not happening, on again) that falls due outside them waits for the next

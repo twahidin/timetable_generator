@@ -188,7 +188,7 @@ def the_other_head_does_not_undo_a_choice_with_self_study():
 
 @t
 def a_head_does_not_undo_the_relief_teams_self_study():
-    r = ask(); ok(as_(TIM).post(les_url(r, K2, "self-study"))); got = as_(ANN).post(les_url(r, K2, "needed")); assert got.status_code == 400 and AB.self_study(les(r, K2)), got.get_json()
+    r = ask(); ok(as_(TIM).post(les_url(r, K2, "self-study"))); no(as_(ANN).post(les_url(r, K2, "needed")), 400, AB.NOT_YOURS); assert AB.self_study(les(r, K2))
     ok(as_(TIM).post(les_url(r, K2, "needed"))); ok(as_(ANN).post(les_url(r, K2, "self-study"))); ok(as_(BEN).post(les_url(r, K2, "needed"))); assert les(r, K2)["needed"], "one of the two heads' own mark: either takes it off"
 
 @t
@@ -202,6 +202,16 @@ def a_page_open_since_before_another_save_does_not_wipe_the_heads():
         no(c.put("/api/relief/settings", json=dict(second, heads={})), 400, RS.CHANGED.format(name=TIM)); assert RS.load(PUB)["heads"] == {"Science": [ANN]}
         again = ok(c.get("/api/relief/settings"))["settings"]; ok(c.put("/api/relief/settings", json=dict(again, heads={"Science": [BEN]})))
         old = {k: v for k, v in second.items() if k not in ("heads", "heads_at")}; ok(c.put("/api/relief/settings", json=old)); assert RS.load(PUB)["heads"] == {"Science": [BEN]}, "a page from before heads were a setting: as before"
+    finally: store.write_json(RS.PATH, was)
+
+@t
+def the_first_save_ever_is_not_wiped_either():
+    was = store.read_json(RS.PATH, {})
+    try:
+        for start in ({}, {"rules": ["Use planned relief first."]}, {"rules": ["Use planned relief first."], "saved_at": "2026-12-01T09:00:00+08:00", "saved_by": TIM}):   # never saved; a file with no date; as before heads were a setting
+            store.write_json(RS.PATH, start); c = as_(TIM); first = ok(c.get("/api/relief/settings"))["settings"]; second = dict(first)
+            ok(c.put("/api/relief/settings", json=dict(first, heads={"Science": [ANN]})))
+            no(c.put("/api/relief/settings", json=dict(second, heads={})), 400, RS.CHANGED.format(name=TIM)); assert RS.load(PUB)["heads"] == {"Science": [ANN]}, start
     finally: store.write_json(RS.PATH, was)
 
 @t
