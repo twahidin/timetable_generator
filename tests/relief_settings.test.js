@@ -206,7 +206,7 @@ t("the times card: the three times in place of Fill open lessons at, and the wor
                    "Cut-off for the day's relief", "After it, nobody on the team is pinged about today, and the team works on the next school day. Until the next morning message, the team is not disturbed.",
                    "Remind the absent teacher to set work at", "the evening before, and", "on the day", "Only while a lesson of that day has no work. Any absence, asked or planned."]) assert.ok(text.includes(x), x);
   assert.ok(!text.includes("Fill open lessons at"));
-  for (const x of ["The AI starts picking at", "On the school day before the lesson. Until then management can assign first. A request sent after it, or on the day, is picked for at once, and Fill now never waits."]) assert.ok(text.includes(x), x);
+  for (const x of ["The AI starts picking at", "On the school day before the lesson. Until then the two heads of the department can assign first. A request sent after it, or on the day, is picked for at once, and Fill now never waits."]) assert.ok(text.includes(x), x);
   for (const k of ["morning_at", "send_from", "cut_off", "work_eve", "work_day", "pick_from"]) assert.ok(p.$(`input[data-t="${k}"]`), k);
 });
 

@@ -24,7 +24,7 @@
   /* The relief line of a lesson to cover, read cover by cover (x.covers, in time order, never x.parts[i]): the relief teacher
      once approved (approved, acknowledged or asked to change) and the name is sent ("Being arranged" while it is not: the absent
      teacher sees it once the relief is sent out, with told until it is acknowledged: whether that teacher has it yet), the planner's own choice still waiting ("Planned: name, waiting for the
-     relief team"), else "The relief team will assign". The app's own pick is never shown as a relief. */
+     relief team"), else "No relief teacher yet" (a head or the relief team assigns). The app's own pick is never shown as a relief. */
   const SENT = ["approved", "acknowledged", "change"];
   function approvedOf(x) { return (x.covers || []).filter(c => SENT.includes(c.state) && c.relief); }
   function reliefLines(x) {
@@ -35,7 +35,7 @@
       if (SENT.includes(c.state) && c.relief) return `<div>${at}Relief: <b>${esc(c.relief)}</b>${c.combined ? ` <span class="muted">· combined with ${esc(c.combined)}</span>` : ""}${typeof c.told === "boolean" ? ` <span class="muted">· ${c.told ? "not acknowledged yet" : "not told yet"}</span>` : ""}</div>`;
       if (SENT.includes(c.state)) return `<div>${at}<span class="muted">Being arranged</span></div>`;
       if (c.planned) return `<div>${at}Planned: <b>${esc(c.planned)}</b>, waiting for the relief team</div>`;
-      return `<div>${at}<span class="muted">The relief team will assign</span></div>`;
+      return `<div>${at}<span class="muted">No relief teacher yet</span></div>`;
     }).join("");
   }
 

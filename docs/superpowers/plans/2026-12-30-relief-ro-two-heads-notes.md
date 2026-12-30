@@ -26,7 +26,7 @@ review of the whole at the end, which found nothing critical.
 
 ## Found by the review, left for later
 
-- People's "No reporting officer" filter misses those whose officer left or is switched off.
+- The admin page's "No reporting officer" filter misses those whose officer left or is switched off.
 - A department renamed on step 4 loses its heads until they are chosen again; Relief settings takes a department name that does not exist.
 - Relief Planning goes by step 4's departments, the server by a head's ticked ones: for an absent HOD or SH whose two differ, the page may
   offer a choice that is refused, or hide one that is allowed.

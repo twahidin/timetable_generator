@@ -44,7 +44,7 @@ async function planning(me) {
   p.names = () => p.all('#plWho [data-pp="pick"]').map(b => b.dataset.name); p.pick = () => p.click(`#plWho [data-pp="pick"][data-name="${EVE}"]`); p.free = () => p.all('#plLessonList [data-pl="free"]').length;
   return p;
 }
-const HEADS_DO = "The two heads of their department assign the relief teacher.";
+const HEADS_DO = "Before the day, the heads chosen for their department assign the relief teacher. On the day, the relief team does.";
 t("Relief Planning offers the people whose reporting officer one is, the relief team everybody; a relief teacher only where one assigns", async () => {
   const ro = await planning({ reports: [EVE] }); assert.deepStrictEqual(ro.names(), [EVE]); await ro.pick(); assert.strictEqual(ro.free(), 0); assert.ok(ro.text("#pane-plan").includes(HEADS_DO)); assert.ok(ro.text("#plSend").includes("Send: 1 lesson") && !ro.text("#plSend").includes("chosen"));
   const both = await planning({ reports: [EVE], heads_for: ["Science"] }); await both.pick(); assert.strictEqual(both.free(), 0, "today is the relief team's"); assert.ok(both.text("#plLessonList").includes("On the day itself, the relief team assigns."));

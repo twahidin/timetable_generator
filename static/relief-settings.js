@@ -89,10 +89,10 @@
     if (!all.length) return `<span class="muted small">No teacher on the timetable has a department yet.</span>`;
     const T = S.f.times, n = (k, label) => `<input type="number" min="1" max="10" step="1" data-t="${k}" value="${T[k] == null ? "" : esc(T[k])}" aria-label="${label}">`, at = (k, label) => `<input type="time" data-t="${k}" value="${esc(T[k] || "")}" aria-label="${label}">`;
     const pick = (d, i) => `<select data-head="${esc(d)}" data-i="${i}" aria-label="${esc(`${i ? "Second" : "First"} head for ${d}`)}">${opt("", (H[d] || [])[i] || "", "–")}${can.map(n => opt(n, (H[d] || [])[i] || "")).join("")}</select>`;
-    return `<div class="small muted">Only these two assign relief for their department, on Planned Relief Assignments, before the day. The relief team still can.</div>
+    return `<div class="small muted" style="margin-bottom:8px">Only these two assign relief for their department, on Planned Relief Assignments, before the day. The relief team still can.</div>
       ${gone.length ? `<p class="notice">${esc(gone.join(", "))} can no longer assign relief: they have left, are switched off, or are no longer a school leader, HOD or SH.</p>` : ""}
       ${none ? `<p class="notice">${none === 1 ? "1 department has" : `${none} departments have`} no heads chosen.</p>` : ""}
-      ${all.map(d => `<div class="line"><b style="min-width:120px">${esc(d)}</b> ${pick(d, 0)} ${pick(d, 1)}${(H[d] || []).some(Boolean) ? "" : `<span class="small muted">No heads chosen: the relief team and the AI arrange it.</span>`}</div>`).join("")}
+      ${all.map(d => `<div class="line hd"><b>${esc(d)}</b> ${pick(d, 0)} ${pick(d, 1)}${(H[d] || []).some(Boolean) ? "" : `<span class="small muted">No heads chosen: the relief team and the AI arrange it.</span>`}</div>`).join("")}
       <div class="line" style="margin-top:12px">Remind them on Telegram ${n("head_first", "First reminder, school days before")} and ${n("head_second", "Second reminder, school days before")} school days before, at ${at("head_at", "Remind the two heads at")}, and at ${at("head_eve", "The heads' last reminder at")} the school day before<div class="small muted" style="flex-basis:100%">The first two only while something is not dealt with. They are also told of each new request. The last comes before the AI starts picking.</div></div>
       <p class="small" id="headsTg">${headsTg()}</p>`;
   }
@@ -108,7 +108,7 @@
     return `${own("morning_at", "Morning message to the relief team at", "One message on Telegram with everything waiting for today. Not on weekends or holidays.")}
       ${own("send_from", "Earliest send-out to relief teachers", "Nothing reaches a relief teacher before this time of a school day, whenever Send out was pressed. School hours for relief teachers run from here to the cut-off.")}
       ${own("cut_off", "Cut-off for the day's relief", "After it, nobody on the team is pinged about today, and the team works on the next school day. Until the next morning message, the team is not disturbed.")}
-      ${own("pick_from", "The AI starts picking at", "On the school day before the lesson. Until then management can assign first. A request sent after it, or on the day, is picked for at once, and Fill now never waits.")}
+      ${own("pick_from", "The AI starts picking at", "On the school day before the lesson. Until then the two heads of the department can assign first. A request sent after it, or on the day, is picked for at once, and Fill now never waits.")}
       <div class="line">Remind the absent teacher to acknowledge and set work at ${t("remind_at")} the school day before</div>
       <div class="line">${WORK} ${t("work_eve", WORK + ", the evening before")} the evening before, and ${t("work_day", WORK + ", on the day")} on the day<div class="small muted" style="flex-basis:100%">Only while a lesson of that day has no work. Any absence, asked or planned.</div></div>
       <div class="line">Report "not yet acknowledged" every <input type="number" min="5" max="60" step="1" data-t="report_every" value="${T.report_every == null ? "" : esc(T.report_every)}" aria-label="Report every how many minutes"> minutes</div>

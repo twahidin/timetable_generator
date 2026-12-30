@@ -382,7 +382,7 @@
     const sayBox = $("#plLessonsSay", P.pane), list = listEl();
     const empty = P.loading || P.lerr ? "" : !P.teacher ? "Choose the absent teacher first." : !dates().length ? "Choose the dates first."
       : someWaiting() ? "Choose the periods first." : `${P.teacher} has no lessons then.`;
-    sayBox.innerHTML = P.lerr ? `<p>${say(P.lerr)}${P.lerr.status === 0 ? ` <button type="button" class="small" data-pl="reread">Try again</button>` : ""}</p>` : P.loading ? `<p class="small muted">Reading the lessons…</p>` : P.teacher && !assigns(P.teacher) ? `<p class="small muted">The two heads of their department assign the relief teacher.</p>` : "";
+    sayBox.innerHTML = P.lerr ? `<p>${say(P.lerr)}${P.lerr.status === 0 ? ` <button type="button" class="small" data-pl="reread">Try again</button>` : ""}</p>` : P.loading ? `<p class="small muted">Reading the lessons…</p>` : P.teacher && !assigns(P.teacher) ? `<p class="small muted">Before the day, the heads chosen for their department assign the relief teacher. On the day, the relief team does.</p>` : "";
     const chooses = x => assigns(P.teacher) && (team() || x.date > RF.today()) && RF.needed(list, x.key);
     const shown = P.lerr ? [] : P.lessons, stopped = shown.filter(x => x.stopped), duties = P.lerr ? {} : P.duties || {};
     const lines = Object.keys(duties).sort().flatMap(d => (duties[d] || []).map(u => `<p class="small">${esc(`${day(d)}: ${u.what}, ${u.start}–${u.end}: ${u.replaces} replaces them.`)}</p>`));

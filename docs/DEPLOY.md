@@ -233,7 +233,7 @@ unread.
   of a department who assigns a relief teacher needs no Approve or Send out: the choice is approved and sent out at once.
 - **The two heads of a department** are told of a new request from the earliest send-out time to 22:00 (until midnight when it has a
   lesson the next school day), and of an MC sent in today from 06:00. Nothing sent before a department's heads were chosen is told as new.
-- **Before the two heads can work** (once, when this version goes live): 1. fill in each person's **reporting officer** on **People**.
+- **Before the two heads can work** (once, when this version goes live): 1. fill in each person's **reporting officer** on the admin page (**Staff**, **Edit**), one person at a time.
   2. The heads link Telegram: somebody chosen first and linked later is told of every request still open since they were chosen, each as
   new. 3. Choose up to two heads for each department in **Relief settings**, which names those not on Telegram (they get no reminder). Until
   then heads can neither submit for others nor assign, and the relief team and the AI arrange everything. Relief already assigned and

@@ -26,7 +26,7 @@ relief requests on the Relief home, in tabs that show only to those who may use 
   officer), and **My absences**: everything asked or planned for them, where they acknowledge relief someone else
   planned, set or change the work, mark a lesson not needed, or cancel with a line saying why.
 - **Who submits.** Everybody asks for themselves. A school leader, HOD or SH also submits for the staff whose **reporting officer** they are
-  (set for each person on **People**), on **Relief Planning**; the relief team for anyone. The officer in the account is the one told; a
+  (set for each person on the admin page, **Staff**), on **Relief Planning**; the relief team for anyone. The officer in the account is the one told; a
   teacher with none there names one when they ask.
 - **Who assigns.** Up to **two heads a department** are chosen in **Relief settings**. Only they, and the relief team, assign the relief of its
   people: on a request, before the lesson's day, never for themselves (the other head does), and never for an exam or event. Their choice is
