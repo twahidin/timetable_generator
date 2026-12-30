@@ -2385,7 +2385,7 @@ def _timetable_lines(pub, shown, on, base="/timetable", cls=None):
             c = copies.get(sid)
             if c is None: continue
             out.append('<div class="banner sp">' + esc(f"Special timetable: {c['name']} · {special_rules.who_text(c['who'])}, {special_rules.periods_text(c, NP)}, "
-                       f"{timetables.span_text(c['first'], c['last'], year=False)}. The rest of the day is the main timetable.") + "</div>")
+                       f"{timetables.span_text(c['first'], c['last'], year=False)}." + ("" if special_rules.goes_home(c, cls) else " The rest of the day is the main timetable.")) + "</div>")
     if on and overlay.week_of(on)[0] != overlay.week_of(_default_day())[0]:
         out.append(f"<div class=\"banner\">You are looking at the week of {exams_days.nice(overlay.week_of(on)[0].isoformat())}. · <a href=\"{esc(base)}\">Back to today's timetable</a></div>")
     return '<div class="ttlines">' + "".join(out) + "</div>" if out else ""
@@ -5079,7 +5079,7 @@ def specials_list():
     mine = [s for s in special_files.all_saved() if _special_access(s, name, every)]
     counts = _special_relief_counts() if any(s.get("approved") for s in mine) else {}
     rows = [dict(id=s["id"], name=s["name"], in_charge=s.get("in_charge"), first=s["first"], last=s["last"], who=special_rules.who_text(s["who"]),
-                 periods=special_rules.periods_text(s, m["NP"]), lessons=len(s.get("lessons") or []),
+                 periods=special_rules.periods_text(s, m["NP"]), lessons=len(special_rules.lesson_rows(s)),
                  relief=counts.get(s["id"], 0) if s.get("approved") else 0, label=special_rules.label(s, today), status=s.get("status"),
                  can_change=_special_access(s, name, every) == "change") for s in sorted(mine, key=lambda s: (s["first"], s["name"]))]
     state = _special_state(pub, {}, name, every)
@@ -5122,10 +5122,10 @@ def specials_create():
 def _special_grid(pub, sp, iso):
     """one date as the page draws it: per class (the special timetable's classes first, then the model's others), per period, the
     main lesson there, whether the cell is in the special timetable (space), kept (the main lesson stays), the special lesson's id
-    there (or None) and whether it is lesson time (slot)"""
+    there (or None), whether something may go there (slot) and, on a usual recess or lunch, its name (brk)"""
     m, cal = pub["model"], _exam_cal(pub)
     d = special_rules.day_index(m, cal, iso)
-    sc = special_rules.space(sp, m, cal, iso)
+    sc = special_rules.space(sp, m, cal, iso, place=True)
     changed = (sp.get("changed") or {}).get(iso) or {}
     held = {(c, q): x["id"] for x in sp.get("lessons") or [] if x["date"] == iso for c in x["classes"] for q in range(x["p"], x["p"] + x["n"])}
     main = {}     # (class, period) -> every main lesson there, in model order (a split cell holds several)
@@ -5137,13 +5137,15 @@ def _special_grid(pub, sp, iso):
     order = [c for c in m.get("classes") or [] if c["name"] in ours] + [c for c in m.get("classes") or [] if c["name"] not in ours]
     classes = []
     for c in order:
-        slots = special_rules.lesson_slots(m, c["name"], d) if d is not None else set()
+        slots = special_rules.place_slots(m, c["name"], d) if d is not None else set()
+        codes = (special_rules.day_codes(m, c["name"], d) or "") if d is not None else ""
         cells = []
         for q in range(m["NP"]):
             xs = main.get((c["name"], q)) or []
             inside = q in sc.get(c["name"], ())
             cells.append(dict(mains=[dict(id=x["id"], subject=x["subject"], teachers=x["teachers"], room=x["room"], group=x["group"]) for x in xs],   # id: the page merges periods in a row of the same lessons (R39)
                               space=inside, kept=inside and q not in (changed.get(c["name"]) or []), lesson=held.get((c["name"], q)), slot=q in slots))
+            if codes[q:q + 1] in ("R", "U"): cells[-1]["brk"] = "Recess" if codes[q] == "R" else "Lunch"
         classes.append(dict(name=c["name"], level=c["level"], in_space=c["name"] in ours, periods=cells))
     return dict(date=iso, day=m["days"][d] if d is not None else None, classes=classes)
 
@@ -5203,7 +5205,7 @@ def specials_lesson_delete(id, lid):
     def act(pub, sp, name, now, b):
         n = int(lid) if lid.isdigit() else None
         if not any(x["id"] == n for x in sp["lessons"]): raise ValueError(special_rules.NO_LESSON)
-        special_rules.drop_lesson(sp, n)
+        special_rules.drop_lesson(sp, n, pub["model"], _exam_cal(pub))
     return _special_do(id, act)
 
 def _sp_cells(pub, sp, name, now, b):

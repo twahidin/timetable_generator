@@ -157,7 +157,7 @@
           q += k - 1;
         } else if (act === "change") {
           const k = runOf(c.periods, q);
-          tds += `<td class="cell main kept"${k > 1 ? ` colspan="${k}"` : ""}>${mainsHTML(x.mains)}${ro ? "" : `<button type="button" class="small" data-act="change" ${at} data-n="${k}">Change</button>`}</td>`;
+          tds += `<td class="cell main kept"${k > 1 ? ` colspan="${k}"` : ""}>${mainsHTML(x.mains) || (x.brk ? `<div class="m">${esc(x.brk)}</div>` : "")}${ro ? "" : `<button type="button" class="small" data-act="change" ${at} data-n="${k}">Change</button>`}</td>`;
           q += k - 1;
         } else if (act === "edit") {
           let k = 1; while (q + k < c.periods.length && c.periods[q + k].lesson === x.lesson && c.periods[q + k].kept === false) k++;

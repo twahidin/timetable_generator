@@ -195,7 +195,8 @@ const parentsLine = c => { const ps = (cIx.get(c) || {}).parents || []; return p
 const TCH = D.teachers.map(r => ({ name: r[0], short: r[1], dept: r[2], allowance: r[3] }));
 const ROOMS = D.rooms.map(r => ({ name: r[0], kind: r[1], cap: r[2], equipment: r[3] || [], config: r[4] || "", parts: r[5] || [] }));   // an older page's data has three elements; a combined venue lists its rooms in the sixth
 const STU = D.students.map(r => ({ id: String(r[0]), name: (NAMES && NAMES[String(r[0])]) || r[1], cls: r[2], groups: r[3] }));   /* NAMES: the names read for this page; else the row's own */
-const cIx = new Map(CLS.map(c => [c.name, c])), tIx = new Map(TCH.map(t => [t.name, t])), rIx = new Map(ROOMS.map(r => [r.name, r])), sIx = new Map(STU.map(s => [s.id, s])), singles = n => (rIx.get(n) || {}).parts && rIx.get(n).parts.length ? rIx.get(n).parts : [n];   // the single rooms a venue stands for
+const JOINED = D.joined || {};   /* a special lesson in several places: its text -> their rooms */
+const cIx = new Map(CLS.map(c => [c.name, c])), tIx = new Map(TCH.map(t => [t.name, t])), rIx = new Map(ROOMS.map(r => [r.name, r])), sIx = new Map(STU.map(s => [s.id, s])), singles = n => JOINED[n] || ((rIx.get(n) || {}).parts && rIx.get(n).parts.length ? rIx.get(n).parts : [n]);   // the single rooms a venue stands for
 const uniq = a => [...new Set(a)];
 const short = s => (D.subjects[s] || [s])[0];
 const colorOf = s => (D.subjects[s] || [s, 0])[1];
@@ -207,7 +208,7 @@ const pal = i => D.palette[i % D.palette.length];
 const untag = s => short(s).replace(/\s+(G[123]|Std|Fdn)$/, "");
 const tshort = ts => ts.map(t => (tIx.get(t) || {}).short || t).join(", ");
 const tfull = ts => ts.join(", ");   /* a class's and a student's timetable name teachers in full (students and parents read them), after the room so a long name is what gets cut */
-const busyTeachers = new Set(L.flatMap(x => x.teachers)), busyRooms = new Set(L.flatMap(x => x.room ? [x.room, ...singles(x.room)] : [])), busyClasses = new Set(L.flatMap(x => x.classes));
+const busyTeachers = new Set(L.flatMap(x => x.teachers)), busyRooms = new Set(L.flatMap(x => !x.room ? [] : JOINED[x.room] ? JOINED[x.room] : [x.room, ...singles(x.room)])), busyClasses = new Set(L.flatMap(x => x.classes));
 const time = p => D.times[Math.max(0, Math.min(NP - 1, p))];
 const when = x => `${DAYS[x.d]} ${time(x.p)[0]}–${time(x.p + x.n - 1)[1]}`;
 /* exams: the date choice (dates) and the Exams tab and banner (exams) are for the signed-in site; personal mode asks only /api/me/exams */
@@ -263,6 +264,8 @@ function blockLabel(b, lv) { b = String(b || ""); return lv && b.toLowerCase().s
 function common(v) { const c = new Map(); v.filter(Boolean).forEach(x => c.set(x, (c.get(x) || 0) + 1)); return [...c].sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]).join(", "); }
 function byId(rows) { const m = new Map(); rows.forEach(x => { if (!m.has(x.id)) m.set(x.id, []); m.get(x.id).push(x); }); return m; }
 const lessonRows = new Map(); L.forEach(x => { if (!lessonRows.has(x.id)) lessonRows.set(x.id, []); lessonRows.get(x.id).push(x); });
+/* as ttgen/export.py _lesson_time: a teacher's or room's page draws no usual recess over a special lesson */
+const lessonTime = (codes, rows) => { if (codes) rows.forEach(x => { if (SPECIAL.has(x.id)) codes[x.d] = [...codes[x.d]].map((ch, q) => q >= x.p && q < x.p + x.n ? "L" : ch).join(""); }); return codes; };
 function codesFor(levels) {
   levels = uniq(levels).filter(lv => D.grid[lv]); if (!levels.length) return null;
   const out = [];
@@ -318,7 +321,7 @@ function teacherView(t) {
   (STAFF_LINES[t] || []).forEach(line => legend.push({ color: null, label: "", text: line, staff: true }));
   const base = [info.dept && `Department ${info.dept}`, info.short && info.short !== t && `short name ${info.short}`].filter(Boolean).join(" · ");
   return { kind: "teacher", key: t, kicker: "Teacher", title: t, sub: mine.length ? `${base || "Teacher"} · ${PNAME} of ${mine.join(", ")}` : base,
-    stats: [[total, "periods a cycle"], ...(MODE === "staff" && !info.allowance ? [] : [[info.allowance || "-", "allowance"]]), [days.length ? Math.max(...days) : 0, "most in a day"], [days.length, "days teaching"]], codes: codesFor(rows.map(x => x.level)), cells, legend, lt: "Teaching", rows };
+    stats: [[total, "periods a cycle"], ...(MODE === "staff" && !info.allowance ? [] : [[info.allowance || "-", "allowance"]]), [days.length ? Math.max(...days) : 0, "most in a day"], [days.length, "days teaching"]], codes: lessonTime(codesFor(rows.map(x => x.level)), rows), cells, legend, lt: "Teaching", rows };
 }
 function roomView(r) {
   const info = rIx.get(r) || { name: r, kind: "", cap: 1 }, rows = L.filter(x => x.room === r || singles(x.room).includes(r)), cells = [], used = new Set(), ent = new Map();   // a lesson in a combined venue is in each of its rooms
@@ -327,7 +330,7 @@ function roomView(r) {
     cells.push(cellOf(xs, uniq(xs.map(x => short(x.subject))).join(" + "), [uniq(xs.map(x => x.group !== ENTIRE ? x.group : x.classes.join(", "))).join(", "), tshort(uniq(xs.flatMap(x => x.teachers))), ...(x0.room !== r ? [`with ${singles(x0.room).filter(o => o !== r).join(", ")}, as ${x0.room}`] : [])]));
     for (const x of xs) { const k = x.subject + "|" + (x.group !== ENTIRE ? x.group : x.classes.join(", ")); let e = ent.get(k); if (!e) ent.set(k, e = { x, periods: 0 }); e.periods += x.n; }
   }
-  const codes = codesFor(rows.map(x => x.level)), open = codes ? codes.join("").split("").filter(c => c === "L").length : ND * NP;
+  const codes = lessonTime(codesFor(rows.map(x => x.level)), rows), open = codes ? codes.join("").split("").filter(c => c === "L").length : ND * NP;
   return { kind: "room", key: r, kicker: "Room", title: r, sub: `${info.kind || ""}${info.cap > 1 ? ` · ${info.cap} groups at once` : ""}${(info.equipment || []).length ? ` · Equipment: ${info.equipment.join(", ")}` : ""}${info.config ? ` · Configuration: ${info.config}` : ""}${(info.parts || []).length ? ` · made of ${info.parts.join(" + ")}` : ""}`,
     stats: [[info.kind || "-", "kind"], [used.size, "periods used"], [Math.round(100 * used.size / Math.max(1, open)) + "%", "of lesson time"]], codes, cells,
     legend: [...ent.values()].map(e => ({ color: colorOf(e.x.subject), label: short(e.x.subject), text: `${e.x.group !== ENTIRE ? e.x.group : e.x.classes.join(", ")} · ${tshort(e.x.teachers)}`, count: `${e.periods} periods` })), lt: "Used by", rows };
@@ -667,7 +670,7 @@ function drawLessonTable() {
     <div class="tablebox"><table class="lt"><thead><tr>${LCOLS.filter(([k]) => COMMITTEE || k !== "n").map(([k, t]) => `<th data-sort="${k}">${t}${S.sort[0] === k ? (S.sort[1] > 0 ? " ▴" : " ▾") : ""}</th>`).join("")}</tr></thead><tbody>
     ${rows.slice(0, lim).map(x => { const [t, a] = pal(colorOf(x.subject)); return `<tr><td>${esc(DAYS[x.d])}</td><td>${esc(time(x.p)[0])}–${esc(time(x.p + x.n - 1)[1])}${COMMITTEE && x.ext ? " <small style='color:#8A5300'>after school</small>" : ""}</td>${COMMITTEE ? `<td>${x.n}</td>` : ""}<td>${esc(x.level)}</td>
       <td>${x.classes.map(c => link("classes", c, c)).join(", ")}</td><td><i class="sw" style="--t:#${t};--a:#${a}"></i>${esc(x.subject)}</td><td>${esc(x.group)}${x.block ? `<br><small style="color:var(--muted)">${esc(x.block)}</small>` : ""}</td>
-      <td>${x.teachers.map(tt => link("teachers", tt, tt)).join(", ")}</td><td>${x.room ? link("rooms", x.room, x.room) : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
+      <td>${x.teachers.map(tt => link("teachers", tt, tt)).join(", ")}</td><td>${x.room ? (JOINED[x.room] || [x.room]).map(r => link("rooms", r, r)).join(", ") : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
 }
 
 // ------------------------------------------------------------------ who's free
@@ -874,7 +877,7 @@ function lessonDialog(id, more) {   /* more: words after the time (My views) */
   const has = k => TABS.some(t => t[0] === k), go = (tab, k, ok = true) => ok && has(tab) ? `<a data-go="${tab}" data-key="${esc(k)}">${esc(k)}</a>` : esc(k);   /* a name is a link only to a tab this page has; staff mode links only the viewer's own name */
   $("#dlgT").innerHTML = `<b style="font-size:16px">${esc(x0.block || short(x0.subject))}</b><div style="color:var(--sub);font-size:13px">${esc(when(x0))}${COMMITTEE ? ` · ${x0.n} periods` : ""}${more ? ` · ${esc(more)}` : ""}</div>${xs.some(x => x.note) ? `<div class="nt">${esc(uniq(xs.map(x => x.note).filter(Boolean)).join(", "))}</div>` : ""}`;
   $("#dlgB").innerHTML = `<table>${xs.map(x => `<tr><td><b>${esc(x.subject)}</b><br><small style="color:var(--muted)">${esc(x.group)}</small></td><td>${x.classes.map(c => go("classes", c)).join(", ")}</td>
-    <td>${x.teachers.map(t => go("teachers", t, MODE !== "staff" || t === APP.me)).join("<br>")}</td><td>${x.room ? go("rooms", x.room) : "-"}${x.rain ? `<br><small>rain: ${esc(x.rain)}</small>` : ""}</td>
+    <td>${x.teachers.map(t => go("teachers", t, MODE !== "staff" || t === APP.me)).join("<br>")}</td><td>${x.room ? (JOINED[x.room] || [x.room]).map(r => go("rooms", r)).join(", ") : "-"}${x.rain ? `<br><small>rain: ${esc(x.rain)}</small>` : ""}</td>
     <td>${x.group !== ENTIRE && has("lessons") ? `<a data-go="lessons" data-group="${esc(x.group)}">all lessons</a>` : ""}</td></tr>`).join("")}</table>`;
   $("#dlg").showModal();
 }

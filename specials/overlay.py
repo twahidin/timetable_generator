@@ -60,7 +60,8 @@ def lay_on(pub, copies, cal, d) -> dict:
     touch = {}
     lessons, made = _make_way(model, laid, names, ids, copies, touch)
     news = _special_lessons(model, laid, ids, copies)
-    m = _model(model, lessons + news, news)
+    own = _own_days(model, laid, news)
+    m = _model(dict(model, cgrid=own) if own is not None else model, lessons + news, news)
     m["touched"] = _touched(model, laid, news, touch)    # W2: the page's day line; only a laid model has it
     on_week = [c for c in copies if any(c is y for _, _, cs in laid for y in cs)]
     meta = dict(pub.get("meta") or {})
@@ -70,6 +71,38 @@ def lay_on(pub, copies, cal, d) -> dict:
     meta["made_way"] = made
     meta["week"] = names   # every date of the week -> its cycle day (None: not a school day), for day_lessons
     return dict(meta=meta, model=m, codes=pub.get("codes"), views={})
+
+
+def _own_days(model, laid, news):
+    """the classes' own days (the model's cgrid) with this week's breaks as they are then: a special lesson on a recess or lunch makes it
+    lesson time, a placed break is a break, and a class that goes home has no day after. None when no class's day differs"""
+    out, base = None, model.get("cgrid") or {}
+
+    def put(cls, dix, qs, to, only=None):
+        nonlocal out
+        row = rules.day_codes(dict(model, cgrid=out if out is not None else base), cls, dix)
+        if row is None:
+            return
+        new = "".join(to if q in qs and (only is None or ch in only) else ch for q, ch in enumerate(row))
+        if new != row:
+            if out is None:
+                out = dict(base)
+            level = (model.get("grid") or {}).get(rules._level(model, cls))
+            rows = list(out.get(cls) or level)
+            rows[dix] = new
+            out[cls] = rows
+    for iso, dix, cs in laid:
+        rows = [x for c in cs for x in c.get("lessons") or [] if x.get("date") == iso and x.get("kind") in (rules.HOME, rules.BREAK)]
+        for x in sorted(rows, key=lambda x: x["kind"] != rules.HOME):     # going home first: what another special timetable has after it shows
+            for cls in x.get("classes") or []:
+                if x["kind"] == rules.HOME:
+                    put(cls, dix, range(x["p"], model["NP"]), ".")
+                else:
+                    put(cls, dix, set(range(x["p"], x["p"] + x["n"])) & rules.place_slots(model, cls, dix), "U" if x["name"].lower().startswith("lunch") else "R")
+    for x in news:
+        for cls in x["classes"]:
+            put(cls, x["d"], range(x["p"], x["p"] + x["n"]), "L", "RU.")
+    return out
 
 
 def _touch(touch, iso, sid, teachers, room, groups):
@@ -87,7 +120,8 @@ def _touched(model, laid, news, touch) -> dict:
     wholly or in part; and [class, group] for the students of each class that left such a lesson or is in such a special lesson"""
     on = {dix: iso for iso, dix, _ in laid}
     for x in news:
-        _touch(touch, on[x["d"]], x["special"], x["teachers"], x["room"], [(k, x["group"]) for k in x["classes"]])
+        for r in x.get("rooms") or [x["room"]]:
+            _touch(touch, on[x["d"]], x["special"], x["teachers"], r, [(k, x["group"]) for k in x["classes"]])
     known = {c["name"] for c in model.get("classes") or []}
     out = {}
     for iso, _, cs in laid:
@@ -172,8 +206,8 @@ def _make_way(model, laid, names, ids, copies, touch=None):
 
 def _special_lessons(model, laid, ids, copies):
     """the copies' lessons on the laid dates as model lessons (copies in id order, then lesson id order). A class the model no
-    longer has is dropped from its lesson; a lesson left with no class, or on a period that is not lesson time for one of its
-    classes (rule 9), is left out"""
+    longer has is dropped from its lesson; a lesson left with no class, or on a period that is neither lesson time nor a break for one
+    of its classes (rule 9), is left out. Breaks, going home and "nothing then" are no lessons (_own_days)"""
     level = {c["name"]: c.get("level") or "" for c in model.get("classes") or []}
     slots = {}
     out = []
@@ -181,18 +215,20 @@ def _special_lessons(model, laid, ids, copies):
         dix_of = {iso: dix for iso, dix, cs in laid if any(c is y for y in cs)}
         for x in sorted(c.get("lessons") or [], key=lambda x: x["id"]):
             dix = dix_of.get(x.get("date"))
-            if dix is None:
+            if dix is None or x.get("kind"):
                 continue
             p, n = x["p"], x.get("n") or 1
             classes = [k for k in dict.fromkeys(x.get("classes") or []) if k in level]
             for k in classes:
                 if (k, dix) not in slots:
-                    slots[(k, dix)] = rules.lesson_slots(model, k, dix)
+                    slots[(k, dix)] = rules.place_slots(model, k, dix)
             if not classes or any(q not in slots[(k, dix)] for k in classes for q in range(p, p + n)):
                 continue
             out.append(dict(id=ids.take(), d=dix, p=p, n=n, level=level[classes[0]], block="", classes=classes, subject=x["name"],
                             group=x.get("group") or rules.ENTIRE, teachers=list(x.get("teachers") or []), room=x.get("room") or "",
                             ext=False, rain="", new=True, special=c["id"]))
+            if x.get("rooms"):
+                out[-1]["rooms"] = list(x["rooms"])
     return out
 
 
@@ -209,11 +245,17 @@ def _model(model, lessons, news):
                 teachers.append(dict(name=t, short=t, dept="", allowance="", other=""))
     rooms = list(model.get("rooms") or [])
     have = {r["name"] for r in rooms}
+    joined = {}      # several places as one text -> their single rooms: never a room of its own
     for x in news:
-        if x["room"] and x["room"] not in have:
-            have.add(x["room"])
-            rooms.append(dict(name=x["room"], kind="to be confirmed" if x["room"] == "TBC" else "other", capacity="", parts=[], equipment=[],
-                              configuration=""))
+        if x.get("rooms"):
+            joined[x["room"]] = rules.rooms_of(model, x)
+        for name in x.get("rooms") or [x["room"]]:
+            if name and name not in have:
+                have.add(name)
+                rooms.append(dict(name=name, kind="to be confirmed" if name == "TBC" else "other", capacity="", parts=[], equipment=[],
+                                  configuration=""))
+    if joined:
+        m.update(joined=joined, room_parts=dict(model.get("room_parts") or {}, **joined))
     subjects = dict(model.get("subjects") or {})
     depts = list(dict.fromkeys(v.get("dept") or untagged(k) for k, v in subjects.items()))   # the departments in their colour order
     for x in news:

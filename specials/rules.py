@@ -36,6 +36,9 @@ NO_NAME_LESSON = "Give the lesson a name."
 NO_LESSON = "There is no such lesson."
 NO_IN_CHARGE = "Pick the teacher in charge."
 ENTIRE = "Entire Class"
+BREAK, HOME, FREE = "break", "home", "free"   # a row's kind when it is not a lesson: Recess or Lunch, the class goes home, nothing then
+LOOSE = (HOME, FREE)      # they take what lesson time there is in their periods
+JOIN = " / "              # several places as one text
 SCHOOL_DAYS = "{n} school days"
 SCHOOL_DAY = "1 school day"
 TEXT_MAX = 120          # a special lesson's name (the page's box holds 120), a teacher's, its room and its group
@@ -95,6 +98,36 @@ def lesson_slots(model, cls, d) -> set:
     return {q for q in range(NP) if (row is None or row[d][q] in "LA" or lunch(q)) and not (own is not None and own[d][q] == "R")}
 
 
+def day_codes(model, cls, d):
+    """the letters of cls's own day d (its own grid, else its level's); None when it has neither"""
+    rows = (model.get("cgrid") or {}).get(cls) or (model.get("grid") or {}).get(_level(model, cls))
+    return rows[d] if rows and d < len(rows) else None
+
+
+def place_slots(model, cls, d) -> set:
+    """where a special timetable may put something for cls on day index d: its lesson time and its recess and lunch, never assembly
+    nor after its day ends"""
+    row = day_codes(model, cls, d) or ""
+    return lesson_slots(model, cls, d) | {q for q, ch in enumerate(row[:model["NP"]]) if ch in "RU"}
+
+
+def lesson_rows(sp) -> list:
+    """the record's special lessons: not its breaks, "goes home" and "nothing then" rows"""
+    return [x for x in sp.get("lessons") or [] if not x.get("kind")]
+
+
+def goes_home(sp, cls=None) -> bool:
+    """does cls (None: any class) go home early on one of its days?"""
+    return any(x.get("kind") == HOME and (cls is None or cls in x["classes"]) for x in sp.get("lessons") or [])
+
+
+def row_cells(sc, x) -> list:
+    """the cells (date, class, period) a row takes, sc being the date's space(place=True): each of its periods; for a class that goes
+    home, or has nothing then, those of them it has"""
+    loose = x.get("kind") in LOOSE
+    return [(x["date"], c, q) for c in x["classes"] for q in range(x["p"], x["p"] + x["n"]) if not loose or q in sc.get(c, ())]
+
+
 def _school_dates(model, cal, first, last) -> list:
     a, b = _date(first), _date(last)
     if a is None or b is None:
@@ -144,18 +177,20 @@ def _periods(model, periods) -> list:
     return [periods[0], periods[1]]
 
 
-def space(sp, model, cal, iso) -> dict:
-    """per class, the lesson-time periods of the space that date (empty when the date is not in the special timetable)"""
+def space(sp, model, cal, iso, place=False) -> dict:
+    """per class, the lesson-time periods of the space that date (empty when the date is not in the special timetable); place: also
+    its recess and lunch, where a special lesson may go"""
     rng = (sp.get("days") or {}).get(iso)
     d = _dayix(model, cal, iso) if rng else None
     if d is None:
         return {}
     known = {c["name"] for c in model.get("classes") or []}   # a class the model no longer has is not in the space
-    return {c: {q for q in lesson_slots(model, c, d) if rng[0] <= q <= rng[1]} for c in sp["classes"] if c in known}
+    slots = place_slots if place else lesson_slots
+    return {c: {q for q in slots(model, c, d) if rng[0] <= q <= rng[1]} for c in sp["classes"] if c in known}
 
 
-def _cells(sp, model, cal) -> set:
-    return {(iso, c, q) for iso in sp.get("days") or {} for c, ps in space(sp, model, cal, iso).items() for q in ps}
+def _cells(sp, model, cal, place=False) -> set:
+    return {(iso, c, q) for iso in sp.get("days") or {} for c, ps in space(sp, model, cal, iso, place).items() for q in ps}
 
 
 def _put_changed(sp, cells) -> None:
@@ -196,7 +231,8 @@ def new(name, who, first, last, periods, start, by, in_charge, model, cal, now) 
 
 
 def _fit_lessons(sp, cells) -> int:
-    keep = [x for x in sp["lessons"] if all((x["date"], c, q) in cells for c in x["classes"] for q in range(x["p"], x["p"] + x["n"]))]
+    fits = lambda x, c: (any if x.get("kind") in LOOSE else all)((x["date"], c, q) in cells for q in range(x["p"], x["p"] + x["n"]))
+    keep = [x for x in sp["lessons"] if all(fits(x, c) for c in x["classes"])]
     gone = len(sp["lessons"]) - len(keep)
     sp["lessons"] = keep
     return gone
@@ -208,6 +244,7 @@ def _reshape(sp, model, cal, before) -> int:
     now = _cells(sp, model, cal)
     if sp.get("start") == "empty":
         _put_changed(sp, now - before)
+    now = _cells(sp, model, cal, place=True)
     ch = sp.get("changed") or {}
     for iso in list(ch):
         for c in list(ch[iso]):
@@ -258,12 +295,12 @@ def set_day(sp, model, cal, iso, periods) -> int:
 
 
 def _check_cells(sp, model, cal, wanted) -> None:
-    """raise the refusal for the first of (iso, cls, p) that is not a lesson-time cell of the space"""
+    """raise the refusal for the first of (iso, cls, p) that is not a cell of the space a special lesson may be in"""
     spaces = {}
     for iso, c, q in wanted:
         sc = spaces.get(iso)
         if sc is None:
-            sc = spaces[iso] = space(sp, model, cal, iso)
+            sc = spaces[iso] = space(sp, model, cal, iso, place=True)
         if c in sc and q in sc[c]:
             continue
         rng = (sp.get("days") or {}).get(iso)
@@ -372,9 +409,27 @@ def _take_id(sp) -> int:
     return n
 
 
-def drop_lesson(sp, lesson_id) -> None:
-    """its cells stay changed, now empty"""
+def drop_lesson(sp, lesson_id, model=None, cal=None) -> None:
+    """its cells stay changed, now empty; with the model and the calendar, a recess or lunch it held is the usual one again"""
+    gone = [x for x in sp["lessons"] if x["id"] == lesson_id]
     sp["lessons"] = [x for x in sp["lessons"] if x["id"] != lesson_id]
+    if model is not None:
+        _breaks_back(sp, model, cal, {x["date"] for x in gone})
+
+
+def _breaks_back(sp, model, cal, dates) -> None:
+    """on these dates, a changed cell on a usual recess or lunch that nothing holds is not changed any more"""
+    for iso in dates:
+        row, held = (sp.get("changed") or {}).get(iso) or {}, set()
+        if not row:
+            continue
+        sc, slots = space(sp, model, cal, iso, place=True), space(sp, model, cal, iso)
+        for x in sp["lessons"]:
+            if x["date"] == iso:
+                held.update((c, q) for _, c, q in row_cells(sc, x))
+        for c in list(row):
+            row[c] = [q for q in row[c] if q in slots.get(c, ()) or (c, q) in held]
+    _tidy(sp)
 
 
 def copy_day(sp, model, cal, src, dests) -> None:
@@ -388,13 +443,16 @@ def copy_day(sp, model, cal, src, dests) -> None:
             raise ValueError(NO_SCHOOL_DAY)
     mine = [x for x in sp["lessons"] if x["date"] == src]
     for d in dests:
-        _check_cells(sp, model, cal, [(d, c, q) for x in mine for c in x["classes"] for q in range(x["p"], x["p"] + x["n"])])
+        _check_cells(sp, model, cal, [cell for x in mine for cell in row_cells(space(sp, model, cal, d, place=True), dict(x, date=d))])
     for d in dests:
-        sc = space(sp, model, cal, d)
+        sc, block = space(sp, model, cal, d, place=True), {}
         sp["lessons"] = [x for x in sp["lessons"] if x["date"] != d]
         sp["changed"][d] = {c: [q for q in qs if q in sc.get(c, ())] for c, qs in (sp["changed"].get(src) or {}).items()}
         for x in mine:
-            sp["lessons"].append(dict(copy.deepcopy(x), id=_take_id(sp), date=d))
+            y = dict(copy.deepcopy(x), id=_take_id(sp), date=d)
+            if x.get("block") is not None:
+                y["block"] = block.setdefault(x["block"], y["id"])      # the copy is its own activity
+            sp["lessons"].append(y)
     _tidy(sp)
 
 
@@ -403,9 +461,11 @@ def _lesson_cells(x):
     return [(x["date"], q) for q in range(x["p"], x["p"] + x["n"])]
 
 
-def _rooms(model, room) -> list:
-    """the single rooms a lesson's room stands for (a combined venue is each of its rooms); none when it has no room"""
-    return single_rooms(room, model.get("room_parts") or {}) if room else []
+def rooms_of(model, x) -> list:
+    """the single rooms a row is in (a combined venue is each of its rooms; several places are all of theirs); none when it has no room"""
+    parts = model.get("room_parts") or {}
+    places = x.get("rooms") or ([x["room"]] if x.get("room") else [])
+    return list(dict.fromkeys(r for place in places for r in single_rooms(place, parts)))
 
 
 def refusals(sp, model, cal, others) -> list:
@@ -417,13 +477,14 @@ def refusals(sp, model, cal, others) -> list:
         out.append((iso, q, order, text))
 
     by = {}
+    spaces = {iso: space(sp, model, cal, iso, place=True) for iso in {x["date"] for x in sp["lessons"]}}
     for x in sp["lessons"]:
+        for iso, c, q in row_cells(spaces[x["date"]], x):
+            by.setdefault(("c", iso, q, c), []).append(x)
         for iso, q in _lesson_cells(x):
-            for c in x["classes"]:
-                by.setdefault(("c", iso, q, c), []).append(x)
             for tname in x["teachers"]:
                 by.setdefault(("t", iso, q, tname), []).append(x)
-            for r in _rooms(model, x["room"]):
+            for r in rooms_of(model, x):
                 by.setdefault(("r", iso, q, r), []).append(x)
     for (kind, iso, q, who), xs in by.items():
         if len(xs) > 1:
@@ -448,13 +509,15 @@ def refusals(sp, model, cal, others) -> list:
                     for tname in x["teachers"]:
                         if tname in y["teachers"]:
                             add(1, x["date"], q, TEACHER_TWICE.format(teacher=tname, date=nice(x["date"]), p=q + 1))
-                    for r in _rooms(model, x["room"]):
-                        if r in _rooms(model, y["room"]):
+                    for r in rooms_of(model, x):
+                        if r in rooms_of(model, y):
                             add(2, x["date"], q, ROOM_TWICE.format(room=r, date=nice(x["date"]), p=q + 1))
     for x in sp["lessons"]:
-        sc = space(sp, model, cal, x["date"])
+        sc = spaces[x["date"]]
         rng = (sp.get("days") or {}).get(x["date"])
         for c in x["classes"]:
+            if x.get("kind") in LOOSE and sc.get(c):
+                continue
             for q in range(x["p"], x["p"] + x["n"]):
                 if c in sc and q in sc[c]:
                     continue
