@@ -1,9 +1,11 @@
 "use strict";
-/* Relief Planning (/relief#plan), for management and the relief team (me.can_plan). The form plans relief for a colleague:
+/* Relief Planning (/relief#plan), for the relief team, a reporting officer among the heads (me.reports), and a head with a request
+   they entered still to come (me.can_plan). The form, for the relief team and a reporting officer, asks relief for a colleague:
    the dates, the absent teacher, the whole day or some periods, a reason and remarks for the relief team; then that
    teacher's lessons, each with its work box (optional here: the absent teacher is asked to set it) and "Choose a relief
    teacher", which opens that lesson's "free then" list from /api/relief/free. Choosing fills the lesson; a lesson left
-   open goes to the relief team. Planned by me lists what this person planned; Open shows an absence as the same card as
+   open goes to the two heads of the department, then the AI and the relief team. A relief teacher is offered only for a teacher
+   whose heads include this person (me.heads_for), before the day itself, or to the relief team. Planned by me lists what this person planned; Open shows an absence as the same card as
    My absences (R.absences), with Choose on its open lessons, and Download gives the relief sheet for a range of dates.
    The form is kept in P and the lessons' work by ReliefForm; the "free then" lists are kept in F. A refusal shows the
    server's sentence and keeps everything typed and chosen. The list itself is drawn by Relief.freeList, which Today's Relief Assignments'
@@ -22,6 +24,10 @@
   const F = { open: null, st: new Map(), msg: new Map() };
   const Pl = { open: null, msg: null, dl: null };   /* Planned by me: the absence opened, a line about opening it, the download's line */
 
+  const team = () => !!R.me.can_team;
+  const mayAsk = () => team() || (R.me.reports || []).length > 0;
+  /* the relief teacher of name's lessons is this person's to choose, on some day */
+  const assigns = name => team() || ((P.people || []).find(p => p.name === name) || { depts: [] }).depts.some(d => (R.me.heads_for || []).includes(d));
   const who = n => n === R.me.name ? "you" : n;
   const hasWork = x => { const w = x.work || {}; return !!(w.text || w.link || (w.files || []).length); };
   const chosenKey = key => P.teacher + "\n" + key;
@@ -310,7 +316,7 @@
     return [k, m, s];
   }
 
-  const sendLabel = () => { const [k, m, s] = counts(); return `Send: ${k} chosen, ${m} for the relief team${s ? `, ${s} self-study` : ""}`; };
+  const sendLabel = () => { const [k, m, s] = counts(); return P.teacher && !assigns(P.teacher) ? `Send: ${R.plural(m, "lesson")}` : `Send: ${k} chosen, ${m} ${team() ? "for the relief team" : "still to assign"}${s ? `, ${s} self-study` : ""}`; };
 
   const segBtn = (what, v, on, label) => `<button type="button" data-pl="${what}" data-v="${esc(v)}" class="${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}">${esc(label)}</button>`;
 
@@ -334,7 +340,7 @@
   function paintWho() {
     const box = $("#plWho", P.pane);
     if (!P.people) { box.innerHTML = P.perr ? `${say(P.perr)} <button type="button" class="small" data-pl="people">Try again</button>` : `<span class="small muted">Loading…</span>`; return; }
-    RF.person(box, { people: P.people, value: P.teacher, exclude: [R.me.name], label: "Find the absent teacher", onPick: pickTeacher, after: theirTimetable });
+    RF.person(box, { people: team() ? P.people : P.people.filter(p => (R.me.reports || []).includes(p.name)), value: P.teacher, exclude: [R.me.name], label: "Find the absent teacher", onPick: pickTeacher, after: theirTimetable });
   }
 
   function pickTeacher(name) {
@@ -376,14 +382,16 @@
     const sayBox = $("#plLessonsSay", P.pane), list = listEl();
     const empty = P.loading || P.lerr ? "" : !P.teacher ? "Choose the absent teacher first." : !dates().length ? "Choose the dates first."
       : someWaiting() ? "Choose the periods first." : `${P.teacher} has no lessons then.`;
-    sayBox.innerHTML = P.lerr ? `<p>${say(P.lerr)}${P.lerr.status === 0 ? ` <button type="button" class="small" data-pl="reread">Try again</button>` : ""}</p>` : P.loading ? `<p class="small muted">Reading the lessons…</p>` : "";
+    sayBox.innerHTML = P.lerr ? `<p>${say(P.lerr)}${P.lerr.status === 0 ? ` <button type="button" class="small" data-pl="reread">Try again</button>` : ""}</p>` : P.loading ? `<p class="small muted">Reading the lessons…</p>` : P.teacher && !assigns(P.teacher) ? `<p class="small muted">Before the day, the heads chosen for their department assign the relief teacher. On the day, the relief team does.</p>` : "";
+    const chooses = x => assigns(P.teacher) && (team() || x.date > RF.today()) && RF.needed(list, x.key);
     const shown = P.lerr ? [] : P.lessons, stopped = shown.filter(x => x.stopped), duties = P.lerr ? {} : P.duties || {};
     const lines = Object.keys(duties).sort().flatMap(d => (duties[d] || []).map(u => `<p class="small">${esc(`${day(d)}: ${u.what}, ${u.start}–${u.end}: ${u.replaces} replaces them.`)}</p>`));
     $("#plStopped", P.pane).innerHTML = stopped.map(x => `<p class="small muted"><b>${esc(RF.title(x))}</b> · ${esc(RF.when(x))}: ${esc("Not happening: " + x.stopped + " · no relief needed")}</p>`).join("") + lines.join("");
     RF.lessons(list, shown.filter(x => !x.stopped), {   /* with a refusal, nothing is listed (and nothing is sent), but what was typed is kept */
       empty: stopped.length || lines.length ? "" : empty, workLabel: `Work for this lesson (optional: ${P.teacher || "the absent teacher"} is asked to set it)`, onChange: lessonEdited,
-      side: x => RF.needed(list, x.key) ? sideHTML(formCtx(x.key), P.chosen.get(chosenKey(x.key)) || "", P.both.get(chosenKey(x.key)) || "") : "",
-      extra: x => RF.needed(list, x.key) ? `<div class="pl-free">${freeArea(formCtx(x.key))}</div>` : "",
+      side: x => chooses(x) ? sideHTML(formCtx(x.key), P.chosen.get(chosenKey(x.key)) || "", P.both.get(chosenKey(x.key)) || "")
+        : assigns(P.teacher) && RF.needed(list, x.key) ? `<span class="small muted">On the day itself, the relief team assigns.</span>` : "",
+      extra: x => chooses(x) ? `<div class="pl-free">${freeArea(formCtx(x.key))}</div>` : "",
     });
   }
 
@@ -614,7 +622,8 @@
     init(pane) {
       P.pane = pane;
       const t = RF.today();
-      pane.innerHTML = `<div class="card"><h2>Plan relief for a colleague</h2>
+      pane.innerHTML = `<div class="card" id="plNone" ${mayAsk() ? "hidden" : ""}><h2>Relief Planning</h2><p class="muted">You ask for relief for the staff you are the reporting officer of. Nobody has you as theirs yet.</p></div>
+        <div class="card" id="plForm" ${mayAsk() ? "" : "hidden"}><h2>Plan relief for a colleague</h2>
         <div class="field"><div class="flabel">Which day?</div><div id="plDay"></div></div>
         <div class="field"><div class="flabel">Absent teacher</div><div id="plWho"></div></div>
         <div class="field"><div class="flabel">Away for</div><div id="plAway"></div></div>
@@ -636,7 +645,8 @@
       pane.addEventListener("keydown", onKey);
       view.mount($("#plDetail", pane));
       paintDay(); paintWho(); paintAway(); paintReason(); paintLessonsLabel(); paintLessons(); paintSend();
-      loadPeople(); view.load();
+      if (mayAsk()) loadPeople();
+      view.load();
     },
     shown() { view.load(); },
     dirty() { return P.dirty || P.busy || view.dirty(); },

@@ -20,7 +20,7 @@ def blank():
 
 def _defaults():
     return {"group": None, "depts": [], "extras": {"timetable": False, "relief": False, "exams": None, "events": None, "admin": False, "options": False}, "username": None, "pw": None,
-            "must_change": False, "google": None, "hub": None, "code_n": 0, "n": 0, "off": False, "added": False, "note": "", "signins": [], "views": []}
+            "must_change": False, "google": None, "hub": None, "ro": None, "code_n": 0, "n": 0, "off": False, "added": False, "note": "", "signins": [], "views": []}
 
 class Unreadable(Exception):
     pass
@@ -57,7 +57,7 @@ def _clean(got):
     r["depts"] = [x.strip() for x in d if isinstance(x, str) and x.strip()] if isinstance(d, list) else []
     s = got.get("signins")
     r["signins"] = [x for x in s if isinstance(x, (int, float)) and not isinstance(x, bool)] if isinstance(s, list) else []
-    for k in ("username", "pw", "google", "hub"): r[k] = _str(got.get(k))
+    for k in ("username", "pw", "google", "hub", "ro"): r[k] = _str(got.get(k))
     for k in ("n", "code_n"): r[k] = _int(got.get(k))
     for k in ("off", "added", "must_change"): r[k] = got.get(k) is True
     r["note"] = got["note"] if isinstance(got.get("note"), str) else ""
@@ -150,6 +150,38 @@ def staff(pub, data=None):
     data = load() if data is None else data
     base, names = _listing(pub, data)
     return [_item(p, record(data, p["name"]), p["name"] in names) for p in base]
+
+def departments(pub, data=None):
+    """{name: departments} as relief takes them: a head's ticked ones, else (none ticked, or no head) step 4's"""
+    data = load() if data is None else data
+    out = {}
+    for p in _listing(pub, data)[0]:
+        rec = record(data, p["name"])
+        out[p["name"]] = list(rec["depts"] if rec["group"] in HEADS and rec["depts"] else p["depts"])
+    return out
+
+def officers(pub, data=None):
+    """{name: their reporting officer} of everyone on the staff list who has one: an officer who has left, is switched off, or is
+    the person themselves is none"""
+    data = load() if data is None else data
+    names = [p["name"] for p in _listing(pub, data)[0]]
+    here = {n for n in names if not record(data, n)["off"]}
+    got = {n: record(data, n)["ro"] for n in names}
+    return {n: ro for n, ro in got.items() if ro in here and ro != n}
+
+def ro_of(name, pub, data=None):
+    """name's reporting officer (officers), or None"""
+    return officers(pub, data).get(name)
+
+def reports(name, pub, data=None):
+    """the people whose reporting officer name is, by name"""
+    return sorted(n for n, ro in officers(pub, data).items() if ro == name)
+
+def rename_ro(data, moves):
+    """inside a people.update: an officer whose name changed (moves: {old: new}) stays the officer -> whether anything changed"""
+    hit = [r for r in data["people"].values() if isinstance(r, dict) and isinstance(r.get("ro"), str) and r["ro"] in moves]
+    for r in hit: r["ro"] = moves[r["ro"]]
+    return bool(hit)
 
 def find(name, pub, data=None):
     data = load() if data is None else data
@@ -303,6 +335,7 @@ def join(d, old, new):
     if o["google"]: put("google", o["google"], lambda v: "set" if v else None)
     if o["hub"]: put("hub", o["hub"], lambda v: "set" if v else None)
     if o["note"].strip(): put("note", o["note"])
+    if o["ro"]: put("ro", o["ro"])
     if o["off"]: put("off", True)
     ex, oe = r["extras"], o["extras"]
     for k in ("timetable", "relief", "admin", "options"):

@@ -23,6 +23,7 @@ async function home(me, { hash = "", covers = [], ask = false, absences = [] } =
   return p;
 }
 const TEAM = { can_team: true, can_plan: true };
+const HEAD = { can_view: true, can_plan: true, can_team: false };
 const all = []; const t = (name, f) => all.push([name, f]);
 
 t("the relief team's tabs are in three groups, in this order", async () => {
@@ -33,6 +34,29 @@ t("the relief team's tabs are in three groups, in this order", async () => {
 t("a teacher has the first group alone, its name not shown; a head has Relief Planning too", async () => {
   const p = await home({}); assert.deepStrictEqual(p.groups(), [["For me", "My absences", "Ask for relief", "Reliefs I'm covering"]]); assert.ok(p.$("#tabs").classes().includes("one"));
   assert.deepStrictEqual((await home({ can_plan: true })).groups()[1], ["Planning and reports", "Relief Planning"]);
+});
+const people = [{ name: EVE, depts: ["Science"] }, { name: "Ms Ruth Goh", depts: ["Art"] }];
+const lesson = date => ({ key: `${date}/k5`, date, p: 5, n: 2, start: "10:30", end: "11:30", classes: ["1A"], subject: "Science", group: "", room: "R1", others: [], stopped: "" });
+async function planning(me) {
+  const p = open("relief.html", { hash: "#plan", now: "2026-10-13T07:20:00+08:00", server: c => c.url === "/api/relief/me" ? ok(Object.assign({ name: SAM, depts: [], published: true, today: TODAY, can_plan: true }, me))
+    : c.url === "/api/relief/people" ? ok(people) : c.url.startsWith("/api/relief/lessons?") ? ok({ lessons: /dates=2026-10-14/.test(c.url) ? [lesson("2026-10-14")] : [lesson(TODAY)], periods: [], duties: {} }) : ok({ absences: [], lessons: [], periods: [] }) });
+  p.run("relief-form.js", "relief-dates.js", "relief.js", "relief-day.js", "relief-plan.js"); await p.settle();
+  p.names = () => p.all('#plWho [data-pp="pick"]').map(b => b.dataset.name); p.pick = () => p.click(`#plWho [data-pp="pick"][data-name="${EVE}"]`); p.free = () => p.all('#plLessonList [data-pl="free"]').length;
+  return p;
+}
+const HEADS_DO = "Before the day, the heads chosen for their department assign the relief teacher. On the day, the relief team does.";
+t("Relief Planning offers the people whose reporting officer one is, the relief team everybody; a relief teacher only where one assigns", async () => {
+  const ro = await planning({ reports: [EVE] }); assert.deepStrictEqual(ro.names(), [EVE]); await ro.pick(); assert.strictEqual(ro.free(), 0); assert.ok(ro.text("#pane-plan").includes(HEADS_DO)); assert.ok(ro.text("#plSend").includes("Send: 1 lesson") && !ro.text("#plSend").includes("chosen"));
+  const both = await planning({ reports: [EVE], heads_for: ["Science"] }); await both.pick(); assert.strictEqual(both.free(), 0, "today is the relief team's"); assert.ok(both.text("#plLessonList").includes("On the day itself, the relief team assigns."));
+  await both.click('#plDay [data-v="tomorrow"]'); assert.strictEqual(both.free(), 1); assert.ok(!both.text("#pane-plan").includes(HEADS_DO)); assert.ok(both.text("#plSend").includes("Send: 0 chosen, 1 still to assign"));
+  const team = await planning({ can_team: true }); assert.deepStrictEqual(team.names(), people.map(x => x.name)); await team.pick(); assert.strictEqual(team.free(), 1); assert.ok(team.text("#plSend").includes("1 for the relief team"));
+});
+t("nobody's reporting officer: no form, only what they entered", async () => {
+  const p = await planning({ reports: [] }); assert.ok(p.$("#plForm").hidden && !p.$("#plPlanned").hidden); assert.ok(p.text("#pane-plan").includes("You ask for relief for the staff you are the reporting officer of. Nobody has you as theirs yet."));
+});
+t("Ask names the officer the account has, and asks for one when it has none", async () => {
+  const p = await home({ ro: EVE }, { hash: "#ask" }); assert.strictEqual(p.text("#askRO"), EVE); assert.strictEqual(p.all("#askRO input").length, 0);
+  const none = await home({ ro: null }, { hash: "#ask" }); assert.strictEqual(none.all("#askRO input").length, 1);
 });
 t("the red number: from the first open, then what the tab has read; nothing for none", async () => {
   assert.strictEqual((await home({})).text("#coveringN"), "");
@@ -59,5 +83,20 @@ t("each of its dates opens on its own; many fold away; Edit does not leave the t
   await p.click('[data-in="edit"]'); assert.ok(!p.$("#pane-inbox").hidden); await p.click('[data-in="day"]', "Wed 14 Oct"); assert.deepStrictEqual(days(p), ["2026-10-14"]);
   const q = await home(TEAM, { hash: "#inbox", absences: [request({ dates: [13, 14, 15, 16, 19, 20].map(d => `2026-10-${d}`) })] }); await q.click("summary", "Open one of 6 days"); assert.ok(q.$(".in-more").open && !q.$("#pane-inbox").hidden && days(q).length === 0);
   await q.click('[data-in="reload"]'); assert.ok(q.$(".in-more").open, "still folded out after Refresh");
+});
+t("a head has the three pages to look at, and Relief Planning; not the reports", async () => {
+  const p = await home(HEAD);
+  assert.deepStrictEqual(p.groups(), [["For me", "My absences", "Ask for relief", "Reliefs I'm covering"], ["Daily relief", "Today's Relief Assignments", "All Relief Requests", "Planned Relief Assignments"], ["Planning and reports", "Relief Planning"]]);
+  assert.ok(!(await home(HEAD, { hash: "#today" })).$("#pane-today").hidden); assert.ok((await home({}, { hash: "#today" })).$("#pane-today").hidden && !(await home({}, { hash: "#today" })).$("#pane-mine").hidden);
+});
+t("a head's requests have no Edit, and a click still opens the day", async () => {
+  const p = await home(HEAD, { hash: "#inbox", absences: [request({ dates: [TODAY, "2026-10-14"], new: true })] });
+  assert.strictEqual(p.all('[data-in="edit"]').length, 0); assert.ok(p.text("#pane-inbox").includes("1 new since you last looked"));
+  assert.ok(p.calls.some(c => c.method === "POST" && c.url === "/api/relief/absences/seen"), "seen is kept for them too");
+  await p.click(p.find("tr[data-row]").querySelectorAll("td")[4]); assert.deepStrictEqual(days(p), [TODAY]); assert.ok(!p.$("#pane-today").hidden);
+});
+t("a head sent to one request sees the list, with nothing said to be wrong", async () => {
+  const p = await home(HEAD, { absences: [request()] }); p.window.Relief.showRequest("r1"); await p.settle();
+  assert.ok(!p.$("#pane-inbox").hidden && !p.$("#inBox .in-edit") && !p.$("#inBox .in-said"), p.text("#pane-inbox"));
 });
 run(all);

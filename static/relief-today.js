@@ -1,5 +1,6 @@
 "use strict";
-/* Today's Relief Assignments (/relief#today), for the relief team (me.can_team). Every lesson that needs relief on a date (today until another
+/* Today's Relief Assignments (/relief#today), for the relief team (me.can_team), and for management (me.can_view)
+   to look at only: no buttons but the day and Refresh. Every lesson that needs relief on a date (today until another
    is chosen), from /api/relief/today, one row a cover (each part of a split lesson its own row), in time order: the
    periods and times, the class and subject, the room, the absent teacher and whether work is set, the relief teacher with
    who picked them and why, and the state in plain words. Buttons: Approve; Send out (an approved relief not sent out yet:
@@ -72,6 +73,8 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^\d{2}:\d{2}$/.test(t)) return "";
     return sameDay(d) ? t : `${day(d)}, ${t}`;
   }
+  const team = () => !!(R.me && R.me.can_team);   /* else management, who look only: no step, no tool, nothing said for the relief team to do */
+  const WAITS = () => (team() ? "Waiting for you" : "Waiting for the relief team");
   const heldRows = () => rows().filter(r => r.state === "approved" && sentOut(r) === "held" && goes(r));
 
   /* ---------------------------------------------------------------- Telegram */
@@ -105,19 +108,24 @@
     return away + pickLines(r);
   }
 
+  function aiFrom(r) {   /* the AI waits, so that heads assign first: from when it picks */
+    const s = String(r.ai_from || ""), d = s.slice(0, 10), t = s.slice(11, 16);
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && /^\d{2}:\d{2}$/.test(t) ? `The AI picks from ${day(d)}, ${t}.` : "";
+  }
+
   function pickLines(r) {
     const filling = !!(T.data && T.data.filling), warn = r.warn ? `<div class="td-warn">${esc(r.warn)}</div>` : "";
     const picking = `<span class="td-busy">Being picked…</span>`;
     if (r.state === "self-study") return `<span class="muted">No relief teacher: the class works on its own.</span>`;
     if (r.state === "cancelled" || r.state === "stopped") return `<span class="muted">${r.pick ? esc(r.pick.who) : "—"}</span>`;
-    if (r.state === "open") return warn || (filling ? picking : `<span class="muted">Not picked yet.</span>`);   /* warn: nobody free, or only people over a limit */
+    if (r.state === "open") return warn || (filling ? picking : `<span class="muted">${esc(aiFrom(r) || "Not picked yet.")}</span>`);   /* warn: nobody free, or only people over a limit */
     const p = r.pick || {};
     if (r.state === "change") {
       const ch = r.change || {}, np = ch.pick;
       const first = `<div><s class="muted">${esc(p.who)}</s> asked to change${ch.why ? `: <i>“${esc(ch.why)}”</i>` : ""}</div>${warn}`;
       const next = np
         ? `<div class="td-new"><b>New pick: ${esc(np.who)}</b>${byLine(np)}${ch.stale ? `<div class="td-warn">${esc(`${np.who} is no longer free then. Choose someone else.`)}</div>` : ""}</div>`
-        : `<div class="td-new">${filling ? picking : `<span class="muted">No new pick yet.</span>`}</div>`;
+        : `<div class="td-new">${filling ? picking : `<span class="muted">${esc(aiFrom(r) || "No new pick yet.")}</span>`}</div>`;
       return first + next;
     }
     const both = r.combined ? `<div class="small td-both">${esc(`Combined with ${r.combined.what}`)}</div>` : "";
@@ -131,7 +139,7 @@
     const c = (text, tone) => `<span class="chip td-chip${tone ? " " + tone : ""}">${esc(text)}</span>`;
     switch (r.state) {
       case "open": return c("No relief teacher yet", "");
-      case "waiting": return c("Waiting for you", "st-amber") + (r.asked_after ? `<div class="small muted">${esc(`Asked at ${r.asked_after}, after the cut-off: nobody was pinged`)}</div>` : "");
+      case "waiting": return c(WAITS(), "st-amber") + (r.asked_after ? `<div class="small muted">${esc(`Asked at ${r.asked_after}, after the cut-off: nobody was pinged`)}</div>` : "");
       case "approved": if (sentOut(r) !== "sent") return c("Approved", "st-sent") + `<div class="small muted">${esc(planned(r) + (sentOut(r) === "held" && goes(r) ? `Will be sent at ${goes(r)}` : "Approved · not sent out"))}</div>` + by(r);
         return (bot() ? c("Approved", "st-sent") + `<div class="${isWrong(r) ? "td-warn" : "small muted"}">${esc(planned(r) + told(r))}</div>`
           : c("Approved: they see it in Reliefs I'm covering", "st-sent") + (r.planned_by ? `<div class="small muted">${esc(`Planned by ${r.planned_by}`)}</div>` : ""))
@@ -146,7 +154,7 @@
   }
 
   function buttons(r) {
-    if (r.state === "cancelled" || r.state === "stopped" || past()) return "";
+    if (!team() || r.state === "cancelled" || r.state === "stopped" || past()) return "";
     const k = rid(r), off = T.busy.has(k) || T.all ? " disabled" : "", out = [];
     const b = (act, label, cls, more) => `<button type="button" class="small${cls ? " " + cls : ""}" data-td="${act}"${more || ""}${off}>${esc(label)}</button>`;
     if (r.state === "waiting" && !r.stale) out.push(b("approve", "Approve", "primary"));
@@ -235,7 +243,7 @@
     $("#tdSub", T.pane).textContent = [when, T.data ? `${R.plural(away, "teacher")} away` : "", past() ? "past: shown as it was" : "", h && h.past_cut_off ? `After ${h.cut_off} the page opens on the next school day` : ""].filter(Boolean).join(" · ");
     const c = T.data && T.data.counts;
     const counter = (label, n, tone) => `<div class="counter${tone ? " " + tone : ""}"><span class="small muted">${esc(label)}</span><b>${esc(Number(n) || 0)}</b></div>`;
-    $("#tdCounts", T.pane).innerHTML = !c ? "" : [counter("Lessons to cover", c.need), counter("Waiting for you", c.waiting, "amber"),
+    $("#tdCounts", T.pane).innerHTML = !c ? "" : [counter("Lessons to cover", c.need), counter(WAITS(), c.waiting, "amber"),
       counter("Approved, not sent out", c.unsent), counter("Approved, not acknowledged", c.approved), counter("Acknowledged", c.acknowledged, "ok"), counter("Asked to change", c.change, "blue"),
       counter("No relief teacher yet", c.open), Number(c.nobody) ? counter("Nobody free then", c.nobody, "bad") : ""].join("");
   }
@@ -244,10 +252,11 @@
     const c = (T.data && T.data.counts) || {}, w = Number(c.waiting) || 0, u = Number(c.unsent) || 0, off = !T.data || past() || T.all;
     const all = "Remind all not acknowledged";
     const first = toRemind().length ? `<button type="button" data-td="remind-all"${off || T.busy.size ? " disabled" : ""}>${all}</button> ` : T.bot ? `<span class="td-gap" aria-hidden="true">${all}</span> ` : "";
-    const html = `${first}<button type="button" class="primary" data-td="all"${off || !w ? " disabled" : ""}>${esc(w ? `Approve all ${w} waiting` : "Approve all waiting")}</button>
+    const steps = !team() ? "" : `${first}<button type="button" class="primary" data-td="all"${off || !w ? " disabled" : ""}>${esc(w ? `Approve all ${w} waiting` : "Approve all waiting")}</button>
       <button type="button" class="primary" data-td="send-all"${off || !u ? " disabled" : ""}>${esc(u ? `Send out ${u} approved` : "Send out approved")}</button>
       <button type="button" data-td="fill"${off || T.data.hours_unread ? " disabled" : ""}>Fill now</button>
-      <button type="button" class="small" data-td="reload"${T.loading ? " disabled" : ""}>${T.loading ? "Reading…" : "Refresh"}</button>`;
+      `;
+    const html = `${steps}<button type="button" class="small" data-td="reload"${T.loading ? " disabled" : ""}>${T.loading ? "Reading…" : "Refresh"}</button>`;
     $("#tdActs", T.pane).classList.toggle("tg", !!T.bot);   /* room under the buttons only while a bot is connected: Remind all keeps its place */
     if (html === T.acts) return;
     const box = $("#tdActs", T.pane), a = document.activeElement, had = a && box.contains(a) ? a.dataset.td : "";
@@ -262,11 +271,11 @@
 
   function paintTop() {
     const h = T.hours, held = heldRows(), lines = [];
-    if (h && h.past_cut_off && T.date && T.date === h.next_day) lines.push({ text: `Past the cut-off (${h.cut_off}). Nobody on the team is pinged until the morning message at ${h.morning}. What you send out now is sent at ${h.send_from} on ${day(T.date)}.` });
+    if (team() && h && h.past_cut_off && T.date && T.date === h.next_day) lines.push({ text: `Past the cut-off (${h.cut_off}). Nobody on the team is pinged until the morning message at ${h.morning}. What you send out now is sent at ${h.send_from} on ${day(T.date)}.` });
     const left = h ? Number(h.today_left) || 0 : 0;   /* past the cut-off, on a later day: today's lessons still to come that are open, waiting or not sent out */
     if (left > 0 && h.today && T.date && T.date !== h.today) lines.push({ text: `Today still has ${left} to arrange:`, today: h.today });
-    if (T.data && T.data.hours_unread) lines.push({ text: `${R.HOURS_UNREAD} Fill now is off until they can be read.`, bad: true });
-    if (held.length) {
+    if (team() && T.data && T.data.hours_unread) lines.push({ text: `${R.HOURS_UNREAD} Fill now is off until they can be read.`, bad: true });
+    if (team() && held.length) {
       const first = held.map(r => String(r.goes_at)).sort()[0], at = first.slice(11, 16), d = first.slice(0, 10), one = held.length === 1;
       lines.push({ text: `${one ? "1 relief sent out: it" : `${held.length} reliefs sent out: they`} will be sent at ${at} on ${day(d)}. You can still change ${one ? "it" : "them"} until then.` });
     }
@@ -329,6 +338,7 @@
   }
 
   function paintWa() {   /* the box is drawn once and then only filled in, so the name being typed keeps its cursor */
+    if (!team()) return;
     const box = $("#tdWa", T.pane), ready = !!(T.data && T.date && T.data.whatsapp) && !past();
     $("#tdWaBtn", T.pane).disabled = !ready;
     if (!WA.open || !ready) { box.innerHTML = ""; return; }
@@ -651,7 +661,7 @@
         <div class="ab-top"><div><h2 id="tdTitle">Relief today</h2><div class="small muted" id="tdSub"></div></div><div class="row td-acts" id="tdActs"></div></div>
         <div class="line td-day"><div class="seg" role="group" aria-label="Which day" id="tdSeg"></div>
           <label class="small muted" for="tdDate">or a date</label><input type="date" id="tdDate" value="">
-          <button type="button" class="td-wa" id="tdWaBtn" data-td="wa" disabled>Copy WhatsApp message</button></div>
+          ${team() ? `<button type="button" class="td-wa" id="tdWaBtn" data-td="wa" disabled>Copy WhatsApp message</button>` : ""}</div>
         <div id="tdWa"></div>
         <div class="td-counts" id="tdCounts"></div>
         <div id="tdTop" aria-live="polite"></div>

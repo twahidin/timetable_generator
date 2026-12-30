@@ -128,6 +128,7 @@ def clear(record, x, by, why, at):
             _settle(record, c)
             _log(c, "dropped", c["relief"], by, at, why)
         c.update(OPEN)
+    x.pop("ntl", None)
 
 
 def still_free(pub, settings, records, record, x, c, who, links=None):
@@ -392,7 +393,8 @@ def chose(r, x, c, who, by, now, combined=None):
     and that it may choose): who relieves the cover, approved and sent out by the head at once, so it reaches its teacher at
     the first moment of school hours (goes_at). A relief other than who it replaces gets its pick written down first (_settle),
     and every name it took the time of that is not who (booked) is written down as dropped; the pick is logged here, once. combined: the
-    lesson of who's it is combined with (combine.find), or None"""
+    lesson of who's it is combined with (combine.find), or None. The lesson is not left to the relief team any more (NTL)"""
+    x.pop("ntl", None)
     if c.get("relief") and c["relief"] != who: _settle(r, c)
     for gone in booked(c):
         if gone != who: _log(c, "dropped", gone, by, now)

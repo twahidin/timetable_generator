@@ -97,7 +97,7 @@ run([
     const lesson = Object.assign({ key: "2026-10-13|1", room: "R1", start: "10:30", end: "11:30" }, LESSON);
     const p = open("relief.html", { now: "2026-10-13T07:20:00+08:00", hash: "#plan", server: c => {
       const ok = data => ({ status: 200, data });
-      if (c.url === "/api/relief/me") return ok({ name: SAM, depts: [], published: true, today: "2026-10-13", can_plan: true });
+      if (c.url === "/api/relief/me") return ok({ name: SAM, depts: [], published: true, today: "2026-10-13", can_plan: true, can_team: true });
       if (c.url === "/api/relief/people") return ok([{ name: MAYA, depts: [] }]);
       if (c.url.startsWith("/api/relief/lessons?")) return ok({ lessons: [lesson], periods: PERIODS, duties: {} });
       if (c.url.startsWith("/api/relief/free?")) return ok({ groups: [{ title: "Others", people: [who(SAM), who(RUTH)] }], teaching: [], busy: [] });

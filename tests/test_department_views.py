@@ -160,6 +160,11 @@ try:
         finally: P.update = real
         assert calls == [], calls
 
+    @t
+    def a_renamed_ro_is_still_the_ro():
+        code, got, said = publish({ARJUN: dict(ro=PRIYA)})
+        assert code == 200 and P.record(P.load(), ARJUN)["ro"] == MENON and "WARNING" not in said, (code, got, said)
+
     ADMIN = "Admin Person"
     PW = secrets.token_hex(8)
     admin = dict(group="teacher", extras=dict(timetable=True, relief=False, exams=None, admin=True), username="adm", pw=passwords.hash_pw(PW))

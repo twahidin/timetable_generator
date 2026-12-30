@@ -1,5 +1,7 @@
 # Relief: planning, asking for and assigning relief, with Telegram and an AI that picks by the school's rules
 
+> **Replaced in part, 30 December 2026:** school leaders, HODs and SHs now see every request and arrangement, their choice on an early request is final, and the AI picks from 19:00 on the school day before. See `2026-12-30-relief-eas-email-and-smc-view-design.md`.
+
 Date: 20 November 2026. Status: **approved by the committee lead on 20 November 2026** ("Approved, plan it"). Reviewed once by a
 builder's reading; the lead answered its two open questions (period unit, one published timetable). The fourth of the four
 projects agreed on 9 November 2026 ("relief via Telegram with AI assignment"). Mockups, all with made-up names:

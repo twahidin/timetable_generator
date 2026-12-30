@@ -1,6 +1,6 @@
-"""When the picks for covers are made, and making them: at once, as soon as the absence is in, for a lesson of any date,
-the nearest dates first, and at once for a request to change (there is no fill time; "Fill now" asks for the open covers
-of a date or of some absences). When the model's guard (pick.GUARD_N picks in GUARD_S seconds) is full the run stops
+"""When the picks for covers are made, and making them: from times.pick_from (19:00) on the school day before the lesson, so
+that heads can assign first (picks_from); at once for an absence, or a request to change, that comes after that or on the
+day. The nearest dates first. "Fill now" never waits: it asks for the open covers of a date. When the model's guard (pick.GUARD_N picks in GUARD_S seconds) is full the run stops
 there: the covers left (all of a later date) stay open for the next runs, and are never handed to the app's own order for
 that reason. A lesson of today never waits: with the guard full it is picked by the app's own order at once.
 
@@ -34,7 +34,7 @@ AFTER = []                                      # called with nothing at the end
 EVERY = 60                                      # seconds between the ticker's runs
 FILL_AT = (15, 0)                               # when the time given to due_at cannot be read
 _busy = threading.Lock()                        # one run at a time
-_asked, _asked_lock = set(), threading.Lock()   # the runs soon() asked for that have not started: (ids, date)
+_asked, _asked_lock = set(), threading.Lock()   # the runs soon() asked for that have not started: (ids, date, early)
 _going = [0]                                    # the runs soon() asked for that have started and not ended (under _asked_lock)
 _picking = threading.Event()                    # a run is making picks
 _stop = threading.Event()                       # ends the ticker (tests)
@@ -69,6 +69,21 @@ def due_at(cal, days, date, at, today=None):
     while d >= first and school_day(cal, days, d) is None: d -= one
     if d < first: d = date - one
     return datetime.datetime.combine(d, _hm(at), tzinfo=tz)
+
+
+def picks_from(settings, pub, date, today=None):
+    """from when the app picks for lessons on date, in school time: due_at with times.pick_from"""
+    days = ((pub or {}).get("model") or {}).get("days") or []
+    return due_at(settings.get("calendar") or {}, days, date, (settings.get("times") or {}).get("pick_from"), today=today)
+
+
+def waits_until(settings, pub, r, x, c, now):
+    """when the app first picks for the cover, while that is still to come and it has no pick (open, or a request to change
+    with no new pick); else None. A lesson its heads left to the relief team (NTL: absences.set_ntl) does not wait"""
+    if x.get("ntl") or (_cover.state(r, x, c) != "open" and not _asks_change(r, x, c)): return None
+    now = _when(now)
+    at = picks_from(settings, pub, x["date"], today=now.date())
+    return at if at > now else None
 
 
 def _when(now):
@@ -177,7 +192,7 @@ def _away(records, x, c, links=None):
     return _free._absent_then(records, c["relief"], x["date"], int(c["p"]), int(c.get("n") or 1), links=links)
 
 
-def _run(ids, date, call, now):
+def _run(ids, date, call, now, early=True):
     pub = store.published()
     if not pub: return dict(picked=0, nobody=0)
     settings = _settings.load(pub)
@@ -210,11 +225,12 @@ def _run(ids, date, call, now):
         except Exception as e:
             _log.warning("a waiting pick was not checked: %s", type(e).__name__); continue
         records = _absences.all_records()
-    # 2. the picks: every open cover (of ids or date, when given) and every request to change, nearest date and period first;
+    # 2. the picks: every open cover (of ids or date, when given) and every request to change, nearest date and period first,
+    #    less those the app is still to wait for (waits_until) unless early;
     #    the first the model's guard holds back ends the run: the covers left are picked by the next runs
     records = _absences.all_records()
     todo = [(r["id"], k) for r, x, c, k in _covers(records, ids, date, clock(), bnds, links)
-            if _cover.state(r, x, c) == "open" or _asks_change(r, x, c)]
+            if (_cover.state(r, x, c) == "open" or _asks_change(r, x, c)) and (early or waits_until(settings, pub, r, x, c, clock()) is None)]
     picked = nobody = 0; held = None
     if todo: _picking.set()
     try:
@@ -226,7 +242,7 @@ def _run(ids, date, call, now):
     return dict(picked=picked, nobody=nobody) if held is None else dict(picked=picked, nobody=nobody, held=held)
 
 
-def run(ids=None, date=None, call=None, now=None):
+def run(ids=None, date=None, call=None, now=None, early=True):
     """make the picks -> dict(picked, nobody): picks saved, and covers left open with nobody free (NOBODY);
     dict(picked=0, nobody=0, busy=True) at once while another run is going; held=<covers left> too when the model's guard
     stopped the run. First every approved relief whose teacher is away then goes back to open (cover.back_to_open), and every
@@ -236,9 +252,10 @@ def run(ids=None, date=None, call=None, now=None):
     with no new pick yet (of ids or date, when given) for someone other than the teacher who asked. A full guard ends the
     run at the first cover of a later date: the rest stay open for the next run, not handed to the app's own order; a
     cover of today (or a request to change for today) is picked by the app's own order at once. A cover whose lesson has
-    ended (exams.days.bounds against school time now) or whose date is before today is never picked for. call: the model's stand-in (pick.choose_for's); now: the time (tests)."""
+    ended (exams.days.bounds against school time now) or whose date is before today is never picked for. early: also before
+    the time the picks start (picks_from), as Fill now does; False: those are left open for a later run. call: the model's stand-in (pick.choose_for's); now: the time (tests)."""
     if not _busy.acquire(blocking=False): return dict(picked=0, nobody=0, busy=True)
-    try: return _run(ids, date, call, now)
+    try: return _run(ids, date, call, now, early)
     finally: _busy.release()
 
 
@@ -254,24 +271,24 @@ def _queued(key):
             with _asked_lock:                   # going before it stops being asked for: filling() stays True throughout
                 _going[0] += 1; _asked.discard(key)
             try:
-                if SYNC: return _run(key[0], key[1], None, None)
-                try: _run(key[0], key[1], None, None)
+                if SYNC: return _run(key[0], key[1], None, None, key[2])
+                try: _run(key[0], key[1], None, None, key[2])
                 except Exception as e: _log.error("the relief run failed: %s", type(e).__name__)
             finally:
                 with _asked_lock: _going[0] -= 1
     finally: _after()
 
 
-def soon(ids=None, date=None, force=False):
+def soon(ids=None, date=None, force=False, early=False):
     """ask for a run (ids, date as for run) -> True, or False when it does nothing: an automatic trigger (a new absence,
     needed again, cancel) runs only when RELIEF_JOBS is on (ON); an action a person takes (Fill now, a request to change)
-    passes force=True. In a daemon thread named relief-fill that waits for a run already going; inline when SYNC (tests).
+    passes force=True. early: as run's; only Fill now passes it. In a daemon thread named relief-fill that waits for a run already going; inline when SYNC (tests).
     The same run asked for again before it starts is that one run. When no thread can be started, the kind of error is
     logged and False returned (the ticker's next run picks what is due): the save that asked for it has happened, so the
     route answers as it would. Never call it holding absences._LOCK."""
     if not (ON or force): return False
     key = (None if ids is None else frozenset({ids} if isinstance(ids, str) else {str(i) for i in ids}),
-           None if date is None else _date(date).isoformat())
+           None if date is None else _date(date).isoformat(), bool(early))
     with _asked_lock:
         if key in _asked and not SYNC: return True     # a run asked for and not started yet reads the records after this
         _asked.add(key)
@@ -296,7 +313,7 @@ def tick(now=None):
     """one run of the ticker, then AFTER, also when another run was going. A run can wait long for the model, so what goes by
     the clock is not here (relief.tell has a minute of its own): AFTER sends a pick just made at once. Every error is caught
     and logged by its kind alone -> run's answer, or None"""
-    try: return run(now=now)
+    try: return run(now=now, early=False)
     except Exception as e:
         _log.error("the relief run failed: %s", type(e).__name__)
         return None

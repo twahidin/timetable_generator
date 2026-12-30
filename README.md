@@ -25,10 +25,19 @@ relief requests on the Relief home, in tabs that show only to those who may use 
   their lessons then, read from the published timetable, each with work: text, a link or files; the reporting
   officer), and **My absences**: everything asked or planned for them, where they acknowledge relief someone else
   planned, set or change the work, mark a lesson not needed, or cancel with a line saying why.
-- **Management and the relief team** (school leaders, HODs and SHs, and anyone ticked for the **Relief team** on the admin page): **Relief Planning**: plan relief for a colleague, choosing a
+- **Who submits.** Everybody asks for themselves. A school leader, HOD or SH also submits for the staff whose **reporting officer** they are
+  (set for each person on the admin page, **Staff**), on **Relief Planning**; the relief team for anyone. The officer in the account is the one told; a
+  teacher with none there names one when they ask.
+- **Who assigns.** Up to **two heads a department** are chosen in **Relief settings**. Only they, and the relief team, assign the relief of its
+  people: on a request, before the lesson's day, never for themselves (the other head does), and never for an exam or event. Their choice is
+  final. They do it on **Planned Relief Assignments**, which opens for them on **My department**: **Assign**, **Combine**, or **NTL** (non
+  teaching relief), which leaves a lesson, or every lesson of a request, to the relief team and the AI, which then need not wait for
+  19:00. **Take NTL off** undoes it until somebody is approved. On the day itself only the relief team assigns.
+- **What the two heads are told** on Telegram: each new request; what is still to deal with, 3 and 1 school days before at 07:30; at 18:00
+  the school day before, what is open and who was assigned; and, for their information, an MC sent in today. Never the reason or remarks.
+- **Relief Planning** (the relief team, and reporting officers among school leaders, HODs and SHs): relief for a colleague; whoever may assign it also chooses a
   relief teacher for each lesson from its "free then" list (same department and subject first, most periods left first,
-  Flexi Adjunct Teachers marked, anyone over a checked limit dimmed but still choosable) or leaving it for the relief
-  team; **Planned by me**, where each absence opens with Choose on its open lessons; and **Download** of the relief
+  Flexi Adjunct Teachers marked, anyone over a checked limit dimmed but still choosable) or leaves it open; **Planned by me**, where each absence opens with Choose on its open lessons; and **Download** of the relief
   sheet for a range of dates (every absence with lessons then; never the reason). A bar beside each name on the list
   shows the periods they have left: their allowance less their lessons, other duties and relief in the two weeks (an Odd
   week and the Even week after it). The app's own picks use the same order.
@@ -38,7 +47,7 @@ relief requests on the Relief home, in tabs that show only to those who may use 
   still to come (below, "Changing a request").
 
 **Combining classes and self-study** are for the relief team (**Combine** and **Self-study** on a row of Today's Relief
-Assignments) and for heads (Relief Planning, and an absence opened from Planned by me).
+Assignments) and for the two heads of the department (**Combine** on Planned Relief Assignments, both on Relief Planning).
 - **Combine** lists the teachers who teach another class through the whole of that lesson: the same band first, then the same
   subject and level, then the rest, each with their class, room, how many students the two classes make and the seats of the room
   (said when they may not all fit, never refused). The one chosen takes the class in with their own, in their own room; they are told
@@ -54,19 +63,19 @@ reports** (Relief Planning, Term Relief Report, Weekly summary). A red number on
 on that the person has not acknowledged.
 
 Stage 3 is the relief team's module and everyone's cover list:
-- **Today's Relief Assignments** (the relief team): the page for a date. Every lesson needing cover, with its pick: the planner's choice, the
+- **Today's Relief Assignments** (the relief team; school leaders, HODs and SHs look only): the page for a date. Every lesson needing cover, with its pick: the planner's choice, the
   AI's pick by the school's rules, or the app's own order when there is no AI. The team can **Approve**, **Approve all
   waiting**, **Change** the pick, **Split** a lesson into parts (each with its own relief teacher) and **Join again**,
   **Keep** the relief when a teacher asks to change it, or **Fill now** to pick at once. **Copy WhatsApp message** copies the
   team's morning message with the date of the day shown and the name of whoever is on duty (changed in the box that opens); its wording
   is in Relief settings, with `{date}` and `{name}` where those go.
-- **Planned Relief Assignments** (the relief team): read-only. Every relief on the school days after today, by date, for the next two weeks or the rest of the term. **Open this day** goes to Today's Relief Assignments on that date. The tab does not work out again who is free, so a warning such as "no longer free then" shows only after **Open this day**.
+- **Planned Relief Assignments** (the relief team, school leaders, HODs and SHs): every relief on the school days after today, by date, for the next two weeks or the rest of the term. School leaders, HODs and SHs assign here before the day itself: **Assign**, **Combine**, and **Change** or **Take off** on their own choice. What they choose is final, with no approval, except on their own absence, where it is a suggestion the relief team approves. They cannot change a relief that somebody else has settled. For the relief team the tab only shows. **Open this day** goes to Today's Relief Assignments on that date. The tab does not work out again who is free, so a warning such as "no longer free then" shows only after **Open this day**.
 - **Reliefs I'm covering** (every teacher): the reliefs sent out to them (below), with **Acknowledge**, the work and its files.
   **Request to change** shows only while **Let relief teachers ask to change** is ticked in Relief settings (it starts off); else
   they are told to contact the relief team directly. Requests already made stay for the team to settle.
 - **Term Relief Report** (the relief team): how many relief periods each teacher has this week and this term, by department, with a
   Download; a name opens that teacher's reliefs.
-- **All Relief Requests**: click a request, or one of its dates, to open that day on Today's Relief Assignments. It also shows "Not acknowledged" (an absence a head planned that the absent teacher has not acknowledged, or one with a relief today that has reached its relief teacher and is not acknowledged) and each absence's relief status.
+- **All Relief Requests** (the relief team; school leaders, HODs and SHs look only): click a request, or one of its dates, to open that day on Today's Relief Assignments. It also shows "Not acknowledged" (an absence a head planned that the absent teacher has not acknowledged, or one with a relief today that has reached its relief teacher and is not acknowledged) and each absence's relief status.
 
 Stage 4 is Telegram: the school's own bot tells people about relief on their phones, and they answer there. It is off
 until somebody makes the bot, sets `TELEGRAM_BOT_TOKEN` and presses **Connect the bot** in Relief settings
@@ -112,8 +121,9 @@ not sent again by itself. While Telegram is down nothing is given up: what waits
 A line the bot does not read (not a button, code, command or answer) is answered "I can't read messages here."
 
 Nothing reaches a relief teacher before the relief team approves it and sends it out, or a head chooses them when
-planning, in the app or on Telegram, and nothing reaches them on Telegram outside school hours. The AI picks as soon as a
-request is in, for any date. The teacher who is away sees the relief teacher's name in My absences once it is sent
+planning, in the app or on Telegram, and nothing reaches them on Telegram outside school hours. The AI picks from
+19:00 on the school day before the lesson (**The AI starts picking at** in Relief settings), so that the two heads of the department
+can assign first; a request sent after that, or on the day, is picked for at once, and **Fill now** never waits. The teacher who is away sees the relief teacher's name in My absences once it is sent
 out, with "not acknowledged yet" until that teacher acknowledges ("not told yet" when it was sent out outside school hours and has
 not reached them; "Being arranged" before it is sent out, and while the relief teacher asks to change). The times are in **Relief settings**; `docs/DEPLOY.md` (section 6, "When messages go") has what
 goes when. The published timetable on a date, with the relief in it, comes later.
@@ -774,6 +784,8 @@ node tests/relief_change.test.js        # relief: changing a request's dates or 
 .venv/bin/python tests/test_typed.py     # the typed request: reading the words, matching names, the ways
 .venv/bin/python tests/test_relief.py    # relief: personal teacher codes, people, settings, calendar, routes
 .venv/bin/python tests/test_relief_requests.py  # relief requests: lessons, the free-then list, absences, work files, routes
+.venv/bin/python tests/test_relief_heads.py  # relief: who submits, who assigns, and NTL
+.venv/bin/python tests/test_relief_headtell.py  # relief: what the two heads of a department are told, and when
 .venv/bin/python tests/test_relief_combine.py   # relief: combining a class with another, and self-study
 .venv/bin/python tests/test_relief_change.py    # relief: changing a request, its preview and save routes
 .venv/bin/python tests/test_relief_inschool.py  # relief: scheduled hours, the rules, the record and the CSV form
@@ -809,6 +821,7 @@ and an earlier copy is kept. **Save to file** and **Load from file**, on step 7,
 | `static/relief.html`, `static/relief-settings.html` | the Relief home (`relief.js`: My absences, Ask for relief; `relief-plan.js`: Relief Planning, Planned by me; `relief-day.js`: a free teacher's day on the "free then" list; `relief-hours.js`: Scheduled hours; `relief-inbox.js`: All Relief Requests; `relief-ahead.js`: Planned Relief Assignments; `relief-telegram.js`: Link Telegram; `relief-summary.js`: Weekly summary; `relief-form.js`: shared) and the Relief settings page, with their scripts |
 | `tests/test_relief.py` | relief: codes, people, calendar, settings and the routes |
 | `tests/test_relief_requests.py` | relief requests: lessons, the free-then list, absences, files and their routes |
+| `tests/test_relief_heads.py`, `tests/test_relief_headtell.py` | relief: who submits and who assigns (`relief/heads.py`), NTL, and the messages to the two heads (`relief/headtell.py`) |
 | `tests/test_relief_combine.py`, `tests/relief_combine.test.js` | relief: combining a class with one a teacher teaches then (`relief/combine.py`), and self-study |
 | `tests/test_relief_inschool.py`, `tests/test_relief_inweb.py` | relief: teachers' scheduled hours, the rules and the routes |
 | `tests/test_relief_telegram.py` | relief on Telegram, on the server: no network, and never a real token |

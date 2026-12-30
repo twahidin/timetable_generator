@@ -64,12 +64,13 @@ def rights_table():
     pbase = base | {"codes.look"}   # anyone signed in by name looks up a student's code (Student codes)
     assert R.rights(person("executive"), "code") == pbase | {"history.own"}
     assert R.rights(person("teacher"), "code") == pbase | {"relief", "history.own"}
-    assert R.rights(person("leader"), "code") == pbase | {"relief", "relief.plan", "relief.settings", "history.own"}
-    assert R.rights(person("hod"), "code") == pbase | {"relief", "relief.plan", "relief.settings", "history.own"}
+    assert R.rights(person("leader"), "code") == pbase | {"relief", "relief.view", "relief.plan", "relief.settings", "history.own"}
+    assert R.rights(person("hod"), "code") == pbase | {"relief", "relief.view", "relief.plan", "relief.settings", "history.own"}
+    assert "relief.view" in R.rights(person("sh"), "code") and "relief.view" not in R.rights(person("teacher"), "code") | R.rights(person("executive"), "code") | R.rights(member(), "password")
     c = R.rights(member(), "code")
     assert c == pbase | {"relief", "relief.settings", "relief.save", "history.own"} and not c & {"committee", "setup", "admin", "history", "codes"}
     assert "relief.plan" in R.rights(person("hod"), "code") and "setup" not in R.rights(person("hod"), "code")
-    assert R.rights(person("executive", relief=True) if False else dict(person("executive"), extras=dict(relief=True, exams=None, admin=False)), "code") == pbase | {"relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}
+    assert R.rights(person("executive", relief=True) if False else dict(person("executive"), extras=dict(relief=True, exams=None, admin=False)), "code") == pbase | {"relief", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}
     cs = R.rights(member(), "password")
     assert cs == pbase | {"relief", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}
     assert "admin" in R.rights(dict(member(), extras=dict(relief=False, exams=None, admin=True, timetable=True)), "password")
@@ -223,6 +224,7 @@ def old_rights(person, via, shared=None, today=None):
             r |= {"committee", "setup", "history", "codes", "options", "options.manage"}
             if ex.get("admin"): r.add("admin")
         if g in ("hod", "sh"): r |= {"setup", "history.dept", "staff.reset", "views"}   # staff.reset: added with Reset a password (27 Nov 2026); views: with My views (23 Dec 2026)
+    if "relief.plan" in r: r.add("relief.view")    # added with the view for management (30 Dec 2026)
     r.add("history.own")   # anyone signed in by name can change something (ask for relief, start an event), so sees their own history
     r.add("codes.look")    # added with Student codes (27 Nov 2026): the same for everyone, so the comparison still tests the migration
     return frozenset(r)
@@ -254,7 +256,7 @@ def nobody_s_rights_change_on_the_day():
 def what_a_role_and_committees_give():
     T = datetime.date(2026, 11, 23)
     hod = dict(group="hod", extras=dict(timetable=False, relief=False, exams=None, admin=False), off=False)
-    assert [g["text"] for g in R.gives(hod, ["MA"], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: plans cover, as management.",
+    assert [g["text"] for g in R.gives(hod, ["MA"], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: plans cover, as management, and sees every request and arrangement.",
         "Setup: changes the teaching groups of MA only.", "History: sees their departments' changes.", "Passwords: gives staff in their departments a new temporary password.", "My views: keeps up to 4 views of the timetable."]
     assert R.gives(hod, [], T)[3] == {"text": "Setup: no department ticked yet, so nothing to change.", "strong": True}
     full = dict(group="hod", extras=dict(timetable=True, relief=True, exams="2026-12-31", events=None, admin=True), off=False)
@@ -393,5 +395,40 @@ def the_sweep_ends_each_tick_on_its_own_day():
     got = P.sweep(d, datetime.date(2026, 12, 10))
     assert sorted(got) == [("A", "events", "2026-12-01"), ("A", "exams", "2026-12-01"), ("B", "exams", "2026-12-01"), ("C", "events", "2026-12-01")]
     assert d["people"]["A"]["extras"] == {"exams": None, "events": None} and d["people"]["B"]["extras"]["events"] == "2027-01-01"
+
+@t
+def ro_of_is_none_when_off_removed_or_themselves():
+    pub = fake_pub([dict(name="Ann Teacher", dept="MA"), dict(name="Ben Head", dept="MA", role="HOD"), dict(name="Cal Off", dept="MA")])
+    d = P.blank()
+    d["people"] = {"Ann Teacher": dict(ro="Ben Head"), "Ben Head": dict(group="hod", ro="Ben Head"), "Cal Off": dict(ro="Gone Person", off=True)}
+    assert P.ro_of("Ann Teacher", pub, d) == "Ben Head" and P.ro_of("Ben Head", pub, d) is None and P.ro_of("Cal Off", pub, d) is None and P.ro_of("Nobody", pub, d) is None
+    d["people"]["Ann Teacher"]["ro"] = "Cal Off"; assert P.ro_of("Ann Teacher", pub, d) is None, "switched off"
+    d["people"]["Ann Teacher"]["ro"] = 7; assert P.ro_of("Ann Teacher", pub, d) is None and P.record(d, "Ann Teacher")["ro"] is None
+
+@t
+def reports_lists_only_their_people():
+    pub = fake_pub([dict(name=n, dept="MA") for n in ("Ann Teacher", "Bea Teacher", "Ben Head", "Deb Head")])
+    d = P.blank()
+    d["people"] = {"Bea Teacher": dict(ro="Ben Head"), "Ann Teacher": dict(ro="Ben Head"), "Ben Head": dict(ro="Deb Head"), "Left Person": dict(ro="Ben Head")}
+    assert P.reports("Ben Head", pub, d) == ["Ann Teacher", "Bea Teacher"] and P.reports("Deb Head", pub, d) == ["Ben Head"] and P.reports("Ann Teacher", pub, d) == []
+    d["people"]["Ann Teacher"]["off"] = True; assert P.reports("Ben Head", pub, d) == ["Ann Teacher", "Bea Teacher"], "a switched off person may still be away"
+
+@t
+def departments_are_a_heads_ticked_ones_else_step_4s():
+    pub = fake_pub([dict(name="Ben Head", dept="MA"), dict(name="Deb Head", dept="MA"), dict(name="Ann Teacher", dept="MA")])
+    d = P.blank()
+    d["people"] = {"Ben Head": dict(group="hod", depts=["EL"]), "Deb Head": dict(group="sh", depts=[]), "Ann Teacher": dict(group="teacher", depts=["EL"])}
+    assert P.departments(pub, d) == {"Ben Head": ["EL"], "Deb Head": ["MA"], "Ann Teacher": ["MA"]}, P.departments(pub, d)
+
+@t
+def the_ro_follows_a_rename_and_no_page_but_the_admins_has_it():
+    d = P.blank()
+    d["people"] = {"Ann Teacher": dict(ro="Old Name"), "Bea Teacher": dict(ro="Deb Head"), "Bad": 3}
+    assert P.rename_ro(d, {"Old Name": "New Name"}) is True and d["people"]["Ann Teacher"]["ro"] == "New Name" and d["people"]["Bea Teacher"]["ro"] == "Deb Head"
+    assert P.rename_ro(d, {"Old Name": "New Name"}) is False
+    d["people"] = {"Old Name": dict(ro="Deb Head")}
+    assert dict(name="New Name", field="ro", was=None, now="Deb Head") in P.join(d, "Old Name", "New Name") and P.record(d, "New Name")["ro"] == "Deb Head"
+    pub = fake_pub([dict(name="New Name", dept="MA")])
+    assert all("ro" not in p for p in P.listing(pub, d))
 
 print(f"{COUNT} accounts tests passed")

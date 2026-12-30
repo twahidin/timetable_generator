@@ -47,7 +47,7 @@
     if (d.act) return `[data-act="${q(d.act)}"]`;
     for (const k of ["bx", "dept", "pc"]) if (d[k] != null) return `[data-${k}="${q(d[k])}"]`;
     if (d.puntil != null) return `[data-puntil="${q(d.puntil)}"]`;
-    for (const k of ["until", "bgroup", "prole", "pnote"]) if (d[k] != null) return `[data-${k}]`;
+    for (const k of ["until", "bgroup", "bro", "prole", "pnote"]) if (d[k] != null) return `[data-${k}]`;
     return null;
   }
   function keepFocus(draw) { const k = focusKey(); draw(); if (k) { const el = $(k); if (el) el.focus(); } }
@@ -153,7 +153,7 @@
       <div class="filters">
         <input type="search" id="q" placeholder="Search a name" aria-label="Search a name" value="${esc(S.q)}" autocomplete="off">
         <select id="fr" aria-label="Role">${opt("", S.fr, "Role: all")}${S.groups.map(g => opt(g[0], S.fr, g[1])).join("")}</select>
-        <select id="fc" aria-label="Committee">${opt("", S.fc, "Committee: any")}${committeeChoices().map(c => opt(c[0], S.fc, c[1])).join("")}${opt("none", S.fc, "No committee")}${opt("off", S.fc, "Switched off")}</select>
+        <select id="fc" aria-label="Committee">${opt("", S.fc, "Committee: any")}${committeeChoices().map(c => opt(c[0], S.fc, c[1])).join("")}${opt("none", S.fc, "No committee")}${opt("noro", S.fc, "No reporting officer")}${opt("off", S.fc, "Switched off")}</select>
         <select id="fd" aria-label="Department">${opt("", S.fd, "Department: all")}${depts.map(d => opt(d, S.fd, d)).join("")}</select>
         <button type="button" data-act="tickall" id="tickall"></button>
       </div>
@@ -200,7 +200,7 @@
     const k = S.menu && S.menu.kind, b = (kind, text, cls) => `<button type="button" data-act="menu" data-kind="${kind}" class="${k === kind ? "on " : ""}${cls || ""}">${text}</button>`;
     const anyOff = ticks().some(x => (person(x) || {}).off);
     const slips = AdminView.barSlips(S.staffOff).map(x => x.kind ? b(x.kind, esc(x.text)) : `<button type="button" data-act="${esc(x.act)}">${esc(x.text)}</button>`).join("");
-    bar.innerHTML = `<div class="bar"><b>${n} ticked</b>${b("give", "Add to a committee ▾")}${b("take", "Take off a committee ▾")}${b("group", "Set role ▾")}
+    bar.innerHTML = `<div class="bar"><b>${n} ticked</b>${b("give", "Add to a committee ▾")}${b("take", "Take off a committee ▾")}${b("group", "Set role ▾")}${b("ro", "Set reporting officer ▾")}
       ${slips}${b("off", "Switch off", "warn")}${anyOff ? b("on", "Switch on") : ""}
       <button type="button" class="clr" data-act="clear">Clear ticks</button></div>`;
     drawMenu();
@@ -208,7 +208,7 @@
 
   const these = n => n === 1 ? "this person" : `these ${n} people`;   /* not "Add 3 people", which reads like Add a person */
   const VERB = { give: n => `Add ${these(n)}`, take: n => `Take off ${these(n)}`,
-                 group: n => `Set the role for ${plural(n, "person", "people")}`, off: n => `Switch off ${plural(n, "person", "people")}`, on: n => `Switch on ${plural(n, "person", "people")}`,
+                 group: n => `Set the role for ${plural(n, "person", "people")}`, ro: n => `Set the reporting officer for ${plural(n, "person", "people")}`, off: n => `Switch off ${plural(n, "person", "people")}`, on: n => `Switch on ${plural(n, "person", "people")}`,
                  uslips: () => "Print" };
   const SLIP_SAYS = "Each slip has a username and a temporary password: the person chooses their own when they first sign in.";
 
@@ -235,6 +235,8 @@
       opts = `<div class="w">Each person gets the role step 4 names for them: HOD or SH.</div>`;
     } else if (m.kind === "group") {
       opts = `<div class="it"><label>Role <select data-bgroup="1">${S.groups.map(g => `<option value="${esc(g[0])}"${g[0] === m.group ? " selected" : ""}>${esc(g[1])}</option>`).join("")}</select></label></div>`;
+    } else if (m.kind === "ro") {
+      opts = `<div class="it"><label>Reporting officer ${AdminView.officerFor(S.people, m.ro)}</label></div><div class="w">Told of their absences, and may ask for relief for them.</div>`;
     } else {
       opts = `<div class="w">${m.kind === "off" ? "They are signed out and cannot sign in until switched on." : "They can sign in again."}</div>`;
     }
@@ -246,6 +248,7 @@
     if (m.kind === "give" || m.kind === "take") b.extra = m.extra;
     if (m.kind === "give" && DATED[m.extra]) b.until = m.until;
     if (m.kind === "group" && !m.mgmt) b.group = m.group;
+    if (m.kind === "ro") b.ro = m.ro;
     if (!(m.kind === "group" && m.mgmt)) return [b];
     const by = { hod: [], sh: [] };   /* "Make them management": each one's own role, one call for HOD and one for SH */
     for (const n of b.names) { const r = String((person(n) || {}).role || "").trim().toLowerCase(); if (by[r]) by[r].push(n); }
@@ -257,6 +260,7 @@
     const my = ++S.token;
     m.lines = null; m.err = null; m.hold = null;
     if (m.kind === "give" && DATED[m.extra] && !m.until) { m.hold = "Pick the last day first."; drawMenu(false); return; }
+    if (m.kind === "ro" && !m.ro) { m.hold = "Choose the reporting officer first."; drawMenu(false); return; }
     drawMenu(false);
     try {
       if (m.kind === "uslips") {
@@ -299,7 +303,7 @@
   function openMenu(kind, mgmt) {
     if (S.menu && S.menu.kind === kind && !mgmt) { S.menu = null; drawBar(); return; }
     const first = ticks().map(person).filter(Boolean)[0], r = first && String(first.role || "").trim().toLowerCase();
-    S.menu = { kind, extra: "relief", until: "", group: r === "sh" ? "sh" : r === "hod" ? "hod" : "teacher", lines: null, err: null, hold: null, busy: false, fail: null, mgmt: !!mgmt,
+    S.menu = { kind, extra: "relief", until: "", ro: "", group: r === "sh" ? "sh" : r === "hod" ? "hod" : "teacher", lines: null, err: null, hold: null, busy: false, fail: null, mgmt: !!mgmt,
                chosen: [], count: 0 };
     drawBar(); previewMenu();
   }
@@ -399,6 +403,7 @@
       ${S.pmsg ? `<div class="msg ${S.pmsg.bad ? "bad" : "ok"}" style="margin:8px 0" role="status">${esc(S.pmsg.text)}</div>` : ""}
       <div class="r"><div class="l"><label for="prole">Role</label> <span class="w">· one</span></div><select id="prole" data-prole="1">${S.groups.map(g => `<option value="${esc(g[0])}"${g[0] === p.group ? " selected" : ""}>${esc(g[1])}</option>`).join("")}</select></div>
       ${map}
+      <div class="r"><div class="l"><label for="pro">Reporting officer</label> <span class="w">· told of their absences, and may ask for relief for them</span></div>${AdminView.officer(p, S.people)}</div>
       <div class="r" role="group" aria-labelledby="pcoml"><div class="l"><span id="pcoml">Committees</span> <span class="w">· tick any number</span></div>
         <label class="ck2"><input type="checkbox" data-pc="timetable" ${x.timetable ? "checked" : ""}> Timetable committee</label>
         <label class="ck2"><input type="checkbox" data-pc="relief" ${x.relief ? "checked" : ""}> Relief team</label>
@@ -736,6 +741,7 @@
     else if (a === "rename") { S.rename = { name: p.name, value: p.username }; S.pmsg = null; S.confirmReset = null; drawPanel(); const i = $("#uname2"); if (i) { i.focus(); i.select(); } }
     else if (a === "renameno") { S.rename = null; S.pmsg = null; drawPanel(); }
     else if (a === "renamego") rename(p);
+    else if (a === "useofficer" && p.ro_was) savePerson({ name: p.name, ro: p.ro_was }, "Saved.");
     else if (a === "resetask") { S.confirmReset = p.name; S.rename = null; drawPanel(); }
     else if (a === "resetno") { S.confirmReset = null; drawPanel(); }
     else if (a === "reset") reset({ name: p.name });
@@ -776,6 +782,7 @@
       if (!AdminView.wholeDay(t.value)) { S.menu.until = ""; previewMenu(); }
       else { S.menu.until = t.value; S.menu.lines = null; S.menu.err = null; S.menu.hold = "Reading what it would do…"; drawMenu(false); S.wait = setTimeout(previewMenu, 350); }
     }
+    else if (d.bro) { S.menu.ro = t.value; S.menu.fail = null; previewMenu(); }
     else if (d.bgroup) { S.menu.group = t.value; S.menu.fail = null; previewMenu(); }
     else if (!p) return;
     else if (d.prole) savePerson({ name: p.name, group: t.value });
@@ -783,6 +790,7 @@
     else if (d.pc === "timetable" || d.pc === "relief" || d.pc === "admin" || d.pc === "options") savePerson({ name: p.name, extras: { [d.pc]: t.checked } });   /* unticking the committee takes Admin too: the answer shows it */
     else if (DATED[d.pc]) { if (t.checked) { S.dateOpen = { name: p.name, key: d.pc }; drawPanel(); } else { S.dateOpen = null; savePerson({ name: p.name, extras: { [d.pc]: null } }); } }
     else if (DATED[d.puntil]) { if (AdminView.wholeDay(t.value)) savePerson({ name: p.name, extras: { [d.puntil]: t.value } }, "Saved."); }   /* a half-typed date: leave the box alone */
+    else if (d.pro) savePerson({ name: p.name, ro: t.value || null }, "Saved.");
     else if (d.pnote) savePerson({ name: p.name, note: t.value }, "Note saved.");
   });
 

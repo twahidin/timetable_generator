@@ -185,6 +185,12 @@ os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
 store.write_json(RS.PATH, dict(calendar=CAL, limits=dict(fat_per_day=3, other_per_day=None, never=[]), fat_role="", ask_change=True))
 # management comes from the accounts (as tests/test_relief_requests.py): Grace a school leader, who plans relief (relief.plan)
 ACC.update(lambda d: d["people"].update({GRACE: dict(group="leader")}))
+def standing(pub):
+    """Ms Grace Wong is everyone's reporting officer and a chosen head of every department (relief/heads.py)"""
+    staff = ACC.listing(pub)
+    ACC.update(lambda d: [d["people"].setdefault(p["name"], {}).update(ro=GRACE) for p in staff if p["name"] != GRACE])
+    store.write_json(RS.PATH, dict(store.read_json(RS.PATH, {}), heads={d: [GRACE] for p in staff for d in p["depts"]}))
+standing(PUB)
 SETTINGS = dict(fat_role="", limits=dict(fat_per_day=3, other_per_day=None, never=[]), calendar=CAL)
 
 def _need(p, n=1, absent=DANIEL):
@@ -2251,6 +2257,24 @@ def their_day_shows_duties_and_not_the_lessons_that_stop():
     e["made"]["duties"][0].update(start=1100, end=1140); _approve(e)
     late = DY.days(PUB, SETTINGS, [], [BEN], MON, links=_links())
     assert [(b["p"], b["n"], b["start"]) for b in late["people"][BEN] if b["kind"] == "duty"] == [(None, 0, "18:20")], late
+
+
+@t
+def a_backup_is_assigned_by_another_head_before_the_day_only():
+    _fresh()
+    with published(PUB):
+        id = _made_exam([_duty([DANIEL])])["id"]; _send_approve(committee(), id)
+        b = _backups(id)[0]["id"]; state = lambda: CV.state(*_cov(b, DKEY))
+        AB.choose(b, DKEY, BEN, DANIEL, PUB, links=_links())        # the absent head's own choice is only a suggestion
+        assert state() == "waiting"
+        AB.choose(b, DKEY, CHLOE, GRACE, PUB, links=_links())
+        assert state() == "approved" and CV.planned_by(_cov(b, DKEY)[2]) == GRACE
+        AB.choose(b, DKEY, None, GRACE, PUB, links=_links())
+        r = AB.load(b); r["by"] = GRACE; AB._save(r)                # she runs the event: a backup is still not a request she entered
+        old = LS.today; LS.today = lambda: MON
+        try: raises(ValueError, lambda: AB.choose(b, DKEY, BEN, GRACE, PUB, links=_links()), AB.DAY_OF)
+        finally: LS.today = old
+        assert state() == "open"
 
 
 _clear()

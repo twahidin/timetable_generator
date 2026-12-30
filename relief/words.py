@@ -12,7 +12,8 @@ KINDS = dict(planned="Relief planned", remind="Reminder to acknowledge", officer
              late="Late request for today", morning="Morning message", repeat="Reminder of a relief", needed="Relief needed again", covered="Who covers you",
              unlinked="Bot blocked alert", work="Please set work", changed="Request changed", notneeded="Relief not needed", edited="Changed request for today",
              hoursask="Scheduled hours asked for", hoursok="Scheduled hours confirmed", hoursback="Scheduled hours sent back", hoursopen="Scheduled hours opened for changes",
-             hourskept="Scheduled hours kept as they are")       # a relief, a report and an all clear have none (relief/tgweb.py's UNSENT_LEFT_OUT)
+             hourskept="Scheduled hours kept as they are", headnew="New request, to the heads", headsoon="Reminder to the heads", headeve="Evening reminder to the heads",
+             headday="MC today, to the heads")       # a relief, a report and an all clear have none (relief/tgweb.py's UNSENT_LEFT_OUT)
 
 
 def class_group(x):

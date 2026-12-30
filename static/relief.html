@@ -230,9 +230,12 @@ table.inbox tbody tr:hover td{background:rgba(37,99,235,.06)}
 /* Planned Relief Assignments */
 .ah-day{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0 6px}
 .ah-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-table.ah{table-layout:fixed;width:100%;min-width:640px}   /* one set of columns for every day, so they line up; narrower than 640px the .tablewrap scrolls */
-table.ah th:nth-child(1){width:96px}table.ah th:nth-child(2){width:24%}table.ah th:nth-child(3){width:17%}table.ah th:nth-child(4){width:21%}
+table.ah{table-layout:fixed;width:100%;min-width:640px}   /* one set of columns for every day, so they line up; a phone has each lesson stacked (below) */
+table.ah th:nth-child(1){width:96px}table.ah th:nth-child(2){width:20%}table.ah th:nth-child(3){width:15%}table.ah th:nth-child(4){width:28%}
 table.ah td{overflow-wrap:anywhere}table.ah .chip{white-space:normal}
+@media (max-width:760px){table.ah{display:block;min-width:0}table.ah thead{display:none}table.ah tbody{display:block}
+  table.ah tr{display:grid;grid-template-columns:96px minmax(0,1fr);padding:6px 0;border-bottom:1px solid var(--line)}table.ah tr:last-child{border-bottom:0}table.ah td{border:0;padding:4px 10px}
+  table.ah td:nth-child(n+3){grid-column:1 / -1}table.ah td:nth-child(3)::before{content:"For "}table.ah td:nth-child(5){order:1}table.ah td:nth-child(4){order:2}}
 /* Today's Relief Assignments (the relief team) */
 .td-acts{justify-content:flex-end}
 .td-acts.tg{margin-bottom:12px}   /* only while a bot is connected: Remind all's place is then kept under the buttons */

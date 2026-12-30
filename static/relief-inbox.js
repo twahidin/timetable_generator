@@ -1,5 +1,5 @@
 "use strict";
-/* All Relief Requests (/relief#inbox), for the relief team (me.can_team), read-only: every absence, newest first, with when it came
+/* All Relief Requests (/relief#inbox), for management (me.can_view) and the relief team (me.can_team): every absence, newest first, with when it came
    in, who sent it and how, for whom and when, the reason, whether the absent teacher has acknowledged (when someone else
    planned it), how many lessons have work and how many reliefs are approved, waiting or open (from the server's cover
    counts); cancelled ones dimmed. Views: Coming up, Not acknowledged (planned by someone else, not acknowledged, and past
@@ -8,7 +8,7 @@
    person last looked, counted over the absences the views show, and each view says how many of its own are new. The
    list is read with a GET, which never writes; once it is shown, the page posts the list's as_of to
    /api/relief/absences/seen. A request still to come (not cancelled, a date today or later, not a backup for an exam or event)
-   has Edit in its last column. A click on a request, or on one of its dates, opens that day on Today's Relief Assignments
+   has Edit in its last column, for the relief team alone: management looks only. A click on a request, or on one of its dates, opens that day on Today's Relief Assignments
    (Relief.showDay). Edit: the editor (ReliefChange, with its lessons and cancel parts) opens under the table, the whole
    width of the card (never in the table's own scroller: on a phone every control is in reach), named by the request's teacher
    and dates, its row marked; one at a time, kept while the list is drawn again with its row, the focus where it was (a view
@@ -33,7 +33,8 @@
   ];
   const FEW = 3;   /* more dates than this fold away */
   const hasWork = x => { const w = x.work || {}; return !!(w.text || w.link || (w.files || []).length); };
-  const editable = r => !r.cancelled && lastDate(r) >= RF.today() && !r.exams && !!window.ReliefChange;   /* a backup follows its exam or event: change the duty instead */
+  const team = () => !!(R.me && R.me.can_team);
+  const editable = r => team() && !r.cancelled && lastDate(r) >= RF.today() && !r.exams && !!window.ReliefChange;   /* a backup follows its exam or event: change the duty instead */
   const find = id => (I.list || []).find(r => r.id === id);
   function lastChange(r) {   /* "Changed by Mr Hugo Ong, Today, 08:15" for the record's last change, else "" */
     const c = Array.isArray(r.changes) ? r.changes[r.changes.length - 1] : null;
@@ -220,6 +221,7 @@
     const v = r && VIEWS.find(w => w[2](r));
     if (v) I.view = v[0];
     if (r && editable(r)) { openEdit(r.id); return; }
+    if (r && !team()) { paint(); focusBtn("view", I.view); return; }   /* looking only: the list, with nothing to say */
     I.said = { text: r ? `${r.teacher}'s request, ${RF.dayRuns(r.dates)}, cannot be changed here.` : "That request is not on the list any more.", bad: true };
     paint(); focusBtn("view", I.view);
   }

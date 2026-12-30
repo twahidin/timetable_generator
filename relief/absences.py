@@ -45,6 +45,7 @@ CHOOSE_ONLY = "Only management and the relief team choose relief teachers."
 ACKED = "This was acknowledged already."
 NO_NEED = "This lesson does not need relief."
 APPROVED_ALREADY = "This lesson's relief is approved already: ask the relief team to change it."
+DAY_OF = "Only the relief team chooses on the day itself: ask them."
 IS_SPLIT = "This lesson is split: the relief team chooses for each part."
 STARTED = "This lesson has started: ask the relief team to change it."
 NO_LESSONS = "There are no lessons to cover in that time."
@@ -181,7 +182,10 @@ def _check_periods(pub, periods):
     return [periods[0], periods[1]]
 
 
-def new(data, pub, by, how, may_choose=False, links=None) -> dict:
+def new(data, pub, by, how, may_choose=False, links=None, team=False) -> dict:
+    """the absence, saved. The reporting officer of the teacher's account goes on it, whatever was sent; the one sent only while
+    the account has none. may_choose: by may assign the teacher's relief (relief/heads.py), then before a lesson's own day only
+    (DAY_OF), any day for the relief team (team)"""
     pub = _pub(pub)
     if how not in ("asked", "planned") or not isinstance(data, dict): raise ValueError(WRONG)
     settings = _settings.load(pub)
@@ -198,7 +202,7 @@ def new(data, pub, by, how, may_choose=False, links=None) -> dict:
         raise ValueError("Choose a reason; for Others, say why in a line.")
     remarks = data.get("remarks") or ""
     if not isinstance(remarks, str) or len(remarks.strip()) > 300: raise ValueError("Keep the remarks under 300 characters.")
-    officer = data.get("reporting_officer") or ""
+    officer = _accounts.ro_of(teacher, pub) or data.get("reporting_officer") or ""
     if how == "asked" and (not isinstance(officer, str) or officer not in staff): raise ValueError("Choose your reporting officer.")
     if not isinstance(officer, str) or (officer and officer not in staff): officer = ""
     asked = data.get("lessons") or []
@@ -232,14 +236,16 @@ def new(data, pub, by, how, may_choose=False, links=None) -> dict:
                 not_needed = None if needed else dict(by=by, why="Not needed")
             if a.get("self_study") is True:
                 if not may_choose: raise ValueError(CHOOSE_ONLY)
+                if not team and not before_its_day(None, x): raise ValueError(DAY_OF)
                 needed, not_needed = False, dict(by=by, why=SELF_STUDY, self_study=True)
             built.append(dict(x, date=x["date"].isoformat(), needed=needed, not_needed=not_needed, relief=None, relief_by=None,
                               work=dict(text="", link="", files=[]), _ask=a, _stopped=bool(stopped)))
         something_to_cover(teacher, dates, periods, [x["needed"] or x["_stopped"] or self_study(x) for x in built], links)
         _no_overlap(records, teacher, [x for x in built if x["needed"] or self_study(x)])
         pending = dict(teacher=teacher, dates=[d.isoformat() for d in dates], periods=periods, cancelled=None, lessons=[])
-        if not may_choose and any(x["needed"] and not x["_stopped"] and x["_ask"].get("relief") for x in built):
-            raise ValueError(CHOOSE_ONLY)     # before free_then: no probing who is free
+        asked_for = [x for x in built if x["needed"] and not x["_stopped"] and x["_ask"].get("relief")]
+        if asked_for and not may_choose: raise ValueError(CHOOSE_ONLY)     # before free_then: no probing who is free
+        if not team and not all(before_its_day(None, x) for x in asked_for): raise ValueError(DAY_OF)
         moving = _moving(records, teacher, built)
         for o, moved in moving:
             for x in built:
@@ -717,13 +723,14 @@ def not_needed(id, key, why, by, *, team=False, pub=None):
     return r
 
 
-def set_self_study(id, key, by, *, team=False, pub=None):
+def set_self_study(id, key, by, *, team=False, pub=None, may=None):
     """no relief teacher: the class works on its own, and the lesson stays on the day's list, saying so. As not_needed (its relief
-    ends); needed_again undoes it. The caller checks the relief.plan right"""
+    ends); needed_again undoes it. For the relief team (team), else for whoever may choose its relief teacher (_refuse, may as in
+    choose)"""
     with _LOCK:
         r = _editable(id)
-        _may_change(r, by, team)
         x = _lesson(r, key)
+        if not team: _refuse(r, x, by, may)
         _past(x)
         _not_over(pub, x)
         if self_study(x): return r                 # already: nobody is told twice
@@ -734,16 +741,17 @@ def set_self_study(id, key, by, *, team=False, pub=None):
     return r
 
 
-def needed_again(id, key, by, *, team=False, pub=None):
-    """the lesson needs relief again (one the app marked, a co-teacher being there, too); refused once it is over (OVER)"""
+def needed_again(id, key, by, *, team=False, pub=None, may=None):
+    """the lesson needs relief again (one the app marked, a co-teacher being there, too); refused once it is over (OVER).
+    may(r, x): by may take self-study off it (heads.Who.may_undo)"""
     with _LOCK:
         r = _editable(id)
-        _may_change(r, by, team)
         x = _lesson(r, key)
+        if not (may is not None and self_study(x) and may(r, x)): _may_change(r, by, team)
         _past(x)
         _not_over(pub, x)
         _no_overlap([o for o in all_records() if o["id"] != r["id"]], r["teacher"], [x])
-        x["needed"], x["not_needed"] = True, None
+        x["needed"], x["not_needed"], x["needed_at"] = True, None, dict(by=by, at=_now())      # needed_at: since when again (relief/headtell.py)
         _save(r)
     return r
 
@@ -754,34 +762,50 @@ def _started(pub, x, now):
     return datetime.date.fromisoformat(str(x["date"])) <= _lessons.today() and now >= _hours.starts(pub, x, x)
 
 
-def _may_choose(r, x, by):
-    """the planner may choose for lesson x: while nobody is approved for it, or on a planned absence while it is still by's own
-    choice (on a teacher's own absence, which took a head's choice over from a backup, the relief team changes it on Today's Relief Assignments)"""
-    return _cover.state(r, x, x) in ("open", "waiting") or (r.get("how") == "planned" and _cover.planned_by(x) == by)
+def before_its_day(r, x) -> bool:
+    """the lesson's own day has not come: from then on only the relief team chooses"""
+    return str(x["date"])[:10] > _lessons.today().isoformat()
 
 
-def may_choose_again(r, x, me, pub) -> bool:
-    """me may choose (or choose again) the relief teacher of lesson x of record r on the Relief Planning tab: one lesson, not split,
-    needed, not started, and nobody approved for it yet or it is still me's own choice (choose)"""
+def nobody_yet(r, x) -> bool:
+    """nobody is approved for lesson x or a part of it (a waiting pick is nobody yet)"""
+    return all(_cover.state(r, x, c) in ("open", "waiting", "cancelled") for c in _cover.covers(x))
+
+
+def _theirs(r, x, by):
+    """nobody is approved for lesson x, or it is still by's own approved choice (cover.planned_by)"""
+    return _cover.planned_by(x) == by or nobody_yet(r, x)
+
+
+def _refuse(r, x, by, may=None):
+    """refuses by choosing for lesson x: one approved by somebody else (APPROVED_ALREADY), and one may(r, x) says no to
+    (relief/heads.py's Who.may_assign; the caller has said by now that by is one of its heads), which is its own day's (DAY_OF)"""
+    if not _theirs(r, x, by): raise ValueError(APPROVED_ALREADY)
+    if not (may or before_its_day)(r, x): raise ValueError(NOT_YOURS if before_its_day(r, x) else DAY_OF)
+
+
+def may_choose_again(r, x, me, pub, may=None) -> bool:
+    """me may choose (or choose again) the relief teacher of lesson x of record r: one lesson, not split, needed, not started,
+    nobody approved for it yet or it is still me's own choice, and may(r, x) (as in choose)"""
     try:
-        if r.get("cancelled") or x.get("parts") or not x.get("needed") or not _may_choose(r, x, me): return False
+        if r.get("cancelled") or x.get("parts") or not x.get("needed") or not _theirs(r, x, me) or not (may or before_its_day)(r, x): return False
         if datetime.date.fromisoformat(str(x["date"])) < _lessons.today(): return False
         from relief import fill as _fill
         return not _started(pub, x, _fill._when(_now()))
     except (KeyError, TypeError, ValueError): return False
 
 
-def choose(id, key, relief_name, by, pub, links=None, combine=False):
-    """the planner's choice; relief_name None or "" takes it off; the caller checks the relief.plan right. On a planned absence
-    the choice is approved and sent out at once by the planner (cover.chose); on a teacher's own it is a pick waiting for the
-    relief team, as before, with no approval, send out, acknowledgement or request to change left on it. Allowed while nobody
-    is approved for the lesson, or on a planned absence while it is still by's own choice (cover.planned_by), else
-    APPROVED_ALREADY: it is changed on the team's Today's Relief Assignments tab (choosing their own choice again changes
-    nothing, so nobody is told twice); refused once the team has split the
-    lesson (IS_SPLIT) and once its first period has begun (STARTED). Taking an approved choice off writes it down as dropped
-    and the cover goes back to open, for the AI to pick and the team to approve. A lesson an approved exam or event stops
-    (links.stopped) gets no relief teacher (taking one off still works). combine: relief_name teaches another class then and takes this one in with
-    it (_can_take)"""
+def choose(id, key, relief_name, by, pub, links=None, combine=False, may=None):
+    """a head's choice; relief_name None or "" takes it off; the caller checks that by is one of its heads or on the relief
+    team, and may(r, x) says so again of the record as it is now (Who.may_assign; without it, before the lesson's day). It is final: approved and sent out at once by the head (cover.chose), on a teacher's own request, a planned
+    absence and a backup alike. Only the absent person's own choice is not (nobody has the final word on their own cover): it is
+    a pick waiting for the relief team, with no approval, send out, acknowledgement or request to change left on it. Allowed while
+    nobody is approved for the lesson, or while it is still by's own choice (cover.planned_by), else APPROVED_ALREADY: it is
+    changed on the team's Today's Relief Assignments tab (choosing their own choice again changes nothing, so nobody is told
+    twice). On the lesson's own day only the relief team chooses, else DAY_OF. Refused once the team has split the lesson (IS_SPLIT) and once its first period has
+    begun (STARTED). Taking an approved choice off writes it down as dropped and the cover goes back to open, for the AI to pick
+    and the team to approve. A lesson an approved exam or event stops (links.stopped) gets no relief teacher (taking one off
+    still works). combine: relief_name teaches another class then and takes this one in with it (_can_take)"""
     pub = _pub(pub)
     with _LOCK:
         r = _editable(id)
@@ -789,7 +813,7 @@ def choose(id, key, relief_name, by, pub, links=None, combine=False):
         _past(x)
         if not x["needed"]: raise ValueError(NO_NEED)
         if x.get("parts"): raise ValueError(IS_SPLIT)
-        if not _may_choose(r, x, by): raise ValueError(APPROVED_ALREADY)
+        _refuse(r, x, by, may)
         from relief import fill as _fill
         if _started(pub, x, _fill._when(_now())): raise ValueError(STARTED)
         stopped = links.stopped(x) if links is not None and relief_name else ""
@@ -802,7 +826,7 @@ def choose(id, key, relief_name, by, pub, links=None, combine=False):
             x.update(_cover.OPEN)
         else:
             co = _can_take(pub, _settings.load(pub), all_records(), dict(x, date=datetime.date.fromisoformat(x["date"])), r["teacher"], relief_name, combine, links)
-            if r.get("how") == "planned":
+            if by != r["teacher"]:
                 if relief_name == x.get("relief") and _cover.planned_by(x) == by and co == (x.get("combined") or None): return r    # chosen already: nothing new to tell
                 _cover.chose(r, x, x, relief_name, by, now, co)
                 _save(r)
@@ -813,8 +837,32 @@ def choose(id, key, relief_name, by, pub, links=None, combine=False):
             pick = dict(who=relief_name, by="planner", reason=_cover.PLANNED.format(by=by, date=_say(datetime.date.fromisoformat(now[:10]))), at=now)
             x.update(_cover.OPEN)            # a waiting pick: no approval, send out, acknowledgement or request to change of another stays on it
             x["relief"], x["relief_by"], x["pick"], x["combined"] = relief_name, by, pick, co
+            x.pop("ntl", None)
             _cover._log(x, "pick", relief_name, "planner", now, pick["reason"])
         _save(r)
+    return r
+
+
+def set_ntl(id, keys, on, by, pub, may=None):
+    """NTL (non teaching relief): the lessons with these keys are left to the relief team and the AI, which then does not wait to
+    pick for them (fill.waits_until), or (on False) are not any more; one refused changes none. As choose, by whoever may choose
+    (may) before the lesson's day, and only while nobody is approved, by's own choice too (APPROVED_ALREADY). The mark is the
+    lesson's own, ntl: dict(by, at): choosing somebody, not needed, self-study and a cancel take it off (cover.chose, clear), a
+    waiting pick and a change of the request's dates that keeps the lesson do not"""
+    if not isinstance(keys, list) or not keys or not all(isinstance(k, str) for k in keys) or not isinstance(on, bool): raise ValueError(WRONG)
+    with _LOCK:
+        r = _editable(id)
+        lessons = [_lesson(r, k) for k in dict.fromkeys(keys)]
+        for x in lessons:
+            _past(x)
+            if not x["needed"]: raise ValueError(NO_NEED)
+            if not nobody_yet(r, x): raise ValueError(APPROVED_ALREADY)
+            _refuse(r, x, by, may)
+        now, new = _now(), [x for x in lessons if bool(x.get("ntl")) != on]
+        for x in new:
+            if on: x["ntl"] = dict(by=by, at=now)
+            else: x.pop("ntl", None)
+        if new: _save(r)
     return r
 
 

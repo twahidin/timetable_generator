@@ -173,7 +173,7 @@ def a_head_combines_when_planning_and_it_goes_out_at_once():
 @t
 def self_study_ends_the_relief_stays_on_the_list_and_can_be_undone():
     fresh(); i = absent(by=GRACE, lessons=[dict(key=K5, relief=TEAMER)])["id"]
-    refuses(AB.NOT_YOURS, lambda: AB.set_self_study(i, K5, RUTH))
+    refuses(AB.APPROVED_ALREADY, lambda: AB.set_self_study(i, K5, RUTH))      # another head's choice stands
     AB.set_self_study(i, K5, GRACE)
     r, x, c = cov(i)
     assert AB.self_study(x) and x["needed"] is False and x["relief"] is None and x["history"][-1]["what"] == "dropped"
@@ -214,6 +214,12 @@ def telegram_says_to_combine_and_says_self_study():
 store.published = lambda: PUB
 from accounts import people as AP  # noqa: E402
 AP.update(lambda d: d["people"].update({GRACE: dict(group="leader"), TEAMER: dict(extras=dict(relief=True, exams=None, admin=False))}))
+def standing(pub):
+    """Ms Grace Wong is everyone's reporting officer and a chosen head of every department (relief/heads.py)"""
+    staff = AP.listing(pub)
+    AP.update(lambda d: [d["people"].setdefault(p["name"], {}).update(ro=GRACE) for p in staff if p["name"] != GRACE])
+    store.write_json(RS.PATH, dict(store.read_json(RS.PATH, {}), heads={d: [GRACE] for p in staff for d in p["depts"]}))
+standing(PUB)
 W._clock = lambda: datetime.datetime.fromisoformat(NOW)
 
 def q(s): return urllib.parse.quote(s, safe="")

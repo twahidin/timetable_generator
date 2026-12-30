@@ -43,6 +43,7 @@ The typed reason is in the talk and the absence alone: never said back, logged, 
 import datetime, functools, json, logging, re, secrets, time
 
 from accounts import hub as _hub
+from accounts import people as _people
 from relief import absences as _absences
 from relief import bot
 from relief import cover as _cover
@@ -133,6 +134,12 @@ class _Now:
         """everybody on the timetable and the staff list but the person themself"""
         return [p["name"] for p in _web._staff(self.pub) if p["name"] != self.me]
 
+    @functools.cached_property
+    def officer(self):
+        """their reporting officer in the accounts; None too while nothing is published: it is asked for then, and Send has the account's"""
+        try: return _people.ro_of(self.me, self.pub)
+        except ValueError: return None
+
     def lessons(self, dates, periods):
         """their lessons in that time that need relief, in time order, as absences.new decides it; refused as it would refuse them"""
         dates, exams, records = _absences._iso_dates(dates, _lessons.today()), bot._exams(self.pub), _absences.all_records()
@@ -193,8 +200,11 @@ def _reason_label(r):
 def _reason(**more): return _at("reason", REASON, _by(1, [(_reason_label(r), r) for r in _absences.REASONS]), **more)
 
 
-def _officer(w, **more):
-    """the officer of the last absence of theirs that has one who can be theirs still, or who it is"""
+def _officer(w, d, **more):
+    """the officer set in the account, not asked about: on to the lessons, d being the conversation; else the officer of the last absence of theirs that has one who can be theirs still, or who it is"""
+    if w.officer:
+        then = _works(w, dict(d, **more, officer=w.officer))
+        return then if then["step"] == "day" else dict(more, **then)
     for r in _absences.for_teacher(w.me):        # newest first
         name = r.get("reporting_officer")
         if name in w.names: return _at("officer", RIGHT.format(name=name), [[(YES, name), (SOMEONE_ELSE, "")]], **more)
@@ -495,7 +505,7 @@ def _on_end(w, d, v):
     return _reason(periods=[d["start"], v])
 
 
-def _on_reason(w, d, v): return _at("why", SAY_WHY, reason=v) if v == OTHER else _officer(w, reason=v)
+def _on_reason(w, d, v): return _at("why", SAY_WHY, reason=v) if v == OTHER else _officer(w, d, reason=v)
 
 
 def _on_officer(w, d, v):
@@ -537,7 +547,7 @@ def _tick(chat, talk, v, n):
 def _say_why(chat, talk, text, file):
     why = " ".join(text.split())                 # one line, as the page's box gives it
     if not 1 <= len(why) <= bot.WHY_MOST: return _again(chat, talk["d"])
-    return _move(chat, talk, _officer(_Now(talk["d"]["name"]), why=why), typed=True)
+    return _move(chat, talk, _officer(_Now(talk["d"]["name"]), talk["d"], why=why), typed=True)
 
 
 def _say_who(chat, talk, text, file):
@@ -717,7 +727,8 @@ def _sent(chat, d, r, pub):
     exams = bot._exams(pub)
     mine = [x for x in r["lessons"] if x["needed"] and not _cover.stopped(exams, x)]
     n, m = len(mine), sum(1 for x in mine if _has(x["work"]))
-    told = "" if _tried(lambda: d["officer"] in links.reachable(pub), False) else " " + NOT_TOLD.format(officer=d["officer"])
+    officer = r.get("reporting_officer") or d["officer"]          # the account's, had it been set meanwhile
+    told = "" if _tried(lambda: officer in links.reachable(pub), False) else " " + NOT_TOLD.format(officer=officer)
     bot.reply(chat, SENT.format(n="1 lesson" if n == 1 else f"{n} lessons", work=f"work set for {m}" if m else "no work set yet", officer=told), buttons=_app())
 
 

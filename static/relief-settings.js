@@ -83,12 +83,32 @@
       <div class="line" style="margin-top:12px">Never give relief to</div>${chips("never", "the never list")}`;
   }
 
+  function heads() {   /* who assigns each department's relief: two lists a department, of the leaders, HODs and SHs */
+    const H = S.f.heads || {}, all = [...new Set([...(S.data.departments || []), ...Object.keys(H)])].sort(), can = S.data.can_head || [];
+    const none = all.filter(d => !(H[d] || []).some(Boolean)).length, gone = S.f.heads_missing || [];
+    if (!all.length) return `<span class="muted small">No teacher on the timetable has a department yet.</span>`;
+    const T = S.f.times, n = (k, label) => `<input type="number" min="1" max="10" step="1" data-t="${k}" value="${T[k] == null ? "" : esc(T[k])}" aria-label="${label}">`, at = (k, label) => `<input type="time" data-t="${k}" value="${esc(T[k] || "")}" aria-label="${label}">`;
+    const pick = (d, i) => `<select data-head="${esc(d)}" data-i="${i}" aria-label="${esc(`${i ? "Second" : "First"} head for ${d}`)}">${opt("", (H[d] || [])[i] || "", "–")}${can.map(n => opt(n, (H[d] || [])[i] || "")).join("")}</select>`;
+    return `<div class="small muted" style="margin-bottom:8px">Only these two assign relief for their department, on Planned Relief Assignments, before the day. The relief team still can.</div>
+      ${gone.length ? `<p class="notice">${esc(gone.join(", "))} can no longer assign relief: they have left, are switched off, or are no longer a school leader, HOD or SH.</p>` : ""}
+      ${none ? `<p class="notice">${none === 1 ? "1 department has" : `${none} departments have`} no heads chosen.</p>` : ""}
+      ${all.map(d => `<div class="line hd"><b>${esc(d)}</b> ${pick(d, 0)} ${pick(d, 1)}${(H[d] || []).some(Boolean) ? "" : `<span class="small muted">No heads chosen: the relief team and the AI arrange it.</span>`}</div>`).join("")}
+      <div class="line" style="margin-top:12px">Remind them on Telegram ${n("head_first", "First reminder, school days before")} and ${n("head_second", "Second reminder, school days before")} school days before, at ${at("head_at", "Remind the two heads at")}, and at ${at("head_eve", "The heads' last reminder at")} the school day before<div class="small muted" style="flex-basis:100%">The first two only while something is not dealt with. They are also told of each new request. The last comes before the AI starts picking.</div></div>
+      <p class="small" id="headsTg">${headsTg()}</p>`;
+  }
+
+  function headsTg() {   /* the chosen heads who get no reminder, from the Telegram card's own list (read on its own: drawn again when it comes) */
+    const out = TG.data ? tgRows(TG.data.not_linked) : [], chosen = [...new Set(Object.values((S.f || {}).heads || {}).flat())].filter(n => n && out.includes(n)).sort();
+    return chosen.length ? esc(`Not on Telegram, so not reminded: ${chosen.join(", ")}`) : "";
+  }
+
   function times() {
     const T = S.f.times, t = (k, label) => `<input type="time" data-t="${k}" value="${esc(T[k])}" aria-label="${esc(label || (k === "remind_at" ? "Remind the absent teacher at" : "Weekly summary at"))}">`;
     const own = (k, label, help) => `<div class="line">${esc(label)} ${t(k, label)}<div class="small muted" style="flex-basis:100%">${esc(help)}</div></div>`, WORK = "Remind the absent teacher to set work at";
     return `${own("morning_at", "Morning message to the relief team at", "One message on Telegram with everything waiting for today. Not on weekends or holidays.")}
       ${own("send_from", "Earliest send-out to relief teachers", "Nothing reaches a relief teacher before this time of a school day, whenever Send out was pressed. School hours for relief teachers run from here to the cut-off.")}
       ${own("cut_off", "Cut-off for the day's relief", "After it, nobody on the team is pinged about today, and the team works on the next school day. Until the next morning message, the team is not disturbed.")}
+      ${own("pick_from", "The AI starts picking at", "On the school day before the lesson. Until then the two heads of the department can assign first. A request sent after it, or on the day, is picked for at once, and Fill now never waits.")}
       <div class="line">Remind the absent teacher to acknowledge and set work at ${t("remind_at")} the school day before</div>
       <div class="line">${WORK} ${t("work_eve", WORK + ", the evening before")} the evening before, and ${t("work_day", WORK + ", on the day")} on the day<div class="small muted" style="flex-basis:100%">Only while a lesson of that day has no work. Any absence, asked or planned.</div></div>
       <div class="line">Report "not yet acknowledged" every <input type="number" min="5" max="60" step="1" data-t="report_every" value="${T.report_every == null ? "" : esc(T.report_every)}" aria-label="Report every how many minutes"> minutes</div>
@@ -171,6 +191,7 @@
       ${setting("Relief rules", `<span>The AI follows these in order and quotes them in its reasons.</span>`, rules())}
       ${setting("Checked limits", `<span>The app checks these itself.</span>`, limits())}
       ${setting("Reporting officer", "", `Is told on Telegram, when they have linked it, when someone who names them asks for relief.`)}
+      ${setting("Who assigns relief in each department", `<span>Up to two heads each.</span>`, heads())}
       ${setting("Times", "", times())}
       ${setting("If they cannot take a relief", "", asking())}
       ${setting("Message for WhatsApp", `<span>What the team posts every morning.</span>`, whatsapp())}
@@ -259,7 +280,8 @@
     if (ds.wa) { f.whatsapp = v; fit(el); changed(); return; }
     if (ds.ask) { f.ask_change = el.checked; changed(); return; }
     if (ds.lim) { f.limits[ds.lim] = num(v); changed(); return; }
-    if (ds.t) { f.times[ds.t] = ds.t === "report_every" ? num(v) : v; changed(); return; }
+    if (ds.head !== undefined) { const H = f.heads = f.heads || {}, two = [0, 1].map(j => j === i ? v : (H[ds.head] || [])[j] || ""); H[ds.head] = two; redraw(); const back = [...document.querySelectorAll("[data-head]")].find(x => x.dataset.head === ds.head && x.dataset.i === ds.i); if (back) back.focus(); return; }
+    if (ds.t) { f.times[ds.t] = ["report_every", "head_first", "head_second"].includes(ds.t) ? num(v) : v; changed(); return; }
     if (ds.term) { f.calendar.terms[i][ds.term] = ds.term === "open" ? el.checked : ds.term === "starts_as" ? (v || null) : v; changed(); return; }
     if (ds.hol) { f.calendar.holidays[i][ds.hol] = v; changed(); return; }
   }
@@ -404,6 +426,7 @@
   function tgFind(act, name) { return [...TG.box.querySelectorAll(`[data-tg="${act}"]`)].find(b => name === undefined || b.dataset.name === name); }
 
   function tgPaint() {
+    const hs = $("#headsTg"); if (hs) hs.innerHTML = headsTg();
     const d = TG.data;
     TG.box.hidden = !d && !TG.err;   /* an empty one is no region of the page */
     if (TG.box.hidden) { TG.box.innerHTML = ""; TG.drawn = {}; return; }

@@ -611,6 +611,12 @@ PUB4 = world()
 os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
 store.write_json(RS.PATH, dict(calendar=CAL4, limits=dict(fat_per_day=3, other_per_day=None, never=[GRACE, TEAMER])))
 AP.update(lambda d: d["people"].update({GRACE: dict(group="leader"), TEAMER: dict(extras=dict(relief=True, exams=None, admin=False))}))
+def standing(pub):
+    """Ms Grace Wong is everyone's reporting officer and a chosen head of every department (relief/heads.py)"""
+    staff = AP.listing(pub)
+    AP.update(lambda d: [d["people"].setdefault(p["name"], {}).update(ro=GRACE) for p in staff if p["name"] != GRACE])
+    store.write_json(RS.PATH, dict(store.read_json(RS.PATH, {}), heads={d: [GRACE] for p in staff for d in p["depts"]}))
+standing(PUB4)
 SCI, ART = (next(x["key"] for x in LS.on_date(PUB4, CAL4, EVE, D13) if x["subject"] == s) for s in ("Science", "Art"))
 
 def confirm(name, slot, term=T4["id"]):

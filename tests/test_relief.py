@@ -151,7 +151,8 @@ def defaults_pick_the_adjunct_role_and_the_schools_rules():
     d = S.defaults(PUB)
     assert d["fat_role"] == "FAJT" and d["rules"] == S.DEFAULT_RULES and d["rules"] is not S.DEFAULT_RULES
     assert d["limits"] == dict(fat_per_day=3, other_per_day=None, never=[])
-    assert d["times"] == dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00", morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00")
+    assert d["times"] == dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00", morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00",
+                              head_first=3, head_second=1, head_at="07:30", head_eve="18:00")
     assert S.defaults(P.fake_pub([dict(name="A B")]))["fat_role"] == ""
     assert S.load(PUB)["saved_at"] is None
 
@@ -438,7 +439,7 @@ def a_staff_code_signs_in_as_that_person():
         with c.session_transaction() as s: assert s["who"] == "Mr Darren Lim" and s["via"] == "code" and "role" not in s
         me = c.get("/api/relief/me").get_json()
         assert me == dict(name="Mr Darren Lim", depts=["Science"], published=True, on_team=False, on_management=False, can_settings=False,
-                          can_plan=False, can_team=False, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False), me
+                          can_plan=False, can_view=False, can_team=False, reports=[], heads_for=[], ro=None, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False), me
         r = c.get("/"); assert r.status_code == 302 and r.headers["Location"].endswith("/home")   # a person's front door: their tiles
         with A.app.test_request_context():
             A.session["role"], A.session["who"] = "staff", "Mr Darren Lim"
@@ -557,7 +558,7 @@ def settings_rights_by_the_accounts():
         r = com.put("/api/relief/settings", json=base(team=["Ms Evelyn Koh"], management=["Ms Evelyn Koh"], extra_staff=[dict(name="Mr Sent Anyway")]))
         assert r.status_code == 200, r.get_json()
         j = com.get("/api/relief/settings").get_json()
-        assert set(j) == {"settings", "lists", "can_admin", "people", "roles", "weeks", "can_save", "can_codes", "published", "today", "primary"}, list(j)
+        assert set(j) == {"settings", "departments", "can_head", "lists", "can_admin", "people", "roles", "weeks", "can_save", "can_codes", "published", "today", "primary"}, list(j)
         assert j["lists"] == dict(management=["Ms Grace Wong"], team=["Mr Darren Lim"], added=[]) and j["can_admin"] is False, j["lists"]
         assert not {"management", "team", "extra_staff"} & set(j["settings"]) and "Mr Sent Anyway" not in str(j["people"])
         assert j["can_save"] is True and j["can_codes"] is True and j["roles"] == ["FAJT"] and j["weeks"] == 2
@@ -613,9 +614,9 @@ def a_relief_team_extra_alone_may_save_and_a_leader_only_read():
             assert lead.get("/api/relief/settings").status_code == 200
             assert lead.put("/api/relief/settings", json=base()).status_code == 401
             assert team.get("/api/relief/me").get_json() == dict(name="Ms Evelyn Koh", depts=["Science"], published=True, on_team=True, on_management=False, can_settings=True,
-                                                                     can_plan=True, can_team=True, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False, hours_waiting=0)   # R16: the Relief team extra plans too
+                                                                     can_plan=True, can_view=True, can_team=True, reports=[], heads_for=[], ro=None, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False, hours_waiting=0)   # R16: the Relief team extra plans too
             assert lead.get("/api/relief/me").get_json() == dict(name="Mr Darren Lim", depts=["Science"], published=True, on_team=False, on_management=True, can_settings=False,
-                                                                     can_plan=True, can_team=False, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False)
+                                                                     can_plan=False, can_view=True, can_team=False, reports=[], heads_for=[], ro=None, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False)
     finally: AP.update(lambda d: (d["people"].pop("Ms Evelyn Koh"), d["people"].pop("Mr Darren Lim")))
     fresh()
 
@@ -815,10 +816,17 @@ def slips_are_ten_to_a_page_and_a_new_page_per_department():
     assert pages(buf.getvalue()) == 1
 
 @t
+def the_ai_starts_picking_at_a_time_of_its_own():
+    fresh(); S.save(base(times=dict(pick_from="18:30")), PUB, "x"); assert S.load(PUB)["times"]["pick_from"] == "18:30"
+    raises(ValueError, lambda: S.save(base(times=dict(pick_from="7pm")), PUB, "x"), "7pm is not a time like 15:00.")
+    fresh(); os.makedirs(os.path.dirname(S.PATH), exist_ok=True); store.write_json(S.PATH, dict(times=dict(fill_at="15:00")))
+    assert S.load(PUB)["times"]["pick_from"] == "19:00", "the old fill time is not this one"
+
+@t
 def settings_edge_cases():
     fresh()
     for k, label in (("remind_at", "Remind the absent teacher at"), ("weekly_at", "Weekly summary at"), ("morning_at", "Morning message to the relief team at"), ("send_from", "Earliest send-out to relief teachers"),
-                     ("cut_off", "Cut-off for the day's relief"), ("work_eve", "Remind the absent teacher to set work at"), ("work_day", "Remind the absent teacher to set work at")):
+                     ("cut_off", "Cut-off for the day's relief"), ("work_eve", "Remind the absent teacher to set work at"), ("work_day", "Remind the absent teacher to set work at"), ("pick_from", "The AI starts picking at")):
         raises(ValueError, lambda: S.save(base(times={k: ""}), PUB, "x"), f"Give a time for {label}.")
     raises(ValueError, lambda: S.save(base(times=dict(cut_off="25:00")), PUB, "x"), "25:00 is not a time like 15:00.")
     for bad_json in ("[]", '"text"'):
@@ -876,5 +884,67 @@ def a_teacher_only_period_is_no_lesson_for_relief():
     after = ([(x["p"], x["n"]) for x in LS.on_date(pub, cal, "Ms Evelyn Koh", date)], LS.teaching_periods(pub, cal, "Ms Evelyn Koh", date))
     assert before == after and before[0] == [(0, 1)] and before[1] == 1, (before, after)
 
+
+# ---- the two heads of a department (Relief settings), who assign its relief
+@contextlib.contextmanager
+def managers(**groups):
+    """the people of PUB with these groups in the accounts, put back after"""
+    had = store.read_json(AP.PATH, None)
+    def go(d):
+        for name, g in groups.items(): d["people"].setdefault(name, {}).update(group=g)
+    AP.update(go)
+    try: yield
+    finally:
+        if had is None: os.remove(AP.PATH)
+        else: store.write_json(AP.PATH, had)
+
+EVE_H, DAR_H, GRA_H = "Ms Evelyn Koh", "Mr Darren Lim", "Ms Grace Wong"
+GROUPS = {EVE_H: "hod", DAR_H: "sh", GRA_H: "leader"}
+
+@t
+def a_page_from_before_keeps_the_heads_and_every_time():
+    with managers(**GROUPS):
+        fresh(); S.save(base(heads={"Science": [EVE_H, DAR_H]}, times=dict(base().get("times") or {}, pick_from="18:30")), PUB, "x")
+        old = {k: v for k, v in base().items() if k != "heads"}; old["times"] = {k: v for k, v in S.defaults(PUB)["times"].items() if k != "pick_from"}
+        S.save(old, PUB, "x"); d = S.load(PUB)
+        assert d["heads"] == {"Science": [EVE_H, DAR_H]} and d["times"]["pick_from"] == "18:30", (d["heads"], d["times"])
+
+@t
+def at_most_two_heads_and_only_management():
+    with managers(**GROUPS):
+        fresh()
+        raises(ValueError, lambda: S.save(base(heads={"Science": [EVE_H, DAR_H, GRA_H]}), PUB, "x"), "Choose at most two heads for Science.")
+        AP.update(lambda d: d["people"][DAR_H].update(group="teacher"))
+        raises(ValueError, lambda: S.save(base(heads={"Science": [DAR_H]}), PUB, "x"), f"{DAR_H} is not a school leader, HOD or SH.")
+        for bad in ([], {"Science": EVE_H}, {"Science": [3]}, None): raises(ValueError, lambda: S.save(base(heads=bad), PUB, "x"), S.UNREAD)
+        assert S.save(base(heads={"Science": [EVE_H, f" {EVE_H} ", ""], "Art": []}), PUB, "x")["heads"] == {"Science": [EVE_H]}, "twice is once, an empty one is none"
+
+@t
+def a_head_who_left_or_was_switched_off_is_missing_not_kept():
+    with managers(**GROUPS):
+        fresh(); S.save(base(heads={"Science": [EVE_H, DAR_H]}), PUB, "x")
+        AP.update(lambda d: d["people"][EVE_H].update(off=True)); d = S.load(PUB)
+        assert d["heads"] == {"Science": [DAR_H]} and d["heads_missing"] == [EVE_H] and EVE_H not in d["missing"], d
+        AP.update(lambda d: d["people"][DAR_H].update(group="teacher")); d = S.load(PUB)
+        assert d["heads"] == {} and d["heads_missing"] == [EVE_H, DAR_H], d
+    for bad in ("x", {"Science": "x"}, {"Science": [4, None]}): store.write_json(S.PATH, dict(heads=bad, heads_at=bad)); d = S.load(PUB); assert d["heads"] == {} and isinstance(d["heads_at"], dict), bad
+
+@t
+def a_renamed_head_stays_a_head():
+    with managers(**GROUPS):
+        fresh(); assert S.rename_heads({EVE_H: "New Name"}) is False and not os.path.exists(S.PATH)
+        S.save(base(heads={"Science": [EVE_H, DAR_H]}), PUB, "x"); was = store.read_json(S.PATH, {})
+        assert S.rename_heads({"Nobody": "X"}) is False and S.rename_heads({EVE_H: "New Name"}) is True
+        now = store.read_json(S.PATH, {}); assert now == dict(was, heads={"Science": ["New Name", DAR_H]}), now
+
+@t
+def heads_at_moves_only_for_a_department_that_changed():
+    with managers(**GROUPS):
+        fresh(); real = S._stamp
+        try:
+            S._stamp = lambda: "one"; S.save(base(heads={"Science": [EVE_H], "Art": [DAR_H]}), PUB, "x")
+            S._stamp = lambda: "two"; S.save(base(heads={"Science": [EVE_H, GRA_H], "Art": [DAR_H]}, heads_at={"Art": "sent"}), PUB, "x")
+        finally: S._stamp = real
+        assert S.load(PUB)["heads_at"] == {"Science": "two", "Art": "one"}, S.load(PUB)["heads_at"]
 
 print(f"{COUNT} relief tests passed")

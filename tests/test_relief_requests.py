@@ -353,12 +353,18 @@ os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
 store.write_json(RS.PATH, dict(calendar=CAL, limits=dict(fat_per_day=3, other_per_day=None, never=[]), fat_role=FAT))
 # management and the relief team come from the accounts: Grace a school leader (relief.plan), Team Lee the Relief team extra
 AP.update(lambda d: d["people"].update({GRACE: dict(group="leader"), TEAMER: dict(extras=dict(relief=True, exams=None, admin=False))}))
+def standing(pub):
+    """Ms Grace Wong is everyone's reporting officer and a chosen head of every department (relief/heads.py)"""
+    staff = AP.listing(pub)
+    AP.update(lambda d: [d["people"].setdefault(p["name"], {}).update(ro=GRACE) for p in staff if p["name"] != GRACE])
+    store.write_json(RS.PATH, dict(store.read_json(RS.PATH, {}), heads={d: [GRACE] for p in staff for d in p["depts"]}))
 
 def awf(rows_extra=()):
     pub = world(rows=people_rows() + [dict(name=GRACE, dept="Mathematics"), dict(name=TEAMER, dept="Mathematics")] + list(rows_extra),
                 extra=[L(TUE, 8, 1, ["5A"], "Art", [EVE, BUSY])])
     return pub
 APUB = awf()
+standing(APUB)
 ADIR = os.path.join(DATA, "relief", "absences")
 
 def files_in(d):
@@ -473,8 +479,10 @@ def every_refusal_says_its_sentence_and_writes_nothing():
     refuses(why, new(reason="Holiday")); refuses(why, new(reason="Other")); refuses(why, new(reason="Other", reason_text="  "))
     refuses(why, new(reason="Medical", reason_text="x" * 201))
     refuses("Keep the remarks under 300 characters.", new(remarks="x" * 301))
+    AP.update(lambda d: d["people"][EVE].pop("ro"))                 # asked for only while the account has none
     refuses("Choose your reporting officer.", new(reporting_officer=""))
     refuses("Choose your reporting officer.", new(reporting_officer="Mr Nobody"))
+    AP.update(lambda d: d["people"][EVE].update(ro=GRACE))
     refuses("There are no lessons to cover in that time.", new(periods=[3, 4]))
     refuses("There are no lessons to cover in that time.", new(dates=["2026-10-13"], lessons=[dict(key=lk(APUB, 8), needed=False)], periods=[8, 8]))
     refuses(AB.CHANGED, new(lessons=[dict(key="2026-10-13/x/0/1/1A/Art/", needed=True)]))
@@ -672,6 +680,7 @@ def staff(name):
 PLAN_ONLY = "Only management and the relief team plan relief for a colleague."
 CHOOSE_ONLY = "Only management and the relief team choose relief teachers."
 TEAM_ONLY = "Only the relief team can open this."
+VIEW_ONLY = "Only management and the relief team can open this."
 NOT_YOURS = "This absence is not yours to open."
 GONE_ABS = "That absence is not there any more."
 NO_PUB = "Publish the timetable first: relief reads the teachers from it."
@@ -765,7 +774,7 @@ def planning_needs_the_right():
         no(sam.get(f"/api/relief/lessons?teacher=Mr%20Nobody&dates=2026-10-13"), 403, PLAN_ONLY)
         no(sam.get("/api/relief/absences/planned"), 403, PLAN_ONLY)
         no(sam.get("/api/relief/planned.csv"), 403, PLAN_ONLY)
-        no(sam.get("/api/relief/absences"), 403, TEAM_ONLY)
+        no(sam.get("/api/relief/absences"), 403, VIEW_ONLY)
         assert files_in(ADIR) == before
         free = ok(grace.get(f"/api/relief/free?absent={q(EVE)}&key={q(K5)}"))
         assert set(free["day"]["people"]) == {x["name"] for g in free["groups"] for x in g["people"]} and free["day"]["periods"][0]["p"] == 0, free["day"]
@@ -830,10 +839,11 @@ def a_team_member_sees_whats_in_and_new_since():
             assert ok(team.post("/api/relief/absences/seen"))["seen"].endswith("+08:00")
             got = ok(team.get("/api/relief/absences"))
             assert not any(x["new"] for x in got["absences"] if x["id"] in (one, two))
-            no(grace.get("/api/relief/absences"), 403, TEAM_ONLY)
-            no(grace.post("/api/relief/absences/seen"), 403, TEAM_ONLY)
-            no(sam.post("/api/relief/absences/seen"), 403, TEAM_ONLY)
+            no(sam.post("/api/relief/absences/seen"), 403, VIEW_ONLY)
             assert set(store.read_json(SEEN)) == {TEAMER}
+            assert all(x["new"] for x in ok(grace.get("/api/relief/absences"))["absences"]), "a head's new marks are their own"
+            ok(grace.post("/api/relief/absences/seen"))
+            assert set(store.read_json(SEEN)) == {TEAMER, GRACE}
             cancel_all(eve, one); cancel_all(grace, two)
     finally: AB._now = old_now
 
@@ -1062,13 +1072,13 @@ def nothing_published_and_signed_out_answers():
     assert A.NO_RELIEF_PUB == NO_PUB
 
 @t
-def me_has_can_plan_and_can_team():
+def me_has_can_plan_can_view_and_can_team():
     with published(APUB):
         for name, plan, team in ((EVE, False, False), (GRACE, True, False), (TEAMER, True, True)):
             me = ok(staff(name).get("/api/relief/me"))
-            assert (me["can_plan"], me["can_team"]) == (plan, team), (name, me)
+            assert (me["can_plan"], me["can_view"], me["can_team"]) == (plan, plan, team), (name, me)
         me = ok(staff(EVE).get("/api/relief/me"))
-        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_team", "today", "covering", "hours_asked"}, me
+        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_view", "can_team", "today", "covering", "hours_asked", "reports", "heads_for", "ro"}, me
         assert me["today"] == "2026-10-12", "the school's date, from relief.lessons.today()"
         with A.app.test_request_context():
             _session["role"], _session["who"] = "staff", GRACE
@@ -1302,7 +1312,7 @@ def the_tabs_have_their_new_names():
     assert "<h2>All Relief Requests</h2>" in js["relief-inbox.js"] and "<h2>Term Relief Report</h2>" in js["relief-load.js"]
     assert ">show today</button>" in js["relief-today.js"] and "open Today" not in js["relief-today.js"]
     assert 'id="tab-ahead" data-tab="ahead" aria-controls="pane-ahead" hidden>Planned Relief Assignments<' in html and 'id="pane-ahead"' in html
-    assert html.index("/static/relief-today.js") < html.index("/static/relief-ahead.js") and '["ahead", me => !!me.can_team]' in open(os.path.join(ROOT, "static", "relief.js"), encoding="utf-8").read()
+    assert html.index("/static/relief-today.js") < html.index("/static/relief-ahead.js") and '["ahead", me => !!(me.can_view || me.can_team)]' in open(os.path.join(ROOT, "static", "relief.js"), encoding="utf-8").read()
     assert WB.TEAM_ONLY == "Only the relief team can open this." and TE.OPEN_TODAY == "Open Today's Relief Assignments"
 
 @t

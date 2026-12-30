@@ -403,6 +403,24 @@ def ticking_four_previews_then_applies_all_in_one_entry():
     assert j["lines"] == [f"{NUR} and {WEI} join the relief team."], j
 
 @t
+def ticking_several_sets_their_reporting_officer():
+    c = admin(); P.update(lambda d: [d["people"].setdefault(n, {}).update(ro=GRACE if n == WEI else None) for n in (RAVI, NUR, WEI, DANIEL)])
+    them = [RAVI, NUR, WEI, DANIEL]; before, n, ns = raw(), len(accounts()), {x: rec(x)["n"] for x in them}
+    want = [f"{DANIEL} becomes the reporting officer of {RAVI}, {NUR} and {WEI}.", f"This replaces {GRACE} for {WEI}.", f"{DANIEL} cannot be their own reporting officer: nothing changes for them."]
+    body = dict(names=them, action="ro", ro=DANIEL)
+    try:
+        assert post(c, "/api/admin/bulk", preview=True, **body) == (200, dict(lines=want, applied=False)) and raw() == before and len(accounts()) == n
+        assert post(c, "/api/admin/bulk", preview=False, **body) == (200, dict(lines=want, applied=True))
+        assert [rec(x)["ro"] for x in them] == [DANIEL, DANIEL, DANIEL, None] and {x: rec(x)["n"] for x in them} == ns, "nobody is signed out by it"
+        e = accounts()[0]; assert len(accounts()) == n + 1 and (e["what"], e["people"], e["text"]) == ("ro", them[:3], f"Set the reporting officer of {RAVI}, {NUR}, {WEI} to {DANIEL}"), e
+        assert e["changes"] == [dict(name=x, field="ro", was=GRACE if x == WEI else None, now=DANIEL) for x in them[:3]], e["changes"]
+        assert post(c, "/api/admin/bulk", names=[NUR, WEI], action="ro", ro=DANIEL, preview=False) == (200, dict(lines=[f"{x} has {DANIEL} already." for x in (NUR, WEI)], applied=False)) and len(accounts()) == n + 1
+        P.update(lambda d: d["people"].setdefault(MARCUS, {}).update(off=True)); before = raw()
+        for bad in (None, "", "Nobody Here", 7, ["x"], MARCUS): assert post(c, "/api/admin/bulk", names=[NUR], action="ro", ro=bad, preview=False) == (400, {"error": "Choose a reporting officer from the staff list."}), bad
+        assert raw() == before
+    finally: P.update(lambda d: [d["people"][x].update(ro=None) for x in them] + [d["people"].setdefault(MARCUS, {}).update(off=False)])
+
+@t
 def ticking_several_with_the_last_admin_is_refused_whole():
     c = admin()
     assert P.admins(P.load()) == [ALICIA]
@@ -1334,5 +1352,35 @@ def the_student_names_card_reports_the_clean():
             if os.path.exists(names_clean.MARK): os.remove(names_clean.MARK)
         else: store.write_json(names_clean.MARK, had)
 
+
+@t
+def an_admin_sets_and_clears_an_ro():
+    c = admin(); n0 = rec(NUR)["n"]
+    code, j = post(c, "/api/admin/person", name=NUR, ro=DANIEL); assert code == 200 and j["ro"] == DANIEL, (code, j)
+    e = accounts()[0]; assert e["what"] == "ro" and e["text"] == f"{NUR}: reporting officer {DANIEL}" and e["changes"] == [dict(name=NUR, field="ro", was=None, now=DANIEL)], e
+    assert rec(NUR)["n"] == n0, "it signs nobody out"
+    assert next(p for p in c.get("/api/admin/people").get_json()["people"] if p["name"] == NUR)["ro"] == DANIEL
+    code, j = post(c, "/api/admin/person", name=NUR, ro=None); assert code == 200 and j["ro"] is None
+    assert accounts()[0]["text"] == f"{NUR}: reporting officer taken away"
+
+@t
+def an_ro_must_be_on_the_staff_list_and_not_themselves():
+    c = admin(); WHO = {"error": "Choose a reporting officer from the staff list."}
+    for bad in ("Nobody Here", 7, ["x"]): assert post(c, "/api/admin/person", name=NUR, ro=bad) == (400, WHO), bad
+    assert post(c, "/api/admin/person", name=NUR, ro=NUR) == (400, {"error": "Nobody is their own reporting officer."})
+    P.update(lambda d: d["people"].setdefault(MARCUS, {}).update(off=True))
+    try: assert post(c, "/api/admin/person", name=NUR, ro=MARCUS) == (400, WHO)
+    finally: P.update(lambda d: d["people"][MARCUS].update(off=False))
+    assert rec(NUR)["ro"] is None
+
+@t
+def the_officer_on_the_last_request_is_offered():
+    from relief import absences as AB
+    real = AB.all_records
+    AB.all_records = lambda: [dict(teacher=NUR, at="2026-10-01T08:00:00", reporting_officer=RAVI), dict(teacher=NUR, at="2026-10-05T08:00:00", reporting_officer=DANIEL),
+                              dict(teacher=NUR, at="2026-10-06T08:00:00", reporting_officer=""), dict(teacher=WEI, at="2026-10-06T08:00:00", reporting_officer="Gone Person")]
+    try: ps = {p["name"]: p for p in admin().get("/api/admin/people").get_json()["people"]}
+    finally: AB.all_records = real
+    assert ps[NUR]["ro_was"] == DANIEL and ps[WEI]["ro_was"] is None and ps[GRACE]["ro_was"] is None
 
 print(f"{COUNT} admin tests passed")

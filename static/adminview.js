@@ -36,7 +36,8 @@ var AdminView = (function () {
   }
 
   // committee: "", "timetable", "relief", "exams", "events", "admin", "none" (none of the four committees) or "off"
-  function committeeOk(p, c) {
+  function committeeOk(p, c, here) {   // here: the names an officer can be (not switched off); one who left counts as none
+    if (c === "noro") return !p.off && (!p.ro || !here[p.ro]);
     var x = extras(p);
     if (!c) return true;
     if (c === "off") return !!p.off;
@@ -46,11 +47,29 @@ var AdminView = (function () {
 
   function shown(people, f) {
     f = f || {};
-    var q = String(f.q || "").trim().toLowerCase();
+    var q = String(f.q || "").trim().toLowerCase(), here = Object.create(null);
+    (people || []).forEach(function (p) { if (!p.off) here[p.name] = true; });
     return (people || []).filter(function (p) {
       return (!q || String(p.name).toLowerCase().indexOf(q) !== -1) && (!f.role || p.group === f.role) &&
-        (!f.dept || (p.depts || []).indexOf(f.dept) !== -1) && committeeOk(p, f.committee);
+        (!f.dept || (p.depts || []).indexOf(f.dept) !== -1) && committeeOk(p, f.committee, here);
     });
+  }
+
+  // the reporting officer to set for every ticked person
+  function officerFor(people, chosen) {
+    return '<select data-bro="1"><option value="">Choose someone</option>' + (people || []).filter(function (x) { return !x.off; }).map(function (x) { return x.name; }).sort(compare).map(function (n) {
+      return '<option value="' + escOf(n) + '"' + (n === chosen ? " selected" : "") + ">" + escOf(n) + "</option>"; }).join("") + "</select>";
+  }
+
+  // the reporting officer on a person's panel: a list of the staff, and their last request's officer to accept when none is set
+  function officer(p, people) {
+    var here = (people || []).filter(function (x) { return x.name !== p.name && !x.off; }).map(function (x) { return x.name; }).sort(compare);
+    var gone = !!p.ro && here.indexOf(p.ro) === -1;
+    var h = '<select id="pro" data-pro="1"><option value="">None set</option>' + here.map(function (n) {
+      return '<option value="' + escOf(n) + '"' + (n === p.ro ? " selected" : "") + ">" + escOf(n) + "</option>"; }).join("") + "</select>";
+    if (gone) h += '<div class="w" role="status">' + escOf(p.ro) + " is no longer on the staff list or is switched off. Choose someone else.</div>";
+    if ((!p.ro || gone) && p.ro_was && here.indexOf(p.ro_was) !== -1) h += '<div style="margin-top:4px"><button type="button" class="small" data-act="useofficer">Use ' + escOf(p.ro_was) + ", from their last request</button></div>";
+    return h;
   }
 
   // the timetable's sentence wins over "yourself": the server checks in that order too
@@ -69,6 +88,7 @@ var AdminView = (function () {
   var SHARED_NAMES = { committee: "Shared committee code", head: "Shared heads' code", teacher: "Shared teacher code", student: "Shared student code" };
   var USERNAME_SLIPS = { act: "menu", kind: "uslips", text: "Print username slips" };
 
+  function escOf(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
   function count(n) { return String(+n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }   /* 1284 -> "1,284" */
 
   // t in seconds since 1970 -> "Off since 26 Nov 2026", the day where the page is open
@@ -180,7 +200,7 @@ var AdminView = (function () {
     return out;
   }
 
-  return { namesCard: namesCard, NAMES_OFF: NAMES_OFF, NAMES_STEPS: NAMES_STEPS, studentRows: studentRows, NO_NAME: NO_NAME, day: day, wholeDay: wholeDay, committees: committees, shown: shown, canRemove: canRemove, noPassword: noPassword,
+  return { namesCard: namesCard, NAMES_OFF: NAMES_OFF, NAMES_STEPS: NAMES_STEPS, studentRows: studentRows, NO_NAME: NO_NAME, day: day, wholeDay: wholeDay, committees: committees, shown: shown, officer: officer, officerFor: officerFor, canRemove: canRemove, noPassword: noPassword,
            SHARED_NAMES: SHARED_NAMES, offSince: offSince, staffOffAsk: staffOffAsk, waysRows: waysRows, wholeRow: wholeRow, barSlips: barSlips, slipsSaved: slipsSaved };
 })();
 if (typeof module !== "undefined") module.exports = AdminView;

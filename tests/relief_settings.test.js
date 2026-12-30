@@ -206,7 +206,8 @@ t("the times card: the three times in place of Fill open lessons at, and the wor
                    "Cut-off for the day's relief", "After it, nobody on the team is pinged about today, and the team works on the next school day. Until the next morning message, the team is not disturbed.",
                    "Remind the absent teacher to set work at", "the evening before, and", "on the day", "Only while a lesson of that day has no work. Any absence, asked or planned."]) assert.ok(text.includes(x), x);
   assert.ok(!text.includes("Fill open lessons at"));
-  for (const k of ["morning_at", "send_from", "cut_off", "work_eve", "work_day"]) assert.ok(p.$(`input[data-t="${k}"]`), k);
+  for (const x of ["The AI starts picking at", "On the school day before the lesson. Until then the two heads of the department can assign first. A request sent after it, or on the day, is picked for at once, and Fill now never waits."]) assert.ok(text.includes(x), x);
+  for (const k of ["morning_at", "send_from", "cut_off", "work_eve", "work_day", "pick_from"]) assert.ok(p.$(`input[data-t="${k}"]`), k);
 });
 
 /* ---- Send-out, final fix wave ---- */
@@ -256,6 +257,35 @@ t("Singapore's terms and holidays are filled in beside what is there, and nothin
   const q = await opened({}, data({ primary: true, weeks: 1 })); q.click('[data-act="sgHolidays"]'); assert.ok(names(q).includes("Children's Day"));
   q.click('[data-act="sgTerms"]'); assert.ok(!q.text("#sgTermsSaid").includes("Odd or Even"));
   const r = await opened({}, data({ today: "2030-01-01" })); assert.strictEqual(r.$('[data-act="sgHolidays"]'), null, "no dates known: no button"); assert.strictEqual(r.$('[data-act="sgTerms"]'), null);
+});
+
+const HEADS = Object.assign({}, SETTINGS, { departments: ["English", "Science"], can_head: [EVE, MAYA], settings: Object.assign({}, SETTINGS.settings, { heads: { Science: [EVE] }, heads_missing: [] }) });
+t("the two heads of each department: who is chosen, who can be, and how many departments have none", async () => {
+  const p = await opened({ "GET admin": ok(OFF) }, ok(HEADS)), text = p.text("#main");
+  assert.ok(text.includes("Who assigns relief in each department") && text.includes("1 department has no heads chosen"), text);
+  assert.ok(text.includes("No heads chosen: the relief team and the AI arrange it."), text);
+  const first = p.$('select[data-head="Science"][data-i="0"]'), second = p.$('select[data-head="Science"][data-i="1"]');
+  const chosen = el => [...el.innerHTML.matchAll(/<option value="([^"]*)" selected/g)].map(m => m[1]);
+  assert.deepStrictEqual([chosen(first), chosen(second)], [[EVE], [""]]);
+  await p.type('select[data-head="Science"][data-i="1"]', MAYA);
+  await p.click(p.all('[data-act="save"]')[0]);
+  assert.deepStrictEqual(p.calls.filter(c => c.method === "PUT")[0].body.heads, { Science: [EVE, MAYA] });
+});
+t("a head who is one no more is named", async () => {
+  const p = await opened({ "GET admin": ok(OFF) }, ok(Object.assign({}, HEADS, { settings: Object.assign({}, HEADS.settings, { heads: {}, heads_missing: [SAM] }) })));
+  assert.ok(p.text("#main").includes(`${SAM} can no longer assign relief: they have left, are switched off, or are no longer a school leader, HOD or SH.`), p.text("#main"));
+  assert.ok(p.text("#main").includes("2 departments have no heads chosen"));
+});
+
+t("when the two heads are reminded, and who of them is not on Telegram", async () => {
+  const times = Object.assign({}, SETTINGS.settings.times, { head_first: 3, head_second: 1, head_at: "07:30", head_eve: "18:00" });
+  const s = Object.assign({}, HEADS, { settings: Object.assign({}, HEADS.settings, { heads: { Science: [EVE, MAYA] }, times }) }), p = await opened({ "GET admin": ok(CONNECTED) }, ok(s));
+  assert.strictEqual(p.text("#headsTg"), `Not on Telegram, so not reminded: ${EVE}`);
+  await p.type('[data-t="head_first"]', "5"); await p.type('[data-t="head_eve"]', "17:30"); assert.strictEqual(p.text("#headsTg"), `Not on Telegram, so not reminded: ${EVE}`);
+  await p.click(p.all('[data-act="save"]')[0]); const sent = p.calls.filter(c => c.method === "PUT")[0].body.times; assert.deepStrictEqual([sent.head_first, sent.head_second, sent.head_at, sent.head_eve], [5, 1, "07:30", "17:30"]);
+  await p.type('select[data-head="Science"][data-i="0"]', ""); assert.strictEqual(p.text("#headsTg"), "", "drawn again with who is chosen now");
+  const all = await opened({ "GET admin": ok(Object.assign({}, CONNECTED, { not_linked: [RUTH] })) }, ok(s)); assert.strictEqual(all.text("#headsTg"), "");
+  const cannot = await opened({ "GET admin": no(403, "No.") }, ok(s)); assert.strictEqual(cannot.text("#headsTg"), "");
 });
 
 run(all);

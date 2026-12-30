@@ -150,7 +150,7 @@ def _must_change_first():
 
 # every right a session can hold (accounts/rights.py gives them); need() refuses any other name when the app starts
 RIGHTS = frozenset({"committee", "setup", "timetable", "files", "history", "history.dept", "history.own", "codes", "admin", "own", "exams", "events",
-                    "relief", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage", "views"})
+                    "relief", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage", "views"})
 
 def need(*names):
     """the route needs one of these rights: the server decides, from the records, on every request. Without one, the
@@ -2031,6 +2031,7 @@ def draft_publish():
             app.logger.exception("publishing the draft"); return {"error": f"Could not publish the timetable: {e}"}, 500
         pub = store.published()
         lines = _apply_renames(pairs, choices, pub) if pairs and pub else []
+        if pub: _rename_in_heads(was, pub, choices)
         if pub: _rename_in_views(was, pub, choices)   # after the accounts: a joined one has its views by now
         try: store.published_note("renamed", lines)   # an empty list too, so an older list never lingers
         except Exception as e: print(f"WARNING: what followed the renamed teachers could not be kept ({type(e).__name__})", file=sys.stderr, flush=True)
@@ -2600,10 +2601,9 @@ def relief_staff(pub):
     return people.listing(pub)
 
 def _relief_depts(pub, p):
-    """the departments relief shows for the person p (a staff item): a head's ticked ones, else step 4's. Relief keeps
-    step 4's for a head with none ticked (the admin page shows them none, and they change no rows)"""
-    if p["group"] in people.HEADS and p["depts"]: return list(p["depts"])
-    return next((list(x["depts"]) for x in relief_staff(pub) if x["name"] == p["name"]), list(p["depts"]))
+    """the departments relief shows for the person p (a staff item): a head's ticked ones, else step 4's (people.departments).
+    The admin page shows a head with none ticked none, and they change no rows"""
+    return people.departments(pub).get(p["name"], list(p["depts"]))
 
 def move_relief_lists():
     """relief's own Management, Relief team and extra staff lists, and exams' committee list, move into the accounts, once
@@ -2651,7 +2651,7 @@ def relief_me():
     if p is None: return {"error": "Please sign in again."}, 401
     pub_ = store.published(); pub = bool(pub_)   # nothing published: a publish may be swapping folders, so no departments, but the person still answers
     return jsonify(name=p["name"], depts=_relief_depts(pub_, p) if pub else [], published=pub, on_team=bool(p["extras"].get("relief")), on_management=p["group"] in people.MANAGEMENT,
-                   can_settings=has("relief.save"), can_plan=has("relief.plan"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
+                   can_settings=has("relief.save"), **relief_web.standing(pub_, p["name"]), can_view=has("relief.view"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
                    covering=relief_web.to_acknowledge(p["name"], pub_), **relief_inweb.counts(p["name"], has("relief.team"), pub_))
 
 @app.get("/relief/settings")
@@ -2674,7 +2674,7 @@ def _relief_settings_reply(pub, settings):
     settings = {k: v for k, v in settings.items() if k != "in_hours"}
     m = pub["model"]; rights = _relief_rights(pub) or (False, False, None)
     lists = _relief_lists(pub)
-    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
+    return jsonify(settings=settings, lists=lists, can_admin=has("admin"), people=relief_staff(pub), roles=relief_settings.role_names(pub), departments=sorted({d for ds in people.departments(pub).values() for d in ds}), can_head=relief_settings.can_head(pub), weeks=m["school"]["weeks"], can_save=rights[1], can_codes=has("codes"),
                    published=dict(at=pub["meta"].get("published_at"), source=pub["meta"].get("source")), today=relief_lessons.today().isoformat(),
                    primary=((store.setup_record().get("spec") or {}).get("school") or {}).get("type") == "primary")   # Children's Day is a holiday for primary schools only
 
@@ -2784,6 +2784,7 @@ UNTIL_NEEDED = {"exams": "Give the last day of the exam committee access.", "eve
 BAD_USERNAME = "A username is 3 to 40 letters, digits, dots, dashes or underscores."
 TAKEN = "That username is taken."
 NOT_A_DEPT = "{} is not one of the school's departments."
+NOT_OFFICER, OWN_OFFICER = "Choose a reporting officer from the staff list.", "Nobody is their own reporting officer."
 NOT_STAFF = "{} is not on the published timetable or the staff list."
 NAMELESS = "A staff member needs a name."
 FORMULA_NAME = "A name cannot start with {}."
@@ -2875,6 +2876,9 @@ def _wanted(b, today):
         want.update({k: ex[k] for k in ("timetable", "relief", "admin", "options") if k in ex})
         want.update({k: _until(ex[k], today, k) for k in people.DATED if k in ex})
     if "username" in b: want["username"] = _username(b["username"])
+    if "ro" in b:
+        if b["ro"] is not None and not isinstance(b["ro"], str): raise Refused(NOT_OFFICER)
+        want["ro"] = (b["ro"] or "").strip() or None
     if "note" in b:
         if b["note"] is not None and not isinstance(b["note"], str): raise Refused(UNREAD_CHANGE)
         want["note"] = (b["note"] or "").strip()
@@ -2902,6 +2906,7 @@ def _change(d, name, item, want):
     if "username" in want and want["username"] != r["username"]:
         put("username", r["username"], want["username"]); r["username"] = want["username"]
         if not r["username"]: r.update(pw=None, must_change=False)   # no username, no password: a later username starts without one
+    if "ro" in want and want["ro"] != r["ro"]: put("ro", r["ro"], want["ro"]); r["ro"] = want["ro"]
     if "note" in want and want["note"] != r["note"]: put("note", r["note"], want["note"]); r["note"] = want["note"]
     if "off" in want and want["off"] != r["off"]: put("off", r["off"], want["off"]); r["off"] = want["off"]
     if any(c["field"] in SIGNS_OUT or (c["field"] == "username" and c["was"]) for c in out): r["n"] += 1
@@ -2921,12 +2926,22 @@ def _whole(d, touched, before):
 def _admin_item(pub, data, name):
     """one person as the admin page shows them: their staff item and their note; None when not on the staff list"""
     p = next((p for p in people.staff(pub, data) if p["name"] == name), None)
-    return _with_gives(p, data) if p else None
+    return _with_gives(p, data, _last_officers(pub, data)) if p else None
 
-def _with_gives(p, data):
+def _last_officers(pub, data):
+    """{name: the reporting officer on their last request that named one still on the staff list}; {} when the absences cannot be read"""
+    try:
+        here = {p["name"] for p in people.staff(pub, data) if not p["off"]}
+        got = sorted((r for r in relief_absences.all_records() if r.get("reporting_officer") in here and r["reporting_officer"] != r.get("teacher")), key=lambda r: str(r.get("at")))
+        return {r["teacher"]: r["reporting_officer"] for r in got}
+    except Exception as e:
+        print(f"WARNING: the officers of the last requests could not be read ({type(e).__name__})", file=sys.stderr, flush=True)
+        return {}
+
+def _with_gives(p, data, last):
     """a staff item with its note, what its role and committees give (worked out by the rights themselves) and whether they have a strong sign-in"""
     rec = people.record(data, p["name"])
-    return dict(p, note=rec["note"], gives=rights_table.gives(p, p["depts"]), strong=bool(p["has_password"] or rec["google"]))
+    return dict(p, note=rec["note"], ro=rec["ro"], ro_was=last.get(p["name"]), gives=rights_table.gives(p, p["depts"]), strong=bool(p["has_password"] or rec["google"]))
 
 def _said(c):
     f, was, now = c["field"], c["was"], c["now"]
@@ -2937,6 +2952,7 @@ def _said(c):
     if f in ("timetable", "relief", "admin", "options"): return f"{EXTRA_LABELS[f]} {'given' if now else 'taken away'}"
     if f == "username": return f"username {now}" if now else "username and password removed"
     if f == "note": return "note changed"
+    if f == "ro": return f"reporting officer {now}" if now else "reporting officer taken away"
     return "switched off" if now else "switched on"
 
 def _what(out):
@@ -2944,7 +2960,7 @@ def _what(out):
     fields = [c["field"] for c in out]
     if "added" in fields: return "add"
     if "off" in fields: return "off" if next(c for c in out if c["field"] == "off")["now"] else "on"
-    for f, what in (("group", "group"), ("timetable", "extras"), ("relief", "extras"), ("exams", "extras"), ("events", "extras"), ("admin", "extras"), ("options", "extras"), ("depts", "depts"), ("username", "username")):
+    for f, what in (("group", "group"), ("timetable", "extras"), ("relief", "extras"), ("exams", "extras"), ("events", "extras"), ("admin", "extras"), ("options", "extras"), ("depts", "depts"), ("ro", "ro"), ("username", "username")):
         if f in fields: return what
     return "note"
 
@@ -3006,6 +3022,11 @@ def _bulk_lines(act, key, val, names, done, d):
                 if not ds: lines.append(f"{n} has no department on step 4: tick their departments on their panel, or they can change no rows.")
                 else: lines.append(f"{n} changes the map for {', '.join(ds)}{' (from step 4)' if any(c['field'] == 'depts' for c in done[n]) else ''}.")
         lines += [f"{n} is {label} already." for n in same]
+    elif act == "ro":
+        if moved: lines.append(f"{val} becomes the reporting officer of {_and(moved)}.")
+        for old in dict.fromkeys(had(n, "ro") for n in moved):
+            if old: lines.append(f"This replaces {old} for {_and([n for n in moved if had(n, 'ro') == old])}.")
+        lines += [f"{n} cannot be their own reporting officer: nothing changes for them." if n == val else f"{n} has {val} already." for n in same]
     elif act == "off":
         if moved: lines.append(f"{_and(moved)} {verb('is', 'are')} switched off and signed out everywhere.")
         lines += [f"{n} is switched off already." for n in same]
@@ -3022,7 +3043,7 @@ def _bulk(d, pub, b, today):
     names = list(dict.fromkeys(names))
     if not names: raise Refused(NO_ONE)
     act = b.get("action")
-    if act not in ("give", "take", "group", "off", "on"): raise Refused(PICK_ACTION)
+    if act not in ("give", "take", "group", "ro", "off", "on"): raise Refused(PICK_ACTION)
     if act in ("give", "take"):
         key = b.get("extra")
         if not isinstance(key, str) or key not in EXTRA_LABELS: raise Refused(PICK_EXTRA)
@@ -3033,17 +3054,21 @@ def _bulk(d, pub, b, today):
     elif act == "group":
         if b.get("group") not in people.GROUPS: raise Refused(PICK_GROUP)
         key, val = "group", b["group"]
+    elif act == "ro":
+        key, val = "ro", b.get("ro")
+        if not any(p["name"] == val and not p["off"] for p in people.staff(pub, d)): raise Refused(NOT_OFFICER)
     else: key, val = "off", act == "off"
     items = {p["name"]: p for p in people.staff(pub, d)}
     for n in names:
         if n not in items: raise Refused(NOT_STAFF.format(n))
     before = people.usable_admins(d)
-    done = {n: _change(d, n, items[n], {key: val}) for n in names}
+    done = {n: [] if act == "ro" and n == val else _change(d, n, items[n], {key: val}) for n in names}   # nobody is their own officer: they are left out, and said so
     touched = [n for n in names if done[n]]
     if touched: _whole(d, touched, before)
     them = ", ".join(touched)
     text = {"give": lambda: f"Gave {EXTRA_LABELS[key]}{' until ' + _day(val) if key in people.DATED else ''} to {them}",
             "take": lambda: f"Took away {EXTRA_LABELS[key]} from {them}", "group": lambda: f"Set the role of {them} to {people.LABELS[val]}",
+            "ro": lambda: f"Set the reporting officer of {them} to {val}",
             "off": lambda: f"Switched off {them}", "on": lambda: f"Switched on {them}"}[act]()
     return dict(lines=_bulk_lines(act, key, val, names, done, d), touched=touched, changes=[c for n in touched for c in done[n]],
                 what="extras" if act in ("give", "take") else act, text=text)
@@ -3368,7 +3393,8 @@ def admin_people():
     if stop: return stop
     move_relief_lists()
     pub, data = store.published(), people.load()
-    ps = [_with_gives(p, data) for p in people.staff(pub, data)]
+    last = _last_officers(pub, data)
+    ps = [_with_gives(p, data, last) for p in people.staff(pub, data)]
     group, heads = {p["name"]: p["group"] for p in ps}, []
     spec = store.setup_record()["spec"]   # step 4 of the setup being edited; the published one's while no setup is saved
     rows = spec.get("teachers") if isinstance(spec, dict) else (((pub or {}).get("model") or {}).get("setup") or {}).get("teachers")
@@ -3400,6 +3426,8 @@ def admin_person():
             if adding and item: raise Refused((ON_STAFF if item["staff_only"] else ON_TIMETABLE).format(name))
             if not adding and item is None: raise Refused(NOT_STAFF.format(name))
             if want.get("username") and _taken(d, want["username"], name): raise Refused(TAKEN)
+            if want.get("ro") == name: raise Refused(OWN_OFFICER)
+            if want.get("ro") and not any(p["name"] == want["ro"] and not p["off"] for p in people.staff(pub, d)): raise Refused(NOT_OFFICER)
             before = people.usable_admins(d)
             out = _change(d, name, item, want)
             if out: _whole(d, [name], before)
@@ -3476,12 +3504,21 @@ def _pub_names(pub):
 
 def _rename_in_views(was, pub, choices):
     """after a publish: each renamed teacher (renames.moves; was: the names published before) takes the new name in everyone's
-    saved views. The accounts file is written only when a view holds an old name. Never a failed publish"""
+    saved views, and stays the reporting officer of their people. The accounts file is written only when a view or an officer has an
+    old name. Never a failed publish"""
     try:
         moves = renames.moves(was, pub["model"].get("setup"), choices)
-        if not moves or (people.readable() and not saved_views.rename(people.load(), moves)): return   # tried on a copy read for this
-        people.update(lambda d: saved_views.rename(d, moves))
+        def go(d): return [saved_views.rename(d, moves), people.rename_ro(d, moves)]
+        if not moves or (people.readable() and not any(go(people.load()))): return   # tried on a copy read for this
+        people.update(go)
     except Exception as e: print(f"WARNING: the new names could not be put into saved views after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
+
+def _rename_in_heads(was, pub, choices):
+    """after a publish: a renamed teacher who is one of a department's two heads (Relief settings) stays one. Never a failed publish"""
+    try:
+        moves = renames.moves(was, pub["model"].get("setup"), choices)
+        if moves: relief_settings.rename_heads(moves)
+    except Exception as e: print(f"WARNING: the new names could not be put into the relief heads after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
 
 def _rename_pairs():
     """renames.pairs for the setup as it is now against the timetable published now, for the person signed in; [] when
