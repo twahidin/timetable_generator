@@ -1,6 +1,6 @@
 # Relief: the RO submits, two heads a department assign, NTL, and reminders
 
-Date: 30 December 2026. Status: **waiting for the committee lead's approval.** It comes before piece 1 of
+Date: 30 December 2026. Status: **approved by the committee lead on 30 December 2026** ("The rest is correct", after the change to an MC sent in on the day). It comes before piece 1 of
 `2026-12-30-relief-eas-email-and-smc-view-design.md` goes live, and narrows it: who may assign, and who may submit for somebody else.
 
 ## What the lead said
