@@ -383,7 +383,7 @@ function form(hash) {
   const sent = [];
   const p = DOM.open("relief.html", { now: "2026-10-13T07:20:00+08:00", hash, server: c => {
     const ok = data => ({ status: 200, data });
-    if (c.url === "/api/relief/me") return ok({ name: EVE, depts: ["Science"], published: true, today: "2026-10-13", can_plan: true });
+    if (c.url === "/api/relief/me") return ok({ name: EVE, depts: ["Science"], published: true, today: "2026-10-13", can_plan: true, can_team: true });
     if (c.url === "/api/relief/school-days") return ok({ today: "2026-10-13", days: TERM, off: { "2026-10-23": "Sports Day" } });
     if (c.url === "/api/relief/people") return ok([{ name: EVE, depts: ["Science"] }, { name: MAYA, depts: ["Science"] }, { name: ACC, depts: [], staff_only: true }, { name: SLASH, depts: ["Science"] }]);
     if (c.method === "POST" && c.url === "/api/relief/absences") {

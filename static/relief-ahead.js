@@ -7,21 +7,26 @@
    A head assigns here, on a row the server says they may (assign: "choose" for a lesson nobody is approved for, "change" for their
    own choice): Assign or Change opens who is free then, Combine who could take the class in (Relief.freeList and combineList, as
    on Relief Planning), under the day's table so that a phone reaches every button; Take off lets their own choice go. The server
-   decides again on every save. A choice is final, or, on their own absence (own), a suggestion the relief team approves. */
+   decides again on every save. A choice is final. One of the two heads of a department (me.heads_for) opens on My department, the
+   rows whose absent teacher is theirs (mine), with Whole school beside it. NTL leaves a lesson of theirs, or every lesson of a request
+   still to deal with, to the relief team and the AI, until somebody is approved (may_ntl); the row then says who left it (ntl). */
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent;
   const $ = (s, el = document) => el.querySelector(s);
   const A = { pane: null, data: null, err: null, span: "weeks", seq: 0, loading: false, keep: "",
-    list: null, busy: new Set(), msg: new Map(), lost: null };   /* list: the open list, {k, combine, loading, data, err, find, teaching, duty, their}; busy: the rows (rowId) a save is on its way for; msg: what to say on a row; lost: a refusal whose row has left the list, said above it */
+    all: null, note: null, list: null, busy: new Set(), msg: new Map(), lost: null };   /* all: the whole school is listed, not My department (null: not chosen yet); note: what to say above the days; list: the open list, {k, combine, loading, data, err, find, teaching, duty, their}; busy: the rows (rowId) a save is on its way for; msg: what to say on a row; lost: a refusal whose row has left the list, said above it */
   const SPANS = [["weeks", "Next 2 weeks"], ["term", "This term"]];
   const EMPTY = { weeks: "No relief on the school days after today.", term: "No relief for the rest of the term." };
   const num = v => Number(v) || 0;
+  const isHead = () => !!(R.me && Array.isArray(R.me.heads_for) && R.me.heads_for.length);
+  const ofMine = () => isHead() && !(A.all === null ? team() : A.all);   /* My department is listed: a head opens on it, one on the relief team on everybody */
 
   const team = () => !!(R.me && R.me.can_team);
   const waitsFor = () => `waiting for ${team() ? "you" : "the relief team"}`;
   const rowId = r => `${r.id}\n${r.key}`;
   const findRow = k => { for (const d of (A.data && Array.isArray(A.data.days) ? A.data.days : [])) for (const r of Array.isArray(d.rows) ? d.rows : []) if (r.assign && rowId(r) === k) return Object.assign({}, r, { date: d.date }); return null; };
 
+  const anyRow = k => { for (const d of A.data && Array.isArray(A.data.days) ? A.data.days : []) for (const r of Array.isArray(d.rows) ? d.rows : []) if (rowId(r) === k) return r; return null; };
   const listed = k => (A.data && Array.isArray(A.data.days) ? A.data.days : []).some(d => (Array.isArray(d.rows) ? d.rows : []).some(r => rowId(r) === k));
 
   function stamp(iso) {   /* "Mon 12 Oct, 09:00" from a school-time stamp */
@@ -32,10 +37,12 @@
 
   const aiFrom = r => (stamp(r.ai_from) ? `The AI picks from ${stamp(r.ai_from)}` : "");   /* it waits, so that heads assign first */
 
+  const ntlBy = r => (r.ntl && r.ntl.by ? `NTL: left to the relief team by ${r.ntl.by}` : "");
+
   function status(r) {   /* [words, chip class, small line under it] */
     switch (r.state) {
-      case "open": return ["No relief teacher yet", "st-amber", aiFrom(r)];
-      case "waiting": return [waitsFor().replace("w", "W"), "st-amber"];
+      case "open": return ["No relief teacher yet", "st-amber", ntlBy(r) || aiFrom(r)];
+      case "waiting": return [waitsFor().replace("w", "W"), "st-amber", ntlBy(r)];
       case "approved":
         if (r.out === "unsent") return ["Approved · not sent out", ""];
         if (r.out === "held" && stamp(r.goes_at)) return [`Approved · will be sent ${stamp(r.goes_at)}`, ""];
@@ -62,8 +69,9 @@
     const k = rowId(r), m = A.msg.get(k), off = A.busy.has(k) ? " disabled" : "", L = A.list && A.list.k === k ? A.list : null;
     const b = (act, label, open) => `<button type="button" class="small" data-ah="${act}" data-k="${esc(k)}"${open === undefined ? "" : ` aria-expanded="${open ? "true" : "false"}"`}${off}>${label}</button>`;
     const said = m ? `<div class="small">${R.say(m)}</div>` : "";
-    if (team() || !r.assign) return said;
-    return `${said}<div class="bar">${b("assign", r.assign === "change" ? "Change" : "Assign", !!L && !L.combine)}${b("combine", "Combine", !!L && L.combine)}${r.assign === "change" ? b("off", "Take off") : ""}</div>`;
+    const does = (team() || !r.assign ? "" : `${b("assign", r.assign === "change" ? "Change" : "Assign", !!L && !L.combine)}${b("combine", "Combine", !!L && L.combine)}${r.assign === "change" ? b("off", "Take off") : ""}`)
+      + (r.may_ntl ? b("ntl", r.ntl ? "Take NTL off" : "NTL") : "");
+    return does ? `${said}<div class="bar">${does}</div>` : said;
   }
 
   /* what the shared list is drawn from: the name chosen now is only ever their own choice, so the app's pick can be chosen too */
@@ -95,7 +103,29 @@
       <div class="tablewrap"><table class="rtable ah"><thead><tr><th>Time</th><th>Lesson</th><th>For</th><th>Relief teacher</th><th>Status</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table></div>${listHTML(d)}`;
   }
 
-  const sel = b => (b.dataset.ah === "span" ? `[data-ah="span"][data-v="${b.dataset.v}"]` : b.dataset.ah === "reload" ? `[data-ah="reload"]` : "");
+  function countsOf(rows) {   /* the numbers of a day's heading, of My department's rows alone, as the server counts everybody's */
+    const c = { need: 0, waiting: 0, open: 0, unsent: 0, change: 0 }, live = rows.filter(r => !["cancelled", "stopped", "self-study"].includes(r.state));
+    for (const r of live) { c.need++; if (r.state in c) c[r.state]++; if (r.out === "unsent") c.unsent++; }
+    return c;
+  }
+  const shown = () => {   /* the days as they are listed: everybody's, or My department's rows with a day left out that has none */
+    const days = A.data && Array.isArray(A.data.days) ? A.data.days : [];
+    return !ofMine() ? days : days.map(d => { const rows = (Array.isArray(d.rows) ? d.rows : []).filter(r => r.mine);
+      return { date: d.date, rows, counts: countsOf(rows), away: new Set(rows.filter(r => r.state !== "stopped" && r.state !== "cancelled").map(r => r.absent)).size }; }).filter(d => d.rows.length);
+  };
+
+  function requests() {   /* the requests of theirs with two or more lessons still to deal with: {id, absent, keys, dates} */
+    const m = new Map();
+    for (const d of A.data && Array.isArray(A.data.days) ? A.data.days : []) for (const r of Array.isArray(d.rows) ? d.rows : []) {
+      if (!r.may_ntl || r.ntl) continue;
+      const q = m.get(r.id) || { id: r.id, absent: r.absent, keys: new Set(), dates: new Set() };
+      q.keys.add(r.key); q.dates.add(d.date); m.set(r.id, q);
+    }
+    return [...m.values()].filter(q => q.keys.size > 1);
+  }
+  const ntlAll = () => requests().map(q => `<div class="bar"><button type="button" class="small" data-ah="ntl-all" data-id="${esc(q.id)}"${A.busy.has(q.id) ? " disabled" : ""}>${esc(`NTL for all ${q.keys.size} of ${q.absent}'s lessons`)}</button> <span class="small muted">${esc(RF.dayRuns([...q.dates]))}</span></div>`).join("");
+
+  const sel = b => (b.dataset.ah === "span" || b.dataset.ah === "who" ? `[data-ah="${b.dataset.ah}"][data-v="${b.dataset.v}"]` : b.dataset.ah === "reload" ? `[data-ah="reload"]` : "");
   function focused() {   /* the selector of the span button or Refresh that has the focus, if it is in this pane */
     const a = typeof document !== "undefined" ? document.activeElement : null;
     return a && a.dataset && A.pane && A.pane.contains && A.pane.contains(a) ? sel(a) : "";
@@ -104,13 +134,14 @@
   function paint() {
     const box = $("#ahBox", A.pane);
     if (!box) return;
-    const D = A.data, days = D && Array.isArray(D.days) ? D.days : [];
+    const D = A.data, days = shown(), own = ofMine();
     const seg = SPANS.map(([k, label]) => `<button type="button" data-ah="span" data-v="${k}" class="${k === A.span ? "on" : ""}" aria-pressed="${k === A.span ? "true" : "false"}">${esc(label)}</button>`).join("");
-    const body = (A.lost ? `<p>${R.say(A.lost)}</p>` : "") + (A.err ? `<p>${R.say(A.err)} <button type="button" data-ah="reload">Try again</button></p>` : "")
-      + (D ? (days.length ? days.map(block).join("") : A.err ? "" : `<p class="muted">${esc(EMPTY[A.span] || EMPTY.weeks)}</p>`) : A.err ? "" : `<p class="muted">Loading…</p>`);
+    const whose = isHead() ? `<div class="seg" role="group" aria-label="Whose relief">${[["mine", "My department", own], ["all", "Whole school", !own]].map(([k, label, on]) => `<button type="button" data-ah="who" data-v="${k}" class="${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}">${label}</button>`).join("")}</div>` : "";
+    const body = (A.note ? `<p>${R.say(A.note)}</p>` : "") + (A.lost ? `<p>${R.say(A.lost)}</p>` : "") + (A.err ? `<p>${R.say(A.err)} <button type="button" data-ah="reload">Try again</button></p>` : "")
+      + (D ? (days.length ? ntlAll() + days.map(block).join("") : A.err ? "" : `<p class="muted">${esc(own ? "Nobody in your department needs relief on these days." : EMPTY[A.span] || EMPTY.weeks)}</p>`) : A.err ? "" : `<p class="muted">Loading…</p>`);
     box.innerHTML = `<div class="card">
       <div class="ab-top"><div><h2>Planned Relief Assignments</h2><div class="small muted">${esc(`Every relief on the school days after today${D && /^\d{4}-\d{2}-\d{2}$/.test(String(D.until)) ? `, up to ${day(D.until)}` : ""}${D && stamp(D.as_of) ? ` · as of ${stamp(D.as_of)}` : ""}`)}</div></div>
-        <div class="row"><div class="seg" role="group" aria-label="How far ahead">${seg}</div><button type="button" class="small" data-ah="reload" ${A.loading ? "disabled" : ""}>${A.loading ? "Reading…" : "Refresh"}</button></div></div>
+        <div class="row">${whose}<div class="seg" role="group" aria-label="How far ahead">${seg}</div><button type="button" class="small" data-ah="reload" ${A.loading ? "disabled" : ""}>${A.loading ? "Reading…" : "Refresh"}</button></div></div>
       ${body}
       </div>`;
     if (A.keep && !A.loading) { const el = $(A.keep, A.pane); A.keep = ""; if (el && el.focus) el.focus(); }
@@ -162,13 +193,27 @@
     A.busy.delete(k);
     if (!res.ok) A.msg.set(k, { text: res.error, bad: true, status: res.status });
     else {
-      A.msg.set(k, { bad: false, text: !name ? "Taken off. The relief team will assign." : r.own ? `${name} is suggested. The relief team approves it, since this is your own absence.` : `${name} is assigned. They are told at the usual time.` });
+      A.msg.set(k, { bad: false, text: !name ? "Taken off. Nobody is assigned now." : `${name} is assigned. They are told at the usual time.` });
       if (L && A.list === L) A.list = null;
     }
     await load();
     if (!res.ok && !A.err && !listed(k)) { A.lost = { text: `${RF.title(r)}, ${RF.periods(r)}, ${day(r.date)}: ${res.error}`, bad: true, status: res.status }; paint(); }
     if (!res.ok && L && A.list === L) await openList(k, L.combine);
     else if (!document.activeElement || document.activeElement === document.body) focusOn(k, "assign");
+  }
+
+  /* the lessons with these keys left to the relief team, or not any more; k: the row it was pressed on, null for a whole request */
+  async function saveNtl(id, keys, on, k, says) {
+    const mark = k === null ? id : k;
+    if (A.busy.has(mark)) return;
+    A.busy.add(mark); A.note = null; A.lost = null; if (k !== null) A.msg.delete(k); paint();
+    const res = await R.api(`/api/relief/absences/${enc(id)}/ntl`, R.json("PUT", { keys, on }));
+    A.busy.delete(mark);
+    const m = res.ok ? { bad: false, text: says } : { text: res.error, bad: true, status: res.status };
+    if (k === null) A.note = m; else A.msg.set(k, m);
+    await load();
+    if (k !== null && !listed(k)) { A.note = m; paint(); }
+    if (!document.activeElement || document.activeElement === document.body) focusOn(k, k === null ? "none" : "ntl");
   }
 
   function onList(b) {   /* a button of the open list */
@@ -203,11 +248,14 @@
     const a = b.dataset.ah;
     if (a === "span") {
       if (!SPANS.some(s => s[0] === b.dataset.v) || b.dataset.v === A.span) return;
-      A.span = b.dataset.v; A.data = null; A.err = null; A.list = null; A.lost = null; A.msg.clear(); A.keep = sel(b);   /* the other span's list is not kept: it would be under the wrong name */
+      A.span = b.dataset.v; A.data = null; A.err = null; A.list = null; A.lost = null; A.note = null; A.msg.clear(); A.keep = sel(b);   /* the other span's list is not kept: it would be under the wrong name */
       load();
       return;
     }
-    if (a === "reload") { A.lost = null; A.keep = sel(b) || `[data-ah="reload"]`; load(); return; }
+    if (a === "who") { A.all = b.dataset.v === "all"; A.list = null; A.keep = sel(b); paint(); return; }
+    if (a === "ntl") { const r = anyRow(b.dataset.k); if (r) saveNtl(r.id, [r.key], !r.ntl, b.dataset.k, r.ntl ? "NTL taken off." : "Left to the relief team."); return; }
+    if (a === "ntl-all") { const q = requests().find(x => x.id === b.dataset.id); if (q) saveNtl(q.id, [...q.keys], true, null, `${q.absent}'s ${q.keys.size} lessons are left to the relief team.`); return; }
+    if (a === "reload") { A.lost = null; A.note = null; A.keep = sel(b) || `[data-ah="reload"]`; load(); return; }
     if (a === "assign" || a === "combine") {
       const L = A.list, k = b.dataset.k;
       if (L && L.k === k && L.combine === (a === "combine")) closeList(); else { A.msg.delete(k); openList(k, a === "combine"); }

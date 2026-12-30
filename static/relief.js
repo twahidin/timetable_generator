@@ -579,8 +579,9 @@
     RF.lessons(list, shown.filter(x => !x.stopped), { empty: stopped.length || lines.length ? "" : empty, onChange: changed });   /* with a refusal, nothing is listed (and nothing is sent), but what was typed is kept */
   }
 
-  function paintRO() {
+  function paintRO() {   /* the officer the account has is named, not asked for */
     const box = $("#askRO", A.pane);
+    if (R.me.ro) { box.innerHTML = `<b>${esc(R.me.ro)}</b>`; return; }
     if (!A.people) { box.innerHTML = A.perr ? `${say(A.perr)} <button type="button" class="small" data-a="people">Try again</button>` : `<span class="small muted">Loading…</span>`; return; }
     RF.person(box, { people: A.people, value: A.ro, exclude: [R.me.name], label: "Find your reporting officer", onPick: name => { A.ro = name; changed(); } });
   }
@@ -651,11 +652,11 @@
     const list = $("#askLessonList", A.pane);
     A.busy = true; A.msg = null; paintSend();
     const body = { dates: dates(), periods: A.away === "some" ? [A.from, A.to] : null, reason: A.reason,
-                   reason_text: A.reason === "Other" ? A.text.trim() : "", reporting_officer: A.ro, lessons: RF.read(list) };
+                   reason_text: A.reason === "Other" ? A.text.trim() : "", reporting_officer: R.me.ro || A.ro, lessons: RF.read(list) };
     const res = await api("/api/relief/absences", json("POST", body));
     if (!res.ok) { A.busy = false; A.msg = { text: res.error, bad: true, status: res.status }; paintSend(); return; }
     const failed = await attach(res.data, list);
-    roRemember(A.ro);
+    if (!R.me.ro) roRemember(A.ro);
     window.ReliefDates.forget("ask");   /* Pick dates opens on the first school day's month again */
     Object.assign(A, { day: "today", picked: [], away: "whole", from: null, to: null, reason: "", text: "", busy: false, dirty: false });
     A.msg = { text: sentSays(res.data), bad: false, sent: true,
@@ -705,7 +706,8 @@
       pane.addEventListener("input", askInput);
       pane.addEventListener("change", askChange);
       paintDay(); paintAway(); paintReason(); paintRO(); paintSend();
-      loadPeople(); reread();
+      if (!R.me.ro) loadPeople();
+      reread();
     },
     shown() { if (A.day !== "pick" && !A.busy) { paintDay(); if (dates().join(",") !== A.readFor) reread(); } },
     dirty() { return A.dirty || A.busy; },

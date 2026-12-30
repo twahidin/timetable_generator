@@ -264,14 +264,39 @@ t("the person the app picked can be chosen too", async () => {
 });
 t("Combine sends that it is combined; Take off sends nobody", async () => {
   const p = await head([row({ key: KEY, ckey: KEY, assign: "change", planned_by: GRACE })]); await p.click("#pane-ahead button", "Combine"); assert.ok(p.calls.some(c => c.url.startsWith("/api/relief/combine?absent="))); await p.choose(SAM);
-  await p.click("#pane-ahead button", "Take off"); assert.deepStrictEqual(p.puts(), [[URL, { relief: SAM, combine: true }], [URL, { relief: null }]]); assert.deepStrictEqual(p.said(), ["Taken off. The relief team will assign."]);
+  await p.click("#pane-ahead button", "Take off"); assert.deepStrictEqual(p.puts(), [[URL, { relief: SAM, combine: true }], [URL, { relief: null }]]); assert.deepStrictEqual(p.said(), ["Taken off. Nobody is assigned now."]);
 });
 t("a lesson the AI waits for says from when it picks", async () => {
   const ai_from = "2026-10-12T19:00:00+08:00", p = await head([openRow({ ai_from }), row({ id: "a2", state: "change", ai_from, change: { why: "x", at: ai_from, pick: null } }), openRow({ id: "a3", ai_from: null })]);
   assert.strictEqual(p.text("#pane-ahead").split("The AI picks from Mon 12 Oct, 19:00").length - 1, 2);
 });
-t("a head's own absence: what they choose is a suggestion", async () => {
-  const p = await head([openRow({ own: true })]); await p.click("#pane-ahead button", "Assign"); await p.choose(SAM); assert.deepStrictEqual(p.said(), [`${SAM} is suggested. The relief team approves it, since this is your own absence.`]);
+/* the two heads of a department: My department, and NTL */
+const CHOSEN = { heads_for: ["Science"] }, NTL_URL = "/api/relief/absences/a1/ntl", mineRow = more => openRow(Object.assign({ mine: true, may_ntl: true, ntl: null }, more));
+const LEFT = { by: "Ms Ruth Goh", at: "2026-10-12T09:00:00+08:00" };
+t("a chosen head opens on My department; anybody else sees no switch", async () => {
+  const p = await head([mineRow(), openRow({ id: "a2", absent: MAYA, assign: null, mine: false })], CHOSEN), on = () => p.all('[data-ah="who"]').filter(b => b.getAttribute("aria-pressed") === "true").map(b => p.text(b));
+  assert.deepStrictEqual(p.all('[data-ah="who"]').map(b => p.text(b)), ["My department", "Whole school"]); assert.deepStrictEqual(on(), ["My department"]);
+  assert.ok(p.text("#pane-ahead").includes("1 teacher away · 1 lesson") && !p.text("#pane-ahead table").includes(MAYA), p.text("#pane-ahead"));
+  await p.click('[data-ah="who"][data-v="all"]'); assert.deepStrictEqual(on(), ["Whole school"]); assert.ok(p.text("#pane-ahead table").includes(MAYA)); assert.deepStrictEqual(p.labels(), ["Assign", "Combine", "NTL"], "nothing on another department's row");
+  assert.strictEqual((await head([openRow()])).all('[data-ah="who"]').length, 0); assert.strictEqual((await head([mineRow()], { can_team: true, heads_for: ["Science"] })).all('[data-ah="who"][data-v="all"][aria-pressed="true"]').length, 1, "the relief team opens on everybody");
+});
+t("an empty My department says so", async () => {
+  const p = await head([openRow({ assign: null, mine: false })], CHOSEN); assert.ok(p.text("#pane-ahead").includes("Nobody in your department needs relief on these days.") && p.all("#pane-ahead table").length === 0);
+});
+t("NTL on a row, and Take NTL off", async () => {
+  const p = await head([mineRow({ ai_from: "2026-10-12T19:00:00+08:00" })], CHOSEN); assert.ok(p.text("#pane-ahead table").includes("The AI picks from"));
+  p.list = [mineRow({ ntl: LEFT })]; await p.click("#pane-ahead table button", "NTL"); assert.deepStrictEqual(p.puts(), [[NTL_URL, { keys: [KEY], on: true }]]); assert.deepStrictEqual(p.said(), ["Left to the relief team."]);
+  assert.ok(p.text("#pane-ahead table").includes("NTL: left to the relief team by Ms Ruth Goh") && !p.text("#pane-ahead table").includes("The AI picks from")); assert.deepStrictEqual(p.labels(), ["Assign", "Combine", "Take NTL off"]); assert.strictEqual(p.text(p.focus()), "Take NTL off");
+  p.list = [mineRow()]; await p.click("#pane-ahead table button", "Take NTL off"); assert.deepStrictEqual(p.puts()[1], [NTL_URL, { keys: [KEY], on: false }]); assert.deepStrictEqual(p.labels(), ["Assign", "Combine", "NTL"]);
+});
+t("NTL for a whole request, with two or more lessons to deal with", async () => {
+  const two = [mineRow(), mineRow({ key: "k2", ckey: "k2", p: 1 }), mineRow({ key: "k3", ckey: "k3", p: 8, ntl: LEFT }), mineRow({ id: "a2", key: "x", ckey: "x", absent: MAYA })], p = await head(two, CHOSEN), all = () => p.all('[data-ah="ntl-all"]');
+  assert.deepStrictEqual(all().map(b => p.text(b)), [`NTL for all 2 of ${EVE}'s lessons`]); p.list = two.map(r => (r.id === "a1" ? Object.assign({}, r, { ntl: LEFT }) : r)); await p.click(all()[0]);
+  assert.deepStrictEqual(p.puts(), [[NTL_URL, { keys: [KEY, "k2"], on: true }]]); assert.strictEqual(all().length, 0); assert.ok(p.text("#pane-ahead").includes(`${EVE}'s 2 lessons are left to the relief team.`));
+});
+t("a refused NTL is said on its row; a split lesson has NTL alone", async () => {
+  const p = await head([mineRow({ assign: null, split: true })], CHOSEN); assert.deepStrictEqual(p.labels(), ["NTL"]); p.put = refused("This lesson's relief is approved already: ask the relief team to change it."); await p.click("#pane-ahead table button", "NTL");
+  assert.deepStrictEqual(p.said(), ["This lesson's relief is approved already: ask the relief team to change it."]);
 });
 t("a refusal is said as it is, and the list is read again", async () => {
   const p = await head([openRow()]); await p.click("#pane-ahead button", "Assign"); const n = p.reads(); p.put = refused("This lesson's relief is approved already: ask the relief team to change it."); p.list = [row({ key: KEY, ckey: KEY, assign: null })];
