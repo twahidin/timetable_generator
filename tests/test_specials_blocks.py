@@ -2,7 +2,6 @@
 import copy
 from test_specials_routes import A, M, CAL, D5, D6, MAKER, REV, SF, maker, other, committee, client   # its app, school and people; its tests run first
 from specials import blocks as B, files, overlay as O, rules as R  # noqa: E402
-import store  # noqa: E402
 
 COUNT = 0
 def t(f):
@@ -143,5 +142,20 @@ def the_route_saves_days_once():
     for bad in (dict(days=[]), dict(days={}), dict(days={D5: "x"}), dict(days={"2026-13-01": []}), dict(days={D5: [block(teachers=[1])]}), dict(days={D5: []}, fresh="3A")):
         assert maker.post(url + "/blocks", json=dict(bad, rev=rev)).status_code == 400, bad
     assert maker.delete(url + f"?rev={rev}").status_code == 200
+
+@t
+def the_sheet_route_reads_and_saves_nothing():
+    import datetime, io, openpyxl
+    wb = openpyxl.Workbook(); ws = wb.active; ws["B2"] = datetime.datetime(2026, 10, 5)
+    for i, row in enumerate((("Time", "Sec 3"), ("0800 - 0820", "Talk [Hall]"), ("0820 - 0840", "Class time [CCE Classes]")), 3):
+        ws.cell(i, 2, row[0]); ws.cell(i, 3, row[1])
+    b = io.BytesIO(); wb.save(b)
+    up = lambda c, data, **k: c.post("/api/specials/sheet", data=dict(k, **({"file": (io.BytesIO(data), "p.xlsx")} if data is not None else {})), content_type="multipart/form-data")
+    was = [s["id"] for s in SF.all_saved()]
+    got = up(maker, b.getvalue())
+    assert got.status_code == 200 and [x["name"] for x in got.get_json()["days"][D5]] == ["Talk", "Class time"], got.get_json()
+    assert up(maker, None).status_code == 400 and up(maker, b"no").get_json()["error"].startswith("That is not an Excel file")
+    assert up(maker, b.getvalue(), tab="Gone").status_code == 400 and up(committee, b.getvalue()).status_code == 403
+    assert [s["id"] for s in SF.all_saved()] == was
 
 print(f"{COUNT} activity tests passed")

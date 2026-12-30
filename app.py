@@ -21,7 +21,7 @@ from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
 import exams.relief_links as exams_relief_links
-from specials import blocks as special_blocks, files as special_files, review as special_review, rules as special_rules
+from specials import blocks as special_blocks, files as special_files, sheet as special_sheet, review as special_review, rules as special_rules
 from plan import ai as plan_ai, steps as plan_steps, web as plan_web
 from ttgen import choices
 import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
@@ -5163,6 +5163,19 @@ def _special_blocks(sp, iso):
     except Exception as e:
         print(f"WARNING: a special timetable's activities could not be read ({type(e).__name__})", file=sys.stderr, flush=True)
         return None
+
+@app.post("/api/specials/sheet")
+@need("committee", "timetable")
+def specials_sheet():
+    """an Excel programme sheet read into the planner's activities (specials.sheet). It saves nothing: the page shows what was read,
+    then sends the days it is told to put in to .../blocks"""
+    pub, name, every, err = _special_gate()
+    if err: return err
+    if who() is None: return {"error": ONLY_OWN_SPECIALS}, 403
+    f = request.files.get("file")
+    if not f: return {"error": "Choose the Excel sheet to read."}, 400
+    try: return jsonify(special_sheet.read(f.read(special_sheet.SIZE_MOST + 1), pub["model"], _exam_cal(pub), exams_days.bounds(pub["model"]), request.form.get("tab") or None))
+    except ValueError as e: return {"error": str(e)}, 400
 
 @app.get("/api/specials/<id>")
 @need("committee", "timetable")
