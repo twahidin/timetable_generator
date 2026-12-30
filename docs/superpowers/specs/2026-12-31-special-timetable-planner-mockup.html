@@ -33,7 +33,7 @@ input[type=text],input[type=date],select{border:1px solid #c9d2de;border-radius:
 .box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px}
 .f{display:grid;grid-template-columns:90px 1fr;gap:10px 12px;align-items:center}
 /* planner */
-.plan{display:grid;grid-template-columns:176px minmax(0,1fr) 280px;gap:12px;align-items:start;margin-top:10px}
+.plan{display:grid;grid-template-columns:168px minmax(0,1fr) 310px;gap:12px;align-items:start;margin-top:10px}
 .pal,.side{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;position:sticky;top:8px}
 .pal h3,.side h3{font-size:14px;margin:0 0 6px}
 .tile{display:block;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;border-left-width:5px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
@@ -64,9 +64,10 @@ input[type=text],input[type=date],select{border:1px solid #c9d2de;border-radius:
 .k-break{background:#fff3d6;border-color:#d9a93c}.k-home{background:#3b4350;border-color:#1d232c;color:#fff}
 .side label{display:block;font-size:13px;color:var(--soft);margin:10px 0 4px}
 .side input[type=text],.side select{width:100%}
+.who{max-height:270px;overflow:auto;margin-top:6px;border:1px solid var(--line);border-radius:9px;padding:4px 8px}.gh{font-size:13px;font-weight:600;margin:6px 0 4px}.chip small{opacity:.7}details{margin-top:6px}summary{cursor:pointer}
 .side .chip{padding:4px 9px;font-size:13px;margin:0 2px 5px 0}
 .say{border-radius:10px;padding:9px 12px;margin-top:10px;font-size:14px}
-.say.ok{background:#dff3e4;color:#1d5b30}.say.no{background:#fdeae7;color:#8c2b20}
+.say.ok{background:#dff3e4;color:#1d5b30}.say.hm{background:#fff3d6;color:#6b4a00}.say.no{background:#fdeae7;color:#8c2b20}
 .say ul{margin:4px 0 0;padding-left:18px}
 .say button{padding:1px 8px;font-size:13px;margin-left:6px}
 #ghost{position:fixed;pointer-events:none;z-index:50;padding:7px 12px;border-radius:8px;border:1px solid;border-left-width:5px;font-size:13px;display:none;box-shadow:0 4px 14px #0003}
@@ -90,8 +91,15 @@ input[type=text],input[type=date],select{border:1px solid #c9d2de;border-radius:
 "use strict";
 const LEVELS={"Sec 1":["1A","1B","1C","1D"],"Sec 2":["2A","2B","2C","2D"],"Sec 3":["3A","3B","3C","3D"],"Sec 4":["4A","4B","4C"]};
 const RECESS={"Sec 1":[7,2],"Sec 2":[7,2],"Sec 3":[4,2],"Sec 4":[4,2]},LUNCH={"Sec 1":[18,2],"Sec 2":[18,2],"Sec 3":[15,2],"Sec 4":[15,2]};
-const PLACES=["Own classrooms","Hall","Studio","Gym","Field","Library"],STAFF=["Ms Ash","Mr Birch","Mdm Cedar","Mr Elm"],NP=23,ROW=30;
+const PLACES=["Own classrooms","Hall","Studio","Gym","Field","Library"],NP=23,ROW=30;
 const TILES=[["Class time","own","Own classrooms · Class Parents",3],["Hall talk","place","Hall",2],["Workshop","other","Pick a place",4],["Recess","break","",1.5],["Lunch","break","",2],["Go home","home","No lessons after this",0]];
+/* a made-up usual timetable: two Class Parents a class, everyone teaches one or two levels, a different mix each weekday */
+const NAMES="Ash Birch Cedar Elm Fern Gorse Hazel Iris Jasmine Kelp Laurel Maple Nettle Oak Pine Quince Rowan Sage Thorn Umber Violet Willow Yarrow Aster Briar Clover Daisy Elder Flax Ginger Holly Ivy Juniper Kale Lily Moss Olive Poppy Reed Sorrel Tansy Vetch Wren Lark Finch Robin Heron Swift Martin Dove".split(" ").map((n,i)=>["Ms ","Mr ","Mdm "][i%3]+n);
+const CLASSES=Object.values(LEVELS).flat(),LV_OF=c=>Object.keys(LEVELS).find(l=>LEVELS[l].includes(c)),CPS={},TEACHES={};
+CLASSES.forEach((c,i)=>CPS[c]=[NAMES[i*2],NAMES[i*2+1]]);
+NAMES.forEach((t,i)=>{const L=Object.keys(LEVELS),own=i<30?L.indexOf(LV_OF(CLASSES[i>>1])):i%4;TEACHES[t]=[L[own],L[(own+1+i%3)%4]]});
+const SLOTS=l=>l==="Sec 1"||l==="Sec 2"?[[1,2],[3,2],[5,2],[9,2],[11,3],[14,2],[16,2],[20,2]]:[[1,3],[6,2],[8,2],[10,2],[12,3],[17,2],[19,2]];
+const SUBJ=["Maths","English","Science","History","Art","Geography","Mother Tongue"],USUAL=[1,2,3,4,5].map(wd=>{const out=[];CLASSES.forEach((c,ci)=>SLOTS(LV_OF(c)).forEach(([p,n],si)=>{for(let k=0;k<NAMES.length;k++){const t=NAMES[(ci*7+si*11+wd*5+k)%NAMES.length];if(TEACHES[t].includes(LV_OF(c))&&!out.some(x=>x.t===t&&x.p<p+n&&p<x.p+x.n)){out.push({t,c,p,n,s:SUBJ[NAMES.indexOf(t)%7]});break}}}));return out});
 const $=(s,r=document)=>r.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const clock=p=>{const m=460+p*20,h=Math.floor(m/60);return((h+11)%12+1)+"."+String(m%60).padStart(2,"0")};
 const all=l=>LEVELS[l].slice(),S1=["Sec 1"],S2=["Sec 2"],S3=["Sec 3"],S4=["Sec 4"],LO=["Sec 1","Sec 2"],UP=["Sec 3","Sec 4"],EV=["Sec 1","Sec 2","Sec 3","Sec 4"];
@@ -109,6 +117,15 @@ let TEMPLATES=[
 let picked=3,name="",first="2027-01-04",ndays=1,lv=EV.slice(),blocks=[],day=0,sel=null,open={},undo=[],next=1,armed=null,screen="start",drag=null;
 const dates=()=>{const out=[],d=new Date(first+"T00:00:00Z");while(out.length<ndays){if(d.getUTCDay()%6)out.push(d.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}).replace(",",""));d.setUTCDate(d.getUTCDate()+1)}return out};
 const units=()=>lv.flatMap(l=>open[l]?LEVELS[l].map(c=>({l,name:c,cls:[c]})):[{l,name:l,cls:all(l)}]);
+const weekday=d=>{const x=new Date(first+"T00:00:00Z");let k=-1;for(;;){if(x.getUTCDay()%6)k++;if(k===d)return x.getUTCDay();x.setUTCDate(x.getUTCDate()+1)}};
+const meet=(a,b)=>a.p<b.p+b.n&&b.p<a.p+a.n;
+/* why a teacher is not free for a block: a usual lesson still running then (its class is on no block), or another block. "" when free */
+function teaching(t,b){const x=USUAL[weekday(b.d)-1].find(x=>{if(x.t!==t||!meet(x,b))return false;for(let q=Math.max(x.p,b.p);q<Math.min(x.p+x.n,b.p+b.n);q++)if(!blocks.some(o=>o.d===b.d&&q>=o.p&&q<o.p+o.n&&o.cls.includes(x.c)))return true;return false});return x?`teaching ${x.c} ${x.s}`:""}
+const elsewhere=(t,b)=>{const o=blocks.find(o=>o!==b&&o.d===b.d&&meet(o,b)&&(o.who.includes(t)||o.who.includes("Class Parents")&&o.cls.some(c=>CPS[c].includes(t))&&!teaching(t,o)));return o?`at ${o.name}`:""};
+const notFree=(t,b)=>teaching(t,b)||elsewhere(t,b);
+const cpsOf=b=>[...new Set(b.cls.flatMap(c=>CPS[c]))];
+const withThem=b=>[...new Set((b.who.includes("Class Parents")?cpsOf(b).filter(t=>!teaching(t,b)):[]).concat(b.who.filter(t=>t!=="Class Parents")))];
+let find="",more=false;
 const today=()=>blocks.filter(b=>b.d===day),kindOf=b=>b.kind==="break"||b.kind==="home"?b.kind:b.places.includes("Own classrooms")?"own":b.places.length?"place":"other";
 const save=()=>{undo.push(JSON.stringify(blocks));if(undo.length>60)undo.shift()};
 const toast=t=>{const x=$("#toast");x.textContent=t;x.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>x.style.display="none",3200)};
@@ -134,7 +151,11 @@ function problems(){
   const c=a.cls.filter(x=>b.cls.includes(x)),r=a.places.filter(x=>x!=="Own classrooms"&&b.places.includes(x)),at=`${ds[a.d]}, ${clock(Math.max(a.p,b.p))}`;
   if(c.length){out.push([`${c.length>3?c.length+" classes have":c.join(", ")+(c.length>1?" have":" has")} two things at once: ${a.name} and ${b.name} (${at})`,b]);bad.add(a.id).add(b.id)}
   if(r.length){out.push([`${r.join(", ")} is used twice: ${a.name} and ${b.name} (${at})`,b]);bad.add(a.id).add(b.id)}}));
- return{out,bad};
+ const notes=[];
+ blocks.forEach(b=>{if(b.kind==="break"||b.kind==="home")return;const at=`${b.name}, ${ds[b.d]}, ${clock(b.p)}`;
+  b.who.filter(t=>t!=="Class Parents").forEach(t=>{const y=teaching(t,b),z=elsewhere(t,b);if(z){out.push([`${t} is ${z} then too (${at})`,b]);bad.add(b.id)}else if(y)notes.push([`${t} is ${y} then: pick someone else, or that lesson needs relief (${at})`,b])});
+  if(b.places.includes("Own classrooms")){const got=withThem(b),none=got.length?b.cls.filter(c=>b.who.includes("Class Parents")&&!CPS[c].some(t=>got.includes(t))):b.cls;const extra=b.who.filter(t=>t!=="Class Parents").length;if(none.length>extra)notes.push([`${none.length>3?none.length+" classes have":none.join(", ")+(none.length>1?" have":" has")} no teacher yet (${at})`,b])}});
+ return{out,bad,notes};
 }
 function planner(){
  const ds=dates();
@@ -142,7 +163,7 @@ function planner(){
  <div class="line" style="margin-top:10px">${ds.map((d,i)=>`<button class="chip ${i===day?"on":""}" data-day="${i}" aria-pressed="${i===day}">${d}</button>`).join("")}</div>
  <div id="say"></div>
  <div class="plan"><div class="pal"><h3>Drag onto the day</h3>${TILES.map((t,i)=>`<button class="tile k-${t[1]}" data-tile="${i}">${t[0]}${t[2]?`<small>${t[2]}</small>`:""}</button>`).join("")}<p class="muted">Or drag on an empty space to draw a block.</p></div>
- <div class="wrap"><div class="sheet"><div></div><div class="heads"></div><div class="times"></div><div class="area"></div></div><p class="muted" style="margin:8px 4px 0">Blank space means normal lessons carry on. Stripes are the usual recess and lunch.</p></div>
+ <div class="wrap"><div class="sheet"><div></div><div class="heads"></div><div class="times"></div><div class="area"></div></div><p class="muted" style="margin:8px 4px 0">Blank space means normal lessons carry on, and those teachers stay busy. Stripes are the usual recess and lunch.</p></div>
  <div class="side"></div></div>`;
  $("#back").onclick=()=>{screen="start";start()};
  $("#un").onclick=back;$("#send").onclick=()=>toast(problems().out.length?"Sort out the red items first.":"The real page sends it to the Events committee, as now.");
@@ -156,7 +177,7 @@ function planner(){
 function back(){if(undo.length){blocks=JSON.parse(undo.pop());if(!blocks.some(b=>b.id===sel))sel=null;planner()}}
 function segs(b,u){const out=[];u.forEach((x,i)=>{const n=x.cls.filter(c=>b.cls.includes(c)).length;if(!n)return;const full=n===x.cls.length,last=out[out.length-1];if(full&&last&&last.full&&last.b===i-1)last.b=i;else out.push({a:i,b:i,full})});return out}
 function draw(){
- const u=units(),W=100/u.length,{out,bad}=problems(),A=$(".area");
+ const u=units(),W=100/u.length,{out,bad,notes}=problems(),A=$(".area");
  $(".sheet").style.setProperty("--minw",Math.max(300,52+u.length*104)+"px");
  $(".heads").innerHTML=lv.map(l=>open[l]?LEVELS[l].map((c,i)=>`<div>${c}${i===0?`<button data-open="${l}">Join</button>`:""}</div>`).join(""):`<div>${l}<button data-open="${l}" title="Show each class of ${l}">Split</button></div>`).join("");
  document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{open[b.dataset.open]=!open[b.dataset.open];draw()});
@@ -166,16 +187,17 @@ function draw(){
  const list=today().sort((a,b)=>a.p-b.p||a.id-b.id);
  list.forEach(b=>segs(b,u).forEach((s,k,ss)=>{
   const cs=u.slice(s.a,s.b+1).flatMap(x=>x.cls),mates=list.filter(o=>o.p<b.p+b.n&&b.p<o.p+o.n&&segs(o,u).some(t=>t.a<=s.b&&s.a<=t.b)&&(o===b||!s.full||cs.some(c=>o.cls.includes(c)))),lane=mates.indexOf(b),n=mates.length,w=(s.b-s.a+1)*W;
-  const part=s.full?"":b.cls.filter(c=>cs.includes(c)).join(", "),where=b.places.join(", "),tm=`${clock(b.p)} to ${clock(b.p+b.n)}`;
-  h+=`<div class="b k-${kindOf(b)} ${b.id===sel?"sel":""} ${bad.has(b.id)?"bad":""} ${drag&&drag.id===b.id?"drag":""}" tabindex="0" role="button" aria-label="${esc(b.name)}, ${tm}" data-b="${b.id}" style="left:calc(${s.a*W+w*lane/n}% + 2px);width:calc(${w/n}% - 4px);top:${b.p*ROW+1}px;height:${b.n*ROW-2}px"><b>${esc(b.name)}${b.n===1&&(part||where)?`<span style="font-weight:400"> · ${esc([part,where].filter(Boolean).join(" · "))}</span>`:""}</b>${b.n>1?[part,where].filter(Boolean).map(t=>`<div>${esc(t)}</div>`).join(""):""}${b.n>2&&b.kind!=="home"?`<div style="opacity:.7">${tm}</div>`:""}${b.kind==="home"?"":`<span class="h s" data-h="s"></span>`}${k===ss.length-1&&s.full?`<span class="h e" data-h="e"></span>`:""}</div>`}));
+  const part=s.full?"":b.cls.filter(c=>cs.includes(c)).join(", "),where=b.places.join(", "),W2=withThem(b),people=!W2.length?"":W2.length>2?(b.who.every(t=>t==="Class Parents")?`${W2.length} Class Parents`:`${W2.length} teachers`):W2.join(", "),tm=`${clock(b.p)} to ${clock(b.p+b.n)}`;
+  h+=`<div class="b k-${kindOf(b)} ${b.id===sel?"sel":""} ${bad.has(b.id)?"bad":""} ${drag&&drag.id===b.id?"drag":""}" tabindex="0" role="button" aria-label="${esc(b.name)}, ${tm}" data-b="${b.id}" style="left:calc(${s.a*W+w*lane/n}% + 2px);width:calc(${w/n}% - 4px);top:${b.p*ROW+1}px;height:${b.n*ROW-2}px"><b>${esc(b.name)}${b.n===1&&(part||where)?`<span style="font-weight:400"> · ${esc([part,where].filter(Boolean).join(" · "))}</span>`:""}</b>${b.n>1?[part,where].filter(Boolean).map(t=>`<div>${esc(t)}</div>`).join(""):""}${b.n>2&&people?`<div>${esc(people)}</div>`:""}${b.n>3&&b.kind!=="home"?`<div style="opacity:.7">${tm}</div>`:""}${b.kind==="home"?"":`<span class="h s" data-h="s"></span>`}${k===ss.length-1&&s.full?`<span class="h e" data-h="e"></span>`:""}</div>`}));
  A.innerHTML=h;
  A.querySelectorAll(".b").forEach(e=>e.onkeydown=ev=>{const b=blocks.find(x=>x.id==e.dataset.b),k=ev.key;if(k==="Enter"){choose(b.id)}else if(k==="Delete"||k==="Backspace"){ev.preventDefault();del(b.id)}else if(k==="ArrowDown"||k==="ArrowUp"){ev.preventDefault();save();shift(b,b.p+(k==="ArrowDown"?1:-1));choose(b.id);const f=$(`[data-b="${b.id}"]`);f&&f.focus()}});
  $("#say").innerHTML=out.length?`<div class="say no"><b>${out.length} to sort out before sending</b><ul>${out.slice(0,5).map(([t,b])=>`<li>${esc(t)}<button data-show="${b.id}">Show</button></li>`).join("")}</ul></div>`:`<div class="say ok">No clashes.</div>`;
+ if(notes.length)$("#say").innerHTML+=`<div class="say hm"><b>Worth a look</b> (you can still send)<ul>${notes.slice(0,4).map(([t,b])=>`<li>${esc(t)}<button data-show="${b.id}">Show</button></li>`).join("")}</ul></div>`;
  document.querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>{const x=blocks.find(y=>y.id==b.dataset.show);day=x.d;sel=x.id;planner()});
  $("#un").disabled=!undo.length;
 }
 function shift(b,p){if(b.kind==="home"){b.p=Math.max(1,Math.min(NP-1,p));b.n=NP-b.p}else b.p=Math.max(1,Math.min(NP-b.n,p))}
-function choose(id){sel=id;draw();panel()}
+function choose(id){if(sel!==id){find="";more=false}sel=id;draw();panel()}
 function del(id){save();blocks=blocks.filter(b=>b.id!==id);sel=null;draw();panel();toast("Deleted. Undo puts it back.")}
 function panel(focus){
  const s=$(".side"),b=blocks.find(x=>x.id===sel);s.classList.toggle("open",!!b);
@@ -184,7 +206,7 @@ function panel(focus){
  s.innerHTML=`<button class="closeside" id="cl">Done</button><h3>${b.kind==="home"?"Go home":b.kind==="break"?"Break":"Activity"}</h3>
  ${act?`<label for="bn">Name</label><input type="text" id="bn" value="${esc(b.name)}">`:""}
  <label>Time</label><div class="line"><select id="bp" style="width:auto" aria-label="Starts">${Array.from({length:NP-1},(_,i)=>`<option value="${i+1}" ${i+1===b.p?"selected":""}>${clock(i+1)}</option>`).join("")}</select>${b.kind==="home"?"":`<button id="mi" aria-label="Shorter">−</button><span>${b.n*20} min</span><button id="pl" aria-label="Longer">+</button>`}</div>
- ${act?`<label>Where (tap all that apply)</label>${PLACES.map(p=>`<button class="chip ${on(p,b.places)}" data-pl="${p}">${p}</button>`).join("")}<label>Who is with them</label>${["Class Parents",...STAFF].map(p=>`<button class="chip ${on(p,b.who)}" data-wh="${p}">${p}</button>`).join("")}${b.places.includes("Own classrooms")||b.who.includes("Class Parents")?`<div class="muted">Each class gets its own${b.places.includes("Own classrooms")?" room":""}${b.places.includes("Own classrooms")&&b.who.includes("Class Parents")?" and":""}${b.who.includes("Class Parents")?" Class Parents":""}. You don't type them.</div>`:""}`:""}
+ ${act?`<label>Where (tap all that apply)</label>${PLACES.map(p=>`<button class="chip ${on(p,b.places)}" data-pl="${p}">${p}</button>`).join("")}${whoHTML(b)}`:""}
  <label>Classes</label>${lv.map(l=>`<div><button class="chip ${LEVELS[l].every(c=>b.cls.includes(c))?"on":""}" data-l="${l}"><b>${l}</b></button>${LEVELS[l].map(c=>`<button class="chip ${on(c,b.cls)}" data-c="${c}">${c}</button>`).join("")}</div>`).join("")}
  <div class="line" style="margin-top:12px"><button id="du">Duplicate</button><button id="de" style="color:#a4281b">Delete</button></div>`;
  const ch=f=>{save();f();draw();panel()},tog=(k,v)=>ch(()=>{b[k]=b[k].includes(v)?b[k].filter(x=>x!==v):b[k].concat(v)});
@@ -192,11 +214,27 @@ function panel(focus){
  const n=$("#bn");if(n){n.onfocus=()=>save();n.oninput=()=>{b.name=n.value;draw()};n.onkeydown=e=>{if(e.key==="Enter")n.blur()};if(focus){n.focus();n.select()}}
  $("#bp").onchange=e=>ch(()=>shift(b,+e.target.value));
  if($("#mi")){$("#mi").onclick=()=>ch(()=>b.n=Math.max(1,b.n-1));$("#pl").onclick=()=>ch(()=>b.n=Math.min(NP-b.p,b.n+1))}
- s.querySelectorAll("[data-pl]").forEach(x=>x.onclick=()=>tog("places",x.dataset.pl));s.querySelectorAll("[data-wh]").forEach(x=>x.onclick=()=>tog("who",x.dataset.wh));
+ s.querySelectorAll("[data-pl]").forEach(x=>x.onclick=()=>tog("places",x.dataset.pl));s.querySelectorAll("[data-wh]").forEach(x=>x.onclick=()=>{const t=x.dataset.wh,y=$(".who").scrollTop,cp=cpsOf(b);if(t==="Class Parents")ch(()=>b.who=b.who.includes(t)?b.who.filter(w=>w!==t):b.who.filter(w=>!cp.includes(w)).concat(t));else if(b.who.includes("Class Parents")&&cp.includes(t))ch(()=>b.who=withThem(b).filter(w=>w!==t));else tog("who",t);$(".who").scrollTop=y});
+ if($("#fi"))$("#fi").oninput=e=>{find=e.target.value;panel();const f=$("#fi");f.focus();f.setSelectionRange(find.length,find.length)};
+ if($("#mo"))$("#mo").onclick=()=>{more=!more;panel()};
  s.querySelectorAll("[data-c]").forEach(x=>x.onclick=()=>{if(b.cls.length===1&&b.cls[0]===x.dataset.c)return toast("An activity needs at least one class.");tog("cls",x.dataset.c)});
  s.querySelectorAll("[data-l]").forEach(x=>x.onclick=()=>{const c=LEVELS[x.dataset.l],full=c.every(y=>b.cls.includes(y)),rest=b.cls.filter(y=>!c.includes(y));if(full&&!rest.length)return toast("An activity needs at least one class.");ch(()=>b.cls=full?rest:rest.concat(c))});
  $("#du").onclick=()=>ch(()=>{const c={...JSON.parse(JSON.stringify(b)),id:next++};shift(c,b.p+b.n);blocks.push(c);sel=c.id});$("#de").onclick=()=>del(b.id);
 }
+/* who can be with the block: its classes' Class Parents, then teachers of its levels, then the rest; only those free then */
+function whoHTML(b){
+ const all=b.who.includes("Class Parents"),cp=cpsOf(b),lvls=[...new Set(b.cls.map(LV_OF))],free=t=>!notFree(t,b),has=t=>b.who.includes(t)||all&&cp.includes(t)&&!teaching(t,b);
+ const q=find.trim().toLowerCase(),fit=t=>!q||t.toLowerCase().includes(q),tag=t=>{const c=b.cls.filter(c=>CPS[c].includes(t));return c.length?` <small>${c.join(", ")}</small>`:free(t)&&USUAL[weekday(b.d)-1].some(x=>x.t===t&&meet(x,b))?" <small>freed</small>":""};
+ const chips=l=>l.map(t=>`<button class="chip ${has(t)?"on":""}" data-wh="${t}" aria-pressed="${has(t)}">${t}${tag(t)}</button>`).join("");
+ const g1=cp.filter(t=>(free(t)||has(t))&&fit(t)),rest=NAMES.filter(t=>!cp.includes(t)&&(free(t)||b.who.includes(t))&&fit(t)),fr=t=>USUAL[weekday(b.d)-1].some(x=>x.t===t&&meet(x,b)),g2=rest.filter(t=>TEACHES[t].some(l=>lvls.includes(l))).sort((x,y)=>fr(y)-fr(x)),g3=rest.filter(t=>!g2.includes(t));
+ const busy=NAMES.filter(t=>!free(t)&&!has(t)&&fit(t)),busyCp=busy.filter(t=>cp.includes(t)),got=withThem(b).length;
+ const head=(t,n)=>`<div class="gh">${t} <span class="muted">${n} free</span></div>`;
+ return `<label>Who is with them${got?` · ${got} chosen`:""}</label><input type="text" id="fi" placeholder="Find a teacher" value="${esc(find)}" aria-label="Find a teacher"><div class="who">
+ ${head("Class Parents",g1.length)}${g1.length&&!q?`<button class="chip ${all?"on":""}" data-wh="Class Parents" aria-pressed="${all}"><b>All of them</b></button>`:""}${chips(g1)}
+ ${head(`Teach ${lvls.join(", ")}`,g2.length)}${chips(q||more?g2:g2.slice(0,8))}
+ ${q||more?head("Other teachers",g3.length)+chips(g3):""}
+ ${!q&&(g2.length>8||g3.length)?`<button id="mo" style="padding:2px 10px;font-size:13px">${more?"Show fewer":`Show ${Math.max(0,g2.length-8)+g3.length} more`}</button>`:""}</div>
+ ${busy.length?`<details class="muted"><summary>${busy.length} not free from ${clock(b.p)} to ${clock(b.p+b.n)}${busyCp.length?`, ${busyCp.length} of them Class Parents here`:""}</summary>${busyCp.concat(busy.filter(t=>!busyCp.includes(t))).map(t=>`<div>${t}${tag(t)}: ${notFree(t,b)}</div>`).join("")}</details>`:""}`}
 /* where the pointer is on the day: column and period */
 function spot(e){const r=$(".area").getBoundingClientRect(),u=units();return{i:Math.max(0,Math.min(u.length-1,Math.floor((e.clientX-r.left)/r.width*u.length))),p:Math.max(1,Math.min(NP-1,Math.floor((e.clientY-r.top)/ROW))),inside:e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}}
 function make(t,at){const x=TILES[t],n=x[1]==="home"?NP-at.p:Math.min(Math.ceil(x[3]),NP-at.p);save();const b={id:next++,d:day,p:at.p,n,name:x[0],kind:x[1],places:x[1]==="own"?OWN.slice():x[1]==="place"?["Hall"]:[],who:x[1]==="own"?CP.slice():[],cls:units()[at.i].cls.slice()};blocks.push(b);sel=b.id;draw();panel()}

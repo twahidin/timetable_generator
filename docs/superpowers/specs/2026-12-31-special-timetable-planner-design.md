@@ -72,6 +72,29 @@ planner. An existing draft opens in it too.
   classes). A lesson made on today's page without a number shows as a block of its own.
 - Today's class-by-class page stays one click away, for moving a single normal lesson. The planner is what opens first.
 
+### Who is with them: only teachers who are free
+
+The lead, 31 December: "First their CPs and then level teachers follow by the rest. Only those available. Example certain classes or levels
+are freed up while the rest of the timetable are running per usual."
+
+- An activity's teacher list has three groups, in this order: **Class Parents** of its classes, **teachers of its levels** (they teach
+  a class of that level on the main timetable), **other teachers**. A teacher shows once, in the first group that fits. In each
+  group those the activity frees come first, marked "freed". A box finds a teacher by name.
+- **Only those free for the whole activity are listed.** Free means, for every period of it on that date:
+  - no main lesson of theirs still runs. A lesson stops only when all its classes are taken out then, by this activity or
+    another block of the special timetable (Recess and Go home count). A band or combined lesson that keeps one class keeps its teacher busy;
+  - they are on no other activity of this special timetable, nor of another one approved or waiting;
+  - they are not away, on an exam duty, giving relief, in a teacher-only period, blocked out by a Must rule, or outside their
+    confirmed school hours: relief's own check (`relief/free.py`), so the two never disagree.
+- Under the list, "15 not free from 8.00 to 9.00" opens to who and why: the class and subject they teach, the other activity, or only "Not
+  available". The reason for an absence is never shown.
+- **All of them** for Class Parents means each class's own, those free then. It is kept as "Class Parents", so moving the block or using a
+  template works it out again. Taking one out turns it into names.
+- Moving or lengthening an activity checks its teachers again. One now in two activities is red and stops Send. One whose main lesson
+  now runs is under "Worth a look": pick someone else, or that lesson goes to relief on approval, as today.
+- An own-classrooms activity where a class has nobody is under "Worth a look".
+- It is checked again at Send and at approval, as absences and the main timetable may have changed. What changed is listed to the approver.
+
 ### Templates
 
 - Ready ones: Long assembly, Half day, Orientation. **Save as template** keeps a teacher's own: its days, blocks, places and who (Class
@@ -99,7 +122,7 @@ Places are in square brackets or after "@", sometimes on the second line. A cell
 |---|---|
 | first line, less the place | the name |
 | "[Hall]", "@ Hall" | that venue, matched to the timetable's venues whatever the capitals |
-| "[CCE Classes]", "own classrooms", "in CCE Class" | own classrooms: one lesson a class, in its home room, with its Class Parents |
+| "[CCE Classes]", "own classrooms", "in CCE Class" | own classrooms: one lesson a class, in its home room, with its Class Parents who are free |
 | "[Hall / Studio / Gym]" | all of those places |
 | "Recess", "Lunch" | a break |
 | same name, place and time in several levels (not own classrooms) | one activity for those levels |
@@ -174,6 +197,9 @@ fingerprint, Withdraw and History are unchanged.
 - Several places: `rules._rooms` looks a name up in the main model's `room_parts`, and `overlay._model` adds an unknown room with no parts, so
   a joined name alone would miss clashes. `hubrooms.py` and `exams/seating.py` read the laid model too.
 - Teacher and room pages draw breaks from the level's grid, never `cgrid` (`export.py`, `timetable_page.html`).
+- Free teachers: `free.free_then` answers for one lesson and one absent teacher and groups by department. Split out its "is this person free"
+  part and use it for both; relief's answers must stay the same. Ask it for the draft laid on the date, not the approved timetable.
+  One request answers for the whole date, so dragging never waits for the server; the page asks again after a save.
 - The new parts of a record (break, rooms, check-page choices) must leave an older app reading it safely: `room` stays a string,
   a break has a name and no teacher.
 - The reader is a pure module over openpyxl, with a size and cell limit; the file is not kept.
@@ -185,6 +211,8 @@ fingerprint, Withdraw and History are unchanged.
 - The lead's real sheet, on a scratch copy of the live data, counts only: all 63 activities are in or listed; exactly two place
   clashes, both in the hall on the Wednesday; about 202 class
   lessons; no main lesson lost outside the space; the Thursday, the Friday and the next week unchanged.
+- Free teachers, on the scratch copy: for one freed level on a date, nobody listed has a lesson running, and nobody left out is free
+  by relief's own check.
 - With nothing approved: the snapshot test and timings hold.
 - A browser walk on a made-up school, computer and a real phone's touch: make a day from blank and from a template, upload, check, put in, send, approve, a class's, a teacher's and a
   student's day, Withdraw.
@@ -192,7 +220,8 @@ fingerprint, Withdraw and History are unchanged.
 ## If time runs short
 
 Everything must be on the live site by Saturday 2 January, evening, so the lead has Sunday to check and approve. First to drop:
-choices kept between uploads, then saving your own templates (the ready ones stay), then Copy to next day. Never dropped: drag and drop, the list
+choices kept between uploads, then saving your own templates (the ready ones stay), then Copy to next day.
+The order of the teacher list and "only those free" stay. Never dropped: drag and drop, the list
 of what was left out, breaks, own classrooms, several places. If the page is not walked through in a browser by then, the same
 reader fills the existing draft by script, with the lead's word, and the page follows.
 
