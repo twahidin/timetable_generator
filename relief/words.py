@@ -9,7 +9,7 @@ from relief import absences as _absences
 ENTIRE = "Entire Class"
 KINDS = dict(planned="Relief planned", remind="Reminder to acknowledge", officer="To the reporting officer", ask="Request to change", askpick="New pick for a request to change",
              kept="Relief kept", cancelled="Absence cancelled", gone="No longer needed", moved="Relief moved", stopped="Not happening", again="On again", weekly="Weekly summary",
-             late="Late request for today", morning="Morning message", repeat="Reminder of a relief", needed="Relief needed again", covered="Who covers you",
+             late="Late request for today", morning="Morning message", repeat="Reminder of a relief", needed="Relief needed again", clash="Relief teacher no longer free", covered="Who covers you",
              unlinked="Bot blocked alert", work="Please set work", changed="Request changed", notneeded="Relief not needed", edited="Changed request for today",
              hoursask="Scheduled hours asked for", hoursok="Scheduled hours confirmed", hoursback="Scheduled hours sent back", hoursopen="Scheduled hours opened for changes",
              hourskept="Scheduled hours kept as they are", headnew="New request, to the heads", headsoon="Reminder to the heads", headeve="Evening reminder to the heads",

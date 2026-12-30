@@ -50,6 +50,10 @@ Relief needed again, to each of the team but the relief teacher who is away and 
 then (cover.back_to_open, cover.was_away) and the cover is open or waiting again: with its new pick at once, open five minutes
 on (NEW_WAIT); in the team's window alone and claimed once as late is; never of a lesson of today found before that day's
 morning time (the morning message counts it). The teacher who was away hears gone, as anyone told of a relief no longer theirs.
+clash:{absent}:{ckey}:{approved at}:{the cause}:{name}, Relief teacher no longer free, to each of the team but the absent teacher, and to the head whose
+own choice it is (cover.planned_by), once for each cause: the relief teacher approved for a lesson has a duty, an event or a lesson then since, or
+cannot take it for another reason (cover.clash; one who is away is told as needed). Nothing changes by itself. It names the exam or
+event. To the team when a request to change may go (_ask_may); to the head from the earliest send-out time to 22:00, any day; made again in those (GATES).
 covered:{absent}:{ckey}:{ack at}, Who covers you, to the teacher who is away, once an acknowledgement of a lesson of theirs: it names
 the relief teacher, whom they may see in the app since it was sent out (cover.named); never of a backup (exams), nor when the teacher who is away is the
 relief teacher. A relief moved and acknowledged by another is told anew; one moved before it went is dropped. It is made, and goes,
@@ -88,7 +92,7 @@ its covers (no relief, ask, askpick or kept: they are made once it stands), and 
 when the cover itself ends or goes to another. planned does not count it, and of an absence with no lesson left to cover there is
 no remind, and officer says nothing of relief. again is said to whoever was told it is stopped, whatever was approved since,
 unless the relief itself is said again (_on_again); never of a lesson that is not there any more (a publish moved it, or its date
-is a holiday now). stopped says why, again nothing of it; no other message names an exam or event. A backup (exams) taken over by
+is a holiday now). stopped says why, again nothing of it; no other message but clash names an exam or event. A backup (exams) taken over by
 the teacher's own absence is not told as cancelled: its reliefs went with it.
 
 Quiet times, by kind (GATES): a message the app makes by itself is made, and goes, only inside the hours its reader may be
@@ -116,7 +120,7 @@ once. The records are read after what has been told (so a relief told of was in 
 gone or moved they are read again in one go, under absences._LOCK (a change of two of them is seen whole). A file there that
 cannot be read is passed over, its kind logged: gone waits only while it is the record that should hold the cover. Failures
 are logged to "relief.telegram" (the exams', by fill._links, to "relief.fill") by their kind alone."""
-import datetime, json, logging, os, re, sqlite3, threading, types
+import datetime, hashlib, json, logging, os, re, sqlite3, threading, types
 
 import store
 from accounts import people as _accounts
@@ -152,8 +156,9 @@ NO_PICK = "No new pick yet: open the app."
 AI_FROM = "The AI picks from {at}, or choose someone in the app."
 ACK, CHANGE, SET_WORK, NOT_NEEDED, OPEN = "✅ Acknowledge", "↩ Request to change", "✅ Acknowledge and set work", "❌ Not needed: cancel", "Open in the app"
 NOT_TOLD = "{officer} is not on Telegram: please tell them yourself."                 # said to a teacher (the form, /relief) when their reporting officer is not on Telegram
+OPEN_AHEAD = "Open Planned Relief Assignments"
 OPEN_TODAY = "Open Today's Relief Assignments"   # the button to that tab (relief/report.py's too)
-TOLD = ("relief:", "gone:", "moved:", "stopped:", "again:", "ask:", "planned:", "remind:", "officer:", "covered:", "needed:", "unlinked:", "work:",
+TOLD = ("relief:", "gone:", "moved:", "stopped:", "again:", "ask:", "planned:", "remind:", "officer:", "covered:", "needed:", "clash:", "unlinked:", "work:",
         *(k + ":" for k in _headtell.KINDS), "hours:", "changed:", "notneeded:", "edited:", "late:")      # the keys due must know of
 SENT = ("sent", "unsure")                       # the states in which a person was told, or may have been
 WAITING = ("queued", "sending")                 # ... in which they will be by itself, or are now
@@ -282,6 +287,14 @@ def needed_text(day, lesson, periods, absent, who, waiting, picks=None):
     for the team's approval; picks: from when the app picks, while it still waits, else nobody else is free then"""
     then = "A new pick is waiting for your approval. Approve, then Send out." if waiting else (AI_FROM.format(at=f"{words.day(picks.date().isoformat())}, {picks:%H:%M}") if picks else NOBODY_ELSE)
     return f"🔁 Relief needed again · {day}\n{lesson} · {periods} · for {absent}\n{_cover.AWAY.format(name=who)}. {then}"
+
+
+def clash_text(day, lesson, periods, absent, who, why, mine=False, today=False):
+    """Relief teacher no longer free: who, approved for it, cannot cover it for why ("": not known); mine: to the head who chose them, today:
+    the lesson is today, when only the relief team can change it"""
+    end = "The relief team changes it today." if mine and today else "Choose someone else."
+    return (f"⚠️ Relief teacher no longer free · {day}\n{lesson} · {periods} · for {absent}\n{who} can no longer cover it{f': {why}' if why else ''}.\n"
+            f"{'You chose them, and the relief is still with them.' if mine else 'The relief is still with them.'} {end}")
 
 
 def unlinked_text(name, what):
@@ -760,6 +773,7 @@ def _of_cover(w, r, x, c, ckey):
     if s in ("approved", "acknowledged"): yield from _repeats(w, r, x, c, ckey)
     if s == "acknowledged": yield from _covered(w, r, x, c, ckey)
     if s == "change": yield from _ask(w, r, x, c, ckey)
+    if s in ("approved", "acknowledged"): yield from _clash(w, r, x, c, ckey)
     if s in ("open", "waiting"): yield from _needed(w, r, x, c, ckey)
     yield from _kept(w, r, x, c, ckey)
 
@@ -877,6 +891,23 @@ def _needed(w, r, x, c, ckey):
     for n in (n for n in w.team if n not in (away["who"], r["teacher"])):
         key = f"needed:{r['teacher']}:{ckey}:{away['at']}:{n}"
         if key not in w.told: yield _item(key, n, "needed", text, [[dict(text=OPEN_TODAY, url=w.base + "/relief#today")]], ref=ref)
+
+
+def _clash(w, r, x, c, ckey):
+    """Relief teacher no longer free (cover.clash), to the team and the head whose choice it is: worked out only while one of them may be told"""
+    links, head = known(w.links, x["date"]), _cover.planned_by(c)
+    if links is None: return                    # who is on a duty is not known
+    ref = dict(id=r["id"], absent=r["teacher"], ckey=ckey, approved_at=c["approved"].get("at"), ends=_ends(x, c, w.bnds).isoformat(), starts=_hours.starts(w.pub, x, c).isoformat())
+    to = [(n, ref) for n in w.team if n != r["teacher"]] + ([(head, dict(ref, head=True))] if head in w.reach and head not in w.team else [])
+    to = [(n, v) for n, v in to if _clash_may(w.now, w.settings, w.pub, v)]
+    why = _cover.clash(w.pub, w.settings, w.records, r, x, c, links=links) if to else None
+    if why is None: return
+    cause, today = hashlib.sha256(why.encode()).hexdigest()[:8], x["date"] == w.today.isoformat()
+    for n, v in to:
+        mine = bool(v.get("head"))
+        yield _item(f"clash:{r['teacher']}:{ckey}:{ref['approved_at']}:{cause}:{n}", n, "clash",
+                    clash_text(words.day(x["date"]), words.class_group(x), words.periods_text(c), r["teacher"], c["relief"], why, mine, today),
+                    [[dict(text=OPEN_AHEAD, url=w.base + "/relief#ahead") if mine and not today else dict(text=OPEN_TODAY, url=w.base + "/relief#today")]], ref=dict(v, why=why))
 
 
 def _unlinked(w, name, date, a):
@@ -1151,6 +1182,12 @@ def _ask_may(now, settings, pub, ref):
     return starts is not None and starts.date() == now.date() and _hours.at(now.date(), _hours.of(settings).cut_off) <= now < starts
 
 
+def _clash_may(now, settings, pub, ref):
+    """to the team as a request to change goes; to a head from the earliest send-out time to 22:00, on any day"""
+    if not ref.get("head"): return _ask_may(now, settings, pub, ref)
+    return _hours.of(settings).send_from <= _fill._when(now).time() < _headtell.NIGHT
+
+
 def _lesson_may(now, settings, pub, ref):
     return _teacher_may(now, settings, pub, ref.get("date") or str(ref.get("ends") or "")[:10], ref.get("ends"))
 
@@ -1164,7 +1201,7 @@ def _covered_may(now, settings, pub, ref):
 
 # GATES[kind](now, settings, pub, its ref) -> whether a message of that kind may be made, and may go, now. A kind not here goes at
 # any hour, and is in ANY_HOUR with why. A later kind adds its line here, or to ANY_HOUR (a test holds every kind of CHECKS to one)
-GATES = {**{kind: _lesson_may for kind in TEACHER_KINDS}, "ask": _ask_may, "askpick": _ask_may,
+GATES = {**{kind: _lesson_may for kind in TEACHER_KINDS}, "ask": _ask_may, "askpick": _ask_may, "clash": _clash_may,
          "cancelled": lambda now, settings, pub, ref: not ref.get("team") or _team_may(now, settings, pub),     # the team's copy alone
          "unlinked": lambda now, settings, pub, ref: _team_may(now, settings, pub),          # the blocked-bot alert: made again in its window (_unlinked)
          "edited": lambda now, settings, pub, ref: _team_may(now, settings, pub),            # a teacher changed today's request: to the team in their window, made again in it
@@ -1388,6 +1425,19 @@ def _needed_true(ref, name):
     return _team_may(_fill._when(None), _settings.load(pub), pub) and _stands_now(x)
 
 
+def _clash_true(ref, name):
+    """the relief is as it was approved, its lesson not over, its teacher still not free for that very reason, and the person on the team
+    still, or the head whose choice it is; not while the exams cannot be read (made again once they can be)"""
+    got = None if _over(ref) else _now(ref)
+    if got is None or got[2]["approved"].get("at") != ref["approved_at"]: return False
+    if not (_cover.planned_by(got[2]) == name if ref.get("head") else _on_team(name)): return False
+    pub, _, links = _exams()
+    links = known(links, got[1]["date"])
+    if not pub or links is None: return False
+    with _absences._LOCK: records = _records()[0]
+    return _cover.clash(pub, _settings.load(pub), records, *got, links=links) == ref["why"]
+
+
 def _unlinked_true(ref, name):
     """the alert is noted still (links.forget drops a removed person's), the person is on the team still, and the team may be
     pinged now; nothing published (a publish swaps folders) raises: it waits"""
@@ -1427,7 +1477,7 @@ def _head_true(kind):
 # true (relief/report.py puts report, clear and weekly here, relief/morning.py morning)
 CHECKS = dict(relief=_relief_true, repeat=_repeat_true, gone=_ended_true, moved=_ended_true, stopped=_stopped_true, again=_again_true, kept=_kept_true, ask=_ask_true,
               askpick=_ask_true, planned=lambda ref, name: _absence_now(ref) is not None, remind=_remind_true,
-              officer=_officer_true, cancelled=_cancelled_true, changed=_changed_true, notneeded=_notneeded_true, edited=_edited_true, late=_late_true, needed=_needed_true, covered=_covered_true,
+              officer=_officer_true, cancelled=_cancelled_true, changed=_changed_true, notneeded=_notneeded_true, edited=_edited_true, late=_late_true, needed=_needed_true, clash=_clash_true, covered=_covered_true,
               unlinked=_unlinked_true, work=_work_true, **{kind: _school_true(kind) for kind in HOURS}, **{kind: _head_true(kind) for kind in _headtell.KINDS},
               new=lambda ref, name: False)            # new: the ping the late request replaced; one still queued from before is dropped
 

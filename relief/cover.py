@@ -134,7 +134,7 @@ def clear(record, x, by, why, at):
 def still_free(pub, settings, records, record, x, c, who, links=None):
     """who is in free.free_then for the cover's periods; the cover itself (its key, this absent teacher) takes nobody's time"""
     lesson = dict(x, key=_key_of(x, c), p=int(c["p"]), n=int(c.get("n") or 1))
-    got = _free.free_then(pub, settings, records, lesson, record["teacher"], links=links)
+    got = _free.free_then(pub, settings, records, lesson, record["teacher"], links=links, only=who)
     return who in [p["name"] for g in got["groups"] for p in g["people"]]
 
 
@@ -190,6 +190,24 @@ def stale(pub, settings, records, record, x, c, into="pick", links=None):
         new = new_pick(c) if state(record, x, c) == "change" else None
         return bool(new) and not still_free(pub, settings, records, record, x, c, new["who"], links=links)
     return state(record, x, c) not in ("cancelled", "open") and not holds(pub, settings, records, record, x, c, links=links)
+
+
+def clash(pub, settings, records, record, x, c, links=None):
+    """why the relief teacher approved for the cover can no longer take it, "" when the cause has no words, or None when they can. None too
+    when they are away then (the relief goes back to open by itself, and that is told: back_to_open), once they asked to change, while
+    the scheduled hours cannot be read, and when the date is no school day any more"""
+    if state(record, x, c) not in ("approved", "acknowledged") or (settings.get("in_hours") or {}).get("unread"): return None
+    try:
+        if not stale(pub, settings, records, record, x, c, links=links): return None
+    except ValueError: return None
+    who, p, n = c["relief"], int(c["p"]), int(c.get("n") or 1)
+    if _free._absent_then(records, who, x["date"], p, n, links=links): return None
+    if c.get("combined"): return "they are not teaching the class it is combined with then, or that class or its room has changed"
+    got = _free.free_then(pub, settings, records, dict(x, key=_key_of(x, c), p=p, n=n), record["teacher"], links=links, only=who)
+    if who in got["teaching"]: return "they teach then"
+    if got["busy"]: return got["busy"][0]["why"]
+    if who in ((settings.get("limits") or {}).get("never") or []): return "they are on the list of people who never take relief"
+    return "they have another relief then" if _free._chosen_then(records, who, x["date"], p, n, _key_of(x, c), record["teacher"], links=links) else ""
 
 
 def _open(id, ckey):

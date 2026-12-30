@@ -126,13 +126,13 @@ def _rule_hits(rule, day, p, n):
     return _overlap(a, b - a + 1, p, n)
 
 
-def free_then(pub, settings, records, lesson, absent, links=None):
+def free_then(pub, settings, records, lesson, absent, links=None, only=None):
     """the people free for the lesson (a dict from lessons.on_date) of the absent teacher; "teaches {subject}" compares
     subject families (ttgen.spec.family: Mathematics G2 teaches a Mathematics G3 lesson), the title keeps the lesson's own subject:
     -> dict(groups=[dict(title, people=[dict(name, depts, subjects, fat, week, today, term, marks, over, load)])], teaching=[names],
     busy=[dict(name, why)]); links (exams.relief_links.Links) lets a lesson that stops free its teacher and keeps out
     people on an exam duty or at an event then (busy), as someone whose confirmed scheduled hours leave out any of the lesson is;
-    load: left.loads, and each group is in left.order, the unmarked first"""
+    load: left.loads, and each group is in left.order, the unmarked first; only: a name, when that person alone is asked about (quick)"""
     cal = settings.get("calendar") or {}
     lim = settings.get("limits") or {}
     fat_role = settings.get("fat_role") or ""
@@ -157,7 +157,7 @@ def free_then(pub, settings, records, lesson, absent, links=None):
     teaching, free, busy = [], [], []
     for who in everyone:
         name = who["name"]
-        if who["staff_only"] or name == absent: continue
+        if who["staff_only"] or name == absent or (only is not None and name != only): continue
         if any(links is None or not links.stopped(x) for x in _lessons.on_date(dated, cal, name, date, periods=(p, p + n - 1))):
             teaching.append(name); continue
         why = links.busy(name, date, p, n) if links is not None else ""

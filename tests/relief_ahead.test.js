@@ -55,6 +55,14 @@ t("the chip for approved and not yet sent out, and no all approved while any is 
   const p = await open(answer([dayOf("2026-10-13", [row({ out: "unsent" })], { unsent: 1 })])), text = flat(p.html());
   assert.ok(text.includes("1 approved, not sent out") && !text.includes("all approved"), text);
 });
+t("a relief teacher who is no longer free is marked, under their name and on the day's heading", async () => {
+  const w = `${SAM} is no longer free then: change it`;
+  const p = await open(answer([dayOf("2026-10-13", [row({ stale: true, warn: w }), row({ ckey: "k2", state: "acknowledged" })])])), html = p.html(), text = flat(html);
+  assert.ok(html.includes(`<div class="td-warn">${w}</div>`) && text.includes("1 no longer free") && !text.includes("all approved"), text);
+  const c = { why: "x", at: "2026-10-12T08:00:00+08:00", pick: { who: MAYA }, stale: true };
+  assert.ok(flat((await open(answer([dayOf("2026-10-13", [row({ state: "change", change: c })])]))).html()).includes(`${MAYA} is no longer free then`));
+  const q = flat((await open(answer([dayOf("2026-10-13", [row()])]))).html()); assert.ok(!q.includes("no longer free") && q.includes("all approved"), q);
+});
 t("each status reads as Today says it", async () => {
   const days = [dayOf("2026-10-13", [
     row({ ckey: "a", state: "open", pick: null, approved: null, out: null }),
