@@ -21,7 +21,7 @@ from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
 import exams.relief_links as exams_relief_links
-from specials import blocks as special_blocks, files as special_files, sheet as special_sheet, review as special_review, rules as special_rules
+from specials import blocks as special_blocks, files as special_files, people as special_people, sheet as special_sheet, review as special_review, rules as special_rules
 from plan import ai as plan_ai, steps as plan_steps, web as plan_web
 from ttgen import choices
 import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
@@ -5152,10 +5152,21 @@ def _special_grid(pub, sp, iso):
 def _special_review(pub, sp):
     """what approving it would do to the main timetable (specials.review): laid with the other special timetables as they are laid
     (or waiting). Writes nothing. A fault gives None (one WARNING line): the page still opens, with its rev, to change or withdraw it"""
-    try: return special_review.review(sp, pub, _exam_cal(pub), _special_others(sp))
+    try: return special_review.review(sp, pub, _exam_cal(pub), _special_others(sp), people=_special_people(pub, sp, sorted({x["date"] for x in sp["lessons"] if x.get("teachers")})))
     except Exception as e:
         print(f"WARNING: what a special timetable changes could not be worked out ({type(e).__name__})", file=sys.stderr, flush=True)
         return None
+
+def _special_people(pub, sp, dates):
+    """{date: who is free then and what holds the others (specials.people.day_people)}; {} after a fault (one WARNING line): nobody is
+    said to be busy, and the page still opens and saves"""
+    try:
+        cal, records, links = _exam_cal(pub), relief_absences.all_records(), exams_relief_links.Links.load(pub, _exam_cal(pub))
+        settings, others, staff = relief_settings.load(pub), _special_others(sp), relief_staff(pub)
+        return {iso: special_people.day_people(pub, settings, records, links, sp, others, cal, iso, staff) for iso in dates}
+    except Exception as e:
+        print(f"WARNING: who is free for a special timetable could not be worked out ({type(e).__name__})", file=sys.stderr, flush=True)
+        return {}
 
 def _special_blocks(sp, iso):
     """the date's activities for the planner (specials.blocks); None after a fault (one WARNING line): the class page still opens"""
@@ -5189,6 +5200,7 @@ def specials_get(id):
     unsent = sp.get("status") == "approved" and bool(sp.get("approved")) and special_rules.fp(sp) != special_rules.fp(sp["approved"])   # W5: Send's test (M8)
     return jsonify(special=sp, rev=sp.get("rev"), label=special_rules.label(sp, _exams_today().isoformat()), review=_special_review(pub, sp), unsent=unsent,
                    grid=_special_grid(pub, sp, iso), blocks=_special_blocks(sp, iso), parents=special_blocks.parents_of(pub["model"]),
+                   people=_special_people(pub, sp, [iso]).get(iso) if st["can_change"] and iso in sp["days"] else None, empty=special_people.empties(sp).get(iso) or {},
                    homes=special_blocks.homes_of(pub["model"]), readonly=not st["can_change"],
                    teachers=[p["name"] for p in relief_staff(pub)], rooms=[r["name"] for r in pub["model"].get("rooms") or []],
                    times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(pub["model"])],
@@ -5247,7 +5259,10 @@ def specials_copy_day(id): return _special_do(id, _sp_copy_day)
 
 def _sp_blocks(pub, sp, name, now, b):
     if not isinstance(b.get("days"), dict) or not isinstance(b.get("fresh") or [], list): raise ValueError(SPECIAL_WRONG)
-    return dict(numbers=special_blocks.set_days(sp, pub["model"], _exam_cal(pub), b["days"], b.get("fresh") or []))
+    fresh = b.get("fresh") or []
+    people = _special_people(pub, sp, sorted(d for d in b["days"] if d in sp["days"]))
+    free = special_people.free_for(copy.deepcopy(sp), people, special_blocks.parents_of(pub["model"]), fresh)
+    return dict(numbers=special_blocks.set_days(sp, pub["model"], _exam_cal(pub), b["days"], fresh, free))
 
 @app.post("/api/specials/<id>/blocks")
 @need("committee", "timetable")

@@ -17,6 +17,8 @@ REST_FREE = "{cls}: students not in {groups} have nothing in period {p}: they ar
 REST_FREE_SPAN = "{cls}: students not in {groups} have nothing in periods {a} to {b}: they are free then."
 HOME = "{classes} {go} home at {time}."
 NO_BREAK = "{classes} {have} no recess or lunch on this day."
+NOT_THERE = "{teacher}: not available in period {p}, and is with {name}."
+NOBODY = "{name} in period {p}: nobody is with {classes}."
 CUT = "{cls} {subject}, periods {a} to {b}: only {runs} {verb}."
 MADE_WAY = "{n} main lessons make way."
 MADE_WAY_ONE = "1 main lesson makes way."
@@ -119,13 +121,14 @@ def _day_lines(sp, model, laid, cal, iso) -> list:
     return out
 
 
-def review(sp, pub, cal, others) -> dict:
+def review(sp, pub, cal, others, people=None) -> dict:
     """dict(lessons, made_way, freed, relief, rooms, told, refused) for sp as it is now, laid with the other special timetables'
     approved copies (others) on each calendar week of its dates:
     lessons: how many special lessons it has; made_way: main lessons that make way (some or all of a lesson); freed: {date: the
     teachers whose lesson does not run at all then and who are not in a special lesson then}; relief: each teacher at a special
     lesson whose own main lesson runs then, dict(teacher, date, p, n, classes, subject) of that main lesson; rooms: the rooms a
-    special lesson takes from a main lesson that runs; told: {date: sentences in period order}; refused: specials.rules.refusals"""
+    special lesson takes from a main lesson that runs; told: {date: sentences in period order}; refused: specials.rules.refusals.
+    people ({date: specials.people.day_people}) also tells who is with a special lesson and not available then"""
     main = getattr(pub, "main", pub)
     model = main["model"]
     copies = [rules.as_laid(sp)] + list(others or [])
@@ -167,6 +170,9 @@ def review(sp, pub, cal, others) -> dict:
                             q = _both(x, y)[0]
                             lines.append((q, 1, RELIEF_NEEDED.format(teacher=name, name=x["subject"], classes=_names(x["classes"]),
                                                                     p=q + 1, main=_main(y))))
+                off = [q for q in ((people or {}).get(iso) or {}).get(name, {}).get("off", ()) if q in _span(x)]
+                if off:
+                    lines.append((off[0], 1, NOT_THERE.format(teacher=name, p=off[0] + 1, name=x["subject"])))
             used = set(rules.rooms_of(model, x))
             for y in mains:
                 shared = [r for r in single_rooms(y["room"], parts) if r in used] if y["room"] and used else []
@@ -174,6 +180,8 @@ def review(sp, pub, cal, others) -> dict:
                     if shared[0] not in rooms:
                         rooms.append(shared[0])
                     lines.append((_both(x, y)[0], 2, ROOM_USED.format(room=shared[0], name=x["subject"], p=_both(x, y)[0] + 1, main=_main(y))))
+        for x in sorted((x for x in sp.get("lessons") or [] if x["date"] == iso and x.get("cps") and not x["teachers"]), key=lambda x: x["id"]):
+            lines.append((x["p"], 3, NOBODY.format(name=x["name"], p=x["p"] + 1, classes=_names(x["classes"]))))
         lines += _day_lines(sp, model, laid, cal, iso)
         slots = rules.space(sp, model, cal, iso)
         away = {(c, q) for x in sp.get("lessons") or [] if x["date"] == iso and x.get("kind") in (rules.HOME, rules.BREAK) for c in x["classes"] for q in _span(x)}
