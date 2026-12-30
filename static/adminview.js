@@ -36,8 +36,8 @@ var AdminView = (function () {
   }
 
   // committee: "", "timetable", "relief", "exams", "events", "admin", "none" (none of the four committees) or "off"
-  function committeeOk(p, c) {
-    if (c === "noro") return !p.ro;
+  function committeeOk(p, c, here) {   // here: the names an officer can be (not switched off); one who left counts as none
+    if (c === "noro") return !p.off && (!p.ro || !here[p.ro]);
     var x = extras(p);
     if (!c) return true;
     if (c === "off") return !!p.off;
@@ -47,11 +47,18 @@ var AdminView = (function () {
 
   function shown(people, f) {
     f = f || {};
-    var q = String(f.q || "").trim().toLowerCase();
+    var q = String(f.q || "").trim().toLowerCase(), here = Object.create(null);
+    (people || []).forEach(function (p) { if (!p.off) here[p.name] = true; });
     return (people || []).filter(function (p) {
       return (!q || String(p.name).toLowerCase().indexOf(q) !== -1) && (!f.role || p.group === f.role) &&
-        (!f.dept || (p.depts || []).indexOf(f.dept) !== -1) && committeeOk(p, f.committee);
+        (!f.dept || (p.depts || []).indexOf(f.dept) !== -1) && committeeOk(p, f.committee, here);
     });
+  }
+
+  // the reporting officer to set for every ticked person
+  function officerFor(people, chosen) {
+    return '<select data-bro="1"><option value="">Choose someone</option>' + (people || []).filter(function (x) { return !x.off; }).map(function (x) { return x.name; }).sort(compare).map(function (n) {
+      return '<option value="' + escOf(n) + '"' + (n === chosen ? " selected" : "") + ">" + escOf(n) + "</option>"; }).join("") + "</select>";
   }
 
   // the reporting officer on a person's panel: a list of the staff, and their last request's officer to accept when none is set
@@ -193,7 +200,7 @@ var AdminView = (function () {
     return out;
   }
 
-  return { namesCard: namesCard, NAMES_OFF: NAMES_OFF, NAMES_STEPS: NAMES_STEPS, studentRows: studentRows, NO_NAME: NO_NAME, day: day, wholeDay: wholeDay, committees: committees, shown: shown, officer: officer, canRemove: canRemove, noPassword: noPassword,
+  return { namesCard: namesCard, NAMES_OFF: NAMES_OFF, NAMES_STEPS: NAMES_STEPS, studentRows: studentRows, NO_NAME: NO_NAME, day: day, wholeDay: wholeDay, committees: committees, shown: shown, officer: officer, officerFor: officerFor, canRemove: canRemove, noPassword: noPassword,
            SHARED_NAMES: SHARED_NAMES, offSince: offSince, staffOffAsk: staffOffAsk, waysRows: waysRows, wholeRow: wholeRow, barSlips: barSlips, slipsSaved: slipsSaved };
 })();
 if (typeof module !== "undefined") module.exports = AdminView;

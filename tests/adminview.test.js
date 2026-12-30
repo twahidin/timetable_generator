@@ -299,6 +299,13 @@ t("admin.js: the card asks once when the Settings tab opens and once for each pr
 t("shown: who has no reporting officer", () => {
   const list = [P("A", "teacher", {}, { ro: "B" }), P("B", "hod", {}, { ro: null }), P("C", "teacher", {})];
   assert.deepStrictEqual(names(AdminView.shown(list, F({ committee: "noro" }))), ["B", "C"]);
+  const left = [P("A", "teacher", {}, { ro: "Gone" }), P("B", "teacher", {}, { ro: "Off" }), P("C", "teacher", {}, { ro: "A" }), P("Off", "hod", {}, { ro: "A", off: true })];
+  assert.deepStrictEqual(names(AdminView.shown(left, F({ committee: "noro" }))), ["A", "B"], "one who left or is switched off counts as none");
+});
+t("the reporting officer of several: anyone not switched off, nobody chosen at first", () => {
+  const h = AdminView.officerFor([P("Ann <x>", "teacher", {}), P("Ben", "hod", {}), P("Cal", "teacher", {}, { off: true })], "Ben");
+  assert.ok(h.includes('data-bro="1"') && h.includes(">Choose someone<") && h.includes("Ann &#60;x&#62;") && /<option value="Ben" selected>/.test(h) && !h.includes("Cal"), h);
+  assert.ok(!AdminView.officerFor([P("Ben", "hod", {})], "").includes('"Ben" selected'));
 });
 t("the reporting officer: everyone but themselves and the switched off, and the last request's offered", () => {
   const list = [P("Ann <x>", "teacher", {}), P("Ben", "hod", {}), P("Cal", "teacher", {}, { off: true })];

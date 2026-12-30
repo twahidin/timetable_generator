@@ -47,7 +47,7 @@
     if (d.act) return `[data-act="${q(d.act)}"]`;
     for (const k of ["bx", "dept", "pc"]) if (d[k] != null) return `[data-${k}="${q(d[k])}"]`;
     if (d.puntil != null) return `[data-puntil="${q(d.puntil)}"]`;
-    for (const k of ["until", "bgroup", "prole", "pnote"]) if (d[k] != null) return `[data-${k}]`;
+    for (const k of ["until", "bgroup", "bro", "prole", "pnote"]) if (d[k] != null) return `[data-${k}]`;
     return null;
   }
   function keepFocus(draw) { const k = focusKey(); draw(); if (k) { const el = $(k); if (el) el.focus(); } }
@@ -200,7 +200,7 @@
     const k = S.menu && S.menu.kind, b = (kind, text, cls) => `<button type="button" data-act="menu" data-kind="${kind}" class="${k === kind ? "on " : ""}${cls || ""}">${text}</button>`;
     const anyOff = ticks().some(x => (person(x) || {}).off);
     const slips = AdminView.barSlips(S.staffOff).map(x => x.kind ? b(x.kind, esc(x.text)) : `<button type="button" data-act="${esc(x.act)}">${esc(x.text)}</button>`).join("");
-    bar.innerHTML = `<div class="bar"><b>${n} ticked</b>${b("give", "Add to a committee ▾")}${b("take", "Take off a committee ▾")}${b("group", "Set role ▾")}
+    bar.innerHTML = `<div class="bar"><b>${n} ticked</b>${b("give", "Add to a committee ▾")}${b("take", "Take off a committee ▾")}${b("group", "Set role ▾")}${b("ro", "Set reporting officer ▾")}
       ${slips}${b("off", "Switch off", "warn")}${anyOff ? b("on", "Switch on") : ""}
       <button type="button" class="clr" data-act="clear">Clear ticks</button></div>`;
     drawMenu();
@@ -208,7 +208,7 @@
 
   const these = n => n === 1 ? "this person" : `these ${n} people`;   /* not "Add 3 people", which reads like Add a person */
   const VERB = { give: n => `Add ${these(n)}`, take: n => `Take off ${these(n)}`,
-                 group: n => `Set the role for ${plural(n, "person", "people")}`, off: n => `Switch off ${plural(n, "person", "people")}`, on: n => `Switch on ${plural(n, "person", "people")}`,
+                 group: n => `Set the role for ${plural(n, "person", "people")}`, ro: n => `Set the reporting officer for ${plural(n, "person", "people")}`, off: n => `Switch off ${plural(n, "person", "people")}`, on: n => `Switch on ${plural(n, "person", "people")}`,
                  uslips: () => "Print" };
   const SLIP_SAYS = "Each slip has a username and a temporary password: the person chooses their own when they first sign in.";
 
@@ -235,6 +235,8 @@
       opts = `<div class="w">Each person gets the role step 4 names for them: HOD or SH.</div>`;
     } else if (m.kind === "group") {
       opts = `<div class="it"><label>Role <select data-bgroup="1">${S.groups.map(g => `<option value="${esc(g[0])}"${g[0] === m.group ? " selected" : ""}>${esc(g[1])}</option>`).join("")}</select></label></div>`;
+    } else if (m.kind === "ro") {
+      opts = `<div class="it"><label>Reporting officer ${AdminView.officerFor(S.people, m.ro)}</label></div><div class="w">Told of their absences, and may ask for relief for them.</div>`;
     } else {
       opts = `<div class="w">${m.kind === "off" ? "They are signed out and cannot sign in until switched on." : "They can sign in again."}</div>`;
     }
@@ -246,6 +248,7 @@
     if (m.kind === "give" || m.kind === "take") b.extra = m.extra;
     if (m.kind === "give" && DATED[m.extra]) b.until = m.until;
     if (m.kind === "group" && !m.mgmt) b.group = m.group;
+    if (m.kind === "ro") b.ro = m.ro;
     if (!(m.kind === "group" && m.mgmt)) return [b];
     const by = { hod: [], sh: [] };   /* "Make them management": each one's own role, one call for HOD and one for SH */
     for (const n of b.names) { const r = String((person(n) || {}).role || "").trim().toLowerCase(); if (by[r]) by[r].push(n); }
@@ -257,6 +260,7 @@
     const my = ++S.token;
     m.lines = null; m.err = null; m.hold = null;
     if (m.kind === "give" && DATED[m.extra] && !m.until) { m.hold = "Pick the last day first."; drawMenu(false); return; }
+    if (m.kind === "ro" && !m.ro) { m.hold = "Choose the reporting officer first."; drawMenu(false); return; }
     drawMenu(false);
     try {
       if (m.kind === "uslips") {
@@ -299,7 +303,7 @@
   function openMenu(kind, mgmt) {
     if (S.menu && S.menu.kind === kind && !mgmt) { S.menu = null; drawBar(); return; }
     const first = ticks().map(person).filter(Boolean)[0], r = first && String(first.role || "").trim().toLowerCase();
-    S.menu = { kind, extra: "relief", until: "", group: r === "sh" ? "sh" : r === "hod" ? "hod" : "teacher", lines: null, err: null, hold: null, busy: false, fail: null, mgmt: !!mgmt,
+    S.menu = { kind, extra: "relief", until: "", ro: "", group: r === "sh" ? "sh" : r === "hod" ? "hod" : "teacher", lines: null, err: null, hold: null, busy: false, fail: null, mgmt: !!mgmt,
                chosen: [], count: 0 };
     drawBar(); previewMenu();
   }
@@ -778,6 +782,7 @@
       if (!AdminView.wholeDay(t.value)) { S.menu.until = ""; previewMenu(); }
       else { S.menu.until = t.value; S.menu.lines = null; S.menu.err = null; S.menu.hold = "Reading what it would do…"; drawMenu(false); S.wait = setTimeout(previewMenu, 350); }
     }
+    else if (d.bro) { S.menu.ro = t.value; S.menu.fail = null; previewMenu(); }
     else if (d.bgroup) { S.menu.group = t.value; S.menu.fail = null; previewMenu(); }
     else if (!p) return;
     else if (d.prole) savePerson({ name: p.name, group: t.value });

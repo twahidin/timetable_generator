@@ -3022,6 +3022,11 @@ def _bulk_lines(act, key, val, names, done, d):
                 if not ds: lines.append(f"{n} has no department on step 4: tick their departments on their panel, or they can change no rows.")
                 else: lines.append(f"{n} changes the map for {', '.join(ds)}{' (from step 4)' if any(c['field'] == 'depts' for c in done[n]) else ''}.")
         lines += [f"{n} is {label} already." for n in same]
+    elif act == "ro":
+        if moved: lines.append(f"{val} becomes the reporting officer of {_and(moved)}.")
+        for old in dict.fromkeys(had(n, "ro") for n in moved):
+            if old: lines.append(f"This replaces {old} for {_and([n for n in moved if had(n, 'ro') == old])}.")
+        lines += [f"{n} cannot be their own reporting officer: nothing changes for them." if n == val else f"{n} has {val} already." for n in same]
     elif act == "off":
         if moved: lines.append(f"{_and(moved)} {verb('is', 'are')} switched off and signed out everywhere.")
         lines += [f"{n} is switched off already." for n in same]
@@ -3038,7 +3043,7 @@ def _bulk(d, pub, b, today):
     names = list(dict.fromkeys(names))
     if not names: raise Refused(NO_ONE)
     act = b.get("action")
-    if act not in ("give", "take", "group", "off", "on"): raise Refused(PICK_ACTION)
+    if act not in ("give", "take", "group", "ro", "off", "on"): raise Refused(PICK_ACTION)
     if act in ("give", "take"):
         key = b.get("extra")
         if not isinstance(key, str) or key not in EXTRA_LABELS: raise Refused(PICK_EXTRA)
@@ -3049,17 +3054,21 @@ def _bulk(d, pub, b, today):
     elif act == "group":
         if b.get("group") not in people.GROUPS: raise Refused(PICK_GROUP)
         key, val = "group", b["group"]
+    elif act == "ro":
+        key, val = "ro", b.get("ro")
+        if not any(p["name"] == val and not p["off"] for p in people.staff(pub, d)): raise Refused(NOT_OFFICER)
     else: key, val = "off", act == "off"
     items = {p["name"]: p for p in people.staff(pub, d)}
     for n in names:
         if n not in items: raise Refused(NOT_STAFF.format(n))
     before = people.usable_admins(d)
-    done = {n: _change(d, n, items[n], {key: val}) for n in names}
+    done = {n: [] if act == "ro" and n == val else _change(d, n, items[n], {key: val}) for n in names}   # nobody is their own officer: they are left out, and said so
     touched = [n for n in names if done[n]]
     if touched: _whole(d, touched, before)
     them = ", ".join(touched)
     text = {"give": lambda: f"Gave {EXTRA_LABELS[key]}{' until ' + _day(val) if key in people.DATED else ''} to {them}",
             "take": lambda: f"Took away {EXTRA_LABELS[key]} from {them}", "group": lambda: f"Set the role of {them} to {people.LABELS[val]}",
+            "ro": lambda: f"Set the reporting officer of {them} to {val}",
             "off": lambda: f"Switched off {them}", "on": lambda: f"Switched on {them}"}[act]()
     return dict(lines=_bulk_lines(act, key, val, names, done, d), touched=touched, changes=[c for n in touched for c in done[n]],
                 what="extras" if act in ("give", "take") else act, text=text)

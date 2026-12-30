@@ -403,6 +403,24 @@ def ticking_four_previews_then_applies_all_in_one_entry():
     assert j["lines"] == [f"{NUR} and {WEI} join the relief team."], j
 
 @t
+def ticking_several_sets_their_reporting_officer():
+    c = admin(); P.update(lambda d: [d["people"].setdefault(n, {}).update(ro=GRACE if n == WEI else None) for n in (RAVI, NUR, WEI, DANIEL)])
+    them = [RAVI, NUR, WEI, DANIEL]; before, n, ns = raw(), len(accounts()), {x: rec(x)["n"] for x in them}
+    want = [f"{DANIEL} becomes the reporting officer of {RAVI}, {NUR} and {WEI}.", f"This replaces {GRACE} for {WEI}.", f"{DANIEL} cannot be their own reporting officer: nothing changes for them."]
+    body = dict(names=them, action="ro", ro=DANIEL)
+    try:
+        assert post(c, "/api/admin/bulk", preview=True, **body) == (200, dict(lines=want, applied=False)) and raw() == before and len(accounts()) == n
+        assert post(c, "/api/admin/bulk", preview=False, **body) == (200, dict(lines=want, applied=True))
+        assert [rec(x)["ro"] for x in them] == [DANIEL, DANIEL, DANIEL, None] and {x: rec(x)["n"] for x in them} == ns, "nobody is signed out by it"
+        e = accounts()[0]; assert len(accounts()) == n + 1 and (e["what"], e["people"], e["text"]) == ("ro", them[:3], f"Set the reporting officer of {RAVI}, {NUR}, {WEI} to {DANIEL}"), e
+        assert e["changes"] == [dict(name=x, field="ro", was=GRACE if x == WEI else None, now=DANIEL) for x in them[:3]], e["changes"]
+        assert post(c, "/api/admin/bulk", names=[NUR, WEI], action="ro", ro=DANIEL, preview=False) == (200, dict(lines=[f"{x} has {DANIEL} already." for x in (NUR, WEI)], applied=False)) and len(accounts()) == n + 1
+        P.update(lambda d: d["people"].setdefault(MARCUS, {}).update(off=True)); before = raw()
+        for bad in (None, "", "Nobody Here", 7, ["x"], MARCUS): assert post(c, "/api/admin/bulk", names=[NUR], action="ro", ro=bad, preview=False) == (400, {"error": "Choose a reporting officer from the staff list."}), bad
+        assert raw() == before
+    finally: P.update(lambda d: [d["people"][x].update(ro=None) for x in them] + [d["people"].setdefault(MARCUS, {}).update(off=False)])
+
+@t
 def ticking_several_with_the_last_admin_is_refused_whole():
     c = admin()
     assert P.admins(P.load()) == [ALICIA]
