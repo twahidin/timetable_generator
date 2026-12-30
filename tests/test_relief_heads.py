@@ -346,4 +346,33 @@ def assign_and_ntl_at_once():
 def the_absent_teacher_is_not_told_who_left_it():
     r = ask(); ok(ntl(ANN, r, [K2])); assert "ntl" not in str(ok(as_(EVE).get(f"/api/relief/absences/{r['id']}")))
 
+# ---- who reads the reason
+WHY, LEFT = "Made-up private words", "Made-up remark words"
+def says(me, path): return as_(me).get(path).get_data(as_text=True)
+
+@t
+def only_the_ro_the_team_the_teacher_and_the_sender_read_the_reason():
+    r = ask(by=ROB, reason="Other", reason_text=WHY, remarks=LEFT); one = f"/api/relief/absences/{r['id']}"
+    for me in (ANN, BEN, CAY, DAN):
+        got = ok(as_(me).get(one)); assert got["private"] is True and not {"reason", "reason_text", "remarks"} & set(got), (me, got)
+        assert got["teacher"] == EVE and len(got["lessons"]) == 2 and got["reporting_officer"] == ROB, "the rest is there"
+        for path in ("/api/relief/absences", one, "/api/relief/ahead", f"/api/relief/today?date={TUE13}", "/api/relief/absences/planned", f"/api/relief/planned.csv?start={TUE13}"):
+            text = says(me, path); assert WHY not in text and LEFT not in text, (me, path)
+    for me in (ROB, TIM):
+        got = ok(as_(me).get(one)); assert (got["reason"], got["reason_text"], got["remarks"]) == ("Other", WHY, LEFT) and "private" not in got, me
+        assert WHY in says(me, "/api/relief/absences") and LEFT in says(me, f"/api/relief/planned.csv?start={TUE13}"), me
+    got = ok(as_(EVE).get(one)); assert got["reason_text"] == WHY and "remarks" not in got and "private" not in got
+
+@t
+def a_save_by_a_head_does_not_answer_with_the_reason():
+    r = ask(reason="Other", reason_text=WHY)
+    for a in (as_(ANN).put(les_url(r, K2), json=dict(relief=FAY)), ntl(ANN, r, [K5])): got = ok(a); assert WHY not in str(got) and got["private"] is True
+    assert AB.load(r["id"])["reason_text"] == WHY, "kept in the request"
+
+@t
+def the_ro_of_the_request_or_of_the_person_now_and_the_sender_read_it():
+    r = dict(ask(reason="Other", reason_text=WHY), reporting_officer=DAN); w = lambda me: who(me).may_read(r)
+    assert w(DAN) and w(ROB) and w(EVE) and w(TIM) and not w(ANN) and not w(CAY)
+    assert who(ANN).may_read(dict(r, by=ANN)) and who(ANN).may_read(dict(r, exams=dict(id="e", kind="exam"))), "an exam's duty is no private reason"
+
 print(f"{COUNT} relief heads tests passed")

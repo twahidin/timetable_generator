@@ -23,4 +23,9 @@ assert.deepStrictEqual([...box.querySelectorAll("option")].filter(o => o.getAttr
 
 draw("pl", "Other", 'A "quoted" <b>why</b>');
 assert.strictEqual(box.querySelector("#plWhy").getAttribute("value"), 'A "quoted" <b>why</b>');
+
+p.run("relief.js");
+const R = p.window.Relief;
+assert.strictEqual(R.reason({ reason: "Other", reason_text: "Made up" }), "Made up");
+assert.strictEqual(R.reason({ private: true }), "Only their RO and the relief team can see the reason.");
 console.log("relief reasons: all passed");

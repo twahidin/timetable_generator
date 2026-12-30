@@ -146,7 +146,8 @@
     return a === b ? `P${a}` : `P${a}–P${b}`;
   }
 
-  function reason(r) {
+  function reason(r) {   /* the server left it out: private (relief/heads.py, may_read) */
+    if (r.private) return "Only their RO and the relief team can see the reason.";
     const t = r.reason_text || "";
     if (r.reason === "Other") return t || "Others";
     return t ? `${r.reason}: ${t}` : (r.reason || "");

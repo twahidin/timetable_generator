@@ -36,6 +36,12 @@ class Who:
     def may_submit_for(self, absent) -> bool:
         return self.team or absent == self.me or (absent is not None and self._officers.get(absent) == self.me)
 
+    def may_read(self, r) -> bool:
+        """me may read why record r's teacher is away, and its remarks: the relief team, that teacher, who entered it, and their reporting
+        officer, the one on the request or the one set for them now; not the other heads (the lead, 31 December 2026). What an exam
+        or event gives as its reason is a duty, nothing private"""
+        return self.team or bool(r.get("exams")) or self.me in (r.get("teacher"), r.get("by"), r.get("reporting_officer")) or self._officers.get(r.get("teacher")) == self.me
+
     def heads_for(self, absent) -> list:
         """who assigns the relief of absent: the heads of each of their departments, never absent themselves"""
         return [n for n in dict.fromkeys(n for d in self._depts.get(absent, []) for n in self.heads.get(d, [])) if n != absent]

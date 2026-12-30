@@ -1,6 +1,6 @@
 # Relief: leaving someone out for some dates, clearing test requests, and who reads the reason
 
-Date: 31 December 2026. Status: **waiting for the lead's approval**. What is not in the lead's words is marked **my call**.
+Date: 31 December 2026. Status: **approved by the lead on 31 December 2026** ("Yes, build all three"). What is not in the lead's words is marked **my call**.
 
 ## What the lead said
 

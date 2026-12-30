@@ -635,7 +635,7 @@
           <div class="pl-dl"><span class="flabel">Download the relief sheet</span>
             <div class="line"><label for="plDlFrom">from</label><input type="date" id="plDlFrom" value="${esc(t)}"><label for="plDlTo">to</label><input type="date" id="plDlTo" value="${esc(t)}">
               <button type="button" class="small" data-pl="download">Download</button><span id="plDlMsg"></span></div>
-            <div class="small muted under">Every absence with lessons on those dates, as a spreadsheet: the lessons, the relief teacher, the remarks and who set it. Never the reason.</div></div>
+            <div class="small muted under">Every absence with lessons on those dates, as a spreadsheet: the lessons, the relief teacher, the remarks you may read and who set it. Never the reason.</div></div>
           <div id="plPlannedList"></div>
           <div id="plPlannedOne" class="bar" hidden><button type="button" class="small" id="plBack" data-pl="back">← All planned by me</button><span id="plOneMsg"></span></div></div>
         <div id="plDetail" hidden></div>`;
