@@ -1,6 +1,6 @@
 # Relief: SMC sees and assigns early, dated exclusions, EAS absences, and the daily email
 
-Date: 30 December 2026. Status: **waiting for the lead's approval**.
+Date: 30 December 2026. Status: **approved by the lead on 30 December 2026** ("Approve, SHs in").
 
 Everything below that is not in the lead's own words is marked **my call**, with its reason. The lead may change any of them.
 
@@ -29,9 +29,7 @@ open; Relief Planning lists only what a head entered themselves.
 
 - **SMC and school leaders**: everyone whose group in this app is School leader, HOD or SH (`accounts.people.MANAGEMENT`), the
   people who hold `relief.plan` today. One definition for the view, the assigning and the email (**my call**: the hub's role
-  list is a second one, and the two differ while `HUB_ROLES` is off). **Open, for the lead: are SHs in?** Written
-  here as in. If they are out, SHs keep all they can do today (planning relief for a colleague included) and get none of what is
-  new: `relief.view` and Assign go to School leaders and HODs, and the email to them alone.
+  list is a second one, and the two differ while `HUB_ROLES` is off). SHs are in: the lead's decision.
 - **EAS staff**: people whose group is Executive.
 - **No-cover absence**: an absence with no lesson to cover: every EAS absence, and a teacher's, HOD's or school leader's when they
   have no lesson or duty in that time. The lead asked for "all absences", and today the app refuses these, so the daily email would
