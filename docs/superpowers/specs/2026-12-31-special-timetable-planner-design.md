@@ -2,7 +2,7 @@
 
 Written 31 December 2026 for the lead. Branch `special-upload` from main 63619d0. Made-up names only.
 Mockup to click: `2026-12-31-special-timetable-planner-mockup.html`.
-Status: waiting for the lead's approval. Changes `2026-12-08-special-timetable-design.md` where "What this reverses" says so.
+Status: approved by the lead on 31 December 2026 ("Yes, build it"). Changes `2026-12-08-special-timetable-design.md` where "What this reverses" says so.
 
 ## Why
 
