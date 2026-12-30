@@ -54,19 +54,19 @@ reports** (Relief Planning, Term Relief Report, Weekly summary). A red number on
 on that the person has not acknowledged.
 
 Stage 3 is the relief team's module and everyone's cover list:
-- **Today's Relief Assignments** (the relief team): the page for a date. Every lesson needing cover, with its pick: the planner's choice, the
+- **Today's Relief Assignments** (the relief team; school leaders, HODs and SHs look only): the page for a date. Every lesson needing cover, with its pick: the planner's choice, the
   AI's pick by the school's rules, or the app's own order when there is no AI. The team can **Approve**, **Approve all
   waiting**, **Change** the pick, **Split** a lesson into parts (each with its own relief teacher) and **Join again**,
   **Keep** the relief when a teacher asks to change it, or **Fill now** to pick at once. **Copy WhatsApp message** copies the
   team's morning message with the date of the day shown and the name of whoever is on duty (changed in the box that opens); its wording
   is in Relief settings, with `{date}` and `{name}` where those go.
-- **Planned Relief Assignments** (the relief team): read-only. Every relief on the school days after today, by date, for the next two weeks or the rest of the term. **Open this day** goes to Today's Relief Assignments on that date. The tab does not work out again who is free, so a warning such as "no longer free then" shows only after **Open this day**.
+- **Planned Relief Assignments** (the relief team, school leaders, HODs and SHs): every relief on the school days after today, by date, for the next two weeks or the rest of the term. School leaders, HODs and SHs assign here before the day itself: **Assign**, **Combine**, and **Change** or **Take off** on their own choice. What they choose is final, with no approval, except on their own absence, where it is a suggestion the relief team approves. They cannot change a relief that somebody else has settled. For the relief team the tab only shows. **Open this day** goes to Today's Relief Assignments on that date. The tab does not work out again who is free, so a warning such as "no longer free then" shows only after **Open this day**.
 - **Reliefs I'm covering** (every teacher): the reliefs sent out to them (below), with **Acknowledge**, the work and its files.
   **Request to change** shows only while **Let relief teachers ask to change** is ticked in Relief settings (it starts off); else
   they are told to contact the relief team directly. Requests already made stay for the team to settle.
 - **Term Relief Report** (the relief team): how many relief periods each teacher has this week and this term, by department, with a
   Download; a name opens that teacher's reliefs.
-- **All Relief Requests**: click a request, or one of its dates, to open that day on Today's Relief Assignments. It also shows "Not acknowledged" (an absence a head planned that the absent teacher has not acknowledged, or one with a relief today that has reached its relief teacher and is not acknowledged) and each absence's relief status.
+- **All Relief Requests** (the relief team; school leaders, HODs and SHs look only): click a request, or one of its dates, to open that day on Today's Relief Assignments. It also shows "Not acknowledged" (an absence a head planned that the absent teacher has not acknowledged, or one with a relief today that has reached its relief teacher and is not acknowledged) and each absence's relief status.
 
 Stage 4 is Telegram: the school's own bot tells people about relief on their phones, and they answer there. It is off
 until somebody makes the bot, sets `TELEGRAM_BOT_TOKEN` and presses **Connect the bot** in Relief settings
@@ -112,8 +112,9 @@ not sent again by itself. While Telegram is down nothing is given up: what waits
 A line the bot does not read (not a button, code, command or answer) is answered "I can't read messages here."
 
 Nothing reaches a relief teacher before the relief team approves it and sends it out, or a head chooses them when
-planning, in the app or on Telegram, and nothing reaches them on Telegram outside school hours. The AI picks as soon as a
-request is in, for any date. The teacher who is away sees the relief teacher's name in My absences once it is sent
+planning, in the app or on Telegram, and nothing reaches them on Telegram outside school hours. The AI picks from
+19:00 on the school day before the lesson (**The AI starts picking at** in Relief settings), so that school leaders, HODs and SHs
+can assign first; a request sent after that, or on the day, is picked for at once, and **Fill now** never waits. The teacher who is away sees the relief teacher's name in My absences once it is sent
 out, with "not acknowledged yet" until that teacher acknowledges ("not told yet" when it was sent out outside school hours and has
 not reached them; "Being arranged" before it is sent out, and while the relief teacher asks to change). The times are in **Relief settings**; `docs/DEPLOY.md` (section 6, "When messages go") has what
 goes when. The published timetable on a date, with the relief in it, comes later.

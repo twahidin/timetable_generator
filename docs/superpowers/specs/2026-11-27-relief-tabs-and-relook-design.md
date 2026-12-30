@@ -1,5 +1,7 @@
 # Relief: clearer tabs, changing a request, seeing a pick, and the morning re-look
 
+> **Replaced in part, 30 December 2026:** school leaders, HODs and SHs now see every request and arrangement, their choice on an early request is final, and the AI picks from 19:00 on the school day before. See `2026-12-30-relief-eas-email-and-smc-view-design.md`.
+
 Date: 27 November 2026. Status: **approved by the committee lead on 27 November 2026** ("Approved, plan it"). Mockups, all with made-up names:
 `2026-11-27-relief-tabs-mockups.html` beside this file (parts 1 to 7).
 
