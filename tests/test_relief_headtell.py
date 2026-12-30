@@ -121,7 +121,7 @@ def mc_today_from_06_00_once():
 
 @t
 def no_flood_when_heads_are_first_chosen():
-    r = rec(I(15)); assert kinds(r, T(5, "09:00"), s=st(at=T(5, "08:59"))) == [] and kinds(r, T(5, "09:00"), since=T(5, "08:00")) == []
+    r = rec(I(15)); assert kinds(r, T(5, "09:00"), told={}, s=st(at=T(5, "08:59"))) == [] and kinds(r, T(5, "09:00"), told={}, since=T(5, "08:00")) == [] and kinds(r, T(5, "09:00"), told={}) == BOTH("headnew")
     assert kinds(rec(I(12)), T(7, "09:00"), s=st(at=T(5, "08:59"))) == BOTH("headsoon"), "older open ones come up in the reminders"
     assert kinds(rec(I(15), at=T(5, "09:00")), T(5, "09:01"), s=st(at=T(5, "09:00"))) == BOTH("headnew")
     assert kinds(rec(I(12)), T(7, "09:00"), since=T(7, "08:00")) == [], "a moment before the bot was connected"

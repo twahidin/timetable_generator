@@ -14,8 +14,10 @@ Rights come from the accounts (accounts/rights.py): every permission question he
 `has`, passed in with init(has=..., me=..., need=...). Any teacher, school leader, HOD/SH or committee member signed in
 by name has relief (an executive only with the Relief team extra); school leaders, HODs and SHs have relief.plan
 and relief.view (All Relief Requests, Today and Planned, to look at); the Relief team extra gives relief, relief.plan, relief.view and
-relief.team. A head's choice of relief teacher before the day is final, on a colleague's own request too (absences.choose);
-on the head's own absence it waits for the relief team. The relief team's right to change any
+relief.team. Those rights say nothing of whom: relief/heads.py does (Who, asked once a request:
+_rights). A colleague's relief is submitted by their reporting officer, a lesson's relief assigned, or left to the relief team
+(NTL: PUT …/<id>/ntl {keys, on}), by the two heads of their department before its day, never by the absent person; the relief team does
+both for anyone. An assignment before the day is final (absences.choose). The relief team's right to change any
 absence (not needed, needed again, cancel) is asked here too, has("relief.team"), and passed into relief.absences as
 team=...; relief.absences never reads who is on the team itself.
 
