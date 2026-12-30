@@ -13,8 +13,8 @@
 (function () {
   const RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent;
   const $ = (s, el = document) => el.querySelector(s);
-  const TABS = [["mine", () => true], ["ask", () => true], ["covering", () => true], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!me.can_team],
-                ["today", me => !!me.can_team], ["ahead", me => !!me.can_team], ["load", me => !!me.can_team], ["summary", me => !!me.can_team]];
+  const TABS = [["mine", () => true], ["ask", () => true], ["covering", () => true], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!(me.can_view || me.can_team)],
+                ["today", me => !!(me.can_view || me.can_team)], ["ahead", me => !!(me.can_view || me.can_team)], ["load", me => !!me.can_team], ["summary", me => !!me.can_team]];
   const UNREACHABLE = "Could not reach the server. Check the connection and try again.";
   const HOURS_UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early.";
   const mods = {};

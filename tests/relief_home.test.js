@@ -23,6 +23,7 @@ async function home(me, { hash = "", covers = [], ask = false, absences = [] } =
   return p;
 }
 const TEAM = { can_team: true, can_plan: true };
+const HEAD = { can_view: true, can_plan: true, can_team: false };
 const all = []; const t = (name, f) => all.push([name, f]);
 
 t("the relief team's tabs are in three groups, in this order", async () => {
@@ -59,5 +60,20 @@ t("each of its dates opens on its own; many fold away; Edit does not leave the t
   await p.click('[data-in="edit"]'); assert.ok(!p.$("#pane-inbox").hidden); await p.click('[data-in="day"]', "Wed 14 Oct"); assert.deepStrictEqual(days(p), ["2026-10-14"]);
   const q = await home(TEAM, { hash: "#inbox", absences: [request({ dates: [13, 14, 15, 16, 19, 20].map(d => `2026-10-${d}`) })] }); await q.click("summary", "Open one of 6 days"); assert.ok(q.$(".in-more").open && !q.$("#pane-inbox").hidden && days(q).length === 0);
   await q.click('[data-in="reload"]'); assert.ok(q.$(".in-more").open, "still folded out after Refresh");
+});
+t("a head has the three pages to look at, and Relief Planning; not the reports", async () => {
+  const p = await home(HEAD);
+  assert.deepStrictEqual(p.groups(), [["For me", "My absences", "Ask for relief", "Reliefs I'm covering"], ["Daily relief", "Today's Relief Assignments", "All Relief Requests", "Planned Relief Assignments"], ["Planning and reports", "Relief Planning"]]);
+  assert.ok(!(await home(HEAD, { hash: "#today" })).$("#pane-today").hidden); assert.ok((await home({}, { hash: "#today" })).$("#pane-today").hidden && !(await home({}, { hash: "#today" })).$("#pane-mine").hidden);
+});
+t("a head's requests have no Edit, and a click still opens the day", async () => {
+  const p = await home(HEAD, { hash: "#inbox", absences: [request({ dates: [TODAY, "2026-10-14"], new: true })] });
+  assert.strictEqual(p.all('[data-in="edit"]').length, 0); assert.ok(p.text("#pane-inbox").includes("1 new since you last looked"));
+  assert.ok(p.calls.some(c => c.method === "POST" && c.url === "/api/relief/absences/seen"), "seen is kept for them too");
+  await p.click(p.find("tr[data-row]").querySelectorAll("td")[4]); assert.deepStrictEqual(days(p), [TODAY]); assert.ok(!p.$("#pane-today").hidden);
+});
+t("a head sent to one request sees the list, with nothing said to be wrong", async () => {
+  const p = await home(HEAD, { absences: [request()] }); p.window.Relief.showRequest("r1"); await p.settle();
+  assert.ok(!p.$("#pane-inbox").hidden && !p.$("#inBox .in-edit") && !p.$("#inBox .in-said"), p.text("#pane-inbox"));
 });
 run(all);

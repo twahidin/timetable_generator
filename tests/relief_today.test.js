@@ -21,7 +21,7 @@ const day = (rows, more) => Object.assign({ date: TODAY, filling: false, counts:
 /* Today, open; p.day: what the day is, or a function of the call */
 async function today(d, more = {}) {
   const p = open("relief.html", Object.assign({ now: NOW, hash: "#today", server: call => {
-    if (call.url === "/api/relief/me") return ok({ name: TEAM, depts: [], published: true, today: TODAY, can_team: true, can_plan: true, can_settings: false });
+    if (call.url === "/api/relief/me") return ok(Object.assign({ name: TEAM, depts: [], published: true, today: TODAY, can_team: true, can_plan: true, can_settings: false }, more.me));
     if (call.method === "GET" && call.url.startsWith(`${URL}?`)) return typeof p.day === "function" ? p.day(call) : p.day.status || p.day instanceof Error ? p.day : ok(p.day);
     if (call.url === REMIND) return typeof p.remind === "function" ? p.remind(call) : p.remind;
     return call.url.startsWith("/api/relief/absences/") || call.url.startsWith(URL) ? p.steps || ok({}) : ok(call.url === "/api/relief/people" ? [] : { absences: [], covers: [], lessons: [], periods: [] });
@@ -773,4 +773,16 @@ t("Copy WhatsApp message follows the day chosen, and is off on a day past", asyn
   await go("2026-10-12"); assert.ok(p.$("#tdWaBtn").disabled && !p.$("#waText"));
 });
 
+t("management looks only: no step, no tool of the relief team, and whom each one waits for", async () => {
+  const states = ["open", "waiting", "approved", "change", "acknowledged", "self-study"].map((state, i) => inState(state, { ckey: `s${i}`, key: `s${i}`, told: null, linked: false, n: 2, out: state === "approved" ? "unsent" : null }))
+    .concat([row({ ckey: "h", key: "h", told: null, linked: false, out: "held", goes_at: "2026-10-14T06:45:00+08:00" })]);
+  const hours = { morning: "06:30", send_from: "06:45", cut_off: "14:00", today: "2026-10-12", next_day: TODAY, past_cut_off: true, today_left: 2 };
+  const d = day(states, { telegram: false, whatsapp: "", hours, hours_unread: true, counts: { need: 7, waiting: 1, approved: 0, unsent: 1, held: 1, acknowledged: 1, change: 1, nobody: 0, open: 1 } });
+  const p = await today(d, { me: { can_team: false, can_view: true } }), text = p.text("#pane-today");
+  assert.deepStrictEqual([...new Set(p.all("#pane-today [data-td]").map(b => b.dataset.td))].sort(), ["day", "reload"]);
+  assert.strictEqual(p.all("#tdRows button").length, 0); assert.deepStrictEqual(p.acts(), ["Refresh"]);
+  assert.ok(p.state("s1").startsWith("Waiting for the relief team") && p.text("#tdCounts").includes("Waiting for the relief team") && !text.includes("for you"), text);
+  assert.deepStrictEqual(p.top(), ["Today still has 2 to arrange: show today ."], "nothing it says is for them to do");
+  const q = await today(d); assert.ok(q.text("#pane-today").includes("Waiting for you") && q.btn("Approve", "s1") && q.$("#tdWaBtn") && q.top().length > 1, "the relief team's page is as it was");
+});
 run(all);
