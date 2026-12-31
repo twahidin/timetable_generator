@@ -64,9 +64,9 @@ def what_each_cell_becomes():
     A, C = ["3A", "3B"], ["4A"]
     assert bs == [(1, 2, "Ice breakers / Hello", "", True, True, [], A), (3, 1, "Talk", "", False, False, ["Hall"], A + C), (4, 1, "Briefing", "", True, True, [], A),
                   (5, 2, "Recess (Class breakfast)", "break", False, False, [], A), (7, 3, "Stations", "", False, False, ["Hall", "LT1", "LT2"], A),
-                  (10, 16, "Go home", "home", False, False, [], A), (1, 2, "Ice breakers / Hello", "", True, True, [], C),
-                  (4, 1, "Address", "", False, False, [], C), (5, 21, "Go home", "home", False, False, [], C)], bs
-    assert looks(got, "noplace") == ["Address: the sheet gives no place."] and looks(got, "home") == ["Sec 3 go home at 11:00: the cells after it are black.", "Sec 4 go home at 09:20: the cells after it are black."]
+                  (10, 16, "Dismissal", "home", False, False, [], A), (1, 2, "Ice breakers / Hello", "", True, True, [], C),
+                  (4, 1, "Address", "", False, False, [], C), (5, 21, "Dismissal", "home", False, False, [], C)], bs
+    assert looks(got, "noplace") == ["Address: the sheet gives no place."] and looks(got, "home") == ["Dismissal for Sec 3 at 11:00: the cells after it are black.", "Dismissal for Sec 4 at 09:20: the cells after it are black."]
     s = sp(PUB, who={"whole": True}, start="main")
     assert B.set_days(s, M, CAL, got["days"], fresh=got["classes"]) and R.refusals(s, M, CAL, []) == []
 

@@ -31,13 +31,13 @@ def _r(who, start, minutes, name, kind="", own=False, places=()):
 def _own(who, start, minutes, name): return _r(who, start, minutes, name, own=True)
 def _hall(who, start, minutes, name): return _r(who, start, minutes, name, places=["Hall"])
 def _break(who, start, name="Recess"): return _r(who, start, 40, name, kind=rules.BREAK)
-def _home(who, start): return _r(who, start, None, "Go home", kind=rules.HOME)
+def _home(who, start): return _r(who, start, None, rules.HOME_NAME, kind=rules.HOME)
 
 
 # times in minutes after midnight, levels by where they stand: the same for any school
 READY = [
     dict(id="long-assembly", name="Long assembly", note="A talk in the Hall first thing, then normal lessons", days=[[_hall(ALL, 480, 60, "Talk")]]),
-    dict(id="half-day", name="Half day", note="Class time and an activity, home at 11.40", days=[[
+    dict(id="half-day", name="Half day", note="Class time and an activity, dismissal at 11.40", days=[[
         _own(ALL, 480, 60, "Class time"), _hall(LOW, 540, 60, "Activity"), _break(HIGH, 540), _break(LOW, 600), _own(HIGH, 580, 60, "Class time"),
         _own(LOW, 640, 60, "Class time"), _hall(HIGH, 640, 60, "Activity"), _home(ALL, 700)]]),
     dict(id="orientation", name="Orientation", note="Three days, each level with its own programme", days=[

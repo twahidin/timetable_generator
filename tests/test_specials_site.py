@@ -119,6 +119,17 @@ def the_special_lines_and_the_looking_at_line():
 
 
 @t
+def the_programme_link_is_on_the_line_once_approved():
+    fresh(); s = sp(PUB, "Orientation week", {"classes": ["3A"]})
+    R.set_link(s, "https://example.com/programme?a=1&b=2", MAKER, "2026-10-01T09:00:00"); approve_now(s); R.set_link(s, "https://example.com/new", MAKER, "2026-10-01T10:00:00")
+    SF.save(s, MAKER); store._cache.update(stamp=None, value=None)
+    line = '<a href="https://example.com/programme?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">See the programme</a>'
+    for c, url, n in ((committee, "/timetable", 1), (student_client("3A"), "/me", 1), (student_client("4A"), "/me", 0)):
+        text = c.get(url + "?on=" + MON).get_data(as_text=True)
+        assert text.count(line) == n and "example.com/new" not in text, (n, text.count(line))
+
+
+@t
 def two_special_timetables_in_one_week_come_in_date_order():
     fresh()
     approved("Sec 4 days", {"classes": ["4A"]}, first="2026-10-07", last="2026-10-09")

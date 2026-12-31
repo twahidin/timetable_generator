@@ -401,7 +401,7 @@ def _one_day(ws, table, model, cal, bnds, out, used):
 
 
 def _ends(taken, rows, span_of, classes, head, day, bnds, slots, blocks, look):
-    """the end of a level's day and the gaps in it: black after its last activity is "goes home"; blank after it, or between two activities, is for the person"""
+    """the end of a level's day and the gaps in it: black after its last activity is dismissal; blank after it, or between two activities, is for the person"""
     filled = [r for r in rows if taken.get(r) is True]
     if not filled:
         return
@@ -427,8 +427,8 @@ def _ends(taken, rows, span_of, classes, head, day, bnds, slots, blocks, look):
     if black is not None:
         got = next((q for q, (s, _) in enumerate(bnds) if s >= span_of[black][0]), None)
         if got is not None and any(q >= got for q in free):
-            blocks.append(dict(id=None, p=got, n=len(bnds) - got, name="Go home", kind=rules.HOME, own=False, places=[], cps=False, teachers=[], classes=list(classes)))
-            look("home", "%s go home at %s: the cells after it are black." % (head, hhmm(bnds[got][0])), len(blocks) - 1)
+            blocks.append(dict(id=None, p=got, n=len(bnds) - got, name=rules.HOME_NAME, kind=rules.HOME, own=False, places=[], cps=False, teachers=[], classes=list(classes)))
+            look("home", "Dismissal for %s at %s: the cells after it are black." % (head, hhmm(bnds[got][0])), len(blocks) - 1)
         return
     end = span_of[filled[-1]][1]
     got = next((q for q, (s, _) in enumerate(bnds) if s >= end), None)

@@ -119,8 +119,17 @@
   /* the block as the server takes it */
   function sent(b) { const { id, p, n, name, kind, own, places, cps, teachers, classes, group } = b; return { id: id == null ? null : id, p, n, name, kind, own, places, cps, teachers, classes, group: group || ENTIRE }; }
 
+  /* do the normal lessons of all these classes start again at p, after an activity? (a usual recess or lunch between the two does not count) */
+  function resumes(D, classes, p) {
+    return classes.length > 0 && classes.every(c => {
+      const free = q => !D.blocks.some(b => b.classes.includes(c) && b.p <= q && q < b.p + b.n), brk = q => "RU".includes((D.codes[c] || "")[q] || "-");
+      if (!free(p) || brk(p) || !(D.place[c] || []).includes(p) || ((D.empty || {})[c] || []).includes(p)) return false;
+      let q = p - 1; while (q >= 0 && free(q) && brk(q)) q--;
+      return q >= 0 && !free(q);
+    });
+  }
   function kindOf(b) { return b.kind || (b.own ? "own" : b.places.length ? "place" : "other"); }
 
-  const api = { ENTIRE, meet, act, clone, esc, and, some, start, end, units, lanes, pieces, fits, moveTo, stretch, singles, roomsOf, why, cpsOf, withThem, problems, compose, sent, kindOf, freeList: Free.freeList };
+  const api = { ENTIRE, meet, act, clone, esc, and, some, start, end, units, lanes, pieces, fits, moveTo, stretch, singles, roomsOf, why, cpsOf, withThem, problems, compose, sent, resumes, kindOf, freeList: Free.freeList };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.PlannerCore = api;
 })(typeof window !== "undefined" ? window : this);

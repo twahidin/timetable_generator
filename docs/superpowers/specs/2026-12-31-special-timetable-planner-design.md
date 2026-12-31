@@ -248,3 +248,4 @@ reader fills the existing draft by script, with the lead's word, and the page fo
 - Clashes and things worth a look are one line each above the day, opened with a click, so the day never moves under a drag.
 - On a phone a tap chooses a block and only the chosen block can be dragged; any other swipe scrolls the page.
 - What is written under the last timed row of a sheet is not read: it is named in "Left out".
+- After its first use (31 December, the lead): "Go home" is **Dismissal**, drawn as an empty block; the first blank period after an activity says **Normal lessons resume**; and the programme can be attached as a web link (not a file: who may open it stays with the place it is kept in). A new link after approval needs approving again.

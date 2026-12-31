@@ -328,6 +328,7 @@
     if (ap.name !== cur.name) out.push(`Name: ${ap.name} → ${cur.name}.`);
     if (ap.first !== cur.first || ap.last !== cur.last) out.push(`Dates: ${datesText(ap.first, ap.last)} → ${datesText(cur.first, cur.last)}.`);
     if (whoText(ap.who) !== whoText(cur.who)) out.push(`Who: ${whoText(ap.who)} → ${whoText(cur.who)}.`);
+    if ((ap.link || "") !== (cur.link || "")) out.push(!cur.link ? "The programme's link was taken off." : `Programme's link: ${cur.link}`);
     const da = ap.days || {}, db = cur.days || {}, dates = Array.from(new Set(Object.keys(da).concat(Object.keys(db)))).sort();
     const moved = dates.filter(d => canon(da[d] || null) !== canon(db[d] || null));
     push(moved.map(d => `${fmtDate(d)}: ${rangeText(da[d], np)} → ${rangeText(db[d], np)}.`), n => `The periods changed on ${n} days.`);
@@ -573,7 +574,7 @@
       groups: groupChoices(d.grid, SP.form.classes, SP.form.p, SP.form.n, SP.form.group) })}</div>`
       : `<div>${gridHTML(d.grid, spOpts())}${boxHTML(d.review, SP.date)}</div>`;
     $("#main").innerHTML = `<div class="head"><div><h2>${esc(sp.name)} <span class="chip ${chip}">${esc(d.label)}</span></h2>
-        <div class="muted small">${esc(fmtDate(sp.first))}${sp.first === sp.last ? "" : ` to ${esc(fmtDate(sp.last))}`} · ${esc((sp.classes || []).join(", "))} · teacher in charge ${esc(sp.in_charge || "")} · <a href="/specials/${esc(sp.id)}?date=${esc(SP.date)}">Back to the planner</a> · <a href="/specials">All special timetables</a></div></div>
+        <div class="muted small">${esc(fmtDate(sp.first))}${sp.first === sp.last ? "" : ` to ${esc(fmtDate(sp.last))}`} · ${esc((sp.classes || []).join(", "))} · teacher in charge ${esc(sp.in_charge || "")} ${sp.link ? `· <a href="${esc(sp.link)}" target="_blank" rel="noopener noreferrer">See the programme</a> ` : ""}· <a href="/specials/${esc(sp.id)}?date=${esc(SP.date)}">Back to the planner</a> · <a href="/specials">All special timetables</a></div></div>
       ${actionsHTML(d)}</div>
       ${editHTML(d, SP.edit)}${changesHTML(d)}${approvalHTML(sp, d.review, whoOf(d))}${stateHTML(d)}${copyHTML(d)}${daysHTML(SP.dates, SP.date, SP.dates.filter(x => !(sp.days || {})[x]))}${dayControlHTML(d)}
       <p class="msg bad" id="spMsg" role="status"></p>${cols}`;
