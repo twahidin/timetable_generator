@@ -4,7 +4,7 @@
    on My absences, above the relief cards: Relief.mineAway({init(box), shown(), dirty(), empty()});
    My staff (#staff, me.can_staff): the absences of both kinds of the people whose reporting officer one is, the relief requests as the
    cards of relief.js (Relief.absences), which gives their buttons only to whoever entered them;
-   Relief.awayEdit(box, rec, {onDone(rec, said), onStale}): the editor of one, for All Relief Requests too, with the attach, dirty, busy and
+   Relief.awayEdit(box, rec, {onDone(rec, said), onStale(said): it is not as it was shown}): the editor of one, for All Relief Requests too, with the attach, dirty, busy and
    stop of ReliefChange's. Days and hours are chosen in one part (picker) by the form and the editor. The server says who may change one
    (may_change) and leaves out what one may not read (private); it refuses, this only keeps a press that cannot work from being made. */
 (function () {
@@ -22,9 +22,9 @@
 
   /* had: the dates of a record that is changed (then no Today or Tomorrow; three weekdays or more in a row start as first and last) */
   function picker(box, o) {
-    const t = RF.today(), had = (o.rec && o.rec.dates || []).slice().sort(), row = had.length > 2 && RF.dayRuns(had).split(", ").length === 1;
+    const t = RF.today(), had = (o.rec && o.rec.dates || []).slice().sort(), one = d => d.length > 2 && RF.dayRuns(d).split(", ").length === 1, run = one(had) ? had : had.filter(d => d >= t), row = one(run);
     const quick = o.rec ? [] : [["today", t], ["tomorrow", RF.addDays(t, 1)]].filter(x => weekday(x[1]));
-    const f = { mode: o.rec ? (row ? "range" : "pick") : quick.length ? quick[0][0] : "pick", picked: had.filter(d => d >= t), pend: "", first: row ? had[0] : "", last: row ? had[had.length - 1] : "",
+    const f = { mode: o.rec ? (row ? "range" : "pick") : quick.length ? quick[0][0] : "pick", picked: had.filter(d => d >= t), pend: "", first: row ? run[0] : "", last: row ? run[run.length - 1] : "",
                 away: o.rec && o.rec.start ? "some" : "whole", start: (o.rec && o.rec.start) || "", end: (o.rec && o.rec.end) || "" };
     const picked = () => [...new Set(f.picked.concat(f.pend || []))].sort();
     const dates = () => f.mode === "pick" ? picked() : [quick.find(x => x[0] === f.mode)[1]];
@@ -65,7 +65,7 @@
 
   /* ---------------------------------------------------------------- changing or cancelling one */
   function awayEdit(box, rec, o) {
-    const root = el("div", "rc aw-edit"), url = `${API}/${encodeURIComponent(rec.id)}`, S = { busy: false, gone: false, ask: false, was: "" };
+    const root = el("div", "rc aw-edit"), url = `${API}/${encodeURIComponent(rec.id)}`, S = { busy: false, gone: false, ask: false, was: "" }, seen = (rec.changes || []).length;   /* the server refuses when it has changed since */
     root.innerHTML = `<h3>Change the days or hours</h3><div class="aw-pick"></div><div class="rc-why"><label>Why, in a line (you may leave it out) <input data-aw="why" maxlength="200" autocomplete="off"></label></div><div class="bar" data-aw="acts"></div><div class="rc-cancel" data-aw="off"></div>`;
     const P = picker($(".aw-pick", root), { rec, onChange: () => { S.msg = null; paint(); } }), state = () => JSON.stringify(P.body()), why = $('[data-aw="why"]', root);
     S.was = state();
@@ -81,20 +81,23 @@
       const r = await R.api(url + path, R.json("POST", body));
       S.busy = false;
       if (r.ok) { S.gone = true; o.onDone(r.data, said + (r.data.officer_not_told ? " " + r.data.officer_not_told : "")); return; }
+      if (r.data && r.data.stale) { S.gone = true; o.onStale(r.error); return; }
       S.msg = { text: r.error, bad: true, status: r.status }; paint();
     }
     root.addEventListener("click", e => {
       const b = e.target.closest("button[data-aw]"); if (!b || b.disabled) return;
       const a = b.dataset.aw;
-      if (a === "save") step("/change", Object.assign(P.body(), { why: why.value.trim() }), "Changed.");
+      if (a === "save") step("/change", Object.assign(P.body(), { why: why.value.trim(), seen }), "Changed.");
       else if (a === "close") { S.gone = true; o.onDone(null, ""); }
       else if (a === "cancel" || a === "keep") { S.ask = a === "cancel"; paint(); $(`[data-aw="${S.ask ? "cancel-go" : "cancel"}"]`, root).focus(); }
-      else if (a === "cancel-go") step("/cancel", { why: why.value.trim() }, "Cancelled.");
+      else if (a === "cancel-go") step("/cancel", { why: why.value.trim(), seen }, "Cancelled.");
     });
     paint(); box.appendChild(root);
     return { attach(b) { if (root.parentElement !== b) b.appendChild(root); }, stop() { S.gone = true; }, busy: () => S.busy, dirty: () => !S.gone && (state() !== S.was || why.value.trim() !== "") };
   }
+  const changes = r => (r.changes || []).length;
   R.awayEdit = awayEdit;
+  R.CHANGED_SINCE = "This absence was changed since you opened it. Here it is as it is now.";
 
   /* ---------------------------------------------------------------- the cards */
   function card(r, open) {
@@ -115,14 +118,19 @@
       const rows = M.list.filter(r => !o.show || o.show(r)), e = M.edit && rows.find(r => r.id === M.edit.id && r.may_change);
       if (!e) M.edit = null;
       M.box.innerHTML = (M.said ? `<p class="in-said">${R.say(M.said)}</p>` : "") + (M.err ? `<div class="card"><p>${R.say(M.err)}</p></div>` : "") + (rows.length ? rows.map(r => card(r, r === e)).join("") : o.empty());
-      if (e) { const b = $(".aw-box", M.box); if (M.edit.ed) M.edit.ed.attach(b); else M.edit.ed = awayEdit(b, e, { onDone: done }); }
+      if (e) { const b = $(".aw-box", M.box); if (M.edit.ed) M.edit.ed.attach(b); else M.edit.ed = awayEdit(b, e, { onDone: done, onStale: said => { M.edit = null; M.said = { text: said, bad: true }; paint(); o.load(); } }); }
+    }
+    function meanwhile() {   /* the open editor's absence was changed by somebody else: what it holds is of days that are no more */
+      const e = M.edit && M.list.find(r => r.id === M.edit.id);
+      if (!e || (M.edit.ed && M.edit.ed.busy()) || changes(e) === M.edit.seen) return;
+      M.edit = null; M.said = { text: R.CHANGED_SINCE, bad: true };
     }
     function done(rec, said) {
       M.edit = null;
       if (rec) { M.list = M.list.map(r => r.id === rec.id ? rec : r); M.said = { text: said }; }
       paint();
     }
-    return { paint, set(r, pickList) { M.err = r.ok ? null : { text: r.error, bad: true, status: r.status }; if (r.ok) M.list = pickList(r.data); paint(); }, list: () => M.list, dirty: () => !!(M.edit && M.edit.ed && (M.edit.ed.dirty() || M.edit.ed.busy())),
+    return { paint, set(r, pickList) { M.err = r.ok ? null : { text: r.error, bad: true, status: r.status }; if (r.ok) { M.list = pickList(r.data); meanwhile(); } paint(); }, list: () => M.list, dirty: () => !!(M.edit && M.edit.ed && (M.edit.ed.dirty() || M.edit.ed.busy())),
       quiet() { M.said = null; },
       mount(box) {
         M.box = box; paint();
@@ -130,7 +138,7 @@
           const b = e.target.closest("button[data-aw]"), a = b && b.dataset.aw;
           if (a === "reload") o.load();
           if (a !== "edit" || (M.edit && M.edit.ed && (M.edit.ed.busy() || (M.edit.ed.dirty() && !window.confirm("Close the other change? What you chose there is not saved."))))) return;
-          M.edit = { id: b.closest(".ab").dataset.id, ed: null }; M.said = null; paint();
+          const id = b.closest(".ab").dataset.id; M.edit = { id, ed: null, seen: changes(M.list.find(r => r.id === id)) }; M.said = null; paint();
           const first = $(".aw-edit button.on", box); if (first) first.focus();
         });
       } };
@@ -155,11 +163,13 @@
   function paintReason() { $("#awReason", A.pane).innerHTML = RF.reasonField("aw", A.reason, A.text); }
   function paintRO() {
     const box = $("#awRO", A.pane);
-    if (!self()) { box.innerHTML = `<span>${A.who && (R.me.reports || []).includes(A.who) ? "You are." : "The one on their account is told."}</span>`; return; }
-    if (R.me.ro) { box.innerHTML = `<b>${esc(R.me.ro)}</b>`; return; }
+    const own = self(), ro = own ? R.me.ro : (R.me.away_ro || {})[A.who];
+    if (!own && !A.who) { box.innerHTML = ""; return; }
+    if (!own && (R.me.reports || []).includes(A.who)) { box.innerHTML = "<span>You are.</span>"; return; }
+    if (ro) { box.innerHTML = `<b>${esc(ro)}</b>`; return; }
     if (!A.people) { box.innerHTML = A.perr ? `${R.say(A.perr)} <button type="button" class="small" data-aw="people">Try again</button>` : `<span class="small muted">Loading…</span>`; if (!A.perr) loadPeople(); return; }
-    if ($("span,button.small", box) && !$("input", box)) box.innerHTML = "";
-    RF.person(box, { people: A.people, value: A.ro, exclude: [R.me.name], label: "Find your reporting officer", onPick: name => { A.ro = name; touched(); } });
+    box.innerHTML = (own ? "" : `<p class="small muted">None is set on their account. Choose one, or nobody is told.</p>`) + "<div></div>";
+    RF.person($("div", box), { people: A.people, value: A.ro, exclude: [own ? R.me.name : A.who], label: own ? "Find your reporting officer" : "Find their reporting officer", onPick: name => { A.ro = name; touched(); } });
   }
   async function loadPeople() {
     const r = await R.people();
@@ -174,29 +184,30 @@
   function fresh() { $("#awDaysBox", A.pane).innerHTML = `<div id="awDays"></div>`; A.P = picker($("#awDays", A.pane), { onChange: touched }); paintFor(); paintReason(); $("#awRemarks", A.pane).value = ""; paintRO(); paintSend(); }
 
   async function send() {
-    const own = self(), body = Object.assign({ teacher: own ? "" : A.who }, A.P.body(), { reason: A.reason, reason_text: A.reason === "Other" ? A.text.trim() : "", remarks: A.remarks.trim(), reporting_officer: own ? R.me.ro || A.ro : "" });
-    A.busy = true; A.msg = null; paintSend();
+    const own = self(), body = Object.assign({ teacher: own ? "" : A.who }, A.P.body(), { reason: A.reason, reason_text: A.reason === "Other" ? A.text.trim() : "", remarks: A.remarks.trim(), reporting_officer: own ? R.me.ro || A.ro : A.ro });
+    const form = $("#awForm", A.pane);
+    A.busy = form.disabled = true; A.msg = null; paintSend();
     const r = await R.api(API, R.json("POST", body));
-    A.busy = false;
+    A.busy = form.disabled = false;
     if (!r.ok) { A.msg = { text: r.error, bad: true, status: r.status }; paintSend(); return; }
     const to = own ? ["mine", "Open My absences"] : (R.me.reports || []).includes(A.who) ? ["staff", "Open My staff"] : R.me.can_view || R.me.can_team ? ["inbox", "Open All Relief Requests"] : null;
-    Object.assign(A, { who: "", reason: "", text: "", remarks: "", dirty: false, msg: { text: "Sent." + (r.data.officer_not_told ? " " + r.data.officer_not_told : ""), to } });
+    Object.assign(A, { who: "", ro: "", reason: "", text: "", remarks: "", dirty: false, msg: { text: "Sent." + (r.data.officer_not_told ? " " + r.data.officer_not_told : ""), to } });
     fresh();
   }
 
   R.tab("away", {
     init(pane) {
       A.pane = pane;
-      pane.innerHTML = `<div class="card"><h2>Submit absence</h2><p class="small muted">No relief will be arranged. The reporting officer is told.</p><div class="field" id="awForBox"></div><div id="awDaysBox"></div>
+      pane.innerHTML = `<div class="card"><h2>Submit absence</h2><p class="small muted">No relief will be arranged. The reporting officer is told.</p><fieldset id="awForm" style="border:0;margin:0;padding:0;min-width:0"><div class="field" id="awForBox"></div><div id="awDaysBox"></div>
         <div class="field"><div class="flabel">Reason</div><div id="awReason"></div></div><div class="field"><div class="flabel">Remarks (you may leave this out)</div><input id="awRemarks" class="reason-line" maxlength="300" autocomplete="off" aria-label="Remarks"></div>
-        <div class="field"><div class="flabel">Reporting officer</div><div id="awRO"></div></div><div id="awSend"></div></div>`;
+        <div class="field"><div class="flabel">Reporting officer</div><div id="awRO"></div></div></fieldset><div id="awSend"></div></div>`;
       pane.addEventListener("click", e => {
         const b = e.target.closest("button[data-aw]"), a = b && !b.disabled && b.dataset.aw;
         if (a === "send") send(); else if (a === "open") R.go(b.dataset.v); else if (a === "people") { A.perr = null; paintRO(); }
       });
       pane.addEventListener("input", e => { if (e.target.id === "awWhy") { A.text = e.target.value; touched(); } if (e.target.id === "awRemarks") { A.remarks = e.target.value; touched(); } });
       pane.addEventListener("change", e => {
-        if (e.target.id === "awFor") { A.who = e.target.value; paintRO(); touched(); }
+        if (e.target.id === "awFor") { A.who = e.target.value; A.ro = ""; paintRO(); touched(); }
         if (e.target.id === "awReasonPick") { A.reason = e.target.value; touched(); paintReason(); $(A.reason === "Other" ? "#awWhy" : "#awReasonPick", pane).focus(); }
       });
       fresh();

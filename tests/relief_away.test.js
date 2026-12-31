@@ -8,7 +8,7 @@ const rec = more => Object.assign({ id: "w1", eas: true, may_change: true, teach
   at: "2026-10-12T08:00:00+08:00", changed_at: null, changes: [], cancelled: null }, more);
 const relief = more => Object.assign({ id: "r1", teacher: EVE, by: EVE, how: "asked", dates: ["2026-10-14"], periods: null, lessons: [], reason: "Medical", at: "2026-10-12T09:00:00+08:00", cancelled: null }, more);
 const EAS = { eas: true, away_for: [], ask_for: [], can_staff: false, ro: QUIN, reports: [] };
-const TEAM = { can_team: true, can_plan: true, can_view: true, away_for: [OLA, PIA] };
+const TEAM = { can_team: true, can_plan: true, can_view: true, away_for: [OLA, PIA], away_ro: { [OLA]: QUIN, [PIA]: null } };
 
 async function home(me, { hash = "", mine = [], staff = {}, inbox = [], every = [], today = TODAY, answer } = {}) {
   const p = open("relief.html", { hash, now: `${today}T07:20:00+08:00`, server: c => {
@@ -81,13 +81,13 @@ t("My absences: each as a card, the newest first; a cancelled one says so; a nam
 t("changed in its card: its days are there to start from, and the saved one takes its place", async () => {
   const p = await home(EAS, { mine: [rec({ dates: ["2026-10-14", "2026-10-19"] })], answer: c => c.url === `${AWAY}/w1/change` ? ok(rec({ dates: ["2026-10-19"], officer_not_told: "Made-up line.", changes: [{ at: "2026-10-13T07:20:00+08:00", by: OLA, why: "", dates: ["2026-10-14"] }] })) : null });
   await p.click("#mineAway button", "Change or cancel"); assert.strictEqual(p.all('.aw-edit [data-rc="less"]').length, 2); assert.ok(p.$('[data-aw="save"]').disabled, "nothing changed yet"); await p.click('.aw-edit [data-rc="less"][data-v="2026-10-14"]');
-  await p.type('[data-aw="why"]', "Made up"); await p.click('[data-aw="save"]'); assert.deepStrictEqual(p.posts(), [[`${AWAY}/w1/change`, { dates: ["2026-10-19"], start: null, end: null, why: "Made up" }]]);
+  await p.type('[data-aw="why"]', "Made up"); await p.click('[data-aw="save"]'); assert.deepStrictEqual(p.posts(), [[`${AWAY}/w1/change`, { dates: ["2026-10-19"], start: null, end: null, why: "Made up", seen: 0 }]]);
   const s = p.text("#mineAway"); assert.ok(s.includes("Changed. Made-up line.") && s.includes("Mon 19 Oct") && !s.includes("Wed 14 Oct") && s.includes("Changed by you, Tue 13 Oct") && !p.$(".aw-edit"), s);
 });
 t("a leave that has begun is changed as its first and last day; its past days stay", async () => {
   const dates = ["2026-10-08", "2026-10-09", "2026-10-12", "2026-10-13", "2026-10-14"]; const p = await home(EAS, { mine: [rec({ dates })] }); await p.click("#mineAway button", "Change or cancel");
   assert.deepStrictEqual([p.$('[data-rc="first"]').value, p.$('[data-rc="last"]').value], ["2026-10-08", "2026-10-14"]); await p.type('[data-rc="last"]', "2026-10-16"); await p.click('[data-aw="save"]');
-  assert.deepStrictEqual(p.posts()[0][1], { first: "2026-10-08", last: "2026-10-16", start: null, end: null, why: "" });
+  assert.deepStrictEqual(p.posts()[0][1], { first: "2026-10-08", last: "2026-10-16", start: null, end: null, why: "", seen: 0 });
   const q = await home(EAS, { mine: [rec({ dates: ["2026-10-08", "2026-10-20"] })] }); await q.click("#mineAway button", "Change or cancel"); assert.deepStrictEqual(q.all('.aw-edit [data-rc="less"]').map(b => b.dataset.v), ["2026-10-20"]); assert.ok(q.text(".aw-edit").includes("Days already past stay."));
 });
 t("cancelled only after it is asked, and a refusal is said in its card", async () => {
@@ -117,5 +117,27 @@ t("All Relief Requests has them too, marked, by when they came in; a click opens
 t("the relief team changes one there, under the table", async () => {
   const p = await home(TEAM, { hash: "#inbox", every: [rec()], answer: c => c.url === `${AWAY}/w1/cancel` ? ok(rec({ may_change: false, cancelled: { at: "x", by: "Tim", why: "" } })) : null }); await p.click('tr[data-row="w1"] [data-in="edit"]'); assert.ok(p.$(".in-edit .aw-edit"));
   await p.click('[data-in="reload"]'); assert.ok(p.$(".in-edit .aw-edit"), "still open after Refresh"); await p.click('.in-edit [data-aw="cancel"]'); await p.click('.in-edit [data-aw="cancel-go"]'); assert.ok(!p.$(".in-edit")); assert.ok(p.text(".in-said").includes("Cancelled."), p.text("#inBox"));
+});
+t("the relief team sees who the person's officer is, and chooses one when there is none", async () => {
+  const p = await home(TEAM, { hash: "#away" }); await p.change("#awFor", OLA); assert.strictEqual(p.text("#awRO"), QUIN); await p.change("#awFor", PIA); assert.ok(p.text("#awRO").includes("None is set on their account. Choose one, or nobody is told."), p.text("#awRO"));
+  await p.click(`#awRO [data-pp="pick"][data-name="${QUIN}"]`); await p.change("#awReasonPick", "EAS Only - Annual Leave"); await p.click(p.send()); assert.deepStrictEqual([p.posts()[0][1].teacher, p.posts()[0][1].reporting_officer], [PIA, QUIN]);
+  await p.change("#awFor", OLA); assert.strictEqual(p.text("#awRO"), QUIN);
+});
+t("changed by somebody else meanwhile: said, and the card shows it as it is now", async () => {
+  const lists = { mine: [rec()] }; const p = await home(EAS, { answer: c => c.url === AWAY + "/mine" ? ok({ absences: lists.mine }) : c.url === `${AWAY}/w1/change` ? { status: 400, data: { error: "Made-up: it has changed.", stale: true } } : null });
+  await p.click("#mineAway button", "Change or cancel"); await p.type('[data-rc="pend"]', "2026-10-15"); const now = rec({ dates: ["2026-10-20"], changes: [{ at: "2026-10-13T07:20:00+08:00", by: QUIN, why: "", dates: ["2026-10-14"] }] }); lists.mine = [now];
+  await p.click('[data-aw="save"]'); let s = p.text("#mineAway"); assert.ok(s.includes("Made-up: it has changed.") && s.includes("Tue 20 Oct") && !p.$(".aw-edit"), s);
+  await p.click("#mineAway button", "Change or cancel"); lists.mine = [rec({ dates: ["2026-10-21"], changes: now.changes.concat(now.changes) })]; await p.click("#tab-away"); await p.click("#tab-mine"); s = p.text("#mineAway"); assert.ok(!p.$(".aw-edit") && s.includes("Wed 21 Oct") && s.includes("changed since you opened it"), s);
+});
+t("the relief team's Edit of one that changed meanwhile closes and says so", async () => {
+  const lists = { every: [rec()] }; const p = await home(TEAM, { hash: "#inbox", answer: c => c.url === AWAY && c.method === "GET" ? ok({ absences: lists.every }) : c.url.endsWith("/cancel") ? { status: 400, data: { error: "Made-up: it has changed.", stale: true } } : null });
+  await p.click('tr[data-row="w1"] [data-in="edit"]'); await p.click('.in-edit [data-aw="cancel"]'); await p.click('.in-edit [data-aw="cancel-go"]'); assert.ok(!p.$(".in-edit") && p.text(".in-said").includes("Made-up: it has changed."));
+  await p.click('tr[data-row="w1"] [data-in="edit"]'); lists.every = [rec({ changes: [{ at: "2026-10-13T07:20:00+08:00", by: QUIN, why: "" }] })]; await p.click('[data-in="reload"]'); assert.ok(!p.$(".in-edit") && p.text(".in-said").includes("changed since you opened it"), p.text("#inBox"));
+});
+t("a leave with a gap behind it starts from its days to come", async () => {
+  const dates = ["2026-10-08", "2026-10-19", "2026-10-20", "2026-10-21"]; const p = await home(EAS, { mine: [rec({ dates })] }); await p.click("#mineAway button", "Change or cancel"); assert.deepStrictEqual([p.$('[data-rc="first"]').value, p.$('[data-rc="last"]').value], ["2026-10-19", "2026-10-21"]);
+});
+t("while it is on its way nothing can be typed over", async () => {
+  let give; const wait = new Promise(f => { give = f; }); const p = await home(EAS, { hash: "#away", answer: c => c.method === "POST" && c.url === AWAY ? wait : null }); await p.click(p.send()); assert.ok(p.$("#awForm").disabled); give(ok(rec())); await p.settle(); assert.ok(!p.$("#awForm").disabled);
 });
 run(all);

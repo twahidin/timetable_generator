@@ -236,6 +236,36 @@ def with_nothing_published():
     try: r = ok(as_(OLA).post(URL, json=data())); assert r["reporting_officer"] == QUIN and ok(as_(OLA).get(URL + "/mine"))["absences"] and ok(as_(OLA).get("/api/relief/me"))["eas"]
     finally: A.store.published = lambda: PUB
 
+@t
+def a_change_made_on_what_is_no_more_is_refused():
+    r = ok(as_(OLA).post(URL, json=data())); u = f"{URL}/{r['id']}"; ok(as_(TIM).post(u + "/change", json=dict(data(dates=[WED]), seen=0)))
+    for path, body in (("/change", dict(data(start="09:00", end="12:00"), seen=0)), ("/cancel", dict(seen=0))):
+        got = as_(OLA).post(u + path, json=body); assert (got.status_code, got.get_json()) == (400, dict(error=AB.LOOKED, stale=True)), got.get_json()
+    assert AW.load(r["id"])["dates"] == [WED]; ok(as_(OLA).post(u + "/cancel", json=dict(seen=1)))
+    got = as_(OLA).post(u + "/change", json=dict(data(dates=[FRI]), seen=1)); assert got.get_json() == dict(error=AB.CANCELLED, stale=True)
+
+@t
+def the_form_knows_each_persons_officer():
+    AP.update(lambda d: d["people"][PIA].update(ro=None))
+    try:
+        assert ok(as_(TIM).get("/api/relief/me"))["away_ro"] == {OLA: QUIN, PIA: None, QUIN: None}
+        assert ok(as_(TIM).post(URL, json=data(teacher=PIA, reporting_officer=HAL)))["reporting_officer"] == HAL, "chosen for this absence"
+    finally: AP.update(lambda d: d["people"][PIA].update(ro=HAL))
+
+@t
+def those_who_left_are_offered_nowhere():
+    AP.update(lambda d: d["people"][EVE].update(off=True))
+    try: me = ok(as_(QUIN).get("/api/relief/me")); assert me["ask_for"] == [] and ok(as_(QUIN).get(URL + "/staff"))["people"] == [OLA]
+    finally: AP.update(lambda d: d["people"][EVE].pop("off"))
+
+@t
+def a_badly_shaped_record_is_passed_over_everywhere():
+    good = send(); base = dict(good, id="bad")
+    for bad in (dict(dates=5), dict(dates=[1]), dict(dates=[]), dict(dates=["x"]), dict(changes=5), dict(changes=[3]), dict(teacher={}), dict(teacher=["x"]), dict(by=None), dict(reporting_officer=[]), dict(cancelled=3), dict(at=None), dict(start=5), dict(id="other")):
+        store.write_json(os.path.join(AW.DIR, "bad.json"), dict(base, **bad)); assert [r["id"] for r in AW.all_records()] == [good["id"]] and AW.load("bad") is None, bad
+        for me in (OLA, QUIN, LEE, TIM): ok(as_(me).get("/api/relief/me")); ok(as_(me).get(URL + "/mine")); ok(as_(me).get(URL + "/staff"))
+        ok(as_(LEE).get(URL)); ok(as_(TIM).get("/api/relief/clear")); assert AW.rename({OLA: "Ola New"}) == 1 and AW.rename({"Ola New": OLA}) == 1
+
 # ---- Telegram
 CHAT = {QUIN: 11, HAL: 12, OLA: 13, PIA: 14, EVE: 15, TIM: 16}
 @contextlib.contextmanager
@@ -280,6 +310,20 @@ def one_changed_before_its_message_went_is_told_once_as_it_is():
         r = send(dates=[FRI]); LS.today = lambda: datetime.date(2026, 10, 19); NOW[0] = "2026-10-19T09:00:00+08:00"; assert heard() == {}, "its days are over"
 
 @t
+def an_officer_whose_name_changed_is_not_told_again():
+    with telegram(QUIN):
+        send(); assert len(heard()[QUIN]) == 1
+        AP.update(lambda d: (d["people"].update({"Quin New": d["people"].pop(QUIN)}), d["people"][OLA].update(ro="Quin New"))); AW.rename({QUIN: "Quin New"}); LK.link("Quin New", CHAT[QUIN], None)
+        try: assert heard() == {}
+        finally: AP.update(lambda d: (d["people"].update({QUIN: d["people"].pop("Quin New")}), d["people"][OLA].update(ro=QUIN)))
+
+@t
+def an_officer_who_sent_it_and_is_not_on_telegram_is_said_when_somebody_else_changes_it():
+    with telegram(OLA):
+        r = ok(as_(QUIN).post(URL, json=data(teacher=OLA))); assert "officer_not_told" not in r
+        assert ok(as_(OLA).post(f"{URL}/{r['id']}/cancel", json={}))["officer_not_told"] == TE.NOT_TOLD.format(officer=QUIN)
+
+@t
 def an_officer_not_on_telegram_is_said_on_the_form():
     with telegram(OLA):
         assert ok(as_(OLA).post(URL, json=data()))["officer_not_told"] == TE.NOT_TOLD.format(officer=QUIN)
@@ -305,5 +349,14 @@ def an_executive_who_is_a_teachers_officer_is_told_of_relief_asked_for():
         r = AB.new(dict(teacher=EVE, dates=[TUE13], periods=None, reason="Medical", reason_text="", remarks="", reporting_officer=QUIN, lessons=[]), PUB, EVE, "asked")
         assert heard() == {QUIN: ["Eve Teacher is away on Tue 13 Oct (whole day): Medical.\nRelief is being arranged."]}
         AB.cancel(r["id"], WHY, EVE); got = heard(); assert len(got[QUIN]) == 1 and WHY not in str(got), got
+
+@t
+def with_nothing_published_the_whole_page_works():
+    A.store.published = lambda: None; AP.update(lambda d: d["people"][PIA].update(ro=None))
+    try:
+        c = as_(PIA); assert ok(as_(OLA).get("/api/relief/me"))["ro"] == QUIN and ok(as_(QUIN).get("/api/relief/me"))["reports"] and ok(c.get("/api/relief/absences/mine")) == dict(absences=[])
+        assert QUIN in [p["name"] for p in ok(c.get("/api/relief/people"))]; assert ok(c.post(URL, json=data(reporting_officer=QUIN)))["reporting_officer"] == QUIN
+        with telegram(QUIN): send(dates=[WED]); assert len(heard()[QUIN]) == 2 and heard() == {}, "and the officer is told"
+    finally: A.store.published = lambda: PUB; AP.update(lambda d: d["people"][PIA].update(ro=HAL))
 
 print(COUNT, "relief away tests passed")

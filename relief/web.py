@@ -591,9 +591,10 @@ def combine():
 @bp.get("/api/relief/people")
 @need(*OWN)
 def people():
-    """everyone relief knows, for the reporting officer and absent teacher pickers: [{name, depts, staff_only}]"""
+    """everyone relief knows, for the reporting officer and absent teacher pickers: [{name, depts, staff_only}]; for EAS
+    staff those of the accounts when nothing is published: their absence needs no timetable"""
     pub, me, err = _gate(own=True)
-    if err: return err
+    if err and (_me() is None or _has("relief")): return err
     return jsonify([dict(name=p["name"], depts=p["depts"], staff_only=bool(p.get("staff_only"))) for p in _staff(pub)])
 
 
@@ -647,11 +648,11 @@ def create():
     return jsonify(out)
 
 
-def _not_told(r, pub, own=False):
+def _not_told(r, pub, by=None):
     """the sentence for the form when the reporting officer (not the absent teacher, not who sent it) is not on Telegram, else
-    None; None too when that cannot be read: never the save's failure. own: an absence with no relief, told to EAS staff too"""
+    None; None too when that cannot be read: never the save's failure. by: who did it now, when that may be another than who sent it"""
     officer = r.get("reporting_officer")
-    if not officer or officer in (r["teacher"], r["by"]) or not _connected(): return None
+    if not officer or officer in (r["teacher"], by or r["by"]) or not _connected(): return None
     try:
         if officer not in _chats.reachable(pub, own=True): return _tell.NOT_TOLD.format(officer=officer)
     except Exception as e: current_app.logger.error("relief: whether the officer is on Telegram could not be read (%s)", type(e).__name__)
@@ -662,6 +663,7 @@ def _not_told(r, pub, own=False):
 @need(*OWN)
 def mine():
     """EAS staff too: what they sent while they taught"""
+    if not _has("relief") and not store.published(): return jsonify(absences=[])          # their own page has the rest
     pub, me, err = _gate(own=True)
     if err: return err
     return jsonify(absences=_views(_absences.for_teacher(me), pub, me))
@@ -1631,8 +1633,9 @@ def standing(pub, me) -> dict:
     """whom me asks for relief for and assigns it for, for the page: reports (whose reporting officer they are), heads_for (the
     departments they are one of the two heads of), ro (their own reporting officer or None) and can_plan: Relief Planning is
     theirs, as the relief team, a reporting officer, or with a request they entered still to come"""
-    if not pub: return dict(reports=[], heads_for=[], ro=None, can_plan=_has("relief.team"))
-    w, today = _rights(pub, me), _lessons.today().isoformat()
+    w = _rights(pub, me)
+    if not pub: return dict(reports=w.reports, heads_for=[], ro=w.officer(me), can_plan=_has("relief.team"))
+    today = _lessons.today().isoformat()
     left = lambda: any(not r.get("cancelled") and any(str(d) >= today for d in r.get("dates") or []) for r in _absences.planned_by(me))
     return dict(reports=w.reports, heads_for=w.departments, ro=w.officer(me), can_plan=w.team or (_has("relief.plan") and (bool(w.reports) or left())))
 

@@ -1071,10 +1071,13 @@ def _hours_now(settings, today):
 def _sweep(now):
     bot = _links.connected()                    # None without a token too
     pub = store.published() if bot else None
-    if not pub: return 0                        # nothing published (a publish swaps folders): the next sweep
+    if not bot: return 0
     reach, own = _links.reachable(pub), _links.reachable(pub, own=True)
     if not own: return 0
     told = _told()
+    if not pub:                                 # nothing published (a publish swaps folders): what needs no timetable now, the rest at the next sweep
+        aways = _away.all_records()
+        return _queue(due(None, _settings.load(None), [], now, {}, told, bot["at"], base=bot["base"], own=own, away=aways)) if aways else 0
     now, settings, people = _fill._when(now), _settings.load(pub), _accounts.staff(pub)
     more = dict(team=[p["name"] for p in people if "relief.team" in _rights.rights(p, _links.VIA)], base=bot["base"], shorts={p["name"]: p["short"] for p in people},
                 links=_fill._links(pub, settings.get("calendar") or {}), alerts=_links.alerts(now.date() - datetime.timedelta(days=_hours.AHEAD)),
@@ -1085,6 +1088,10 @@ def _sweep(now):
     if any(i["kind"] in ("gone", "moved") for i in items):
         with _absences._LOCK: records, unread = _records()
         items = due(pub, settings, records, now, reach, told, bot["at"], unread=unread, **more)
+    return _queue(items)
+
+
+def _queue(items):
     have, n = _queued([i["key"] for i in items]), 0
     for i in items:
         if i["key"] in have: continue

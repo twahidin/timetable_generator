@@ -2,7 +2,7 @@
 the person when somebody else sent, changed or cancelled it. relief/tell.py makes these with its own messages (of) and keeps, sends and
 checks them as those. Pure: no file is read here. Never anything typed: "Other" is said as Other, and no remark or why.
 
-away:{id}:{n}:{name}, once for each state n of it (state): 0 as sent, then 1, 2 for each change, off when cancelled. One not sent before
+away:{id}:{n}:{ro or person}, once for each state n of it (state): 0 as sent, then 1, 2 for each change, off when cancelled. One not sent before
 the next came is dropped (true), and the next says it all. An officer who does not know of it yet is told of it as new, with its
 days as they are now, and nothing of one cancelled by then. Whoever did it is not told. At any hour, until its last day is over."""
 import re
@@ -29,9 +29,12 @@ def _last(r):
 def _when(r): return f"{words.days(r)} ({r['start']} to {r['end']})" if r.get("start") else f"{words.days(r)} (whole day)"
 
 
+def _role(r, name): return "person" if name == r["teacher"] else "ro"          # in the key, as a name may change at a publish
+
+
 def _knows(told, r, name):
     """name was told of it, or sent or changed it themselves"""
-    mine = re.compile(re.escape(f"{PREFIX}{r['id']}:") + r"\w+" + re.escape(f":{name}"))
+    mine = re.compile(re.escape(f"{PREFIX}{r['id']}:") + r"\w+" + ":" + _role(r, name))
     return name == r.get("by") or any(c.get("by") == name for c in r.get("changes") or []) or any(t["state"] in SENT for k, t in told.items() if mine.fullmatch(k))
 
 
@@ -55,7 +58,7 @@ def of(w, r) -> list:
         knows = _knows(w.told, r, name)
         if n == "off" and name != r["teacher"] and not knows: continue
         tab = "mine" if name == r["teacher"] else "staff"
-        out.append(dict(key=f"{PREFIX}{r['id']}:{n}:{name}", name=name, kind=KIND, text=_text(r, name, by, knows), buttons=[[dict(text=OPEN, url=f"{w.base}/relief#{tab}")]], files=[],
+        out.append(dict(key=f"{PREFIX}{r['id']}:{n}:{_role(r, name)}", name=name, kind=KIND, text=_text(r, name, by, knows), buttons=[[dict(text=OPEN, url=f"{w.base}/relief#{tab}")]], files=[],
                         ref=dict(id=r["id"], n=n)))
     return out
 

@@ -7,7 +7,7 @@ or None for the whole day; reason, reason_text, remarks, reporting_officer, by, 
 [dict(at, by, why, dates, start, end)], cancelled: dict(at, by, why) or None). Every write holds absences._LOCK. who is a heads.Who:
 the person themselves, their reporting officer and the relief team submit; they and whoever entered it change it; heads.may_read says
 who reads why (view), one rule for both kinds."""
-import datetime, os, re, secrets
+import datetime, logging, os, re, secrets
 
 import store
 from accounts import people as _accounts
@@ -28,6 +28,9 @@ TWICE = "{name} has an absence then already: change that one."
 NOTHING = "Nothing was changed."
 NOT_EAS = "{name} is not EAS staff without lessons: ask for relief instead."
 NOT_RO = "You can submit an absence only for staff you are the reporting officer of."
+STALE = (_absences.LOOKED, _absences.CANCELLED, _absences.PAST_ABSENCE)          # refused because it is not what the page showed: read it again
+_log = logging.getLogger("relief.away")
+_odd = set()
 _HM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
@@ -38,16 +41,32 @@ def _path(id):
     return os.path.join(DIR, f"{id}.json")
 
 
+def _whole(r, id) -> bool:
+    """r is a record as _save keeps one: whoever reads one may take its fields as they are"""
+    text = lambda v: isinstance(v, str) and v != ""
+    def days(v):
+        try: return isinstance(v, list) and v != [] and all(_date(d) for d in v)
+        except ValueError: return False
+    if not isinstance(r, dict) or r.get("id") != id or not all(text(r.get(k)) for k in ("teacher", "by", "at")) or not days(r.get("dates")): return False
+    if not all(r.get(k) is None or isinstance(r[k], str) for k in ("start", "end", "reason", "reason_text", "remarks", "reporting_officer", "changed_at")): return False
+    steps = r.get("changes") or []
+    return isinstance(steps, list) and all(isinstance(c, dict) and text(c.get("at")) and days(c.get("dates")) for c in steps) \
+        and (r.get("cancelled") is None or (isinstance(r["cancelled"], dict) and text(r["cancelled"].get("at"))))
+
+
 def load(id):
+    """the record, or None; one that is not whole is passed over, and logged once: it may not stop a page for everybody"""
     try: r = store.read_json(_path(id), None)
     except ValueError: return None
-    return r if isinstance(r, dict) and r.get("id") else None
+    if r is None or _whole(r, str(id)): return r
+    if id not in _odd: _odd.add(id); _log.warning("an absence with no relief is not as it should be: %s", id)
+    return None
 
 
 def all_records() -> list:
     """the newest first"""
-    got = [store.read_json(os.path.join(DIR, f), None) for f in os.listdir(DIR) if f.endswith(".json")] if os.path.isdir(DIR) else []
-    return sorted((r for r in got if isinstance(r, dict) and r.get("id")), key=lambda r: str(r.get("at") or ""), reverse=True)
+    got = [load(f[:-5]) for f in os.listdir(DIR) if f.endswith(".json")] if os.path.isdir(DIR) else []
+    return sorted((r for r in got if r), key=lambda r: r["at"], reverse=True)
 
 
 def _save(r):
@@ -157,11 +176,13 @@ def live(r) -> bool:
     return not r.get("cancelled") and bool(r.get("dates")) and max(r["dates"]) >= _lessons.today().isoformat()
 
 
-def _editable(id, who):
+def _editable(id, who, seen):
+    """seen: how many changes it had when the page showed it (None: not said)"""
     r = load(id)
     if r is None or not may_change(r, who): raise PermissionError(_absences.NOT_YOURS)
     if r.get("cancelled"): raise ValueError(_absences.CANCELLED)
     if not live(r): raise ValueError(_absences.PAST_ABSENCE)
+    if seen is not None and seen != len(r.get("changes") or []): raise ValueError(_absences.LOOKED)
     return r
 
 
@@ -170,7 +191,7 @@ def change(id, data, who) -> dict:
     if not isinstance(data, dict): raise ValueError(WRONG)
     why = _line(data.get("why"), 200, _absences.WHY_LONG)
     with _absences._LOCK:
-        r = _editable(id, who)
+        r = _editable(id, who, data.get("seen"))
         dates, (start, end) = _dates(data, _lessons.today(), r["dates"]), _times(data)
         if (dates, start, end) == (r["dates"], r["start"], r["end"]): raise ValueError(NOTHING)
         at = _absences._now()
@@ -181,11 +202,11 @@ def change(id, data, who) -> dict:
     return r
 
 
-def cancel(id, why, who) -> dict:
+def cancel(id, why, who, seen=None) -> dict:
     """the whole of it, for a reason or none"""
     why = _line(why, 200, _absences.WHY_LONG)
     with _absences._LOCK:
-        r = _editable(id, who)
+        r = _editable(id, who, seen)
         r["cancelled"] = dict(at=_absences._now(), by=who.me, why=why)
         _save(r)
     return r
@@ -206,7 +227,9 @@ def rename(moves) -> int:
     with _absences._LOCK:
         for r in all_records():
             new = dict(r, **{k: moves.get(r.get(k), r.get(k)) for k in ("teacher", "by", "reporting_officer") if r.get(k)})
-            if new != r: _save(new); n += 1
+            if new == r: continue
+            try: _save(new); n += 1
+            except OSError as e: _log.error("an absence with no relief could not be renamed (%s)", type(e).__name__)
     return n
 
 

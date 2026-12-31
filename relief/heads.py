@@ -18,11 +18,12 @@ class Who:
         self.me, self.team, self.heads = me, bool(team), settings.get("heads") or {}
         self._heads_at = settings.get("heads_at") or {}
         self._officers, self._depts = _accounts.officers(pub, data), _accounts.departments(pub, data)
+        self._off = {n for n, ro in self._officers.items() if ro == me and _accounts.record(data, n)["off"]}
 
     @property
     def reports(self) -> list:
-        """the people whose reporting officer me is, by name"""
-        return sorted(n for n, ro in self._officers.items() if ro == self.me)
+        """the people whose reporting officer me is, by name, without those who have left"""
+        return sorted(n for n, ro in self._officers.items() if ro == self.me and n not in self._off)
 
     @property
     def departments(self) -> list:

@@ -22,10 +22,11 @@ def _who():
 
 
 def facts(pub, p) -> dict:
-    """for /api/relief/me: eas (Submit absence is this person's own form), away_for (the EAS staff they may submit for), ask_for (the
+    """for /api/relief/me: eas (Submit absence is this person's own form), away_for (the EAS staff they may submit for), away_ro (the officer of each, or None), ask_for (the
     others they are the reporting officer of, for whom Ask for relief is their form: without Relief Planning), can_staff (My staff)"""
     w, eas = _web._rights(pub, p["name"]), _away.eas(pub)
-    return dict(eas=_away.is_eas(p), away_for=[n for n in eas if n != w.me and w.may_submit_for(n)],
+    mine = [n for n in eas if n != w.me and w.may_submit_for(n)]
+    return dict(eas=_away.is_eas(p), away_for=mine, away_ro={n: w.officer(n) for n in mine},
                 ask_for=[] if _web._has("relief.plan") or not pub else [n for n in w.reports if n not in eas],
                 can_staff=bool(w.reports) or bool(_theirs(_away.all_records() + _absences.all_records(), w)))
 
@@ -36,10 +37,10 @@ def _theirs(records, w) -> list:
     return [r for r in records if not r.get("exams") and r.get("teacher") != w.me and (r.get("reporting_officer") == w.me or r.get("teacher") in names)]
 
 
-def _done(r, w, pub, what, words):
+def _done(r, w, pub, what, words):          # by w.me
     _web._noted_away(what, r, words)
     _web._tell_soon()
-    out = _away.view(r, w); said = _web._not_told(r, pub, own=True)
+    out = _away.view(r, w); said = _web._not_told(r, pub, by=w.me)
     if said: out["officer_not_told"] = said
     return jsonify(out)
 
@@ -47,7 +48,7 @@ def _done(r, w, pub, what, words):
 def _try(do):
     try: return do(), None
     except PermissionError as e: return None, ({"error": str(e)}, 403)
-    except ValueError as e: return None, _web._refusal(e)
+    except ValueError as e: return None, (({"error": str(e), "stale": True}, 400) if str(e) in _away.STALE else _web._refusal(e))
 
 
 @bp.get("/api/relief/away/mine")
@@ -102,5 +103,5 @@ def change(id):
 def cancel(id):
     pub, w, err = _who()
     if err: return err
-    r, err = _try(lambda: _away.cancel(id, _web._body().get("why"), w))
+    r, err = _try(lambda: _away.cancel(id, _web._body().get("why"), w, _web._body().get("seen")))
     return err or _done(r, w, pub, "absence cancelled", "cancelled")

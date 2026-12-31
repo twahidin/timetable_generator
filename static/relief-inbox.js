@@ -154,9 +154,10 @@
   function checkEdit() {
     if (!I.edit || !I.list) return;
     const r = find(I.edit.id);
-    if (r && editable(r)) return;
+    const other = r && r.eas && (r.changes || []).length !== I.edit.seen;   /* changed by somebody else while its Edit is open */
+    if (r && editable(r) && (!other || (I.edit.ed && I.edit.ed.busy()))) return;
     if (I.edit.ed) I.edit.ed.stop();
-    I.said = { text: `${(r && r.teacher) || I.edit.teacher}'s request can no longer be changed.`, bad: true };
+    I.said = other ? { text: R.CHANGED_SINCE, bad: true } : { text: `${(r && r.teacher) || I.edit.teacher}'s request can no longer be changed.`, bad: true };
     I.edit = null;
   }
 
@@ -167,7 +168,7 @@
     if (!r || !box) { if (I.edit.ed) I.edit.ed.stop(); I.edit = null; return; }   /* nothing hidden counts as unsaved */
     const id = r.id;
     if (I.edit.ed) I.edit.ed.attach(box, r);
-    else if (r.eas) I.edit.ed = R.awayEdit(box, r, { onDone: (rec, said) => editDone(id, rec, said) });
+    else if (r.eas) I.edit.ed = R.awayEdit(box, r, { onDone: (rec, said) => editDone(id, rec, said), onStale: said => { I.edit = null; I.said = { text: said, bad: true }; load(); } });
     else I.edit.ed = window.ReliefChange.mount(box, r, { lessons: true, cancel: true, onDone: (rec, said) => editDone(id, rec, said), onStep: rec => stepDone(rec), onStale: () => load() });
   }
 
@@ -177,7 +178,7 @@
     const old = I.edit;
     if (old && old.ed && old.ed.busy()) return;   /* one on its way: it finishes first */
     if (old && old.ed) old.ed.stop();
-    I.edit = old && old.id === id ? null : { id, teacher: (find(id) || {}).teacher || "", ed: null };   /* Edit again closes it */
+    I.edit = old && old.id === id ? null : { id, teacher: (find(id) || {}).teacher || "", seen: ((find(id) || {}).changes || []).length, ed: null };   /* Edit again closes it */
     I.said = null;
     paint();
     if (I.edit) toEdit();
