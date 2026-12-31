@@ -44,9 +44,9 @@ ORDER = "The morning message comes at or before the earliest send-out, and both 
 CHANGED = "{name} saved these settings after you opened this page, so nothing was saved. Reload the page, then make your change again."
 HEAD_ORDER = "The heads' last reminder comes before the AI starts picking."
 HEAD_DAYS = "The heads are reminded from 1 to 10 school days before, the first time earlier than the second."
-TIMES = (("remind_at", "Remind the absent teacher at"), ("weekly_at", "Weekly summary at"), ("morning_at", "Morning message to the relief team at"),
+TIMES = (("weekly_at", "Weekly summary at"), ("morning_at", "Morning message to the relief team at"),
          ("send_from", "Earliest send-out to relief teachers"), ("cut_off", "Cut-off for the day's relief"),
-         ("work_eve", "Remind the absent teacher to set work at"), ("work_day", "Remind the absent teacher to set work at"),
+         ("work_at", "Remind the absent teacher to set work at"),
          ("pick_from", "The AI starts picking at"), ("head_at", "Remind the two heads at"), ("head_eve", "The heads' last reminder at"))   # the times a save checks, and their labels
 
 
@@ -67,8 +67,8 @@ def role_names(pub) -> list:
 def defaults(pub) -> dict:
     return dict(fat_role=_fat_role(pub), rules=list(DEFAULT_RULES),
                 limits=dict(fat_per_day=3, other_per_day=None, never=[]),
-                times=dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00",
-                           morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00", head_first=3, head_second=1, head_at="07:30", head_eve="18:00"),
+                times=dict(report_after=30, weekly_day="Fri", weekly_at="15:00",
+                           morning_at="06:30", send_from="06:45", cut_off="14:00", work_at="07:30", pick_from="19:00", head_first=3, head_second=1, head_at="07:30", head_eve="18:00"),
                 ask_change=False, whatsapp=WHATSAPP, heads={}, heads_at={}, left_out=[],
                 calendar=dict(terms=[], holidays=[]), saved_at=None, saved_by=None)
 
@@ -87,7 +87,7 @@ SINCE = ("ask_change", "whatsapp", "heads", "left_out")  # heads: {department: t
                   # a page open since before these were settings does not send them: save keeps what is saved
 NO_ONE_OUT = "Choose who to leave out of relief."
 KEPT = ("management", "team", "extra_staff")      # the old lists: stored untouched, never read
-KEPT_TIMES = ("fill_at",)                         # old times: kept in the file by save, never read
+KEPT_TIMES = ("fill_at", "remind_at", "report_every", "work_eve", "work_day")   # old times: kept in the file by save, never read
 
 
 def load(pub) -> dict:
@@ -244,7 +244,7 @@ def _check(new, pub):
     if not times["morning_at"] <= times["send_from"] < times["cut_off"]: raise ValueError(ORDER)
     if not times["head_eve"] < times["pick_from"]: raise ValueError(HEAD_ORDER)
     if not all(_int_in(times[k], 1, 10) for k in ("head_first", "head_second")) or times["head_first"] <= times["head_second"]: raise ValueError(HEAD_DAYS)
-    if not _int_in(times["report_every"], 5, 60): raise ValueError("Report every 5 to 60 minutes.")
+    if not _int_in(times["report_after"], 5, 60): raise ValueError("Report 5 to 60 minutes after the send-out.")
     if times["weekly_day"] not in ("Mon", "Tue", "Wed", "Thu", "Fri"): raise ValueError("The weekly summary goes out on a weekday.")
     ask = _of(new, "ask_change", bool, base["ask_change"])
     whatsapp = _text(new.get("whatsapp")).replace("\r\n", "\n") or WHATSAPP          # emptied: the first wording again

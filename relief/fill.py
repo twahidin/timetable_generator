@@ -93,16 +93,6 @@ def _when(now):
     return now.replace(tzinfo=_tz()) if now.tzinfo is None else now.astimezone(_tz())
 
 
-def nudge(r, pub, settings, now, today):
-    """the absent teacher is to be reminded: the absence was planned by someone else, not acknowledged, not cancelled, not
-    over, and now is past times.remind_at on the school day before its first lesson (due_at)"""
-    if r.get("how") != "planned" or r.get("acknowledged") or r.get("cancelled"): return False
-    dates = sorted(x["date"] for x in r.get("lessons") or []) or sorted(r.get("dates") or [])
-    if not dates or dates[-1] < today.isoformat(): return False
-    days = ((pub or {}).get("model") or {}).get("days") or []
-    return now >= due_at(settings.get("calendar") or {}, days, dates[0], (settings.get("times") or {}).get("remind_at"), today=today)
-
-
 def _ended(x, c, now, bnds):
     """the cover's lesson is over: dated before now's date, or on it and its last period has ended (exams.days.bounds; a
     period with no times is never over before its day is)"""

@@ -404,7 +404,7 @@
     const sent = P.msg && P.msg.sent ? ` <button type="button" class="small" data-pl="open" data-id="${esc(P.msg.sent)}">Open it</button>` : "";
     box.innerHTML = `<div class="bar"><button type="button" class="primary" data-pl="send" ${P.busy || P.loading || why ? "disabled" : ""}>${esc(P.busy ? "Sending…" : P.label)}</button>${line ? `<span class="small muted">${esc(line)}</span>` : ""}${say(P.msg)}${sent}</div>
       ${P.msg && P.msg.files ? `<div class="bar">${say(P.msg.files)}</div>` : ""}
-      ${P.teacher && nothing() ? `<div class="note">No lesson needs covering then, so no relief will be arranged.</div>` : P.teacher ? `<div class="note">${esc(P.teacher)} will see this in their Relief page and is asked to acknowledge and set work.</div>` : ""}`;
+      ${P.teacher && nothing() ? `<div class="note">No lesson needs covering then, so no relief will be arranged.</div>` : P.teacher ? `<div class="note">${esc(P.teacher)} will see this in their Relief page and is asked to set work.</div>` : ""}`;
   }
 
   function changed() {
@@ -481,8 +481,9 @@
     const changedNow = !r.cancelled && (r.lessons || []).some(x => x.changed && !x.stopped && x.date >= RF.today());   /* a lesson that made way wholly is not happening, not changed (R30) */
     let chip;
     if (r.cancelled) chip = `<span class="chip st-off">${esc(`Cancelled${r.cancelled.by === "app" ? "" : ` by ${who(r.cancelled.by)}`}${R.cancelledWhy(r.cancelled)}`)}</span>`;
-    else if (r.acknowledged) chip = `<span class="chip st-ok">✓ acknowledged${cover.length && cover.every(hasWork) ? ", work set" : ""}</span>`;
-    else chip = `<span class="chip st-amber">not acknowledged yet</span>`;
+    else if (!cover.length) chip = `<span class="muted">no work to set</span>`;
+    else if (cover.every(hasWork)) chip = `<span class="chip st-ok">✓ work set</span>`;
+    else chip = `<span class="chip st-amber">work set for ${cover.filter(hasWork).length} of ${cover.length}</span>`;
     return `<tr class="${r.cancelled ? "off" : ""}">
       <td><b>${esc(RF.dayRuns(r.dates))}</b><div class="small muted">${esc(R.span(r))}</div></td>
       <td>${esc(r.teacher)}<div class="small muted">${esc(R.reason(r))}</div></td>

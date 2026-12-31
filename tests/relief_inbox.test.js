@@ -52,9 +52,9 @@ t("a long absence's dates read as one run in the row", async () => {
   assert.ok(html.includes("Tue 13 Oct \u2013 Fri 16 Oct"), html);
 });
 
-t("Not acknowledged is the view's name, and it takes a head's planning or a relief of today", async () => {
-  const html = await shown([record({ id: "a", nudge: true, how: "planned", by: "Mr Hugo Ong" }), record({ id: "b", unacked: [{ who: "Mr Sam Tan", p: 6, n: 3, started: false }] }), record({ id: "c" })]);
-  assert.ok(html.includes("Not acknowledged (2)") && !html.includes("Needs a nudge"), html);
+t("Not acknowledged is the view's name, and it takes a relief of today alone, never the absent teacher", async () => {
+  const html = await shown([record({ id: "a", how: "planned", by: "Mr Hugo Ong" }), record({ id: "b", unacked: [{ who: "Mr Sam Tan", p: 6, n: 3, started: false }] }), record({ id: "c" })]);
+  assert.ok(html.includes("Not acknowledged (1)") && !html.includes("not acknowledged yet") && !html.includes("Absent teacher"), html);
 });
 t("a row says which relief teacher has not acknowledged, and when the lesson has started", async () => {
   const html = await shown([record({ unacked: [{ who: "Mr Sam Tan", p: 6, n: 3, started: false }, { who: "Ms Maya Lee", p: 11, n: 1, started: true }] })]);
@@ -79,7 +79,7 @@ t("Edit: on a request still to come, never on a cancelled one, one all past, or 
 });
 t("the last column: every row has it, the cancelled one's chip spans to it", async () => {
   const html = await shown([record({ id: "a" })]);
-  assert.strictEqual((html.match(/<th[ >]/g) || []).length, 9, html);
+  assert.strictEqual((html.match(/<th[ >]/g) || []).length, 8, html);
 });
 t("Changed by: under the stamp, the last change's who and when", async () => {
   const html = await shown([record({ changes: [{ at: "2026-10-09T10:00:00+08:00", by: "Ms Evelyn Koh" }, { at: "2026-10-12T08:15:00+08:00", by: "Mr Hugo Ong" }], changed_at: "2026-10-12T08:15:00+08:00" })]);
@@ -145,8 +145,8 @@ t("a cancelled row's chip spans to the last column", async () => {
   const p = await page([record({ id: "a", cancelled: { by: "Ms Evelyn Koh", why: "Well again", at: "2026-10-12T07:00:00+08:00" } })]);
   await p.click('#inBox [data-in="view"][data-v="cancelled"]');
   const cells = p.find("#inBox tbody tr").querySelectorAll("td");
-  assert.strictEqual(cells.reduce((n, c) => n + Number(c.getAttribute("colspan") || 1), 0), 9);
-  assert.strictEqual(p.all("#inBox thead th").length, 9);
+  assert.strictEqual(cells.reduce((n, c) => n + Number(c.getAttribute("colspan") || 1), 0), 8);
+  assert.strictEqual(p.all("#inBox thead th").length, 8);
   assert.strictEqual(p.all('#inBox [data-in="edit"]').length, 0);
 });
 t("what is chosen stays through a Refresh; a view without its row closes it, and nothing hidden counts as unsaved", async () => {

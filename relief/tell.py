@@ -25,7 +25,7 @@ short line (repeat_text): one made in the other form than the state is when it g
 reminders they are the relief's messages (_own, Said), apart from the reminders' :r{n};
 kept:{absent}:{ckey}:{when} to the teacher who asked to change; ask:{absent}:{ckey}:{change.at}:{name} to each of the team
 with the new pick, or two minutes after the request without one, and then askpick:… once when a pick (another than the ask
-carried) is in; planned:{id} and remind:{id} to the absent teacher; officer:{id} to the reporting officer, and officer:{id}:{at}
+carried) is in; planned:{id} to the absent teacher, who sets work and acknowledges nothing (remind:{id}, of the versions before, is dropped); officer:{id} to the reporting officer, and officer:{id}:{at}
 to them of the absence's last change (changes[-1], at its at) once officer:{id} was sent or unsure, unless they made it;
 changed:{id}:{at} to the absent teacher, of the last change when someone else made it (its numbers of lessons needing relief
 added and of those no longer needed, and "acknowledge again" while she has not acknowledged and it, or a change since the last
@@ -57,19 +57,17 @@ event. To the team when a request to change may go (_ask_may); to the head from 
 covered:{absent}:{ckey}:{ack at}, Who covers you, to the teacher who is away, once an acknowledgement of a lesson of theirs: it names
 the relief teacher, whom they may see in the app since it was sent out (cover.named); never of a backup (exams), nor when the teacher who is away is the
 relief teacher. A relief moved and acknowledged by another is told anew; one moved before it went is dropped. It is made, and goes,
-only from the earliest send-out time to before the evening work time (work_eve), on any day (GATES: _covered_may); one acknowledged
+only from the earliest send-out time to before the evening (hours.EVENING, 18:00), on any day (GATES: _covered_may); one acknowledged
 outside that is told at the next earliest send-out time, if it is still so then (the app shows the name all the while).
 unlinked:{name}:{date}:{member}, the blocked-bot alert, to each of the team but name, once: Telegram refused a message to name
 because they blocked the bot, and the sender unlinked them and noted it (links.note_alert, one a person a day, with what was
 refused in plain words: refused); made only in the first team window at or after it was found (hours.team_window: at once in it,
 else from the next morning time) and given up when that window ends; dropped outside the window and made again in it (GATES).
-work:{id}:{date}:eve and work:{id}:{date}:day, Please set work, to the teacher who is away, once each, for each date of the
-absence on its own while a lesson of it that date has no work (_no_work: needed, not stopped as far as is known, not over, with
-no text, link or file): eve at work_eve on the calendar day before (Sunday for a Monday), made until WORK_EVE_UNTIL (22:00) of that
-evening (until midnight when work_eve is at or after it), never later at night; day at work_day
-on the date, made while such a lesson is left; neither when its moment is under WORK_GAP after the absence was sent, or before the
-bot was connected; never of a backup (exams) nor a cancelled absence. It points to My absences in the app (/relief cannot add
-work to an absence already sent). The planned absence's remind goes as before: these may follow it.
+work:{id}:{date}:day, Please set work, to the teacher who is away, once for each date of the absence on its own, at work_at on the
+date, made while a lesson of it that date has no work (_no_work: needed, not stopped as far as is known, not over, with no text, link
+or file); not when that moment is under WORK_GAP after the absence was sent, or before the bot was connected; never of a backup
+(exams) nor a cancelled absence. It points to My absences in the app (/relief cannot add work to an absence already sent). An
+evening one (…:eve) of the versions before, still queued, is dropped.
 hours:{name}:{term id}:{kind}:{at}, to the teacher, of their scheduled hours for a term of the calendar that is not over (relief/inschool.py's
 record, not an absence): hoursask asked for, hoursok confirmed, hoursback sent back with the note, hoursopen opened for changes, hourskept
 kept as they are; at: the stamp the record holds of it, and only while the record stands so (_hours_stand): hours sent since need no
@@ -148,7 +146,6 @@ MINUTE = []                                     # called with nothing every minu
 EVERY, FIRST = 60, 5                            # seconds between the ticker's runs, and before the first
 REPEAT_GAP = datetime.timedelta(hours=12)       # a repeat is not made sooner after the last message of its relief
 WORK_GAP = datetime.timedelta(minutes=30)       # a reminder to set work is not made when its moment is sooner after the absence was sent
-WORK_EVE_UNTIL = "22:00"                        # the evening reminder to set work is made only until this hour of its evening (until midnight when work_eve is at or after it)
 PICK_WAIT = datetime.timedelta(minutes=2)       # how long a request to change waits for its new pick before the team is asked without
 NEW_WAIT = datetime.timedelta(minutes=5)        # how long an absence for today with a lesson still open waits for its picks before the team is told of it
 BEFORE = 60                                     # minutes before the first period starts: the day's first report (relief/report.py's)
@@ -157,7 +154,7 @@ NO_WORK = "No work set yet: look in Reliefs I'm covering."
 NOBODY_ELSE = "Nobody else is free then: choose someone in the app."
 NO_PICK = "No new pick yet: open the app."
 AI_FROM = "The AI picks from {at}, or choose someone in the app."
-ACK, CHANGE, SET_WORK, NOT_NEEDED, OPEN = "✅ Acknowledge", "↩ Request to change", "✅ Acknowledge and set work", "❌ Not needed: cancel", "Open in the app"
+ACK, CHANGE, SET_WORK, NOT_NEEDED, OPEN = "✅ Acknowledge", "↩ Request to change", "✏️ Set work", "❌ Not needed: cancel", "Open in the app"
 NOT_TOLD = "{officer} is not on Telegram: please tell them yourself."                 # said to a teacher (the form, /relief) when their reporting officer is not on Telegram
 OPEN_AHEAD = "Open Planned Relief Assignments"
 OPEN_TODAY = "Open Today's Relief Assignments"   # the button to that tab (relief/report.py's too)
@@ -215,11 +212,7 @@ def planned_text(days, away, by, n, alone=0):
     lines = ["📋 Relief planned for you", f"{days} · {away}", f"Planned by {by}"]
     if n: lines.append(f"{n} {'lesson' if n == 1 else 'lessons'} will be covered.")
     if alone: lines.append(f"{alone} {'lesson is' if alone == 1 else 'lessons are'} self-study, with no relief teacher.")
-    return "\n".join(lines + ["Please acknowledge and set work for the " + ("relief teachers." if n or not alone else "class.")])
-
-
-def remind_text(days):
-    return f"⏰ Reminder: please acknowledge your relief for {days} and set work."
+    return "\n".join(lines + ["Please set work for the " + ("relief teachers." if n or not alone else "class.")])
 
 
 def officer_text(absent, days, away, kind, relief=True):
@@ -242,10 +235,10 @@ def _parts(added, gone):
     return " · ".join(got) or "No lesson needing relief changed."
 
 
-def changed_text(by, days, away, added, gone, again):
+def changed_text(by, days, away, added, gone, new):
     """to the absent teacher: someone else changed the request; added, gone: how many lessons that need relief came in and went
-    (_needs); again: they must acknowledge again"""
-    return f"✏️ Your relief request was changed by {by}\nNow: {days} · {away}\n{_parts(added, gone)}" + ("\nPlease acknowledge again and set work for the new lessons." if again else "")
+    (_needs); new: there are lessons to set work for"""
+    return f"✏️ Your relief request was changed by {by}\nNow: {days} · {away}\n{_parts(added, gone)}" + ("\nPlease set work for the new lessons." if new else "")
 
 
 def notneeded_text(by, lesson, periods, day):
@@ -596,34 +589,19 @@ def _taken_over(r):
 
 
 def _planned(w, r):
-    """the absence planned for a teacher who has not acknowledged it (with no button to cancel a backup: the next sync with the
-    exams would make it again), and the reminder: never for an absence with no lesson to cover, or sent at or after the time the
-    reminder goes (remind_at on the school day before; today or not)"""
+    """the absence planned for a teacher (with no button to cancel a backup: the next sync with the exams would make it again)"""
     out, ref, days, n = [], dict(id=r["id"]), words.days(r), _to_cover(w.links, r)
     alone = _alone(w.links, r)
     if _since(w, r.get("at")):
         buttons = [[dict(text=SET_WORK, url=w.base + "/relief#mine")]] + ([] if r.get("exams") else [[dict(text=NOT_NEEDED, what="cancel", id=r["id"])]])
         out.append(_item(f"planned:{r['id']}", r["teacher"], "planned", planned_text(days, words.away(r), r.get("by"), n, alone), buttons, ref=ref))
-    if (n or alone) and _fill.nudge(r, w.pub, w.settings, w.now, w.today):
-        first, at = min([x["date"] for x in r.get("lessons") or []] or r["dates"]), _time(r.get("at"))
-        remind = _fill.due_at(w.settings.get("calendar") or {}, ((w.pub or {}).get("model") or {}).get("days") or [], first,
-                              (w.settings.get("times") or {}).get("remind_at"), today=datetime.date.min)
-        if at is not None and at < remind: out.append(_item(f"remind:{r['id']}", r["teacher"], "remind", remind_text(days), ref=ref))
     return out
 
 
-def work_moments(date, settings):
-    """(eve, day): when the teacher who is away is reminded to set work for lessons on date (a date or an ISO date text): the
-    calendar day before at work_eve, and date at work_day, in school time"""
-    d, h = _hours._day(date), _hours.of(settings)
-    return _hours.at(d - datetime.timedelta(days=1), h.work_eve), _hours.at(d, h.work_day)
-
-
-def _eve_until(eve):
-    """when the evening reminder to set work, whose moment is eve, is made no more: WORK_EVE_UNTIL of that evening, or midnight
-    when eve is at or after it"""
-    until = _hours.at(eve.date(), datetime.time.fromisoformat(WORK_EVE_UNTIL))
-    return until if eve < until else _hours.at(eve.date() + datetime.timedelta(days=1), datetime.time())
+def work_moment(date, settings):
+    """when the teacher who is away is reminded, once, to set work for lessons on date (a date or an ISO date text): that day at
+    work_at, in school time"""
+    return _hours.at(_hours._day(date), _hours.of(settings).work_at)
 
 
 def _has_work(x):
@@ -639,19 +617,18 @@ def _no_work(r, date, now, bnds, links):
 
 
 def _work(w, r):
-    """Please set work (the module's doc), to the teacher who is away when they can be reached: for each date of the absence on its
-    own, eve while eve <= now < day and before WORK_EVE_UNTIL of its evening (_eve_until: never at night), day from day on; each only when its moment is at least WORK_GAP after the absence was sent and
-    not before the bot was connected; never of a backup or a cancelled absence. Any hour (ANY_HOUR)"""
+    """Please set work (the module's doc), to the teacher who is away when they can be reached: once for each date of the absence, on
+    that day from work_at on, while a lesson of it has no work; only when that moment is at least WORK_GAP after the absence was
+    sent and not before the bot was connected; never of a backup or a cancelled absence. Any hour (ANY_HOUR)"""
     sent = _time(r.get("at"))
     if r.get("exams") or r.get("cancelled") or r["teacher"] not in w.reach or sent is None: return []
     out = []
     for date in sorted({x.get("date") for x in r.get("lessons") or [] if _hours._day(x.get("date"))}):
-        eve, day = work_moments(date, w.settings)
-        which, moment = ("eve", eve) if eve <= w.now < min(day, _eve_until(eve)) else ("day", day) if day <= w.now else (None, None)
-        if which is None or moment - sent < WORK_GAP or moment < w.since: continue
+        moment = work_moment(date, w.settings)
+        if w.now < moment or moment - sent < WORK_GAP or moment < w.since: continue
         lessons = _no_work(r, date, w.now, w.bnds, w.links)
-        if lessons: out.append(_item(f"work:{r['id']}:{date}:{which}", r["teacher"], "work", work_text(words.day(date), lessons),
-                                     [[dict(text=OPEN, url=w.base + "/relief#mine")]], ref=dict(id=r["id"], date=date, which=which)))
+        if lessons: out.append(_item(f"work:{r['id']}:{date}:day", r["teacher"], "work", work_text(words.day(date), lessons),
+                                     [[dict(text=OPEN, url=w.base + "/relief#mine")]], ref=dict(id=r["id"], date=date, which="day")))
     return out
 
 
@@ -683,24 +660,23 @@ def _needs(ch):
     return pick("added"), pick("gone")
 
 
-def _again(w, r, ch):
-    """the absent teacher must acknowledge again: the record is not acknowledged, and the change ch or one before it since the
-    last change she was told of (changed:{id}:{at} sent or unsure) cleared the acknowledgement"""
-    if r.get("acknowledged"): return False
+def _new_lessons(w, r, ch):
+    """the change ch, or one before it since the last change the absent teacher was told of (changed:{id}:{at} sent or unsure), added a
+    lesson that needs relief: it wants work"""
     for c in reversed([c for c in r.get("changes") or [] if isinstance(c, dict) and isinstance(c.get("at"), str)]):
         if c is not ch and (w.told.get(f"changed:{r['id']}:{c['at']}") or {}).get("state") in SENT: break
-        if c.get("again"): return True
+        if _needs(c)[0]: return True
     return False
 
 
 def _changed(w, r):
     """changed:{id}:{at}, to the absent teacher, of the last change when someone else made it, since the bot was connected: how
-    many lessons needing relief it added and took away (_needs), and whether they must acknowledge again (_again: this change or
-    one since the last she was told of asked it, and she has not). Any hour (ANY_HOUR)"""
+    many lessons needing relief it added and took away (_needs), and to set work for those new since the last she was told of
+    (_new_lessons). Any hour (ANY_HOUR)"""
     ch = _last_change(r)
     if ch is None or ch.get("by") == r["teacher"] or r["teacher"] not in w.reach or not _since(w, ch["at"]): return []
     added, gone = _needs(ch)
-    text = changed_text(ch.get("by"), words.days(r), words.away(r), len(added), len(gone), _again(w, r, ch))
+    text = changed_text(ch.get("by"), words.days(r), words.away(r), len(added), len(gone), _new_lessons(w, r, ch))
     return [_item(f"changed:{r['id']}:{ch['at']}", r["teacher"], "changed", text, [[dict(text=OPEN, url=w.base + "/relief#mine")]], ref=dict(id=r["id"], at=ch["at"]))]
 
 
@@ -1220,10 +1196,10 @@ def _lesson_may(now, settings, pub, ref):
 
 
 def _covered_may(now, settings, pub, ref):
-    """Who covers you, and a message of scheduled hours, goes from the earliest send-out time to before the evening work time, on any
-    day (to midnight when work_eve is not after send_from)"""
+    """Who covers you, and a message of scheduled hours, goes from the earliest send-out time to before 18:00 (hours.EVENING), on any
+    day (to midnight when that is not after send_from)"""
     h, t = _hours.of(settings), _fill._when(now).time()
-    return h.send_from <= t and (t < h.work_eve or h.work_eve <= h.send_from)
+    return h.send_from <= t and (t < _hours.EVENING or _hours.EVENING <= h.send_from)
 
 
 # GATES[kind](now, settings, pub, its ref) -> whether a message of that kind may be made, and may go, now. A kind not here goes at
@@ -1235,10 +1211,10 @@ GATES = {**{kind: _lesson_may for kind in TEACHER_KINDS}, "ask": _ask_may, "askp
          _awaytell.NEEDS: lambda now, settings, pub, ref: _team_may(now, settings, pub),     # lessons came up in an absence with no relief
          **_headtell.GATES,                              # to the heads of a department: each at its moment (relief/headtell.py)
          **{kind: _covered_may for kind in HOURS},       # scheduled hours: to the teacher, as Who covers you, in the holidays too
-         "covered": _covered_may}                       # Who covers you: from send_from (06:45) to before work_eve (18:00), any day; an acknowledgement
+         "covered": _covered_may}                       # Who covers you: from send_from (06:45) to before 18:00 (hours.EVENING), any day; an acknowledgement
                                                         # outside that is told at the next send_from, if still so (the lead's answer 2, 24 Nov)
 ANY_HOUR = ("planned",                          # to the absent teacher: they need the evening to set work (call 9)
-            "remind",                           # to the absent teacher, at remind_at the school day before (call 9)
+            "remind",                           # the old reminder to acknowledge: never made, and dropped by its check if still queued
             "away",                             # an absence with no relief: to the officer and the person, at once, as officer
             "officer",                          # to the reporting officer, at once (call 9); its change too
             "changed",                          # to the absent teacher, at once: someone else changed their request (piece 2), as planned
@@ -1250,7 +1226,7 @@ ANY_HOUR = ("planned",                          # to the absent teacher: they ne
             "late",                             # the late request keeps the team's window by its own rule (_late, _late_true): it is never made again once
                                                 # dropped, so it must not be dropped as GATES' kinds are while nothing is published (a publish swaps folders)
             "needed",                           # Relief needed again: as late, the team's window by its own rule (_needed, _needed_true), never made again
-            "work",                             # Please set work: to the teacher who is away, at work_eve (18:00) and work_day (07:00) on purpose; the
+            "work",                             # Please set work: to the teacher who is away, at work_at (07:30) on purpose; the
                                                 # quiet rule is for the relief team and the relief teachers (the spec's "on purpose")
             "new")                              # the ping the late request replaced: never made, and dropped by its check if still queued
 
@@ -1366,22 +1342,15 @@ def _absence_now(ref, acknowledged_too=True):
     return None if acknowledged_too and r.get("acknowledged") else r
 
 
-def _remind_true(ref, name):
-    """the absence is still to come, not answered, and has a lesson to cover or left as self-study"""
-    r, links = _absence_now(ref), _exams()[2]
-    return r is not None and _to_cover(links, r) + _alone(links, r) > 0
-
-
 def _work_true(ref, name):
-    """the absence is not cancelled nor a backup, its moment's span is now still (eve: until day's moment and _eve_until), and a lesson of that
-    date still wants work (_no_work); nothing published (a publish swaps folders) raises: it waits"""
+    """the absence is not cancelled nor a backup, its moment has come, and a lesson of that date still wants work (_no_work);
+    nothing published (a publish swaps folders) raises: it waits. One of the old evening reminder (eve) is not sent"""
     r = _read(ref["id"])
-    if r is None or r.get("cancelled") or r.get("exams"): return False
+    if r is None or r.get("cancelled") or r.get("exams") or ref.get("which") == "eve": return False
     pub, cal, links = _exams()
     if not pub: raise ValueError("nothing is published")
-    now, (eve, day) = _fill._when(None), work_moments(ref["date"], _settings.load(pub))
-    if not (eve <= now < min(day, _eve_until(eve)) if ref.get("which") == "eve" else day <= now): return False
-    return bool(_no_work(r, ref["date"], now, bounds(pub.get("model") or {}), links))
+    now = _fill._when(None)
+    return now >= work_moment(ref["date"], _settings.load(pub)) and bool(_no_work(r, ref["date"], now, bounds(pub.get("model") or {}), links))
 
 
 def _officer_true(ref, name):
@@ -1516,7 +1485,7 @@ def _head_true(kind):
 # what is asked of a queued message, by its kind, before it goes: CHECK(its ref, its person) -> bool. A kind not here is always
 # true (relief/report.py puts report, clear and weekly here, relief/morning.py morning)
 CHECKS = dict(relief=_relief_true, repeat=_repeat_true, gone=_ended_true, moved=_ended_true, stopped=_stopped_true, again=_again_true, kept=_kept_true, ask=_ask_true,
-              askpick=_ask_true, planned=lambda ref, name: _absence_now(ref) is not None, remind=_remind_true,
+              askpick=_ask_true, planned=lambda ref, name: _absence_now(ref) is not None, remind=lambda ref, name: False,
               away=_away_true, awayneeds=_awayneeds_true, officer=_officer_true, cancelled=_cancelled_true, changed=_changed_true, notneeded=_notneeded_true, edited=_edited_true, late=_late_true, needed=_needed_true, clash=_clash_true, covered=_covered_true,
               unlinked=_unlinked_true, work=_work_true, **{kind: _school_true(kind) for kind in HOURS}, **{kind: _head_true(kind) for kind in _headtell.KINDS},
               new=lambda ref, name: False)            # new: the ping the late request replaced; one still queued from before is dropped

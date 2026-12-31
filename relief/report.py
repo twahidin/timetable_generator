@@ -3,23 +3,24 @@
 tick (every minute: tell.MINUTE) has two parts, the report and the weekly summary. They go by the bot, the timetable and the settings
 as they are read once; each has its own try, so neither stops the other.
 
-The report says which of today's approved reliefs nobody has acknowledged, at round times: every
-report_every minutes of the relief settings, counted from midnight, from BEFORE minutes before the first period starts
+The report says which of today's approved reliefs nobody has acknowledged, each once: when it is still not
+acknowledged report_after minutes of the relief settings after its send-out (a reminder does not start them again; state
+reported:{relief key} keeps the mark of the report that listed it). It is looked at every EVERY minutes, counted from midnight, from BEFORE minutes before the first period starts
 (exams.days.bounds). The mark is the last such time at or before now, so a tick a little late, or after a restart, still says it
 once; what is written in it is the time now. A mark is done with once it has been worked out (state report_last:{date}, raised
 before anything is queued, in one step, so two copies of the app never do the same one), whether there was anything to say or
-not: what is approved after it waits for the next. Nothing is kept in memory.
+not: what falls due after it waits for the next. Nothing is kept in memory.
 
 A relief counts while its cover is dated today, approved and has reached its teacher (cover.reached: sent out, and its time has
 come), its absence not cancelled, its lesson needed, and no approved exam or event stops it (cover.stopped). It waits while its
 teacher has neither acknowledged it nor asked to change it and its first period has not started; once that has, it is listed as started without acknowledgement, once, and waits no more: state started:{relief
 key} keeps the mark of the report that listed it, and it is listed again when no copy of that report went or may still go (all
 dropped or failed, or none was queued before the app stopped). A cover of today approved and NOT sent out (cover.sent_out), its
-lesson needed, not stopped and not started, is listed as approved, not sent out (one sent out and held goes by itself, and is not).
+lesson needed, not stopped and not started, is listed as approved, not sent out, once, report_after minutes after its approval (one sent out and held goes by itself, and is not).
 Once its lesson has started, still approved and never sent out, it is listed as started, never sent out, once, in the report of
 the next mark, as one started without acknowledgement is (the same state started:{relief key}, the same _listed).
-report:{date}:{HHMM of the mark}:{name} goes to each of the team who can be reached, when a relief waits, has just started (either
-block) or is approved and not sent out; its button reminds those it lists as waiting (nobody was told of one not sent out). When
+report:{date}:{HHMM of the mark}:{name} goes to each of the team who can be reached, when a relief falls due, has just started (either
+block) or falls due as approved and not sent out; its button reminds those it lists as waiting (nobody was told of one not sent out). When
 none waits, none is approved and not sent out (and not started), and a report went since the last all clear,
 clear:{date}:{n}:{name} goes instead, the n-th that day: all are acknowledged, or how many started without acknowledgement and how
 many started and were never sent out (also when those are today's only reliefs). It waits while a request to change of a lesson still to start is with the team, since neither would be true, and
@@ -69,7 +70,7 @@ from relief import web as _web
 from relief import words
 from relief.calendar import school_day, week_of
 
-BEFORE, EVERY = tell.BEFORE, 15                 # minutes: the first report before the first period; between two, when the settings cannot be read
+BEFORE, EVERY, AFTER = tell.BEFORE, 5, 30       # minutes: the first report before the first period; between two looks; from a send-out to its report, when the settings cannot be read
 OLD = datetime.timedelta(minutes=30)            # a report or an all clear this old does not go any more
 WAIT = datetime.timedelta(minutes=5)            # a relief is not sent again sooner
 WEEKLY, DAY = ("Fri", "15:00"), datetime.timedelta(days=1)               # when the summary goes, where the settings cannot be read; how long after that it may
@@ -134,13 +135,17 @@ def _team(pub):
 
 
 # ---- the report and all clear
-def _mark(now, settings, bnds):
-    """the last round time at or before now, in minutes of the day, or None before the reports begin"""
+def _after(settings):
+    """how long after a relief was sent out it is reported"""
     times = settings.get("times")
-    every = times.get("report_every") if isinstance(times, dict) else None
-    if not _settings._int_in(every, 5, 60): every = EVERY
+    n = times.get("report_after") if isinstance(times, dict) else None
+    return datetime.timedelta(minutes=n if _settings._int_in(n, 5, 60) else AFTER)
+
+
+def _mark(now, bnds):
+    """the last round time at or before now, in minutes of the day, or None before the reports begin"""
     minute = now.hour * 60 + now.minute
-    mark = minute - minute % every
+    mark = minute - minute % EVERY
     return mark if bnds and mark >= bnds[0][0] - BEFORE else None
 
 
@@ -170,16 +175,18 @@ def _relief(w, r, x, i, c):
     lesson has started; else None (one sent out and held goes by itself)"""
     s = _cover.state(r, x, c)
     if s not in tell.APPROVED: return None
-    datetime.datetime.fromisoformat(c["approved"]["at"])     # an approval whose time cannot be read is passed over (w.passed): it may be one that waits
+    since = _fill._when(datetime.datetime.fromisoformat(c["approved"]["at"]))     # an approval whose time cannot be read is passed over (w.passed): it may be one that waits
     ckey, who, starts = _cover.cover_key(x, i), c["relief"], _starts(c, w.bnds)
     over = w.now.hour * 60 + w.now.minute >= starts
     if not _cover.reached(r, x, c, w.now, w.settings, w.pub):
         if s != "approved" or _cover.sent_out(c) is not None: return None
         s = "never" if over else "unsent"
+    else: since = _cover.goes_at(c, x, w.settings, w.pub)            # not when they were last told: a reminder puts nothing off
+    due = w.now >= since.replace(second=0, microsecond=0) + _after(w.settings)
     if not isinstance(who, str): raise ValueError("no name")
     key = tell.key_of(w.said.told, r, c, ckey)
     return dict(who=who, lesson=words.class_group(x), periods=words.periods_text(c), start=words.times(w.pub, x, c)[0], how="" if s in ("unsent", "never") else _how(w, who, key),
-                state=s, key=key, starts=starts, over=over, cover=dict(id=r["id"], ckey=ckey, absent=r["teacher"], approved_at=c["approved"].get("at")))
+                state=s, key=key, starts=starts, over=over, due=due, cover=dict(id=r["id"], ckey=ckey, absent=r["teacher"], approved_at=c["approved"].get("at")))
 
 
 def _passed_over(w, e):
@@ -212,9 +219,10 @@ def _went(date):
     return [t["ref"]["mark"] for t in outbox.told_for(f"report:{date}:").values() if t["state"] in tell.LIVE]
 
 
-def _listed(w, v):
-    """the relief was said to have started, in a report that went or may still (true: as it was kept before its mark was)"""
-    mark = tgdb.get_state(f"started:{v['key']}")
+def _listed(w, v, what="started"):
+    """the relief was listed as what ("reported": not yet acknowledged; "unsent"; "started": it has started) in a report that went or
+    may still (true: as it was kept before its mark was)"""
+    mark = tgdb.get_state(f"{what}:{v['key']}")
     return mark is not None and (mark is True or mark in w.went)
 
 
@@ -241,7 +249,7 @@ def _to_each(names, kind, key, text, buttons, ref):
 def _report(s):
     bot, pub, now, settings, model = s.bot, s.pub, s.now, s.settings, s.pub.get("model") or {}
     date, bnds, cal = now.date().isoformat(), bounds(model), settings.get("calendar") or {}
-    mark, last = _mark(now, settings, bnds), f"report_last:{date}"
+    mark, last = _mark(now, bnds), f"report_last:{date}"
     if mark is None or school_day(cal, model.get("days") or [], now.date()) is None: return []
     was = tgdb.get_state(last)
     if isinstance(was, int) and was >= mark: return []
@@ -255,20 +263,21 @@ def _report(s):
     unsent, never = [v for v in rows if v["state"] == "unsent"], [v for v in rows if v["state"] == "never"]
     rows = [v for v in rows if v["state"] not in ("unsent", "never")]
     waiting = [v for v in rows if v["state"] == "approved" and not v["over"]]
-    started = [v for v in rows if v["state"] == "approved" and v["over"] and not _listed(w, v)] if w.links is not None else []
+    started = [v for v in rows if v["state"] == "approved" and v["over"] and not _listed(w, v) and not _listed(w, v, "reported")] if w.links is not None else []
+    new, unsent_new = [v for v in waiting if v["due"] and not _listed(w, v, "reported")], [v for v in unsent if v["due"] and not _listed(w, v, "unsent")]
     never_new = [v for v in never if not _listed(w, v)] if w.links is not None else []
     text, ref = None, dict(date=date, mark=mark, made=now.isoformat(timespec="seconds"))
-    if waiting or started or unsent or never_new:             # while one is approved and not sent out there is no all clear
-        text = report_text(f"{now:%H:%M}", waiting, started, unsent, never_new)
-        buttons = [[dict(text=AGAIN, what="remind", extra=dict(date=date, covers=[v["cover"] for v in waiting]))]] if waiting else []
+    if new or started or unsent_new or never_new:
+        text = report_text(f"{now:%H:%M}", new, started, unsent_new, never_new)
+        buttons = [[dict(text=AGAIN, what="remind", extra=dict(date=date, covers=[v["cover"] for v in new]))]] if new else []
         buttons.append([dict(text=OPEN_TODAY, url=(bot.get("base") or "") + "/relief#today")])
         kind, key = "report", f"report:{date}:{hhmm(mark).replace(':', '')}"
-    elif (rows or never) and w.links is not None and not w.passed and not any(v["state"] == "change" and not v["over"] for v in rows):
+    elif not waiting and not unsent and not started and (rows or never) and w.links is not None and not w.passed and not any(v["state"] == "change" and not v["over"] for v in rows):
         n = _spell(w)
         if n is not None:
             text = clear_text(f"{now:%H:%M}", len(rows), sum(v["state"] != "acknowledged" for v in rows), len(never))
             kind, key, buttons, ref = "clear", f"clear:{date}:{n}", [], dict(ref, n=n)
-    if not tgdb.raise_state(last, mark, [f"started:{v['key']}" for v in started + never_new]) or text is None: return []
+    if not tgdb.raise_state(last, mark, [f"started:{v['key']}" for v in started + never_new] + [f"reported:{v['key']}" for v in new] + [f"unsent:{v['key']}" for v in unsent_new]) or text is None: return []
     return _to_each(team, kind, key, text, buttons, ref)
 
 
@@ -323,14 +332,17 @@ def tick(now=None):
     return out
 
 
-def _fresh(ref, name):
-    """a report or an all clear: not OLD, none of a later mark of the day there for its person, and they are on the team still"""
-    if _fill._when(None) - tell._time(ref["made"]) >= OLD or not tell._on_team(name): return False
-    return not any(t["name"] == name and t["state"] in tell.LIVE and t["ref"]["mark"] > ref["mark"]
-                   for kind in ("report", "clear") for t in outbox.told_for(f"{kind}:{ref['date']}:").values())
+def _fresh(kinds):
+    """the check of a report or an all clear: not OLD, none of kinds of a later mark of the day there for its person, and they are on
+    the team still. A report gives way to a later all clear alone: another report names other reliefs"""
+    def true(ref, name):
+        if _fill._when(None) - tell._time(ref["made"]) >= OLD or not tell._on_team(name): return False
+        return not any(t["name"] == name and t["state"] in tell.LIVE and t["ref"]["mark"] > ref["mark"]
+                       for kind in kinds for t in outbox.told_for(f"{kind}:{ref['date']}:").values())
+    return true
 
 
-tell.CHECKS.update(report=_fresh, clear=_fresh, weekly=_weekly_fresh)
+tell.CHECKS.update(report=_fresh(("clear",)), clear=_fresh(("report", "clear")), weekly=_weekly_fresh)
 
 
 # ---- Remind
