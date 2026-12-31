@@ -1,6 +1,6 @@
-"""Absences with no relief: the EAS staff's (the role Executive, with no lessons on the published timetable). Nothing is ever
-arranged for one, so it is kept apart from the relief requests (relief/absences.py), and no count, pick, report or answer of relief
-can come across it. The lead's design: docs/superpowers/specs/2026-12-31-eas-absence-form-design.md.
+"""Absences with no relief: the EAS staff's (the role Executive, with no lessons on the published timetable), and anybody else's while
+they have nothing to cover then (taught: True; relief/awaylessons.py). Nothing is ever arranged for one, so it is kept apart from the relief requests (relief/absences.py), and no count, pick, report or answer of relief
+can come across it. The lead's designs: docs/superpowers/specs/2026-12-31-eas-absence-form-design.md and 2026-12-31-daily-absence-email-design.md.
 
 One is DATA/relief/away/<id>.json: dict(id, teacher, dates: the days as ISO dates, a long leave as its weekdays; start, end: "HH:MM",
 or None for the whole day; reason, reason_text, remarks, reporting_officer, by, at, changed_at, changes: what it was before each,
@@ -12,7 +12,9 @@ import datetime, logging, os, re, secrets
 import store
 from accounts import people as _accounts
 from relief import absences as _absences
+from relief import awaylessons as _awaylessons
 from relief import lessons as _lessons
+from relief import settings as _settings
 
 DIR = os.path.join(store.DATA, "relief", "away")
 MOST_DAYS, MOST_MONTHS = 20, 6
@@ -26,7 +28,10 @@ REASON = "Choose a reason; for Other, say why in a line."
 OFFICER = "Choose your reporting officer."
 TWICE = "{name} has an absence then already: change that one."
 NOTHING = "Nothing was changed."
-NOT_EAS = "{name} is not EAS staff without lessons: ask for relief instead."
+HAS_LESSONS = "There are lessons or duties to cover then: ask for relief instead."
+HAS_NOW = "There are lessons or duties to cover then. Cancel this absence and ask for relief."
+NOT_SCHOOL = "{day} is not a school day in the calendar."
+NO_TIMETABLE = "The timetable is not published yet. Try again later."
 NOT_RO = "You can submit an absence only for staff you are the reporting officer of."
 STALE = (_absences.LOOKED, _absences.CANCELLED, _absences.PAST_ABSENCE)          # refused because it is not what the page showed: read it again
 _log = logging.getLogger("relief.away")
@@ -70,8 +75,26 @@ def all_records() -> list:
 
 
 def _save(r):
+    global _seen
     os.makedirs(DIR, exist_ok=True)
     store.write_json(_path(r["id"]), r)
+    _seen = (None, [])
+
+
+_seen = (None, [])          # (the folder as it was, time_off of it): asked for every person of every lesson, so read once until a file comes, goes or changes
+
+
+def time_off() -> list:
+    """the absences of people who teach (taught), not cancelled, as relief's own records say when somebody is away: dict(teacher, dates,
+    periods, lessons: none). They are nobody's relief, and are not in relief's records: whoever asks who is away adds these (free,
+    day, morning, exams.relief_links)"""
+    global _seen
+    try: now = (DIR, os.stat(DIR).st_mtime_ns)
+    except OSError: return []
+    if _seen[0] != now:
+        _seen = (now, [dict(id=r["id"], teacher=r["teacher"], dates=r["dates"], periods=r.get("periods"), lessons=[]) for r in all_records()
+                       if r.get("taught") and not r.get("cancelled") and r.get("periods") != []])
+    return _seen[1]
 
 
 # ---- whose
@@ -82,6 +105,34 @@ def eas(pub, data=None) -> list:
 
 def is_eas(p) -> bool:
     return bool(p) and p.get("group") == "executive" and not p.get("teaches") and not p.get("off")
+
+
+def own_form(p, pub) -> bool:
+    """Submit absence is p's own form: EAS staff, and school leaders, HODs and SHs who teach nothing on the published timetable"""
+    return is_eas(p) or (bool(pub and p) and p.get("group") in _accounts.MANAGEMENT and not p.get("teaches") and not p.get("off"))
+
+
+def with_no_lessons(pub, data=None) -> list:
+    """whose own form it is, by name"""
+    return sorted(p["name"] for p in _accounts.staff(pub, data) if own_form(p, pub))
+
+
+def _nothing_to_cover(p, data, dates, start, end, pub, links, no):
+    """dates, once it is known that p has nothing to cover then; no: the sentence when they have. For somebody who teaches they are
+    school days: of a first and last day, those in between; one chosen that is not is refused"""
+    if is_eas(p): return dates
+    if not pub: raise ValueError(NO_TIMETABLE)
+    settings, today = _settings.load(pub), _lessons.today().isoformat()
+    if not own_form(p, pub):
+        off = [d for d in dates if d >= today and not _awaylessons.is_school_day(pub, settings, d)]
+        if off and data.get("first") is None: raise ValueError(NOT_SCHOOL.format(day=_absences._say(datetime.date.fromisoformat(off[0]))))
+        dates = [d for d in dates if d not in off]
+        if not any(d >= today for d in dates): raise ValueError(NOT_SCHOOL.format(day=_absences._say(datetime.date.fromisoformat(off[0]))))
+    ahead, records = [d for d in dates if d >= today], _absences.all_records()
+    if any(r.get("teacher") == p["name"] and not r.get("cancelled") and not r.get("exams") and r.get("periods") is None and set(ahead) & set(r.get("dates") or []) for r in records):
+        raise ValueError(TWICE.format(name=p["name"]))                    # a relief request for the whole of that day says it already
+    if _awaylessons.dates_to_cover(p["name"], ahead, start, end, pub, settings, links, records): raise ValueError(no)
+    return dates
 
 
 # ---- what is sent
@@ -140,16 +191,17 @@ def _no_twice(r):
         if a < (o.get("end") or "24:00") and (o.get("start") or "00:00") < b: raise ValueError(TWICE.format(name=r["teacher"]))
 
 
-def new(data, pub, who) -> dict:
-    """the absence, saved, by who.me: for themselves (teacher left out or their own name) or for somebody of theirs"""
+def new(data, pub, who, links=None) -> dict:
+    """the absence, saved, by who.me: for themselves (teacher left out or their own name) or for somebody of theirs. Its hours are start and
+    end, or periods as a relief request has them. links: what approved exams and events mean (exams.relief_links), or None"""
     if not isinstance(data, dict): raise ValueError(WRONG)
     people = _accounts.staff(pub)
     name = data.get("teacher") or who.me
     p = next((p for p in people if p["name"] == name), None)
     if p is None: raise ValueError(WRONG)
     if not who.may_submit_for(name): raise PermissionError(NOT_RO)
-    if not is_eas(p): raise ValueError(NOT_EAS.format(name=name))
-    dates, (start, end) = _dates(data, _lessons.today()), _times(data)
+    if p["off"]: raise ValueError(WRONG)
+    dates, (start, end) = _dates(data, _lessons.today()), _awaylessons.hours_of(pub, data["periods"]) if data.get("periods") is not None else _times(data)
     reason, text = data.get("reason"), _line(data.get("reason_text"), 200, REASON)
     if reason not in _absences.REASONS or (reason == "Other" and not text): raise ValueError(REASON)
     remarks = _line(data.get("remarks"), 300, "Keep the remarks under 300 characters.")
@@ -159,8 +211,10 @@ def new(data, pub, who) -> dict:
         if name == who.me: raise ValueError(OFFICER)
         officer = ""
     with _absences._LOCK:
+        dates = _nothing_to_cover(p, data, dates, start, end, pub, links, HAS_LESSONS)
         r = dict(id=secrets.token_hex(6), teacher=name, dates=dates, start=start, end=end, reason=reason, reason_text=text if reason == "Other" else "", remarks=remarks,
                  reporting_officer=officer, by=who.me, at=_absences._now(), changed_at=None, changes=[], cancelled=None)
+        if not is_eas(p): r.update(taught=True, periods=_awaylessons.periods_of(pub, start, end))
         _no_twice(r)
         _save(r)
     return r
@@ -186,17 +240,20 @@ def _editable(id, who, seen):
     return r
 
 
-def change(id, data, who) -> dict:
+def change(id, data, who, pub=None, links=None) -> dict:
     """other days or times; the days already past stay"""
     if not isinstance(data, dict): raise ValueError(WRONG)
     why = _line(data.get("why"), 200, _absences.WHY_LONG)
     with _absences._LOCK:
         r = _editable(id, who, data.get("seen"))
         dates, (start, end) = _dates(data, _lessons.today(), r["dates"]), _times(data)
+        p = next((p for p in _accounts.staff(pub) if p["name"] == r["teacher"]), None)
+        if r.get("taught") and p: dates = _nothing_to_cover(p, data, dates, start, end, pub, links, HAS_NOW)
         if (dates, start, end) == (r["dates"], r["start"], r["end"]): raise ValueError(NOTHING)
         at = _absences._now()
         r["changes"] = (r.get("changes") or []) + [dict(at=at, by=who.me, why=why, dates=r["dates"], start=r["start"], end=r["end"])]
         r.update(dates=dates, start=start, end=end, changed_at=at)
+        if r.get("taught"): r["periods"] = _awaylessons.periods_of(pub, start, end)
         _no_twice(r)
         _save(r)
     return r

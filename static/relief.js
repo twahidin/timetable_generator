@@ -13,8 +13,9 @@
 (function () {
   const RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent;
   const $ = (s, el = document) => el.querySelector(s);
-  const TABS = [["mine", () => true], ["ask", me => !me.eas || others(me).length > 0], ["away", me => !!me.eas || (me.away_for || []).length > 0], ["staff", me => !!me.can_staff], ["covering", me => !me.eas], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!(me.can_view || me.can_team)],
+  const TABS = [["mine", () => true], ["ask", me => !own(me) || others(me).length > 0], ["away", me => own(me) || (me.away_for || []).length > 0], ["staff", me => !!me.can_staff], ["covering", me => !me.eas], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!(me.can_view || me.can_team)],
                 ["today", me => !!(me.can_view || me.can_team)], ["ahead", me => !!(me.can_view || me.can_team)], ["load", me => !!me.can_team], ["summary", me => !!me.can_team]];
+  function own(me) { return !!(me.eas || me.away_self); }   /* Submit absence is their own form: EAS staff, and leaders and HODs who teach nothing */
   function others(me) { return me.ask_for || []; }   /* whom Ask for relief is for too: those whose reporting officer one is, without Relief Planning */
   const UNREACHABLE = "Could not reach the server. Check the connection and try again.";
   const HOURS_UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early.";
@@ -483,7 +484,7 @@
   /* The Link Telegram card, then every absence of mine, newest first, as cards (R.absences). */
   const mine = absences({
     load: () => api("/api/relief/absences/mine").then(r => r.ok ? { ok: true, status: r.status, data: r.data.absences || [] } : r),
-    get empty() { return R.me.eas ? "" : `<div class="card"><p class="muted">No absences yet. When you ask for relief, or someone plans relief for you, it shows here.</p><button type="button" class="primary" data-go="ask">Ask for relief</button></div>`; },
+    get empty() { return own(R.me) ? "" : `<div class="card"><p class="muted">No absences yet. When you ask for relief, or someone plans relief for you, it shows here.</p><button type="button" class="primary" data-go="ask">Ask for relief</button></div>`; },
     painted: paintCount,
   });
 
@@ -537,10 +538,10 @@
     return A.picked.slice().sort();
   }
 
-  const noOne = () => !!R.me.eas && !A.who;   /* EAS staff ask for one of theirs, never for themselves */
+  const noOne = () => own(R.me) && !A.who;   /* EAS staff ask for one of theirs, never for themselves */
   const readKey = () => (A.who ? A.who + "\n" : "") + dates().join(",");
   function paintFor() {
-    $("#askFor", A.pane).innerHTML = others(R.me).length ? `<div class="flabel">Who is away?</div><select id="askForPick" class="reason-pick" aria-label="Who is away"><option value="">${R.me.eas ? "Choose a person" : "Myself"}</option>${others(R.me).map(n => `<option value="${esc(n)}"${n === A.who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "";
+    $("#askFor", A.pane).innerHTML = others(R.me).length ? `<div class="flabel">Who is away?</div><select id="askForPick" class="reason-pick" aria-label="Who is away"><option value="">${own(R.me) ? "Choose a person" : "Myself"}</option>${others(R.me).map(n => `<option value="${esc(n)}"${n === A.who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "";
   }
 
   const someWaiting = () => A.away === "some" && (A.from === null || A.to === null);
@@ -553,6 +554,8 @@
     return "";
   }
 
+  /* nothing of it needs covering (the server's word), and no lesson was asked for all the same: it goes in as an absence with no relief */
+  const nothing = () => !!A.nothing && !A.lerr && !A.loading && !A.lessons.some(x => RF.needed($("#askLessonList", A.pane), x.key));
   const segBtn = (what, v, on, label) => `<button type="button" data-a="${what}" data-v="${esc(v)}" class="${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}">${esc(label)}</button>`;
 
   function paintDay() {   /* Pick dates is the calendar (relief-dates.js), which draws itself again on each change */
@@ -590,12 +593,12 @@
 
   function paintLessons() {
     const sayBox = $("#askLessonsSay", A.pane), list = $("#askLessonList", A.pane);
-    const empty = A.loading || A.lerr ? "" : noOne() ? "Choose who it is for first." : !dates().length ? "Choose the dates first." : someWaiting() ? "Choose the periods first." : A.who ? "They have no lessons then." : "You have no lessons then.";
+    const empty = A.loading || A.lerr ? "" : noOne() ? "Choose who it is for first." : !dates().length ? "Choose the dates first." : someWaiting() ? "Choose the periods first." : `${A.who ? "They" : "You"} have no lessons then${A.nothing ? ", so no relief will be arranged" : ""}.`;
     sayBox.innerHTML = A.lerr ? `<p>${say(A.lerr)}${A.lerr.status === 0 ? ` <button type="button" class="small" data-a="reread">Try again</button>` : ""}</p>` : A.loading ? `<p class="small muted">Reading the lessons…</p>` : "";
     const shown = A.lerr ? [] : A.lessons, stopped = shown.filter(x => x.stopped), duties = A.lerr ? {} : A.duties || {};
     const lines = Object.keys(duties).sort().flatMap(d => (duties[d] || []).map(u => `<p class="small">${esc(`${day(d)}: ${u.what}, ${u.start}–${u.end}: ${u.replaces} replaces you.`)}</p>`));
     $("#askStopped", A.pane).innerHTML = stopped.map(x => `<p class="small muted"><b>${esc(RF.title(x))}</b> · ${esc(RF.when(x))}: ${esc("Not happening: " + x.stopped + " · no relief needed")}</p>`).join("") + lines.join("");
-    RF.lessons(list, shown.filter(x => !x.stopped), { empty: stopped.length || lines.length ? "" : empty, onChange: changed });   /* with a refusal, nothing is listed (and nothing is sent), but what was typed is kept */
+    RF.lessons(list, shown.filter(x => !x.stopped), { empty: stopped.length || lines.length ? "" : empty, onChange: () => { changed(); paintSend(); } });   /* with a refusal, nothing is listed (and nothing is sent), but what was typed is kept */
   }
 
   function paintRO() {   /* the officer the account has is named, not asked for */
@@ -608,7 +611,7 @@
 
   function paintSend() {
     const box = $("#askSend", A.pane), why = A.busy || A.loading ? "" : askBlock(), line = A.msg && !A.msg.bad ? "" : why;   /* beside "Sent.", no reason line */
-    box.innerHTML = `<div class="bar"><button type="button" class="primary" data-a="send" ${A.busy || A.loading || why ? "disabled" : ""}>${A.busy ? "Sending…" : "Send to the relief team"}</button>${line ? `<span class="small muted">${esc(line)}</span>` : ""}${say(A.msg)}
+    box.innerHTML = `<div class="bar"><button type="button" class="primary" data-a="send" ${A.busy || A.loading || why ? "disabled" : ""}>${A.busy ? "Sending…" : nothing() ? "Send" : "Send to the relief team"}</button>${nothing() && A.lessons.length && !A.msg ? `<span class="small muted">No lesson needs covering then, so no relief will be arranged.</span>` : ""}${line ? `<span class="small muted">${esc(line)}</span>` : ""}${say(A.msg)}
       ${A.msg && A.msg.sent ? `<button type="button" class="small" data-go="${A.msg.sent}">Open ${A.msg.sent === "staff" ? "My staff" : "My absences"}</button>` : ""}</div>${A.msg && A.msg.files ? `<div class="bar">${say(A.msg.files)}</div>` : ""}`;
   }
 
@@ -620,7 +623,7 @@
   async function reread() {
     const ds = noOne() ? [] : dates(), key = readKey(), seq = ++A.seq, some = A.away === "some", both = A.from !== null && A.to !== null;
     if (!ds.length) {
-      A.readFor = ""; A.lessons = []; A.lerr = null; A.loading = false;
+      A.readFor = ""; A.lessons = []; A.nothing = false; A.lerr = null; A.loading = false;
       paintAway(); paintLessons(); paintSend(); return;
     }
     A.loading = true; A.lerr = null;
@@ -632,7 +635,7 @@
     if (!r.ok) { A.readFor = ""; A.lessons = []; A.lerr = { text: r.error, bad: true, status: r.status }; paintAway(); paintLessons(); paintSend(); return; }
     if (Array.isArray(r.data.periods)) A.periods = r.data.periods;
     A.readFor = key;
-    A.duties = r.data.duties || {};
+    A.duties = r.data.duties || {}; A.nothing = !!r.data.nothing && (!some || both);
     A.lessons = some && !both ? [] : r.data.lessons || [];   /* "Some periods" lists nothing until from and to are chosen */
     paintAway(); paintLessons(); paintSend();
   }
@@ -666,7 +669,7 @@
   }
 
   /* what the ask form says once sent: the officer's line from the server is added only when it is a non-empty string */
-  function sentSays(d) { const n = d && d.officer_not_told; return "Sent. The relief team can see it." + (typeof n === "string" && n ? " " + n : ""); }
+  function sentSays(d) { const n = d && d.officer_not_told; return (d && d.eas ? "Sent. No relief will be arranged." : "Sent. The relief team can see it.") + (typeof n === "string" && n ? " " + n : ""); }
   async function send() {
     if (A.busy || A.loading || askBlock()) return;
     const list = $("#askLessonList", A.pane);
@@ -674,9 +677,9 @@
     const body = { dates: dates(), periods: A.away === "some" ? [A.from, A.to] : null, reason: A.reason,
                    reason_text: A.reason === "Other" ? A.text.trim() : "", reporting_officer: A.who ? R.me.name : R.me.ro || A.ro, lessons: RF.read(list) };
     if (A.who) body.teacher = A.who;
-    const res = await api("/api/relief/absences", json("POST", body));
+    const res = nothing() ? await api("/api/relief/away", json("POST", Object.assign(body, { remarks: "", lessons: undefined }))) : await api("/api/relief/absences", json("POST", body));
     if (!res.ok) { A.busy = false; A.msg = { text: res.error, bad: true, status: res.status }; paintSend(); return; }
-    const failed = await attach(res.data, list);
+    const failed = res.data.eas ? [] : await attach(res.data, list);
     if (!R.me.ro && !A.who) roRemember(A.ro);
     const to = A.who ? "staff" : "mine";
     window.ReliefDates.forget("ask");   /* Pick dates opens on the first school day's month again */
@@ -746,7 +749,7 @@
     $("#title").textContent = `Relief · ${me.name}`;
     $("#ttLink").href = `/timetable#teachers/${enc(me.name)}`;
     if (me.eas) { $("#ttLink").hidden = true; $("#sub").textContent = me.can_staff ? "Submit an absence, and see when your staff are away." : "Submit an absence. Your reporting officer is told."; }
-    else if ((me.away_for || []).length) $("#tab-away").textContent = "Submit absence for EAS staff";
+    else if (!own(me) && (me.away_for || []).length) $("#tab-away").textContent = "Submit absence for EAS staff";
     const note = me.eas ? "" : me.published === false ? `<p class="muted small">The timetable is not published yet.</p>` : "";
     const about = [(me.depts || []).join(", "), me.on_management ? "Management" : "", me.on_team ? "Relief team" : ""].filter(Boolean).join(" · ");
     const w = $("#who"); w.textContent = about; w.hidden = !about;

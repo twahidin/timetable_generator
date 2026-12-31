@@ -374,6 +374,9 @@
     $(v === "Other" ? "#plWhy" : "#plReasonPick", P.pane).focus();
   }
 
+  /* as on Ask for relief: nothing of it needs covering, and no lesson was asked for all the same */
+  const nothing = () => !!P.nothing && !P.lerr && !P.loading && !P.lessons.some(x => RF.needed(listEl(), x.key));
+
   function paintLessonsLabel() {
     $("#plLessonsLabel", P.pane).textContent = P.teacher ? `${P.teacher}'s lessons then, from the published timetable` : "The lessons then, from the published timetable";
   }
@@ -381,7 +384,7 @@
   function paintLessons() {
     const sayBox = $("#plLessonsSay", P.pane), list = listEl();
     const empty = P.loading || P.lerr ? "" : !P.teacher ? "Choose the absent teacher first." : !dates().length ? "Choose the dates first."
-      : someWaiting() ? "Choose the periods first." : `${P.teacher} has no lessons then.`;
+      : someWaiting() ? "Choose the periods first." : `${P.teacher} has no lessons then${P.nothing ? ", so no relief will be arranged" : ""}.`;
     sayBox.innerHTML = P.lerr ? `<p>${say(P.lerr)}${P.lerr.status === 0 ? ` <button type="button" class="small" data-pl="reread">Try again</button>` : ""}</p>` : P.loading ? `<p class="small muted">Reading the lessons…</p>` : P.teacher && !assigns(P.teacher) ? `<p class="small muted">Before the day, the heads chosen for their department assign the relief teacher. On the day, the relief team does.</p>` : "";
     const chooses = x => assigns(P.teacher) && (team() || x.date > RF.today()) && RF.needed(list, x.key);
     const shown = P.lerr ? [] : P.lessons, stopped = shown.filter(x => x.stopped), duties = P.lerr ? {} : P.duties || {};
@@ -401,7 +404,7 @@
     const sent = P.msg && P.msg.sent ? ` <button type="button" class="small" data-pl="open" data-id="${esc(P.msg.sent)}">Open it</button>` : "";
     box.innerHTML = `<div class="bar"><button type="button" class="primary" data-pl="send" ${P.busy || P.loading || why ? "disabled" : ""}>${esc(P.busy ? "Sending…" : P.label)}</button>${line ? `<span class="small muted">${esc(line)}</span>` : ""}${say(P.msg)}${sent}</div>
       ${P.msg && P.msg.files ? `<div class="bar">${say(P.msg.files)}</div>` : ""}
-      ${P.teacher ? `<div class="note">${esc(P.teacher)} will see this in their Relief page and is asked to acknowledge and set work.</div>` : ""}`;
+      ${P.teacher && nothing() ? `<div class="note">No lesson needs covering then, so no relief will be arranged.</div>` : P.teacher ? `<div class="note">${esc(P.teacher)} will see this in their Relief page and is asked to acknowledge and set work.</div>` : ""}`;
   }
 
   function changed() {
@@ -417,7 +420,7 @@
   async function reread() {
     const ds = dates(), key = P.teacher + "\n" + ds.join(","), seq = ++P.seq, some = P.away === "some", both = P.from !== null && P.to !== null;
     if (!P.teacher || !ds.length) {
-      P.readFor = ""; P.lessons = []; P.lerr = null; P.loading = false;
+      P.readFor = ""; P.lessons = []; P.nothing = false; P.lerr = null; P.loading = false;
       paintAway(); paintLessons(); paintSend(); return;
     }
     P.loading = true; P.lerr = null;
@@ -429,7 +432,7 @@
     if (!r.ok) { P.readFor = ""; P.lessons = []; P.lerr = { text: r.error, bad: true, status: r.status }; paintAway(); paintLessons(); paintSend(); return; }
     if (Array.isArray(r.data.periods)) P.periods = r.data.periods;
     P.readFor = key;
-    P.duties = r.data.duties || {};
+    P.duties = r.data.duties || {}; P.nothing = !!r.data.nothing && (!some || both);
     P.lessons = some && !both ? [] : r.data.lessons || [];   /* "Some periods" lists nothing until from and to are chosen */
     paintAway(); paintLessons(); paintSend();
   }
@@ -453,20 +456,21 @@
     });
     const body = { teacher, dates: dates(), periods: P.away === "some" ? [P.from, P.to] : null, reason: P.reason,
                    reason_text: P.reason === "Other" ? P.text.trim() : "", remarks: P.remarks.trim(), reporting_officer: "", lessons };
-    const res = await R.api("/api/relief/absences", R.json("POST", body));
+    const none = nothing(), res = await R.api(none ? "/api/relief/away" : "/api/relief/absences", R.json("POST", none ? Object.assign(body, { lessons: undefined }) : body));
     if (!res.ok) { P.busy = false; P.msg = { text: res.error, bad: true, status: res.status }; paintSend(); return; }
-    const failed = await R.attach(res.data, list);
+    const failed = none ? [] : await R.attach(res.data, list);
     window.ReliefDates.forget("plan");   /* Pick dates opens on the first school day's month again */
     Object.assign(P, { day: "today", picked: [], teacher: "", away: "whole", from: null, to: null, reason: "", text: "", remarks: "",
                        readFor: "", lessons: [], lerr: null, busy: false, dirty: false });
     P.chosen.clear(); P.both.clear(); P.alone.clear();
     for (const k of [...F.st.keys()]) if (k.startsWith("new\n")) F.st.delete(k);
     if (F.open && F.open.startsWith("new\n")) F.open = null;
-    P.msg = { text: `Sent. It is in Planned by me, below.`, bad: false, sent: res.data.id,
+    P.msg = { text: none ? "Sent. No relief will be arranged." + (res.data.officer_not_told ? " " + res.data.officer_not_told : "") : `Sent. It is in Planned by me, below.`, bad: false, sent: none ? "" : res.data.id,
               files: failed.length ? { text: `Not added: ${failed.join(" ")} Add them when you open it.`, bad: true } : null };
     RF.reset(list);
     $("#plRemarks", P.pane).value = "";
     paintDay(); paintWho(); paintAway(); paintReason(); paintLessonsLabel(); paintLessons(); paintSend();
+    if (none) return;   /* it is with the absences that need no relief, not here */
     view.put(res.data); paintPlanned();
     view.load();
   }

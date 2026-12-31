@@ -56,6 +56,8 @@ def as_(name):
     return c
 def ok(r): assert r.status_code == 200, (r.status_code, r.get_json()); return r.get_json()
 
+URL = "/api/relief/away"
+
 # ---- the rules
 @t
 def the_eas_staff_are_the_executives_who_teach_nothing():
@@ -100,8 +102,86 @@ def two_at_one_time_are_refused():
 def who_submits():
     assert send(QUIN, teacher=OLA)["by"] == QUIN and send(HAL, teacher=PIA)["by"] == HAL and send(TIM, teacher=PIA, dates=[FRI])["reporting_officer"] == HAL
     for me in (LEE, HAL, PIA, EVE): refused(lambda: send(me, teacher=OLA, dates=[FRI]), AW.NOT_RO, PermissionError)
-    refused(lambda: send(QUIN, teacher=EVE), AW.NOT_EAS.format(name=EVE)); refused(lambda: send(EVE), AW.NOT_EAS.format(name=EVE)); refused(lambda: send(VIC), AW.NOT_EAS.format(name=VIC))
-    refused(lambda: send(TIM, teacher=OFF), AW.NOT_EAS.format(name=OFF)); refused(lambda: send(TIM, teacher="Nobody"), AW.WRONG)
+    refused(lambda: send(TIM, teacher=OFF), AW.WRONG); refused(lambda: send(TIM, teacher="Nobody"), AW.WRONG)
+
+@t
+def somebody_who_teaches_may_send_one_only_with_nothing_to_cover():
+    r = send(EVE, dates=[WED]); assert (r["taught"], r["reporting_officer"], r["dates"]) == (True, QUIN, [WED]) and AB.all_records() == []
+    assert "taught" not in send(OLA)
+    for f in (lambda: send(EVE), lambda: send(QUIN, teacher=EVE), lambda: send(VIC, reporting_officer=HAL), lambda: send(EVE, dates=[TUE13, FRI])): refused(f, AW.HAS_LESSONS)
+    assert send(EVE, start="12:00", end="13:00")["start"] == "12:00", "their lesson that day is 09:00 to 10:00"
+    refused(lambda: send(EVE, start="09:30", end="11:00"), AW.HAS_LESSONS)
+
+@t
+def periods_become_hours():
+    r = send(EVE, periods=[8, 9]); assert (r["start"], r["end"]) == ("12:00", "13:00"), r
+    refused(lambda: send(EVE, periods=[2, 2]), AW.HAS_LESSONS)
+    for bad in ([5, 40], [3, 1], "x", [1]):
+        try: send(EVE, periods=bad); raise SystemExit(f"taken: {bad}")
+        except ValueError: pass
+
+@t
+def one_who_teaches_is_away_on_school_days():
+    refused(lambda: send(EVE, dates=["2026-12-25"]), AW.NOT_SCHOOL.format(day="Fri 25 Dec")); refused(lambda: send(EVE, first="2026-12-21", last="2026-12-25", dates=None), AW.NOT_SCHOOL.format(day="Mon 21 Dec"))
+    assert send(LEE, dates=["2026-12-25"], reporting_officer=HAL)["taught"] is True, "a leader who teaches nothing: as EAS staff"
+    assert send(EVE, first="2026-11-19", last="2026-11-24", dates=None)["dates"] == ["2026-11-19", "2026-11-20"], "the days after term are no school days"
+
+@t
+def with_nothing_published_only_the_eas_staff_send_one():
+    AP.update(lambda d: d["people"][LEE].update(added=True))
+    try: refused(lambda: AW.new(data(dates=[WED], reporting_officer=QUIN), None, HD.Who(None, RS.load(PUB), LEE, False)), AW.NO_TIMETABLE)
+    finally: AP.update(lambda d: d["people"][LEE].pop("added"))
+
+@t
+def a_duty_then_is_something_to_cover():
+    class D:
+        def duties(self, name, d, periods=None): return [dict(start="14:00", end="15:00", what="Invigilation", replaces=UMA)] if name == EVE else []
+        def stopped(self, x): return ""
+    refused(lambda: AW.new(data(dates=[WED]), PUB, who(EVE), D()), AW.HAS_LESSONS)
+    assert AW.new(data(dates=[WED], start="08:00", end="09:00"), PUB, who(EVE), D())["taught"]
+
+@t
+def changed_to_a_time_with_lessons_it_is_refused():
+    r = send(EVE, dates=[WED]); refused(lambda: AW.change(r["id"], data(dates=[TUE13]), who(EVE), PUB), AW.HAS_NOW)
+    assert AW.change(r["id"], data(dates=[FRI]), who(EVE), PUB)["dates"] == [FRI]
+    c = as_(EVE); assert c.post(f"{URL}/{r['id']}/change", json=dict(data(dates=[TUE13]), seen=1)).get_json()["error"] == AW.HAS_NOW
+
+@t
+def lessons_that_come_up_after_are_said():
+    r = send(EVE, dates=[WED]); L2 = L(next(d for d in DAYS if d.startswith("Even") and d.split()[-1].startswith("Wed")), 3, 1, "1C", "Science", EVE)
+    row = lambda: next(v for v in ok(as_(TIM).get(URL))["absences"] if v["id"] == r["id"]); assert row()["needs"] == []
+    PUB["model"]["lessons"].append(L2)
+    try:
+        assert row()["needs"] == [WED] and ok(as_(EVE).get(URL + "/mine"))["absences"][0]["needs"] == [WED]
+        AB.new(dict(teacher=EVE, dates=[WED], periods=None, reason="Medical", reason_text="", lessons=[]), PUB, EVE, "asked"); assert row()["needs"] == [], "asked for since"
+    finally: PUB["model"]["lessons"].remove(L2)
+
+@t
+def nobody_away_with_nothing_to_cover_is_given_relief():
+    from relief import free as FR, day as DY, morning as MO
+    from exams import relief_links as RL
+    x = LS.on_date(PUB, CAL, EVE, datetime.date(2026, 10, 13))[0]; names = lambda: [p["name"] for g in FR.free_then(PUB, RS.load(PUB), [], x, EVE)["groups"] for p in g["people"]]
+    assert UMA in names(); r = send(UMA, start="08:30", end="10:00", reporting_officer=HAL); assert r["periods"] == [1, 3] and UMA not in names()
+    assert [b["kind"] for b in DY.days(PUB, RS.load(PUB), [], [UMA], TUE13)["people"][UMA]] == ["away", "lesson"]
+    assert [(b["names"], b["start"], b["end"]) for b in RL.relief_busies(PUB["model"], [])] == [([UMA], 510, 600)]
+    assert MO._away_all_day([], TUE13) == set(); AW.change(r["id"], data(start="16:00", end="17:00"), who(UMA), PUB); assert UMA in names(), "after school"
+    AW.cancel(r["id"], "", who(UMA)); send(TIM, reporting_officer=HAL); assert UMA in names() and TIM not in names() and MO._away_all_day([], TUE13) == {TIM}
+
+@t
+def an_approved_relief_opens_again_when_its_teacher_is_away():
+    from relief import cover as CO, fill as FI
+    r = AB.new(dict(teacher=EVE, dates=[TUE13], periods=None, reason="Medical", reason_text="", lessons=[]), PUB, EVE, "asked")
+    x = r["lessons"][0]; CO.chose(r, x, x, TIM, HAL, NOW[0]); x["relief"] = TIM; AB._save(r); state = lambda: (lambda q: CO.state(q, q["lessons"][0], q["lessons"][0]))(AB.load(r["id"]))
+    assert state() == "approved"; send(TIM, reporting_officer=HAL); FI.run(call=lambda *a, **k: None, now=NOW[0]); assert state() in ("open", "waiting") and AB.load(r["id"])["lessons"][0]["relief"] != TIM
+
+@t
+def a_whole_day_asked_for_already_is_not_sent_twice():
+    AB.new(dict(teacher=EVE, dates=[TUE13], periods=None, reason="Medical", reason_text="", lessons=[]), PUB, EVE, "asked"); refused(lambda: send(EVE), AW.TWICE.format(name=EVE))
+
+@t
+def the_forms_know_whose_they_are():
+    me = lambda n: ok(as_(n).get("/api/relief/me"))
+    assert (me(OLA)["eas"], me(OLA)["away_self"]) == (True, True) and (me(LEE)["eas"], me(LEE)["away_self"]) == (False, True) and me(EVE)["away_self"] is False and me(VIC)["away_self"] is False
 
 @t
 def with_no_officer_set_one_is_chosen():
@@ -140,7 +220,6 @@ def a_new_name_follows():
     got = AW.load(r["id"]); assert (got["teacher"], got["by"], got["reporting_officer"]) == ("Ola New", "Ola New", "Quin New")
 
 # ---- the routes
-URL = "/api/relief/away"
 @t
 def an_executive_opens_relief_and_nothing_else_of_it():
     c = as_(OLA); assert c.get("/relief").status_code == 200
@@ -149,7 +228,7 @@ def an_executive_opens_relief_and_nothing_else_of_it():
     assert "Relief" in c.get("/home").get_data(as_text=True)
     me = lambda n: ok(as_(n).get("/api/relief/me"))
     assert (me(QUIN)["away_for"], me(QUIN)["ask_for"], me(QUIN)["can_staff"]) == ([OLA], [EVE], True) and (me(UMA)["eas"], me(UMA)["ask_for"], me(UMA)["away_for"]) == (False, [SAM], [])
-    assert me(HAL)["away_for"] == [PIA] and me(TIM)["away_for"] == [OLA, PIA, QUIN] and me(LEE)["can_staff"] is False and me(VIC)["eas"] is False
+    assert me(HAL)["away_for"] == [PIA] and me(TIM)["away_for"] == [HAL, LEE, OLA, PIA, QUIN] and me(LEE)["can_staff"] is False and me(VIC)["eas"] is False
 
 @t
 def an_executive_who_teaches_asks_for_relief():
@@ -248,7 +327,7 @@ def a_change_made_on_what_is_no_more_is_refused():
 def the_form_knows_each_persons_officer():
     AP.update(lambda d: d["people"][PIA].update(ro=None))
     try:
-        assert ok(as_(TIM).get("/api/relief/me"))["away_ro"] == {OLA: QUIN, PIA: None, QUIN: None}
+        assert ok(as_(TIM).get("/api/relief/me"))["away_ro"] == {HAL: None, LEE: None, OLA: QUIN, PIA: None, QUIN: None}
         assert ok(as_(TIM).post(URL, json=data(teacher=PIA, reporting_officer=HAL)))["reporting_officer"] == HAL, "chosen for this absence"
     finally: AP.update(lambda d: d["people"][PIA].update(ro=HAL))
 
@@ -349,6 +428,24 @@ def an_executive_who_is_a_teachers_officer_is_told_of_relief_asked_for():
         r = AB.new(dict(teacher=EVE, dates=[TUE13], periods=None, reason="Medical", reason_text="", remarks="", reporting_officer=QUIN, lessons=[]), PUB, EVE, "asked")
         assert heard() == {QUIN: ["Eve Teacher is away on Tue 13 Oct (whole day): Medical.\nRelief is being arranged."]}
         AB.cancel(r["id"], WHY, EVE); got = heard(); assert len(got[QUIN]) == 1 and WHY not in str(got), got
+
+@t
+def the_relief_team_is_told_once_when_lessons_come_up():
+    day_ = next(d for d in DAYS if d.startswith("Even") and d.split()[-1].startswith("Wed")); extra = [L(day_, p, 1, "1C", "Science", EVE) for p in (3, 6)]
+    with telegram(TIM, EVE):
+        r = send(EVE, dates=[WED], reason="Other", reason_text=WHY); assert TIM not in heard()
+        PUB["model"]["lessons"] += extra[:1]
+        try:
+            LS.today = lambda: datetime.date(2026, 10, 12); got = heard(); assert got == {TIM: ["Eve Teacher is away on Wed 14 Oct, sent in with no lessons to cover. They have lessons then now, and no relief was asked for."]}, got
+            PUB["model"]["lessons"] += extra[1:]; assert heard() == {}, "once"
+            assert TE._awayneeds_true(dict(id=r["id"]), TIM) is True; AW.cancel(r["id"], "", who(EVE)); assert TE._awayneeds_true(dict(id=r["id"]), TIM) is False
+        finally: PUB["model"]["lessons"][:] = [x for x in PUB["model"]["lessons"] if x not in extra]
+
+@t
+def the_form_is_told_when_nothing_needs_covering():
+    ask = lambda q, n=EVE: ok(as_(n).get("/api/relief/lessons?" + q))["nothing"]
+    assert ask(f"dates={WED}") is True and ask(f"dates={TUE13}") is False and ask(f"dates={TUE13},{WED}") is False and ask(f"dates={TUE13}&from=8&to=9") is True and ask(f"dates={TUE13}&from=2&to=9") is False
+    r = ok(as_(EVE).post(URL, json=dict(teacher="", dates=[TUE13], periods=[8, 9], reason="Other", reason_text=WHY, remarks="", reporting_officer=QUIN))); assert (r["eas"], r["taught"], r["start"]) == (True, True, "12:00")
 
 @t
 def with_nothing_published_the_whole_page_works():

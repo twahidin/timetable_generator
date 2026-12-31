@@ -70,6 +70,7 @@
     return ds.length <= FEW ? all : `${esc(when)}<details class="in-more" data-of="${esc(r.id)}"${unfolded.has(r.id) ? " open" : ""}><summary>Open one of ${ds.length} days</summary>${all}</details>`;
   }
 
+  const needs = r => R.awayNeeds ? R.awayNeeds(r) : "";
   const hours = r => r.start ? `${r.start} to ${r.end}` : "whole day";
 
   function row(r) {
@@ -92,12 +93,12 @@
         ? `<button type="button" class="small" data-in="edit" data-id="${esc(r.id)}" aria-expanded="${open ? "true" : "false"}">Edit</button>` : "";
       tail = `<td>${ack}</td><td>${w}</td><td>${rel}</td><td class="act">${edit}</td>`;
     }
-    if (r.eas && !r.cancelled) tail = `<td colspan="3"><span class="chip st-off">No relief needed</span></td>${tail.slice(tail.lastIndexOf("<td"))}`;
+    if (r.eas && !r.cancelled) tail = `<td colspan="3">${needs(r) ? `<span class="chip st-amber">${esc(needs(r))}</span>` : `<span class="chip st-off">No relief needed</span>`}</td>${tail.slice(tail.lastIndexOf("<td"))}`;
     const ch = lastChange(r);
     return `<tr data-row="${esc(r.id)}" class="${[r.new ? "new" : "", r.cancelled ? "off" : "", r.eas ? "eas" : "", I.edit && I.edit.id === r.id && editable(r) ? "editing" : ""].filter(Boolean).join(" ")}">
       <td>${r.new ? `<span class="chip new">new</span><br>` : ""}${esc(stamp(r.at))}${ch ? `<div class="small muted">${esc(ch)}</div>` : ""}</td>
       <td>${esc(r.by)}<div class="small muted">${esc(r.eas ? "app" : how)}</div></td>
-      <td>${esc(r.teacher)}${r.eas ? ` <span class="chip">EAS</span>` : ""}</td>
+      <td>${esc(r.teacher)}${r.eas && !r.taught ? ` <span class="chip">EAS</span>` : ""}</td>
       <td>${r.eas ? esc(when) : days(r, when)}<div class="small muted">${esc(r.eas ? hours(r) : `${R.span(r)} · ${R.plural(n, "lesson")}`)}</div>${changed ? `<div class="small pl-changed">The lesson has changed since this was planned</div>` : ""}</td>
       <td>${esc(R.reason(r))}</td>${tail}</tr>`;
   }

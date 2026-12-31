@@ -390,7 +390,7 @@ The app never sends Telegram the typed line of an absence's reason, the remarks 
 
 Chats with a bot are not end-to-end encrypted: Telegram, the company, can read them, and what was sent stays in the chat and on Telegram's servers after somebody unlinks. Work for a lesson and reasons typed to the bot should hold nothing that must not leave the school. A personal code sent to the bot by mistake is deleted from the chat when Telegram allows it (section 6), but has passed through Telegram by then. One typed while the bot waits for an answer is not deleted: it is the answer, and goes to the relief teacher (work) or the relief team (why).
 
-**The relief timer.** `RELIEF_JOBS=on` (the Dockerfile sets it) starts a background timer that makes picks when due and, with `TELEGRAM_BOT_TOKEN`, sends the Telegram messages. The unused second Railway copy builds from the same Dockerfile, so it runs its own timer on its own data. Without the token it sends nothing on Telegram: do not add it there. Importing `app` in the container (for example running `tests/smoke.py` in a Railway shell) starts a timer too. Picks are made from **The AI starts picking at** (19:00) on the school day before the lesson, and at once for one that comes after that; the other times in Relief settings decide when people are told.
+**The relief timer.** `RELIEF_JOBS=on` (the Dockerfile sets it) starts a background timer that makes picks when due and, with `TELEGRAM_BOT_TOKEN`, sends the Telegram messages. The unused second Railway copy builds from the same Dockerfile, so it runs its own timer on its own data. Without the token it sends nothing on Telegram: do not add it there. The emails below run on the same variable, with or without the token. Importing `app` in the container (for example running `tests/smoke.py` in a Railway shell) starts a timer too. Picks are made from **The AI starts picking at** (19:00) on the school day before the lesson, and at once for one that comes after that; the other times in Relief settings decide when people are told.
 
 Who sees what inside the app: a head's browser receives the whole setup, because the editor works on all of it, including
 the student list once students are added, although the Students, Download and Edit and Publish steps are hidden from heads and
@@ -402,6 +402,19 @@ holds teachers' names, and the **Students** sheet once students have been added:
 level and groups, with no name, because names are not saved on the site. The timetable does not need the student
 list: download the workbook before adding students, or delete the Students sheet from the copy you hand over,
 if the agent should not see the student list at all.
+
+## Emails
+
+**Relief settings → Emails** has two switches, both off until somebody on the timetable committee or the relief team turns them on. The school's hub sends the
+emails from the school's own mailbox; this app says what and to whom (by hub account) with `HUB_API_URL` and `HUB_API_KEY`, and never holds an email address.
+The mailbox is set on the hub (`SMTP_USERNAME` and `SMTP_PASSWORD` on its API service).
+
+- **The day's absences**, to school leaders, HODs and SHs (whoever holds that role that morning and is not switched off), every school day at the time set (08:00): who is
+  away, for how long, how many of their lessons have relief arranged, and anybody reported after the last email. Never why, a remark, the reporting officer or who relieves whom. The subject holds no name.
+- **Reporting officers who are not on Telegram**: the words Telegram would give them, with the reason picked from the list and never anything typed.
+
+Somebody gets one only when their account here is linked to the hub and the hub has an address for them: **Who has no address?** lists the rest. When the hub cannot
+send, it is tried for an hour, then the card says so and the relief team is told on Telegram. A copy of every email stays in the Sent folder of the school's mailbox, so whoever can open that mailbox can read who was away.
 
 ## Student names
 

@@ -140,4 +140,32 @@ t("a leave with a gap behind it starts from its days to come", async () => {
 t("while it is on its way nothing can be typed over", async () => {
   let give; const wait = new Promise(f => { give = f; }); const p = await home(EAS, { hash: "#away", answer: c => c.method === "POST" && c.url === AWAY ? wait : null }); await p.click(p.send()); assert.ok(p.$("#awForm").disabled); give(ok(rec())); await p.settle(); assert.ok(!p.$("#awForm").disabled);
 });
+const LESSON = { key: "k1", date: TODAY, p: 2, n: 1, start: "09:00", end: "09:30", classes: ["1C"], subject: "Science", group: "", room: "R1", others: [], stopped: "" };
+const lessonsAre = (lessons, nothing) => c => c.url.startsWith("/api/relief/lessons") ? ok({ lessons, periods: [], duties: {}, nothing }) : null;
+const TEACHER = { eas: false, away_self: false, name: EVE, ro: QUIN, away_for: [], ask_for: [], can_staff: false };
+t("a teacher with nothing to cover sends an absence with no relief, from Ask for relief", async () => {
+  const p = await home(TEACHER, { hash: "#ask", answer: lessonsAre([], true) }); assert.ok(p.text("#pane-ask").includes("You have no lessons then, so no relief will be arranged."), p.text("#pane-ask"));
+  assert.strictEqual(p.text('[data-a="send"]'), "Send"); await p.change("#askReasonPick", "Other"); await p.type("#askWhy", "Made up"); await p.click('[data-a="send"]');
+  assert.deepStrictEqual(p.posts(), [[AWAY, { dates: [TODAY], periods: null, reason: "Other", reason_text: "Made up", reporting_officer: QUIN, remarks: "" }]]);
+  assert.ok(p.text("#askSend").includes("Sent. No relief will be arranged."), p.text("#askSend"));
+});
+t("a lesson with a co-teacher there: no relief, unless it is asked for anyway", async () => {
+  const p = await home(TEACHER, { hash: "#ask", answer: lessonsAre([Object.assign({}, LESSON, { others: [PIA] })], true) }); assert.ok(p.text("#askSend").includes("No lesson needs covering then") && p.text('[data-a="send"]') === "Send", p.text("#askSend"));
+  const any = p.all("#askLessonList button").find(b => /anyway/.test(b.textContent)); assert.ok(any, p.text("#askLessonList")); await p.click(any); assert.strictEqual(p.text('[data-a="send"]'), "Send to the relief team"); await p.click('[data-a="send"]'); assert.strictEqual(p.posts()[0][0], "/api/relief/absences");
+});
+t("with a lesson to cover it is a relief request, as ever", async () => {
+  const p = await home(TEACHER, { hash: "#ask", answer: lessonsAre([LESSON], false) }); assert.strictEqual(p.text('[data-a="send"]'), "Send to the relief team"); await p.click('[data-a="send"]'); assert.strictEqual(p.posts()[0][0], "/api/relief/absences");
+});
+t("a leader who teaches nothing has the EAS form as their own", async () => {
+  const p = await home(Object.assign({}, TEACHER, { away_self: true }), { hash: "#away" }); assert.deepStrictEqual(p.tabs(), ["My absences", "Submit absence", "Reliefs I'm covering"]); assert.ok(!p.$("#awFor") && !p.send().disabled);
+});
+t("lessons that came up are said on All Relief Requests and on the card", async () => {
+  const w = rec({ teacher: EVE, by: EVE, taught: true, needs: ["2026-10-14"] }), q = await home(TEAM, { hash: "#inbox", every: [w] }), row = q.text("#pane-inbox tbody"); assert.ok(row.includes("Has lessons now, no relief asked for: ") && !row.includes("Koh EAS") && !row.includes("No relief needed"), row);
+  const p = await home(TEACHER, { mine: [w] }); assert.ok(p.text("#mineAway").includes("Cancel this and ask for relief."), p.text("#mineAway"));
+});
+t("planning for somebody with nothing to cover", async () => {
+  const p = await home(Object.assign({}, TEAM, { name: QUIN }), { hash: "#plan", answer: lessonsAre([], true) }); await p.click(`#plWho [data-pp="pick"][data-name="${OLA}"]`); assert.ok(p.text("#pane-plan").includes("so no relief will be arranged"), p.text("#pane-plan")); await p.click('[data-pl="send"]');
+  assert.strictEqual(p.posts()[0][0], AWAY); assert.strictEqual(p.posts()[0][1].teacher, OLA); assert.ok(p.text("#plSend").includes("Sent. No relief will be arranged."), p.text("#plSend"));
+});
+
 run(all);

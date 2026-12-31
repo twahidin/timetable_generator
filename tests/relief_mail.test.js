@@ -1,0 +1,40 @@
+// Plain-assert tests for the Emails card on Relief settings (static/relief-mail.js): run with `node tests/relief_mail.test.js`.
+const assert = require("assert");
+const { open, run } = require("./dom.js");
+const MAYA = "Ms Maya Lee", SAM = "Mr Sam Tan", API = "/api/relief/email";
+const ok = data => ({ status: 200, data }), IS = { on: false, at: "08:00", ros: false, saved_by: null, saved_at: null, result: null, set_up: true, readers: 9 };
+async function opened(is, answer = () => null) {
+  const p = open("relief-settings.html", { server: c => answer(c) || (is.status ? is : ok(Object.assign({}, IS, is))) });
+  p.run("relief-mail.js"); await p.settle(); p.card = () => p.text("#emails"); p.sent = () => p.calls.filter(c => c.method && c.method !== "GET").map(c => [c.method, c.url, c.body]);
+  p.set = async (id, on) => { p.$(id).checked = on; await p.change(id); };
+  return p;
+}
+const all = []; const t = (name, f) => all.push([name, f]);
+
+t("nothing for whoever may not, and a shared code is told why", async () => {
+  const p = await opened({ status: 401, data: { error: "Please sign in again." } }); assert.ok(p.$("#emails").hidden); assert.strictEqual(p.card(), "");
+  const q = await opened({ status: 403, data: { error: "Sign in with your own name to change the emails." } }); assert.ok(q.card().includes("Sign in with your own name")); assert.ok(!q.$("#emSave"));
+});
+t("both are off at first; a switch is saved by the card's own Save", async () => {
+  const p = await opened({}, c => c.method === "PUT" ? ok(Object.assign({}, IS, c.body, { saved_by: MAYA, saved_at: "2026-10-12T09:00" })) : null);
+  assert.ok(!p.$("#emOn").checked && !p.$("#emRo").checked && p.$("#emSave").disabled); assert.ok(p.card().includes("SHs (9)") && p.card().includes("None sent yet."), p.card());
+  await p.set("#emOn", true); assert.ok(p.card().includes("Changes not saved.") && !p.$("#emSave").disabled); await p.change("#emAt", "07:45"); await p.click("#emSave");
+  assert.deepStrictEqual(p.sent(), [["PUT", API, { on: true, at: "07:45", ros: false }]]); assert.ok(p.card().includes("Saved.") && p.card().includes(`Saved by ${MAYA}, Mon 12 Oct`) && p.$("#emSave").disabled, p.card());
+});
+t("a refusal keeps what was chosen", async () => {
+  const p = await opened({}, c => c.method === "PUT" ? { status: 400, data: { error: "Choose a time from 06:00 to 11:55." } } : null); await p.set("#emRo", true); await p.click("#emSave");
+  assert.strictEqual(p.text("#emMsg"), "Choose a time from 06:00 to 11:55."); assert.ok(p.$("#emRo").checked && !p.$("#emSave").disabled);
+});
+t("how the last one went", async () => {
+  const R = { day: "2026-10-13", at: "2026-10-13T08:00+08:00", sent: 7, unsure: 1, none: [SAM], failed: [], why: null, over: true };
+  const p = await opened({ result: R }); assert.ok(p.text("#emLast").includes("Tue 13 Oct, 08:00: sent to 7 people. 1 person may not have it: the hub could not tell. No address: Mr Sam Tan."), p.text("#emLast")); assert.ok(!p.$("#emLast .bad"));
+  const q = await opened({ result: Object.assign({}, R, { unsure: 0, none: [], failed: [SAM], why: "The hub could not be reached.", over: false }) }); assert.ok(q.text("#emLast .bad").includes("Not sent to Mr Sam Tan. The hub could not be reached. It is being tried again."), q.text("#emLast"));
+});
+t("a test, and who has no address", async () => {
+  const p = await opened({}, c => c.url === API + "/test" ? ok({ said: "Sent. Look in your inbox, and in Spam." }) : c.url === API + "/who" ? ok({ readers: [SAM], officers: [] }) : null);
+  await p.click("#emTest"); assert.strictEqual(p.text("#emMsg"), "Sent. Look in your inbox, and in Spam."); await p.click("#emWho");
+  assert.ok(p.card().includes("Leaders, HODs and SHs the hub has no address for: Mr Sam Tan.") && p.card().includes("Reporting officers not on Telegram: the hub has an address for everybody."), p.card());
+});
+t("no hub is said", async () => { const p = await opened({ set_up: false }); assert.ok(p.card().includes("not connected to the hub")); });
+
+run(all);

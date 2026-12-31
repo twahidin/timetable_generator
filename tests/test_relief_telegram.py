@@ -2035,7 +2035,7 @@ def the_sender_starts_only_with_the_jobs_and_a_token():
     def go(jobs, token):
         env = dict(os.environ, DATA_DIR=tempfile.mkdtemp(), RELIEF_JOBS=jobs, TELEGRAM_BOT_TOKEN=token)
         return subprocess.Popen([sys.executable, "-c", code], env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    cases = [("on", "practice", "['relief-telegram', 'relief-tell-ticker', 'relief-ticker'] ['relief.tell.sweep', 'relief.report.tick', 'relief.morning.tick', 'relief.bot.forget']"), ("on", "", "['relief-ticker'] []"), ("", "practice", "[] []")]
+    cases = [("on", "practice", "['relief-mail', 'relief-telegram', 'relief-tell-ticker', 'relief-ticker'] ['relief.tell.sweep', 'relief.report.tick', 'relief.morning.tick', 'relief.bot.forget']"), ("on", "", "['relief-mail', 'relief-ticker'] []"), ("", "practice", "[] []")]
     for p, (jobs, token, want) in zip([go(j, k) for j, k, w in cases], cases):
         out, err = p.communicate(timeout=120)
         assert p.returncode == 0 and out.strip().splitlines()[-1] == want, (jobs, token, out[-300:], err[-300:])
@@ -2245,7 +2245,7 @@ def the_module_stands_alone():
     assert p.stdout.strip() == "[] True False", (p.stdout, p.stderr[-400:])
     assert not hasattr(TE, "links") and TE._links is links, "due has a parameter of that name: the module goes by another"
     assert OB.VALID is TE.still_true and TE.still_true(dict(key="any")) is True and TE.still_true(dict(key="x", kind="exam-duty", ref=None)) is True
-    assert {"relief", "repeat", "gone", "moved", "stopped", "again", "kept", "planned", "remind", "officer", "away", "cancelled", "ask", "askpick", "new", "late", "morning", "report", "clear", "weekly", "needed", "clash", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} == set(TE.CHECKS)
+    assert {"relief", "repeat", "gone", "moved", "stopped", "again", "kept", "planned", "remind", "officer", "away", "awayneeds", "mailfail", "cancelled", "ask", "askpick", "new", "late", "morning", "report", "clear", "weekly", "needed", "clash", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} == set(TE.CHECKS)
 
 # ---- the hooks: fill.AFTER, tell.soon, and who asks for a sweep
 @t
@@ -2989,7 +2989,7 @@ def the_texts_of_a_change():
     assert TE.edited_text(EVE, "P1", 1, 0, HUGO) == "✏️ Changed request for today · Ms Evelyn Koh\nNow: P1\nChanged by Mr Hugo Ong\n1 lesson needing relief added"
     assert TE.officer_changed_text(EVE, "Tue 13 Oct", "P1–P5", "Medical") == "Ms Evelyn Koh's absence has changed: now Tue 13 Oct (P1–P5): Medical."
     assert (WO.KINDS["changed"], WO.KINDS["notneeded"], WO.KINDS["edited"]) == ("Request changed", "Relief not needed", "Changed request for today")
-    assert TE.TOLD[-5:] == ("changed:", "notneeded:", "edited:", "late:", "away:")
+    assert TE.TOLD[-6:] == ("changed:", "notneeded:", "edited:", "late:", "away:", "awayneeds:")
 
 @t
 def a_change_by_someone_else_tells_the_absent_teacher():
@@ -6460,6 +6460,7 @@ WHO_HIT, NOT_HERE, NOBODY_MATCHES = "Who is your reporting officer?", "Not here?
 WORK_2 = "Work for 1C Science P3–P5 on Tue 13 Oct (09:00)? Type it, send a file or a photo, or tap Later."
 WORK_5 = "Work for 1A, 1B Science (G2) P6–P7 on Tue 13 Oct (10:30)? Type it, send a file or a photo, or tap Later."
 WORK_W = "Work for 2A Science P2 on Wed 14 Oct (08:30)? Type it, send a file or a photo, or tap Later."
+ON_PAGE = " If you will be away, say so on the page: Ask for relief, in the app."
 NO_LESSONS, PRESS_ONE, SEND_ONE = "There are no lessons to cover in that time.", "Please press one of the buttons.", "Send text, a file or a photo."
 NOT_SENT, NOTHING_SENT = "Your request for relief was not sent. Send /relief to start again.", "Cancelled: nothing was sent."
 ON_2, ON_5 = "• 1C Science P3–P5 on Tue 13 Oct: ", "• 1A, 1B Science (G2) P6–P7 on Tue 13 Oct: "
@@ -6672,7 +6673,7 @@ def what_cannot_be_asked_is_said_at_once():
         with stand_in(WB, "_staff", lambda pub: 1 / 0): assert relief_() == [(WENT_WRONG, None)] and talks() == []
         assert relief_() == [(HI, DAY_ROWS)]
     with school(HUGO):                                                                     # someone with no lessons at all
-        say(HUGO, "/relief"); assert tap(HUGO, "Tomorrow, Tue 13 Oct") == [(NO_LESSONS, None), ("Hi Mr Hugo Ong. Which day are you away?", DAY_ROWS)]
+        say(HUGO, "/relief"); assert tap(HUGO, "Tomorrow, Tue 13 Oct") == [(NO_LESSONS + ON_PAGE, None), ("Hi Mr Hugo Ong. Which day are you away?", DAY_ROWS)]
 
 @t
 def an_unlinked_chat_cannot_ask():
@@ -6766,13 +6767,13 @@ def a_shared_lesson_is_left_out():
         exam("5A"); relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Some periods", "P9 · 12:00"); assert tap(EVE, "P9 · 12:30") == [(REASON, REASON_ROWS)] and by_page(periods=[8, 8])["lessons"][0]["needed"] is False
     # no lesson that needs relief: the sentence, and the day asked again
     with school(EVE):
-        relief_(); assert tap(EVE, "Today, Mon 12 Oct") == [(NO_LESSONS, None), (HI, DAY_ROWS)] and asking_of(EVE)["dates"] == [] and edits()[-1][2] == f"{HI}\n\nToday, Mon 12 Oct"
+        relief_(); assert tap(EVE, "Today, Mon 12 Oct") == [(NO_LESSONS + ON_PAGE, None), (HI, DAY_ROWS)] and asking_of(EVE)["dates"] == [] and edits()[-1][2] == f"{HI}\n\nToday, Mon 12 Oct"
         assert tap(EVE, "Tomorrow, Tue 13 Oct") == [(SPAN, SPAN_ROWS)]
-        tap(EVE, "Some periods", "P9 · 12:00"); assert tap(EVE, "P10 · 13:00") == [(NO_LESSONS, None), (SPAN, SPAN_ROWS)], "the shared one alone"
+        tap(EVE, "Some periods", "P9 · 12:00"); assert tap(EVE, "P10 · 13:00") == [(NO_LESSONS + ON_PAGE, None), (SPAN, SPAN_ROWS)], "the shared one alone"
         tap(EVE, "Some periods", "P1 · 08:00"); assert tap(EVE, "P3 · 09:30") == [(REASON, REASON_ROWS)] and asking_of(EVE)["periods"] == [0, 2]
     with exam_school(EVE):                                                                 # a duty counts, as the page counts it: that day, at that time
         exam("5A", date="2026-10-15", duties=[(EVE, 540, 600)]); relief_(); tap(EVE, "Another day"); assert tap(EVE, "Thu 15 Oct") == [(SPAN, SPAN_ROWS)]
-        tap(EVE, "Some periods", "P6 · 10:30"); assert tap(EVE, "P7 · 11:30") == [(NO_LESSONS, None), (SPAN, SPAN_ROWS)]
+        tap(EVE, "Some periods", "P6 · 10:30"); assert tap(EVE, "P7 · 11:30") == [(NO_LESSONS + ON_PAGE, None), (SPAN, SPAN_ROWS)]
         tap(EVE, "Whole day", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); assert tap(EVE, "Ms Rosa Ng") == [("Relief for Thu 15 Oct · whole day\nReason: Personal - Medical Leave / Hospitalisation Leave\nReporting officer: Ms Rosa Ng", LIST_ROWS)] and sends()[0][0].startswith("✅ Sent to the relief team: 0 lessons, no work set yet.") and only()["lessons"] == []
     with exam_school(EVE):                                                                 # what the exams mean cannot be read: as on the page
         exam("1C")
@@ -6780,7 +6781,7 @@ def a_shared_lesson_is_left_out():
     # nothing to cover any more by the time the officer is known (Busy there after all): the sentence, and the day again
     with school(EVE, BUSY):
         absent(teacher=BUSY); relief_(); tap(EVE, "Tomorrow, Tue 13 Oct", "Some periods", "P9 · 12:00", "P9 · 12:30", "Personal - Medical Leave / Hospitalisation Leave"); say(EVE, "rosa"); absences.cancel(mine(BUSY)[0]["id"], "x", BUSY)
-        assert tap(EVE, "Ms Rosa Ng") == [(NO_LESSONS, None), (HI, DAY_ROWS)] and asking_of(EVE)["reason"] is None
+        assert tap(EVE, "Ms Rosa Ng") == [(NO_LESSONS + ON_PAGE, None), (HI, DAY_ROWS)] and asking_of(EVE)["reason"] is None
 
 @t
 def an_overlap_is_refused_with_the_apps_sentence():
@@ -7917,7 +7918,7 @@ def the_settings_say_what_could_not_be_sent_since_monday():
         assert u == dict(failed=3, unsure=1, since="2026-10-12", more=0, items=[
             dict(what="Relief planned", name=EVE, at="2026-10-13T07:10:00+08:00", state="failed"), dict(what="To the reporting officer", name=ROSA, at="2026-10-12T15:00:00+08:00", state="unsure"),
             dict(what="Weekly summary", name=TEAM, at="2026-10-12T15:00:00+08:00", state="failed"), dict(what="Message", name=ROSA, at="2026-10-12T09:00:00+08:00", state="failed")]), u
-        assert set(tgweb.UNSENT) == {"away", "planned", "remind", "officer", "ask", "askpick", "kept", "cancelled", "gone", "moved", "stopped", "again", "weekly", "late", "morning", "repeat", "needed", "clash", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} and tgweb.UNSENT["covered"] == "Who covers you" and tgweb.UNSENT["needed"] == "Relief needed again" and tgweb.UNSENT["late"] == "Late request for today" and tgweb.UNSENT["morning"] == "Morning message"
+        assert set(tgweb.UNSENT) == {"away", "awayneeds", "mailfail", "planned", "remind", "officer", "ask", "askpick", "kept", "cancelled", "gone", "moved", "stopped", "again", "weekly", "late", "morning", "repeat", "needed", "clash", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} and tgweb.UNSENT["covered"] == "Who covers you" and tgweb.UNSENT["needed"] == "Relief needed again" and tgweb.UNSENT["late"] == "Late request for today" and tgweb.UNSENT["morning"] == "Morning message"
         call(EVE, "get", ADMIN, code=401)                                                  # need("relief.save"): as before
 
 @t

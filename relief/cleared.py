@@ -48,7 +48,7 @@ def _line(r, today, waiting=(), away=False):
     lessons, days = [x for x in r.get("lessons") or [] if isinstance(x, dict)], [str(d) for d in r.get("dates") or []]
     told = {c["relief"] for x in lessons if str(x.get("date")) >= today for c in _cover.covers(x) if _cover.state(r, x, c) in _cover.APPROVED and _cover.sent_out(c)}
     state = "Cancelled" if r.get("cancelled") else "To come" if any(d >= today for d in days) else "Past"
-    return dict(id=r["id"], eas=away, teacher=str(r.get("teacher") or ""), dates=days, lessons=len(lessons), by=str(r.get("by") or ""), at=str(r.get("at") or ""), state=state, told=sorted(told | set(waiting)))
+    return dict(id=r["id"], eas=away, taught=bool(r.get("taught")), teacher=str(r.get("teacher") or ""), dates=days, lessons=len(lessons), by=str(r.get("by") or ""), at=str(r.get("at") or ""), state=state, told=sorted(told | set(waiting)))
 
 
 def rows() -> list:
