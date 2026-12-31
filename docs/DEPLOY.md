@@ -216,7 +216,8 @@ These times in **Relief settings**, under **Times**, decide it. Each is a settin
 | Morning message to the relief team at | 06:30 | One message to each of the relief team on Telegram with everything waiting for today. Not on weekends or holidays. |
 | Earliest send-out to relief teachers | 06:45 | Nothing reaches a relief teacher before this time of a school day. |
 | Cut-off for the day's relief | 14:00 | After it nobody on the team is pinged about today, and Today's Relief Assignments opens on the next school day. |
-| Remind the absent teacher to set work at | 18:00 the evening before, and 07:00 on the day | Only while a lesson of that day has no work. The evening one is not sent after 22:00 of that evening. |
+| Remind the absent teacher to set work at | 07:30 on the day itself | Once, and only while a lesson of that day has no work. |
+| Report "not yet acknowledged" | 30 minutes after the send-out | To the relief team, once for each relief. |
 | The AI starts picking at | 19:00 the school day before | Until then the two heads of the department can assign first. |
 | Remind the two heads (under **Who assigns relief in each department**) | 3 and 1 school days before, at 07:30 | Only while a lesson of their department is not dealt with. Not sent after the last reminder's time. |
 | The heads' last reminder at | 18:00 the school day before | Whenever somebody of theirs is away: what is open, left to the relief team, and assigned. Not sent after 22:00. |
@@ -260,7 +261,8 @@ unread.
   away the whole day today (an absence that is not cancelled and not an exam's or event's backup) gets no morning
   message; one away for some periods does. When everyone on the team who is on Telegram is away the whole day, all of them get it. Their
   own absence is counted and named in it as any other, and every other message of the team still reaches them.
-- **The "not yet acknowledged" report** also lists, under "Approved, not sent out ({n}):", each relief of today that is
+- **The "not yet acknowledged" report** names each relief once: when it is still not acknowledged 30 minutes (a setting) after
+  it was sent out, and not before an hour before the first period. A reminder does not start the 30 minutes again. It also lists, under "Approved, not sent out ({n}):", each relief of today that is
   approved and not sent out and whose lesson has not started: nobody has told that teacher yet. A morning with only such
   a relief still gets its report, and no all clear goes while one is left. A relief sent out and held is not listed: it
   goes by itself. Once the lesson of such a relief has started, still never sent out, the next report lists it once
@@ -269,12 +271,10 @@ unread.
 - **After the cut-off**, when Today's Relief Assignments shows the next school day and today still has lessons to come that are open,
   waiting for approval, or approved and not sent out, the page says "Today still has {n} to arrange: show today." above
   the rows. Nobody is pinged for them.
-- **The teacher who is away** is told at once, as before: "Relief planned for you", and the two reminders to set work at
-  18:00 and 07:00, on purpose. "Who covers you" goes when a relief teacher acknowledges, from the earliest send-out time
-  (06:45) to before the evening work time (18:00), on any day; an acknowledgement after 18:00 or in the night is told at
-  06:45 the next morning, if it is still so then. My absences shows the name from the acknowledgement on, at any hour. The
-  evening one is made only until 22:00 (until midnight when its time is set at or after 22:00): after an outage it is not
-  sent in the night, and the 07:00 one goes.
+- **The teacher who is away** is told at once, as before: "Relief planned for you". They are reminded once to set
+  work, at 07:30 on the day itself (a setting), and only while a lesson of that day has no work. "Who covers you" goes when a relief teacher acknowledges, from the earliest send-out time
+  (06:45) to before 18:00, on any day; an acknowledgement after 18:00 or in the night is told at
+  06:45 the next morning, if it is still so then. My absences shows the name from the acknowledgement on, at any hour.
 - **Files are no longer sent on Telegram.** The relief message says how many there are and has **Open in the app**; they
   are downloaded in **Reliefs I'm covering**. A message queued with files before this version still sends them.
 
@@ -289,8 +289,8 @@ the volume. What is already in the data:
   the deploy, the same absence can be pinged once more as a late request.
 - If the bot is already connected, the first minute after the deploy sends "Covered" to the teacher who is away for each
   lesson acknowledged since the bot was connected and not yet over, and "Please set work" for each reminder to set work
-  whose time it is then (a deploy between 18:00 and 22:00 sends tomorrow's evening ones at once).
-- The settings keep their values; the three new times and the two work times start at their defaults.
+  whose time it is then.
+- The settings keep their values; the three new times start at their defaults.
 
 **Rolling back** to the version before. Worked out from the older code, not tried. The older version tells every
 approved relief at once, at any hour, and does not read the sent-out mark: sending out or changing first stops nothing.
@@ -377,7 +377,7 @@ With `TELEGRAM_BOT_TOKEN` set and the bot connected, **Telegram** gets these mes
 | For | What the message holds |
 |---|---|
 | the relief teacher, once the relief team has approved the relief and sent it out (or a head chose them when planning), in school hours alone | the absent teacher's name, the day, the lesson (classes, subject, group), its periods, times and room, the work text and the link the absent teacher left, and how many work files there are ("Files: {n}. Open the app to download them."): no file is sent on Telegram, and the button **Open in the app** opens Reliefs I'm covering. For a relief told before its day, a reminder 24 hours before and one on the morning itself: the relief message again while it is not acknowledged, else a short line with the lesson, its times and room, and "For {absent}. The work is in the app.". Later, when that changes: that the relief was moved, kept, is no longer needed, or that the lesson is not happening (with the name of the exam or event and the class) or is on again. A reminder from the team is the relief message once more |
-| the absent teacher | for relief somebody else planned: the dates, whole day or which periods, who planned it, how many lessons will be covered, and one reminder to acknowledge it. **Who covers you**, once a relief teacher acknowledges one of their lessons, from 06:45 to before 18:00 (an acknowledgement in the evening or the night is told at 06:45 the next morning): the lesson, its start, and that relief teacher's name (never for an exam's or event's backup). **Please set work**, at 18:00 the evening before and 07:00 on the day while a lesson of that day has no work: the lessons without work (class, subject, periods), with **Open in the app** (never for a backup) |
+| the absent teacher | for relief somebody else planned: the dates, whole day or which periods, who planned it, how many lessons will be covered, and to set work (they acknowledge nothing: the relief teacher does). **Who covers you**, once a relief teacher acknowledges one of their lessons, from 06:45 to before 18:00 (an acknowledgement in the evening or the night is told at 06:45 the next morning): the lesson, its start, and that relief teacher's name (never for an exam's or event's backup). **Please set work**, once, at 07:30 on the day while a lesson of that day has no work: the lessons without work (class, subject, periods), with **Open in the app** (never for a backup) |
 | the reporting officer | who is away, on which dates, whole day or which periods, and the kind of reason (Medical, Child sick, Course or Other). This is the only message to somebody else that says anything of why a person is away |
 | the one or two heads of a department | of their own people's requests, never an exam's or event's: who is away, on which days and how many lessons each day; the evening before also each lesson assigned (class, subject, periods) with its relief teacher; for an MC sent in today, who is away and how many lessons; for a relief teacher they chose who is no longer free then, what the relief team is told. Never the reason or the remarks |
 | the relief team | **the morning message**, at the morning time of a school day when a lesson of today is to cover (not to a member away the whole day, unless the whole team is): the day, how many absences and lessons, how many wait for approval, are approved and not sent out, are sent out and held (with when they go), have nobody free, or are sent out already, and who is away with whole day or which periods (the first eight, then how many more); **the late request**, for an absence for today sent between the morning time and the cut-off, once its picks are in or five minutes after it was sent: whose absence, whole day or which periods, and how many lessons wait for approval (not to who sent it or the absent teacher, never for a backup); **Relief needed again**, when an approved relief's teacher is away then: the day, the lesson, whose absence, who was to cover it, and whether a new pick waits; **Relief teacher no longer free**, when they can no longer take it (an exam duty, an event, a lesson, another relief, their scheduled hours): the day, the lesson, whose absence, who is to cover it, and why (the exam's or event's name, or their hours that day). Once for each cause, so the same one coming back is not told again; relief that clashes already when this goes live is told then; **the blocked-bot alert**: who blocked the bot and which message they did not get (a relief by its lesson, any other by its kind), one a person a day, not to that person; a request to change: who asks, the lesson, the line they typed, the new pick's name and the reason for it; who has not acknowledged which lesson and when they were told, which are approved and not sent out, and once which started and were never sent out; that all have; whose absence was cancelled, for which dates and by whom (not of an exam's or event's backup that the app ended itself, when a schedule is withdrawn or a duty changes); and once a week the numbers of the week, with the three teachers who took most relief and the departments. Between the cut-off and the morning time the team gets only a request to change and the report for a lesson of today still to come, and the weekly summary at its own time |

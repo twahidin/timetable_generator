@@ -127,7 +127,7 @@ _SEEN_LOCK = threading.Lock()
 BAD_INPUT = (TypeError, KeyError, AttributeError)     # malformed JSON never gives a 500
 SLACK = 64 * 1024                                      # room for the multipart lines around one file
 
-_class_group, _periods_text, _times, _nudge = _words.class_group, _words.periods_text, _words.times, _fill.nudge   # where they are now
+_class_group, _periods_text, _times = _words.class_group, _words.periods_text, _words.times   # where they are now
 
 _has = _me = _need = _note = None
 _GUARDS = set()        # every right list a route here names, checked by app.py's need() in init
@@ -692,9 +692,7 @@ def whats_in():
     person last marked All Relief Requests as seen (never: all new); cover = dict(total, approved, waiting, open): its covers that
     need relief, each part of a split lesson one, less the lessons an exam or event stops (approved: approved, acknowledged
     or asked to change); unacked: today's reliefs that have reached their teacher and are neither acknowledged nor asked to
-    change, dict(who, p, n, started) in period order; nudge: planned by
-    someone else, not acknowledged, not cancelled, not over, and now past times.remind_at on the school day before its
-    first lesson (fill.due_at). Reads only: the page posts /seen after showing the list."""
+    change, dict(who, p, n, started) in period order. Reads only: the page posts /seen after showing the list."""
     pub, me, err = _gate(*VIEW)
     if err: return err
     since, as_of = _seen_at(me), _clock().isoformat()
@@ -705,7 +703,7 @@ def whats_in():
         v = _out(r, pub, me, settings["calendar"])                      # _links keeps one Links for the request
         at, changed = _time(v.get("at")), _time(v.get("changed_at"))
         v["new"] = since is None or at is None or at >= since or (changed is not None and changed >= since)
-        v["cover"], v["nudge"] = _cover_counts(r, links), _nudge(r, pub, settings, now, today)
+        v["cover"] = _cover_counts(r, links)
         v["unacked"] = _unacked(r, pub, settings, links, now, today, bad)
         out.append(v)
     if bad: current_app.logger.error("relief: today's reliefs not yet acknowledged could not all be worked out (%s)", ", ".join(sorted(bad)))

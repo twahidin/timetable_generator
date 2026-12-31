@@ -17,8 +17,9 @@ from exams.days import bounds
 from relief import fill as _fill        # fill._tz() and fill._when() only, read at each call: fill imports cover, which imports this
 from relief.calendar import school_day
 
-DEFAULTS = dict(morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00")
-Hours = collections.namedtuple("Hours", "morning send_from cut_off work_eve work_day")
+DEFAULTS = dict(morning_at="06:30", send_from="06:45", cut_off="14:00", work_at="07:30")
+EVENING = datetime.time(18)                    # from here to the earliest send-out the teacher who is away is not told who covers them
+Hours = collections.namedtuple("Hours", "morning send_from cut_off work_at")
 _TIME = re.compile(r"\A([01]\d|2[0-3]):[0-5]\d\Z")
 _DAY, _MINUTE = datetime.timedelta(days=1), datetime.timedelta(minutes=1)
 AHEAD, BACK = 60, 14                    # how many days a morning or a send-out is looked for ahead, a cut-off back
@@ -44,7 +45,7 @@ def _time(v, default):
 def of(settings) -> Hours:
     """the five times of settings["times"], each its default when missing or not "HH:MM\""""
     t = _dict(_dict(settings).get("times"))
-    return Hours(*(_time(t.get(k), DEFAULTS[k]) for k in ("morning_at", "send_from", "cut_off", "work_eve", "work_day")))
+    return Hours(*(_time(t.get(k), DEFAULTS[k]) for k in ("morning_at", "send_from", "cut_off", "work_at")))
 
 
 def at(date, t):

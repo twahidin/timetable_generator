@@ -2186,8 +2186,7 @@ MOVED_K5 = "✔ The relief team has moved 1A, 1B Science (G2) P6–P7 on Tue 13 
 GONE_K5 = "❌ No longer needed: 1A, 1B Science (G2) P6–P7 (10:30) on Tue 13 Oct. You're free then."
 KEPT_K5 = "The relief team has kept 1A, 1B Science (G2) P6–P7 on Tue 13 Oct with you."
 ASK_K5 = "↩ Request to change\nMr Sam Tan · 1A, 1B Science (G2) · P6–P7 (10:30) on Tue 13 Oct\n“A parent meeting”\n"
-PLANNED_EVE = "📋 Relief planned for you\nTue 13 Oct · whole day\nPlanned by Mr Hugo Ong\n2 lessons will be covered.\nPlease acknowledge and set work for the relief teachers."
-REMIND_EVE = "⏰ Reminder: please acknowledge your relief for Tue 13 Oct and set work."
+PLANNED_EVE = "📋 Relief planned for you\nTue 13 Oct · whole day\nPlanned by Mr Hugo Ong\n2 lessons will be covered.\nPlease set work for the relief teachers."
 OFFICER_EVE = "Ms Evelyn Koh is away on Tue 13 Oct (whole day): Medical.\nRelief is being arranged."
 CANCELLED_EVE = "❌ Cancelled by {}: Ms Evelyn Koh's absence on Tue 13 Oct. Its reliefs are no longer needed."
 CANCELLED_BY_APP = "❌ Cancelled: Ms Evelyn Koh's absence on Tue 13 Oct. Its reliefs are no longer needed."
@@ -2198,7 +2197,7 @@ def every_text_is_the_plans():
     plan = "".join(open(os.path.join(ROOT, "docs", "superpowers", "plans", f), encoding="utf-8").read() for f in ("2026-11-22-relief-stage-4-telegram.md", "2026-11-24-relief-send-out-stage-1.md"))
     pick = dict(who="{name}", reason="{pick reason}")
     got = TE.relief_text("{day}", "{lesson}", "{periods}", "{time}", "{room}", "{absent}", dict(text="{text}", link="{link}", files=[1, 2])).replace("Files: 2", "Files: {n}")
-    got += "\n" + TE.planned_text("{days}", "{whole day or periods}", "{by}", 4).replace("4 lessons", "{n} lessons") + "\n" + TE.remind_text("{days}")
+    got += "\n" + TE.planned_text("{days}", "{whole day or periods}", "{by}", 4).replace("4 lessons", "{n} lessons").rsplit("\n", 1)[0]          # its last line has changed since: the absent teacher sets work, and acknowledges nothing
     got += "\n" + TE.officer_text("{absent}", "{days}", "{whole day or periods}", "{kind}") + "\n" + TE.cancelled_text("{by}", "{absent}", "{days}")
     got += "\n" + TE.gone_text("{lesson}", "{periods}", "{start}", "{day}") + "\n" + TE.moved_text("{lesson}", "{periods}", "{day}") + "\n" + TE.kept_text("{lesson}", "{periods}", "{day}")
     got += "\n" + TE.ask_text("{who}", "{lesson}", "{periods}", "{start}", "{day}", "{why}", pick=pick)
@@ -2206,8 +2205,8 @@ def every_text_is_the_plans():
     got += "\n" + TE.relief_text("", "x", "", "", "", "", {}).splitlines()[-1] + "\n" + TE.cancelled_text("app", "{absent}", "{days}")
     got += "\n" + TE.stopped_text("{lesson}", "{periods}", "{start}", "{day}", "{why}") + "\n" + TE.again_text("{lesson}", "{periods}", "{start}", "{day}")
     for line in got.splitlines(): assert f"`{line}`" in plan, line
-    assert len(got.splitlines()) == 7 + 5 + 1 + 2 + 1 + 1 + 1 + 1 + 5 + 3 + 3, got
-    for label in ("✅ Acknowledge", "↩ Request to change", "✅ Acknowledge and set work", "❌ Not needed: cancel", "Open in the app"): assert f"`{label}`" in plan
+    assert len(got.splitlines()) == 7 + 4 + 2 + 1 + 1 + 1 + 1 + 5 + 3 + 3, got
+    for label in ("✅ Acknowledge", "↩ Request to change", "❌ Not needed: cancel", "Open in the app"): assert f"`{label}`" in plan
     # whole, in order, with made-up words
     assert TE.relief_text("Tue 13 Oct", "2B Science", "P9–P11", "10:40–11:40", "2-06", EVE, dict(text="Notes, chapter 6.", link="https://x.org/a", files=[dict(id="a"), dict(id="b")])) == \
         "🔔 Relief for you · Tue 13 Oct\n2B Science · P9–P11 · 10:40–11:40\nRoom 2-06\nFor Ms Evelyn Koh\nWork from Ms Evelyn Koh: Notes, chapter 6.\nLink: https://x.org/a\nFiles: 2. Open the app to download them."
@@ -2215,7 +2214,7 @@ def every_text_is_the_plans():
     for work, last in ((dict(text="", link="https://x.org/a", files=[]), ["Link: https://x.org/a"]), (dict(files=[1]), ["Files: 1. Open the app to download them."])):   # work, with nothing typed: it is not said that none is set
         assert TE.relief_text("d", "l", "P1", "", "", EVE, work).splitlines()[2:] == ["For Ms Evelyn Koh"] + last
     assert TE.planned_text("Tue 13 Oct", "whole day", HUGO, 2) == PLANNED_EVE and "\n1 lesson will be covered.\n" in TE.planned_text("d", "whole day", HUGO, 1)
-    assert TE.remind_text("Tue 13 Oct") == REMIND_EVE and TE.officer_text(EVE, "Tue 13 Oct", "whole day", "Medical") == OFFICER_EVE
+    assert TE.officer_text(EVE, "Tue 13 Oct", "whole day", "Medical") == OFFICER_EVE
     assert TE.cancelled_text(HUGO, EVE, "Tue 13 Oct") == CANCELLED_EVE.format(HUGO) and TE.cancelled_text("app", EVE, "Tue 13 Oct") == CANCELLED_BY_APP
     assert TE.cancelled_text(HUGO, EVE, "Tue 13 Oct", own=True) == CANCELLED_OWN.format(HUGO)
     assert TE.cancelled_text("app", EVE, "Tue 13 Oct", own=True) == CANCELLED_BY_APP, "a backup that ended by itself: as to anyone told of it"
@@ -2227,7 +2226,7 @@ def every_text_is_the_plans():
 
 @t
 def the_words_are_the_pages_own():
-    assert (WB._class_group, WB._periods_text, WB._times, WB._nudge, WB.ENTIRE) == (WO.class_group, WO.periods_text, WO.times, FL.nudge, "Entire Class"), "web's names are the same functions"
+    assert (WB._class_group, WB._periods_text, WB._times, WB.ENTIRE) == (WO.class_group, WO.periods_text, WO.times, "Entire Class"), "web's names are the same functions"
     x = dict(key="k", date="2026-10-13", p=8, n=3, start="12:00", end="13:30", classes=["1B", "1A"], subject="Maths", group="G1")
     assert WO.class_group(x) == "1B, 1A Maths (G1)" and WO.class_group(dict(x, group="Entire Class")) == "1B, 1A Maths" and WO.class_group(dict(subject="Art")) == "Art" and WO.class_group({}) == ""
     assert WO.periods_text(x) == "P9–P11" and WO.periods_text(dict(p=0, n=1)) == "P1" and WO.periods_text(dict(p=2)) == "P3"
@@ -2864,7 +2863,7 @@ def planned_tells_the_absent_teacher():
     with school(EVE, HUGO, TEAM):
         i = absent(by=HUGO); assert TE.sweep() == 1
         r, = outs(); assert (r["key"], r["name"], r["kind"], r["text"]) == (f"planned:{i}", EVE, "planned", PLANNED_EVE), r
-        assert json.loads(r["buttons"]) == [[dict(text="✅ Acknowledge and set work", url=BASE + "/relief#mine")], [dict(text="❌ Not needed: cancel", what="cancel", id=i)]]
+        assert json.loads(r["buttons"]) == [[dict(text="✏️ Set work", url=BASE + "/relief#mine")], [dict(text="❌ Not needed: cancel", what="cancel", id=i)]]
         assert swept() == 0 and said(EVE) == [PLANNED_EVE], "once; the planner is not told"
     with school(EVE):
         i = absent(by=HUGO, dates=["2026-10-13", "2026-10-14"], periods=[0, 2]); TE.sweep(); assert outs()[0]["text"].splitlines()[1:4] == ["Tue 13 Oct, Wed 14 Oct · P1–P3", "Planned by Mr Hugo Ong", "2 lessons will be covered."]
@@ -2883,31 +2882,11 @@ def planned_tells_the_absent_teacher():
         i = absent(by=HUGO); TE.sweep(); absences.acknowledge(i, EVE); assert send() == 0 and said(EVE) == []
 
 @t
-def the_reminder_goes_once_after_its_time():
+def the_old_reminder_to_acknowledge_is_not_made_and_one_still_queued_is_dropped():
     with school(EVE):
-        i = absent(by=HUGO); swept(); at("14:59"); assert swept() == 0
-        at("15:00"); assert swept() == 1 and [(r["key"], r["kind"], r["text"], json.loads(r["buttons"])) for r in outs()][1:] == [(f"remind:{i}", "remind", REMIND_EVE, [])]
-        for hm, d in (("15:01", 12), ("23:00", 12), ("00:00", 13), ("09:00", 13)): at(hm, d); swept(); assert told_of("remind") == [("remind", EVE)], (hm, d)
-        assert said(EVE)[:2] == [PLANNED_EVE, REMIND_EVE] and [x.split("\n")[0] for x in said(EVE)[2:]] == ["✏️ Please set work · Tue 13 Oct"], "then only the reminder to set work of 09:00 (Task 13; the evening one is not made at 23:00, after 22:00)"
-    for sent_, day in (("15:00", 12), ("16:00", 12), ("07:00", 13)):                       # sent at or after that time: never, the next day neither
-        with school(EVE):
-            at(sent_, day); i = absent(by=HUGO); swept()
-            for hm, d in (("16:30", 12), ("23:59", 12), ("00:00", 13), ("07:30", 13), ("12:00", 13)):
-                if (d, hm) >= (day, sent_): at(hm, d); swept(); assert told_of("remind") == [], (sent_, hm, d)
-            assert [x for x in told_of() if x[0] != "work"] == [("planned", EVE)]          # and the reminders to set work still to come (Task 13)
-    with school(EVE):                                                                      # the first day's, when there are several
-        at("16:00"); i = absent(by=HUGO, dates=["2026-10-13", "2026-10-16"]); assert swept() == 1
-        for hm, d in (("16:30", 12), ("00:00", 13), ("15:30", 15), ("09:00", 16)): at(hm, d); swept(); assert told_of("remind") == [], (hm, d)
-    with school(EVE, times=dict(remind_at="16:30")):                                       # the setting, and the school day before
-        i = absent(by=HUGO, dates=["2026-10-16"]); swept(); at("16:29", 15); assert swept() == 0; at("16:30", 15); assert swept() == 1
-    for what in ("acknowledged", "cancelled", "asked"):
-        with school(EVE):
-            i = absent(by=None if what == "asked" else HUGO); swept()
-            if what == "acknowledged": absences.acknowledge(i, EVE)
-            if what == "cancelled": absences.cancel(i, "Better", HUGO)
-            at("15:00"); swept(); assert "remind" not in [k for k, n in told_of()], what
-    with school(EVE):                                                                      # acknowledged between the two
-        i = absent(by=HUGO); swept(); at("15:00"); TE.sweep(); absences.acknowledge(i, EVE); assert send() == 0
+        i = absent(by=HUGO); swept()
+        for hm, d in (("15:00", 12), ("18:00", 12), ("06:59", 13)): at(hm, d); assert swept() == 0, (hm, d)
+        OB.queue(f"remind:{i}", EVE, "An old reminder", kind="remind", ref=dict(id=i)); assert send() == 0 and state(f"remind:{i}") == "dropped"
 
 @t
 def the_officer_message_has_only_the_kind_of_reason():
@@ -2957,8 +2936,6 @@ def cancelled_reaches_whoever_was_told_of_the_absence():
     with school(EVE, ROSA):                                                                # the officer by their own message alone; the absent teacher anyway
         i = absent(by=HUGO); TE.sweep(); put(f"planned:{i}", state="failed"); put(f"officer:{i}", state="failed"); absences.cancel(i, "x", HUGO); assert [x["name"] for x in dues()] == [EVE]
         put(f"officer:{i}", state="sent"); assert sorted(x["name"] for x in dues()) == sorted([EVE, ROSA])
-    with school(EVE, TEAM, since="2026-10-12T09:30:00+08:00"):                             # planned before the bot was connected: told by the reminder alone
-        i = absent(by=HUGO); at("15:00"); swept(); assert said(EVE) == [REMIND_EVE]; absences.cancel(i, "x", HUGO); swept(); assert said(EVE) == [REMIND_EVE, CANCELLED_OWN.format(HUGO)]
     with school(TEAM):                                                                     # not linked then: never told of it, nor of its end (the absent teacher is told of its end)
         i = absent(by=HUGO); swept(); absences.cancel(i, "x", HUGO); [links.link(n, CHATS[n], None) for n in (EVE, ROSA)]; swept(); assert said(ROSA) == [] and said(EVE) == [CANCELLED_OWN.format(HUGO)]
     with school(EVE, ROSA, TEAM):                                                          # queued and cancelled before it went: the officer not, the absent teacher of its end alone
@@ -2982,7 +2959,7 @@ def changed(i, by, dates=("2026-10-13",), periods=None, why="a made-up why", tea
 @t
 def the_texts_of_a_change():
     assert TE.changed_text(TEAM, "Tue 13 Oct", "whole day", 1, 0, False) == "✏️ Your relief request was changed by Ms Team Tan\nNow: Tue 13 Oct · whole day\n1 lesson needing relief added"
-    assert TE.changed_text(TEAM, "d", "P1", 2, 1, True) == "✏️ Your relief request was changed by Ms Team Tan\nNow: d · P1\n2 lessons needing relief added · 1 lesson no longer needed\nPlease acknowledge again and set work for the new lessons."
+    assert TE.changed_text(TEAM, "d", "P1", 2, 1, True) == "✏️ Your relief request was changed by Ms Team Tan\nNow: d · P1\n2 lessons needing relief added · 1 lesson no longer needed\nPlease set work for the new lessons."
     assert TE.changed_text(TEAM, "d", "P1", 0, 0, False).splitlines()[-1] == "No lesson needing relief changed."
     assert TE.notneeded_text(TEAM, "1A Art", "P1", "Fri 16 Oct") == "🚫 Relief not needed · Fri 16 Oct\n1A Art · P1\nMarked by Ms Team Tan."
     assert TE.edited_text(EVE, "whole day", 0, 2) == "✏️ Changed request for today · Ms Evelyn Koh\nNow: whole day\n2 lessons no longer needed" == TE.edited_text(EVE, "whole day", 0, 2, EVE)
@@ -2999,10 +2976,10 @@ def a_change_by_someone_else_tells_the_absent_teacher():
         assert said(EVE)[n:] == [CHANGED_BY_TEAM] and "made-up why" not in str(rows("outbox")) and told_of("edited") == [], "once; the team is not told of a change it made"
         assert swept() == 0
         at("09:05"); when = changed(i, TEAM, dates=["2026-10-13", "2026-10-14"], periods=[0, 4]); swept()
-        assert said(EVE)[-1] == "✏️ Your relief request was changed by Ms Team Tan\nNow: Tue 13 Oct, Wed 14 Oct · P1–P5\n1 lesson needing relief added" and len(outs("changed")) == 2
+        assert said(EVE)[-1] == "✏️ Your relief request was changed by Ms Team Tan\nNow: Tue 13 Oct, Wed 14 Oct · P1–P5\n1 lesson needing relief added\nPlease set work for the new lessons." and len(outs("changed")) == 2
     with school(EVE, TEAM):                                                                # two changes before a sweep: one message, of the last
         i = absent(); changed(i, TEAM, periods=[0, 4]); at("09:05"); when = changed(i, TEAM, dates=["2026-10-14"]); swept()
-        assert [(r["key"], r["text"]) for r in outs("changed")] == [(f"changed:{i}:{when}", "✏️ Your relief request was changed by Ms Team Tan\nNow: Wed 14 Oct · whole day\n1 lesson needing relief added · 1 lesson no longer needed")]
+        assert [(r["key"], r["text"]) for r in outs("changed")] == [(f"changed:{i}:{when}", "✏️ Your relief request was changed by Ms Team Tan\nNow: Wed 14 Oct · whole day\n1 lesson needing relief added · 1 lesson no longer needed\nPlease set work for the new lessons.")]
     with school(EVE, TEAM):                                                                # queued, then changed again before it went: the first is dropped
         i = absent(); first = changed(i, TEAM, periods=[0, 4]); TE.sweep(); at("09:05"); last = changed(i, TEAM, dates=["2026-10-14"]); send()
         assert state(f"changed:{i}:{first}") == "dropped"; swept(); assert [x.splitlines()[1] for x in said(EVE) if x.startswith("✏️ Your")] == ["Now: Wed 14 Oct · whole day"]
@@ -3023,16 +3000,12 @@ def a_change_by_someone_else_tells_the_absent_teacher():
         assert [x["key"] for x in absences.load(i)["gone"]] == [K5], "its history stays in the record"
 
 @t
-def a_planned_teacher_is_asked_to_acknowledge_again():
-    added = "✏️ Your relief request was changed by Mr Hugo Ong\nNow: Tue 13 Oct, Wed 14 Oct · whole day\n1 lesson needing relief added"
+def a_teacher_is_asked_to_set_work_for_lessons_a_change_added():
+    added = "✏️ Your relief request was changed by Mr Hugo Ong\nNow: Tue 13 Oct, Wed 14 Oct · whole day\n1 lesson needing relief added\nPlease set work for the new lessons."
     with school(EVE, HUGO):
-        i = absent(by=HUGO); swept(); absences.acknowledge(i, EVE); changed(i, HUGO, dates=["2026-10-13", "2026-10-14"], team=False); swept()
-        assert said(EVE)[-1] == added + "\nPlease acknowledge again and set work for the new lessons." and absences.load(i)["acknowledged"] is None
-    with school(EVE, HUGO):                                                                # not acknowledged yet: no such line
         i = absent(by=HUGO); swept(); changed(i, HUGO, dates=["2026-10-13", "2026-10-14"], team=False); swept(); assert said(EVE)[-1] == added
-    with school(EVE, HUGO):                                                                # lessons taken away only: the acknowledgement stays
-        i = absent(by=HUGO); swept(); absences.acknowledge(i, EVE); changed(i, HUGO, periods=[0, 4], team=False); swept()
-        assert said(EVE)[-1] == CHANGED_BY_TEAM.replace("Ms Team Tan", HUGO) and absences.load(i)["acknowledged"]
+    with school(EVE, HUGO):                                                                # lessons taken away only: nothing to set
+        i = absent(by=HUGO); swept(); changed(i, HUGO, periods=[0, 4], team=False); swept(); assert said(EVE)[-1] == CHANGED_BY_TEAM.replace("Ms Team Tan", HUGO)
 
 @t
 def relief_not_needed_by_someone_else_tells_the_absent_teacher():
@@ -3146,21 +3119,16 @@ def a_change_of_lessons_that_need_no_relief_is_counted_as_none():
         assert said(LEE)[-1] == "✏️ Changed request for today · Ms Evelyn Koh\nNow: P6–P8\n1 lesson no longer needed"
 
 @t
-def acknowledge_again_is_said_of_any_change_not_told_yet():
-    """M8: a change that cleared the acknowledgement and one after it before the sweep: the one message asks again; once she was
-    told, a later change that asks nothing does not"""
-    again = "\nPlease acknowledge again and set work for the new lessons."
+def set_work_for_new_lessons_is_said_of_any_change_not_told_yet():
+    """a change that added a lesson and one after it before the sweep: the one message asks for its work; once she was told, a
+    later change that adds nothing does not"""
+    more = "\nPlease set work for the new lessons."
     with school(EVE, HUGO):
-        i = absent(by=HUGO); swept(); absences.acknowledge(i, EVE); changed(i, HUGO, dates=["2026-10-13", "2026-10-14"], team=False)
+        i = absent(by=HUGO); swept(); changed(i, HUGO, dates=["2026-10-13", "2026-10-14"], team=False)
         at("09:05"); changed(i, HUGO, dates=["2026-10-13", "2026-10-14"], periods=[0, 4], team=False); swept()
-        assert said(EVE)[-1] == "✏️ Your relief request was changed by Mr Hugo Ong\nNow: Tue 13 Oct, Wed 14 Oct · P1–P5\n1 lesson no longer needed" + again, said(EVE)
+        assert said(EVE)[-1] == "✏️ Your relief request was changed by Mr Hugo Ong\nNow: Tue 13 Oct, Wed 14 Oct · P1–P5\n1 lesson no longer needed" + more, said(EVE)
         at("09:10"); changed(i, HUGO, dates=["2026-10-14"], periods=[0, 4], team=False); swept()
-        assert not said(EVE)[-1].endswith(again) and said(EVE)[-1].startswith("✏️ Your relief request"), "she was told already"
-    with school(EVE, HUGO):                                                                # acknowledged meanwhile: not asked again
-        i = absent(by=HUGO); swept(); absences.acknowledge(i, EVE); changed(i, HUGO, dates=["2026-10-13", "2026-10-14"], team=False)
-        absences.acknowledge(i, EVE); at("09:05"); changed(i, HUGO, dates=["2026-10-13", "2026-10-14"], periods=[0, 4], team=False); swept()
-        assert not said(EVE)[-1].endswith(again), said(EVE)
-
+        assert not said(EVE)[-1].endswith(more) and said(EVE)[-1].startswith("✏️ Your relief request"), "she was told already"
 
 @t
 def the_officer_hears_the_new_dates():
@@ -3327,20 +3295,20 @@ def a_person_who_links_later_gets_what_is_still_to_come():
         at("13:00"); assert swept() == 0
         links.link(SAM, CHATS[SAM], None); swept(); assert [x.splitlines()[0][-6:] for x in said(SAM)] == ["13 Oct", "16 Oct"] and said(SAM)[0] == RELIEF_K5, "in time order; one acknowledged in the app is not asked again"
         at("15:00"); links.link(EVE, CHATS[EVE], None); links.link(ROSA, CHATS[ROSA], None); swept()
-        assert said(EVE) == [PLANNED_EVE, REMIND_EVE, "✅ Covered · Tue 13 Oct\n1C Science · P3–P5 (09:00)\nMr Sam Tan has acknowledged. You can reach them if you need to."] and said(ROSA) == [OFFICER_EVE, "Ms Evelyn Koh is away on Fri 16 Oct (whole day): Medical.\nRelief is being arranged."], (said(EVE), said(ROSA))
+        assert said(EVE) == [PLANNED_EVE, "✅ Covered · Tue 13 Oct\n1C Science · P3–P5 (09:00)\nMr Sam Tan has acknowledged. You can reach them if you need to."] and said(ROSA) == [OFFICER_EVE, "Ms Evelyn Koh is away on Fri 16 Oct (whole day): Medical.\nRelief is being arranged."], (said(EVE), said(ROSA))
         links.link(SAM, 900, None); assert swept() == 0, "another phone: nothing is sent twice"
         # moved while they had no Telegram: told when they have one again
-        links.unlink(SAM); at("06:45", 13); give(i, K5, MAYA); assert swept() == 0 and told_of("work") == [], "not even Eve's evening reminder to set work: not made after 22:00 (Task 13)"; links.link(SAM, CHATS[SAM], None); swept(); assert said(SAM)[-1] == MOVED_K5
+        links.unlink(SAM); at("06:45", 13); give(i, K5, MAYA); assert swept() == 0 and told_of("work") == [], "Eve's reminder to set work is for 07:30"; links.link(SAM, CHATS[SAM], None); swept(); assert said(SAM)[-1] == MOVED_K5
 
 @t
 def nothing_old_is_sent_when_the_bot_first_connects():
     with school(EVE, SAM, ROSA, TEAM, HUGO, since="2026-10-12T12:00:00+08:00"):
         i = absent(by=HUGO); give(i, K5, SAM); CV.ask_change(i, K5, "x", SAM); CV.keep(i, K5, TEAM); j = absent(by=HUGO, dates=["2026-10-16"]); absences.cancel(j, "Better", EVE)
         at("12:30"); assert TE.sweep() == 1 and told_of() == [("relief", SAM)], "the relief is still to be done, whenever it was approved"
-        at("15:00"); assert TE.sweep() == 1 and told_of()[1:] == [("remind", EVE)], "and still to be acknowledged"
+        at("15:00"); assert TE.sweep() == 0
         k = absent(by=HUGO, dates=["2026-10-16"]); CV.ask_change(i, K5, "x", SAM); CV.keep(i, K5, TEAM); TE.sweep()
-        assert set(told_of()[2:]) == {("planned", EVE), ("officer", ROSA)}, told_of()
-        at("07:00", 13); TE.sweep(); assert set(told_of()[2:]) == {("planned", EVE), ("officer", ROSA), ("kept", SAM), ("work", EVE)}, "kept after the cut-off: in Sam's hours; and 07:00's reminder to set work, which came after the bot was connected (Task 13; 18:00's is not made at night)"
+        assert set(told_of()[1:]) == {("planned", EVE), ("officer", ROSA)}, told_of()
+        at("07:30", 13); TE.sweep(); assert set(told_of()[1:]) == {("planned", EVE), ("officer", ROSA), ("kept", SAM), ("work", EVE), ("headsoon", HUGO)}, f"{told_of()} kept after the cut-off: in Sam's hours; and 07:30's reminder to set work"
         absences.cancel(k, "Better", EVE); TE.sweep(); assert {(a, b) for a, b in told_of("cancelled")} == {("cancelled", TEAM), ("cancelled", HUGO)}
     with school(EVE, ROSA, since="2026-10-12T09:00:00+08:00"): absent(by=HUGO); assert TE.sweep() == 2, "in the very second it was connected: told"
     with school(EVE, ROSA, TEAM, since=None): absent(by=HUGO); assert TE.sweep() == 2; at("09:01"); assert dues(since=None, told={}) == [], "no time of connecting: nothing before now"
@@ -3354,7 +3322,7 @@ def still_true_says_what_may_still_go():
         assert all(TE.still_true(x) is True for x in (relief, planned, officer))
         CV.acknowledge(i, K5, SAM); assert TE.still_true(relief) is True; CV.ask_change(i, K5, "x", SAM); assert TE.still_true(relief) is True, "theirs, whatever they answered in the app"
         new_pick(i, K5, MAYA); TE.sweep(); ask = it("ask"); assert TE.still_true(ask) is True
-        absences.acknowledge(i, EVE); assert TE.still_true(planned) is False and TE.still_true(dict(planned, kind="remind")) is False and TE.still_true(officer) is True
+        absences.acknowledge(i, EVE); assert TE.still_true(planned) is False and TE.still_true(officer) is True
         at("11:30", 13); assert TE.still_true(relief) is False, "over"; at("11:29", 13); assert TE.still_true(relief) is True
         at("09:00", 14); assert TE.still_true(officer) is False, "past"; at("09:10")
         CV.keep(i, K5, TEAM); assert TE.still_true(ask) is False and TE.still_true(dict(ask, kind="askpick")) is False
@@ -3665,7 +3633,7 @@ def still_true_knows_what_is_stopped():
     with exam_school(EVE, SAM, ROSA, TEAM, MAYA):
         i = asked(pick=False); new_pick(i, K5, MAYA); TE.sweep(); relief, ask, planned, officer = it("relief"), it("ask"), it("planned"), it("officer"); askpick = dict(ask, kind="askpick")
         assert all(TE.still_true(x) is True for x in (relief, ask, askpick, planned, officer))
-        e = exam(); assert [TE.still_true(x) for x in (relief, ask, askpick)] == [False] * 3 and all(TE.still_true(x) is True for x in (planned, officer, dict(planned, kind="remind"))), "the absence is not stopped"
+        e = exam(); assert [TE.still_true(x) for x in (relief, ask, askpick)] == [False] * 3 and all(TE.still_true(x) is True for x in (planned, officer)), "the absence is not stopped"
         with unreadable(): assert all(TE.still_true(x) is True for x in (relief, ask, askpick, planned, officer)), "no lesson counts as stopped"
         TE.sweep(); stopped = it("stopped"); again = dict(stopped, kind="again"); assert TE.still_true(stopped) is True and TE.still_true(again) is False
         withdraw(e); assert TE.still_true(stopped) is False and TE.still_true(again) is True and TE.still_true(relief) is True
@@ -3716,7 +3684,7 @@ def a_backup_that_ends_by_itself_is_told_to_who_was_told_of_it_alone():
         e = exam("5A", name=EXAM2, duties=[(n, 630, 690) for n in crowd]); RL.sync_all(big, TERM, LS.today()); ids = {n: backup_of(n) for n in crowd}
         change_record(ids[crowd[5]], lambda r: r.update(reporting_officer=ROSA)); x = absences.load(ids[crowd[6]])["lessons"][0]["key"]; CV.change(ids[crowd[6]], x, SAM, TEAM, big, RS.load(big)); CV.send_out(ids[crowd[6]], x, SAM, TEAM, big, RS.load(big))
         assert TE.sweep() == 39 + 1 + 1; put(f"planned:{ids[crowd[1]]}", state="failed"); put(f"planned:{ids[crowd[2]]}", state="unsure"); put(f"planned:{ids[crowd[3]]}", state="failed"); send()
-        at("15:00"); TE.sweep(); [put(r["key"], state="failed") for r in outs("remind") if r["name"] != crowd[3]]; send(); assert state(f"remind:{ids[crowd[3]]}") == "sent" and len(said(SAM)) == len(said(ROSA)) == 1
+        put(f"planned:{ids[crowd[3]]}", state="sent"); assert len(said(ROSA)) == 1; at("15:00"); TE.sweep(); send(); assert len(said(SAM)) == 1
         at("06:45", 13); withdraw(e); RL.sync_all(big, TERM, LS.today()); assert all(absences.load(i)["cancelled"]["by"] == "app" for i in ids.values())
         TE.sweep(); assert sorted((r["name"], r["key"], r["text"]) for r in outs("cancelled")) == sorted([(n, f"cancelled:{ids[n]}:{n}", text(n)) for n in crowd[2:]] + [(ROSA, f"cancelled:{ids[crowd[5]]}:{ROSA}", text(crowd[5]))])
         assert [(r["kind"], r["name"]) for r in outs("gone")] == [("gone", SAM)] and all(json.loads(r["ref"])["team"] is False for r in outs("cancelled")); send(); send()
@@ -3748,7 +3716,7 @@ def only_the_two_messages_name_an_exam():
         d = exam("5A", name=EXAM2, duties=[(EVE, 630, 690)]); RL.sync_all(SCHOOL, TERM, LS.today()); b, = [r["id"] for r in absences.all_records() if r.get("exams")]
         give(b, K5, SAM); swept(); at("09:10"); CV.ask_change(b, K5, "A parent meeting", SAM); swept(); at("09:13"); swept(); new_pick(b, K5, MAYA); swept(); CV.keep(b, K5, TEAM); swept()
         e = exam(); swept(); withdraw(e); swept(); at("15:00"); swept(); at("09:00", day=13); give(b, K5, MAYA); swept(); absences.cancel(b, "x", HUGO, team=True); swept()
-        assert {k for k, n in told_of()} == {"planned", "relief", "ask", "askpick", "kept", "stopped", "again", "remind", "moved", "gone", "cancelled"}, {k for k, n in told_of()}
+        assert {k for k, n in told_of()} == {"planned", "relief", "ask", "askpick", "kept", "stopped", "again", "moved", "gone", "cancelled"}, {k for k, n in told_of()}
         for r in outs():
             whole = json.dumps(r, ensure_ascii=False) + r["text"]
             for word in ("Zebra", "Quokka", "Invigilating", "are on"): assert (word in whole) <= (r["kind"] == "stopped" and r["name"] == SAM and word in ("Zebra", "are on")), (word, r["kind"])
@@ -3766,7 +3734,7 @@ def no_message_carries_remarks_or_the_typed_reason():
         at("09:30"); on_cover(TEAM, i, K5, "approve", dict(who=MAYA)); on_cover(TEAM, i, K5, "send-out", dict(who=MAYA)); swept(); at("15:00"); swept(); at("06:45", 13)
         absences.not_needed(i, K2, "gecko-not-needed", HUGO); absences.cancel(i, "bison-cancel", EVE); swept()
         j = absent(dates=["2026-10-16"], reason="Course", remarks="quokka-remark"); swept()
-        kinds = {k for k, n in told_of()}; assert kinds == {"planned", "officer", "relief", "ask", "askpick", "kept", "moved", "remind", "gone", "cancelled"}, kinds
+        kinds = {k for k, n in told_of()}; assert kinds == {"planned", "officer", "relief", "ask", "askpick", "kept", "moved", "gone", "cancelled"}, kinds
         for r in outs():
             all_ = json.dumps(r, ensure_ascii=False) + r["text"]
             for word in ("zebra", "quokka", "lemur", "gecko", "bison"): assert word not in all_, (word, r["kind"])
@@ -4262,7 +4230,7 @@ def a_backup_is_not_cancelled_on_telegram():
     for kind, by in (("exam", "Exams committee"), ("event", HUGO)):
         with exam_school(EVE, SAM, HUGO, TEAM):
             e, b = backed_up(kind); give(b, K5, SAM); swept(); r, = outs("planned")
-            assert r["name"] == EVE and f"\nPlanned by {by}\n" in r["text"] and buttons_of(r) == [[dict(text="✅ Acknowledge and set work", url=BASE + "/relief#mine")]], (kind, buttons_of(r))
+            assert r["name"] == EVE and f"\nPlanned by {by}\n" in r["text"] and buttons_of(r) == [[dict(text="✏️ Set work", url=BASE + "/relief#mine")]], (kind, buttons_of(r))
             assert not any(x["what"] == "cancel" for x in rows("buttons")), kind
             token, was, h, n = older(b), file_of(b), Since(), len(sent()); assert press(EVE, "cancel") == (A_DUTY, True) and len(A_DUTY) <= bot.ANSWER_MOST
             assert taken_off(EVE, "cancel", A_DUTY) and rows("talks") == [] and file_of(b) == was and h.new() == [] and len(sent()) == n and swept() == 0 and state_of(b) == "approved", kind
@@ -4857,6 +4825,23 @@ def head(hm, n): return f"⏰ {hm} · Not yet acknowledged ({n})"
 def all_clear(hm, n): return f"✅ {hm} · All {n} reliefs for today are acknowledged."
 def none_waits(hm, k): return f"✅ {hm} · No reliefs are waiting now: {k} started without acknowledgement."
 def ticked(hm, day=13): at(hm, day); return RE.tick()
+def repeating(f):
+    """f with every relief reported anew at each quarter of an hour, as if none was before and none has minutes to wait: for what a
+    report says, whom it counts and when all is clear. When each relief is reported is each_relief_is_reported_once_... and those after it"""
+    def g():
+        global ticked
+        real, db = ticked, tgdb.db
+        def anew(hm, day=13):
+            if os.path.exists(tgdb.PATH):
+                with db() as c: c.execute("DELETE FROM state WHERE k LIKE 'reported:%' OR k LIKE 'unsent:%'")
+            RE.EVERY, RE._after = 15, lambda settings: datetime.timedelta(0)              # set at each tick: a test may load the module again
+            return real(hm, day)
+        every_, after = RE.EVERY, RE._after
+        ticked = anew
+        try: f()
+        finally: ticked, RE.EVERY, RE._after = real, every_, after
+    g.__name__ = f.__name__
+    return g
 def keyed(hhmm, *names): return [f"report:{D13}:{hhmm}:{n}" for n in names or (TEAM,)]
 def cleared(n, *names): return [f"clear:{D13}:{n}:{x}" for x in names or (TEAM,)]
 def texts_to(name=TEAM): return [r["text"] for r in outs(name=name) if r["kind"] in ("report", "clear")]
@@ -4869,7 +4854,6 @@ def relief_key_of(i, ckey): return f"relief:{EVE}:{ckey}:{approved_at(i, ckey)}"
 def asks(i, *ckeys): return [dict(id=i, ckey=k, absent=EVE) for k in ckeys]
 def remind(covers, date=D13): return RE.remind(date, covers, BY)
 def listed(i, *ckeys): return [dict(id=i, ckey=k, absent=EVE, approved_at=approved_at(i, k)) for k in ckeys]
-def every(n): store.write_json(RS.PATH, dict(calendar=TERM, times=dict(report_every=n)))
 def skips(got): return [(v["ckey"], v["name"], v["why"]) for v in got["skipped"]]
 def tell_today(i, ckey=K5): t_ = TE.said().of(relief_key_of(i, ckey)); return t_["state"], t_["at"]
 
@@ -4901,26 +4885,24 @@ def a_state_is_raised_once():
 
 # ---- the report
 @t
-def the_report_goes_at_its_marks_and_once_each():
+def the_report_says_who_and_has_its_buttons():
     with school(SAM, MAYA, TEAM):
-        i = today_reliefs((K5, SAM), (K2, MAYA)); assert ticked("06:59") == [] and outs("report") == []
-        OB._wake.clear(); assert ticked("07:00") == keyed("0700") and OB._wake.is_set(); r, = outs("report")
-        assert (r["name"], r["text"], json.loads(r["files"]), r["state"]) == (TEAM, head("07:00", 2) + MAYA_LINE + "sent 06:50" + SAM_LINE + "sent 06:50", [], "queued"), r["text"]
+        i = today_reliefs((K5, SAM), (K2, MAYA)); assert ticked("07:19") == [] and outs("report") == []
+        OB._wake.clear(); assert ticked("07:20") == keyed("0720") and OB._wake.is_set(); r, = outs("report")
+        assert (r["name"], r["text"], json.loads(r["files"]), r["state"]) == (TEAM, head("07:20", 2) + MAYA_LINE + "sent 06:50" + SAM_LINE + "sent 06:50", [], "queued"), r["text"]
         assert buttons_of(r) == [[dict(text="Remind them again", what="remind", extra=dict(date=D13, covers=listed(i, K2, K5)))], TODAY_BUTTON], buttons_of(r)
-        assert send() == 1 and json.loads(r["ref"])["made"] == "2026-10-13T07:00:00+08:00" and tgdb.get_state(f"report_last:{D13}") == 420
+        assert send() == 1 and json.loads(r["ref"])["made"] == "2026-10-13T07:20:00+08:00" and tgdb.get_state(f"report_last:{D13}") == 440
         OB._wake.clear()
-        for hm in ("07:00", "07:01", "07:14:59"): assert ticked(hm) == [] and not OB._wake.is_set(), hm
-        assert ticked("07:15") == keyed("0715") and texts_to()[-1] == head("07:15", 2) + MAYA_LINE + "sent 06:50" + SAM_LINE + "sent 06:50"
-        on_cover(MAYA, i, K2, "acknowledge"); assert send() == 1 and ticked("07:29") == [] and ticked("07:30") == keyed("0730") and texts_to()[-1] == head("07:30", 1) + SAM_LINE + "sent 06:50"
-        assert buttons_of(outs("report")[-1])[0][0]["extra"] == dict(date=D13, covers=listed(i, K5)) and send() == 1
-        assert [x.split("\n")[0] for x in said(TEAM)] == [head("07:00", 2), head("07:15", 2), head("07:30", 1)] and said(SAM) == [RELIEF_K5], "the team alone"
+        for hm in ("07:20", "07:21", "07:24:59", "07:25"): assert ticked(hm) == [] and not OB._wake.is_set(), hm
+        assert [x.split("\n")[0] for x in said(TEAM)] == [head("07:20", 2)] and said(SAM) == [RELIEF_K5], "the team alone"
     with school(SAM, MAYA, TEAM):                                                          # in time order, whoever they are
-        today_reliefs((K5, MAYA), (K2, SAM)); ticked("07:00"); assert texts_to()[-1] == head("07:00", 2) + MAYA_LINE.replace(MAYA, SAM) + "sent 06:50" + SAM_LINE.replace(SAM, MAYA) + "sent 06:50"
+        today_reliefs((K5, MAYA), (K2, SAM)); ticked("07:20"); assert texts_to()[-1] == head("07:20", 2) + MAYA_LINE.replace(MAYA, SAM) + "sent 06:50" + SAM_LINE.replace(SAM, MAYA) + "sent 06:50"
     with school(SAM, TEAM, base=None):                                                     # an address that is not https, or not known: no such button goes
-        today_reliefs((K5, SAM)); assert ticked("07:00") == keyed("0700") and send() == 1 and [len(row) for row in calls("sendMessage")[-1]["reply_markup"]["inline_keyboard"]] == [1]
+        today_reliefs((K5, SAM)); assert ticked("07:20") == keyed("0720") and send() == 1 and [len(row) for row in calls("sendMessage")[-1]["reply_markup"]["inline_keyboard"]] == [1]
         assert calls("sendMessage")[-1]["reply_markup"]["inline_keyboard"][0][0]["text"] == "Remind them again"
 
 @t
+@repeating
 def a_late_tick_or_a_restart_sends_a_mark_once():
     with school(SAM, TEAM):
         i = today_reliefs((K5, SAM)); assert ticked("07:33") == keyed("0730") and texts_to()[-1].startswith(head("07:33", 1)), "late: the time now"
@@ -4960,32 +4942,28 @@ def two_copies_of_the_app_send_a_mark_once():
         assert sorted(x for g in got for x in g) == keyed("0900", LEE, TEAM) and sum(1 for g in got if g) == 1 and {r["text"] for r in outs("report")} == {head("09:00", 1) + SAM_LINE + "sent 06:50" + STARTED + MAYA_STARTED}
 
 @t
-def changing_how_often_never_sends_twice():
+def changing_the_minutes_never_reports_a_relief_twice():
+    def after(n): store.write_json(RS.PATH, dict(calendar=TERM, times=dict(report_after=n)))
     with school(SAM, TEAM):
-        today_reliefs((K5, SAM)); assert ticked("07:30") == keyed("0730"); every(10); assert ticked("07:31") == [] and ticked("07:39") == [] and ticked("07:40") == keyed("0740")
-        every(60); assert ticked("07:45") == [] and ticked("07:59") == [] and ticked("08:00") == keyed("0800"); every(5); assert ticked("08:04") == [] and ticked("08:05") == keyed("0805")
-        tgdb.set_state(f"report_last:{D13}", "odd"); assert ticked("08:05") == [] and tgdb.get_state(f"report_last:{D13}") == 485, "what is kept, changed by hand: the queue still has it once"
-        every(7); assert ticked("08:06") == [] and ticked("08:09") == [] and ticked("08:10") == keyed("0810"); every(15); assert ticked("08:14") == [] and ticked("08:15") == keyed("0815")
-        for bad in ("x", None, 0, -5, True, [1], 10 ** 9, 7.5):                             # changed by hand: every 15
-            every(bad); n = len(outs("report")); store.write_json(RS.PATH, dict(calendar=TERM, times="odd" if bad == "x" else dict(report_every=bad)))
-            with tgdb.db() as c: c.execute("DELETE FROM state WHERE k LIKE 'report_last:%'"); c.execute("DELETE FROM outbox WHERE kind='report'")
-            assert ticked("08:35") == keyed("0830") and ticked("08:44") == [] and ticked("08:45") == keyed("0845"), (bad, n)
+        today_reliefs((K5, SAM)); assert ticked("07:20") == keyed("0720")
+        for n in (5, 60, 45): after(n); assert [ticked(hm) for hm in ("07:25", "07:50", "08:00")] == [[]] * 3, n
 
 @t
 def not_before_an_hour_before_the_first_period():
     m = SCHOOL["model"]; old = dict(m["school"])
     try:
         with school(SAM, TEAM):
-            i = absent(by=HUGO); give(i, K5, SAM); swept(); m["school"].update(start_time="07:40")   # told on Monday; from 06:40: the first mark is 06:45
-            for hm in ("00:00", "06:30", "06:39", "06:40", "06:44:59"): assert ticked(hm) == [] and tgdb.get_state(f"report_last:{D13}") is None, hm
-            assert ticked("06:45") == keyed("0645")
+            i = absent(by=HUGO); give(i, K5, SAM); swept(); m["school"].update(start_time="07:40")   # told on Monday; from 06:40
+            for hm in ("00:00", "06:30", "06:39:59"): assert ticked(hm) == [] and tgdb.get_state(f"report_last:{D13}") is None, hm
+            assert ticked("06:40") == keyed("0640")
         with school(SAM, TEAM):
-            m["school"].update(old); today_reliefs((K5, SAM)); assert ticked("06:59:59") == [] and ticked("07:14") == keyed("0700"), "08:00: at 07:00 itself"
+            m["school"].update(old); at("06:00", 13); i = absent(by=HUGO); CV.change(i, K5, SAM, TEAM, SCHOOL, rs()); change_record(i, lambda r: [x.pop("sent_out") for x in r["lessons"] if x["key"] == K5]); assert ticked("06:59:59") == [] and ticked("07:04") == keyed("0700"), "08:00: at 07:00 itself"
         with school(SAM, TEAM):                                                            # a timetable with no times: no report
             today_reliefs((K5, SAM)); m["school"].pop("start_time"); assert ticked("09:00") == [] and tgdb.get_state(f"report_last:{D13}") is None
     finally: m["school"].clear(); m["school"].update(old)
 
 @t
+@repeating
 def a_started_relief_is_listed_once_then_dropped():
     with school(SAM, MAYA, TEAM):
         i = today_reliefs((K2, MAYA), (K5, SAM)); key = relief_key_of(i, K2)
@@ -5015,6 +4993,7 @@ def a_started_relief_is_listed_once_then_dropped():
         ticked("14:00"); assert texts_to()[-1].startswith(head("14:00", 0) + STARTED) and ticked("14:15") == cleared(1) and ticked("14:30") == []
 
 @t
+@repeating
 def all_clear_goes_once_and_again_after_new_waiting():
     with school(SAM, MAYA, RUTH, TEAM):
         i = today_reliefs((K2, MAYA), (K5, SAM)); CV.acknowledge(i, K2, MAYA); assert ticked("07:00") == keyed("0700") and send() == 1; on_cover(SAM, i, K5, "acknowledge")
@@ -5041,6 +5020,7 @@ def all_clear_goes_once_and_again_after_new_waiting():
         i = today_reliefs((K2, MAYA), (K5, SAM)); ticked("07:00"); CV.acknowledge(i, K2, MAYA); CV.ask_change(i, K5, "x", SAM); assert ticked("10:15") == [] and ticked("10:30") == cleared(1) and texts_to()[-1] == none_waits("10:30", 1)
 
 @t
+@repeating
 def nothing_is_sent_when_nothing_waits():
     with school(SAM, MAYA, TEAM):
         for hm in ("07:00", "10:00", "23:59"): assert ticked(hm, 14) == [] and ticked(hm, 12) == [], "no reliefs"
@@ -5063,6 +5043,7 @@ def nothing_is_sent_when_nothing_waits():
     KINDS.removeHandler(h); assert h.records == [], "none of it is a failure"
 
 @t
+@repeating
 def a_relief_approved_after_the_report_started():
     with school(SAM, MAYA, TEAM):
         i = today_reliefs((K2, MAYA)); ticked("07:00"); assert texts_to()[-1] == head("07:00", 1) + MAYA_LINE + "sent 06:50"
@@ -5073,6 +5054,7 @@ def a_relief_approved_after_the_report_started():
         assert ticked("13:15") == cleared(1) and ticked("13:30") == []
 
 @t
+@repeating
 def the_report_goes_to_team_members_only():
     with school(SAM, EVE, HUGO, ROSA, TEAM, LEE, MAYA):
         today_reliefs((K5, SAM)); assert ticked("07:00") == keyed("0700", LEE, TEAM) and {r["name"] for r in outs("report")} == {TEAM, LEE}
@@ -5086,6 +5068,7 @@ def the_report_goes_to_team_members_only():
         assert said(TEAM)[-1].startswith("✅") and [c for c, x in sent() if "acknowledged" in x and c != CHATS[TEAM]] == []
 
 @t
+@repeating
 def not_on_telegram_is_said_in_the_report():
     def line(i=None): ticked(hm()); return texts_to()[-1].split("\n")[1].split(" · ")[-1]
     marks = iter(f"{h:02d}:{m:02d}" for h in (7, 8, 9, 10) for m in (0, 15, 30, 45)); hm = lambda: next(marks)
@@ -5116,6 +5099,7 @@ def not_on_telegram_is_said_in_the_report():
         assert texts_to()[-1] == head("07:00", 1) + SAM_LINE.replace(SAM, MAYA) + "sent 06:50"; links.unlink(MAYA); put(f"{relief_key_of(i, K5)}:{MAYA}", state="failed"); assert line() == "not on Telegram"
 
 @t
+@repeating
 def the_line_says_the_day_when_it_was_not_today():
     marks = iter(f"{m // 60:02d}:{m % 60:02d}" for m in range(420, 630, 15))
     def line(): ticked(next(marks)); return texts_to()[-1].split("\n")[1].split(" · ")[-1]
@@ -5130,6 +5114,7 @@ def the_line_says_the_day_when_it_was_not_today():
         at("07:20", 13); remind(asks(i, K5)); send(); ticked("07:30"); assert texts_to()[-1] == head("07:30", 1) + SAM_LINE + "sent 07:20", "reminded today"
 
 @t
+@repeating
 def a_stopped_lesson_is_left_out_of_the_report():
     with exam_school(SAM, MAYA, TEAM):
         i = today_reliefs((K2, MAYA), (K5, SAM)); e = exam(); swept(); assert outs("stopped", SAM)[0]["state"] == "sent" and ticked("07:00") == keyed("0700")
@@ -5151,6 +5136,7 @@ def a_stopped_lesson_is_left_out_of_the_report():
         today_reliefs((K5, SAM)); exam(); assert [ticked(hm) for hm in ("07:00", "10:30", "10:45")] == [[]] * 3
 
 @t
+@repeating
 def while_the_exams_cannot_be_read_nothing_is_said_to_have_started():
     with exam_school(SAM, MAYA, TEAM):
         i = today_reliefs((K2, MAYA), (K5, SAM)); exam()
@@ -5162,6 +5148,7 @@ def while_the_exams_cannot_be_read_nothing_is_said_to_have_started():
         assert ticked("11:15") == cleared(1) and texts_to()[-1] == none_waits("11:15", 1)
 
 @t
+@repeating
 def an_old_report_or_all_clear_is_not_sent():
     with school(SAM, TEAM):
         i = today_reliefs((K5, SAM)); ticked("07:00"); r = dict(outs("report")[0]); r["ref"] = json.loads(r["ref"])
@@ -5180,6 +5167,7 @@ def an_old_report_or_all_clear_is_not_sent():
         os.environ["TELEGRAM_BOT_TOKEN"] = "practice"
 
 @t
+@repeating
 def the_report_never_raises_and_reads_once():
     h = Grab(); KINDS.addHandler(h)
     def boom(*a, **k): raise LookupError(f"{SAM} a private line")
@@ -5218,11 +5206,12 @@ def the_report_is_quick():
             c.executemany("INSERT INTO outbox(key, name, chat, kind, text, ref, at, state, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                           [(f"{k}:Mx Old {n}:2026-09-01/x:2026-09-01T07:00:00+08:00{x}", *[was[v] for v in ("name", "chat", "kind", "text", "ref", "at", "state", "sent_at")])
                            for n in range(3000) for k, x in (("relief", ""), ("relief", ":r1"), ("stopped:relief", ":0"), ("report", ""))])
-        at("07:00", 13); began = time.process_time(); assert RE.tick() == keyed("0700") and len(texts_to()[-1].splitlines()) == 32; first = time.process_time() - began
-        began = time.process_time(); assert ticked("07:01") == []; second = time.process_time() - began
+        at("07:20", 13); began = time.process_time(); assert RE.tick() == keyed("0720") and len(texts_to()[-1].splitlines()) == 32; first = time.process_time() - began
+        began = time.process_time(); assert ticked("07:21") == []; second = time.process_time() - began
         assert first < 2.0 and second < 1.0, (first, second)
 
 @t
+@repeating
 def the_report_never_carries_a_reason():
     with school(SAM, EVE, ROSA, TEAM, MAYA):
         at("06:50", 13); i = absent(by=HUGO, reason="Other", reason_text="zebra-reason", remarks="quokka-remark"); waiting_choice(i, K5, SAM, HUGO)
@@ -5273,6 +5262,7 @@ def remind_resends_once_every_five_minutes():
         i = today_reliefs((K5, SAM)); at("06:30", 13); assert remind(asks(i, K5))["sent"] == 0
 
 @t
+@repeating
 def a_reminder_asked_for_soon_after_the_relief_says_when_that_went():
     why = "Sent at 06:57: wait a few minutes."                                             # nobody has been reminded: the relief alone has gone
     with school(SAM, TEAM):
@@ -5374,6 +5364,7 @@ def a_reminder_is_the_relief_again_and_no_relief_of_its_own():
         i = today_reliefs((K5, SAM)); at("07:00", 13); remind(asks(i, K5)); send(); assert press(SAM, "ack") == ("✅ Acknowledged 07:00.", False) and state_of(i) == "acknowledged" and remind(asks(i, K5))["sent"] == 0
 
 @t
+@repeating
 def who_was_told_only_by_a_reminder_hears_what_becomes_of_it():
     def only_reminded():
         """Sam's relief of K5: its own message failed, the reminder went -> (the absence's id, its key); nothing said so far"""
@@ -5451,6 +5442,7 @@ def the_page_reminds_and_the_history_says_so():
         KINDS.removeHandler(lg); assert [r.getMessage() for r in lg.records] == ["a reminder could not be made (LookupError)"] and lg.records[0].exc_info is None
 
 @t
+@repeating
 def remind_them_again_on_telegram():
     with school(SAM, MAYA, TEAM, LEE, EVE, HUGO):
         i = today_reliefs((K2, MAYA), (K5, SAM)); ticked("07:00"); send(); h, n = Since(), len(edits()); m = under(tok(TEAM, "remind"))
@@ -5563,6 +5555,7 @@ def the_telegram_pages_are_there():
 KR = next(x["key"] for x in LS.on_date(SCHOOL, TERM, RUTH, datetime.date(2026, 10, 13)) if x["p"] == 6)
 
 @t
+@repeating
 def the_answer_is_the_first_reason_that_says_something():
     def answer(f, linked=(SAM, MAYA, TEAM)):
         """what the button of a report that lists Maya's relief, then Sam's, is answered after f"""
@@ -5585,6 +5578,7 @@ def the_answer_is_the_first_reason_that_says_something():
             with stand_in(RE, "remind", says): assert press(TEAM, "remind") == (text, True) and edits() == []
 
 @t
+@repeating
 def no_all_clear_while_something_cannot_be_read():
     def two():
         """a report at 07:00 of Sam's relief (for Eve) and Maya's (for Ruth), then Sam acknowledged -> Ruth's absence"""
@@ -5630,6 +5624,7 @@ def no_all_clear_while_something_cannot_be_read():
     KINDS.removeHandler(h); assert h.records and all(r.getMessage().endswith(")") and "private" not in r.getMessage() and RUTH not in r.getMessage() and r.exc_info is None for r in h.records)
 
 @t
+@repeating
 def a_started_relief_is_listed_again_when_its_report_never_went():
     R9 = f"report:{D13}:0900:{TEAM}"
     def listed_at(hm): ticked(hm); return texts_to()[-1] if STARTED in texts_to()[-1] else None
@@ -5667,21 +5662,16 @@ def a_started_relief_is_listed_again_when_its_report_never_went():
         i = today_reliefs((K2, MAYA)); ticked("08:45"); ticked("09:00"); put(R9, state="dropped"); assert listed_at("09:15") == head("09:15", 0) + STARTED + MAYA_STARTED and ticked("09:30") == cleared(1) and texts_to()[-1] == none_waits("09:30", 1)
 
 @t
-def an_older_report_never_follows_a_newer_one():
+def an_older_report_never_follows_an_all_clear():
     R = lambda hhmm, name=TEAM: f"report:{D13}:{hhmm}:{name}"
     def true(key): r = item(key); return TE.still_true(dict(r, ref=json.loads(r["ref"])))
-    with school(SAM, TEAM, LEE):
-        today_reliefs((K5, SAM)); ticked("07:00"); ticked("07:15"); assert send() == 2 and [state(R("0700", n)) for n in (TEAM, LEE)] == ["dropped"] * 2 and [x.split("\n")[0] for x in said(TEAM)] == [head("07:15", 1)] == [x.split("\n")[0] for x in said(LEE)]
-    for s, goes in (("queued", False), ("sending", False), ("sent", False), ("unsure", False), ("failed", True), ("dropped", True)):
-        with school(SAM, TEAM, LEE):
-            today_reliefs((K5, SAM)); ticked("07:00"); ticked("07:15"); put(R("0715"), state=s); assert true(R("0700")) is goes and true(R("0715", LEE)) is True, s
-            with tgdb.db() as c: c.execute("DELETE FROM outbox WHERE key=?", (R("0715"),))
-            assert true(R("0700")) is True and true(R("0700", LEE)) is False, "another's does not count"
-    with school(SAM, TEAM):                                                                # the all clear; and a report after it
-        i = today_reliefs((K5, SAM)); ticked("07:00"); CV.acknowledge(i, K5, SAM); assert ticked("07:15") == cleared(1) and true(R("0700")) is False and send() == 1 and said(TEAM) == ["✅ 07:15 · The 1 relief for today is acknowledged."] and state(R("0700")) == "dropped"
-    with school(SAM, MAYA, TEAM):
-        i = today_reliefs((K5, SAM)); ticked("07:00"); send(); CV.acknowledge(i, K5, SAM); assert ticked("07:15") == cleared(1); give(i, K2, MAYA); swept_ = TE.sweep(); assert ticked("07:30") == keyed("0730") and swept_
-        assert true(cleared(1)[0]) is False and true(R("0730")) is True; put(R("0730"), state="dropped"); assert true(cleared(1)[0]) is True
+    with school(SAM, TEAM):
+        i = today_reliefs((K5, SAM)); ticked("07:20"); CV.acknowledge(i, K5, SAM); assert ticked("07:25") == cleared(1) and true(R("0720")) is False and send() == 1 and said(TEAM) == ["✅ 07:25 · The 1 relief for today is acknowledged."] and state(R("0720")) == "dropped"
+    for s_, goes in (("queued", False), ("sending", False), ("sent", False), ("unsure", False), ("failed", True), ("dropped", True)):
+        with school(SAM, TEAM): i = today_reliefs((K5, SAM)); ticked("07:20"); CV.acknowledge(i, K5, SAM); ticked("07:25"); put(cleared(1)[0], state=s_); assert true(R("0720")) is goes, s_
+    with school(SAM, MAYA, TEAM):                                                          # a report after the all clear
+        i = today_reliefs((K5, SAM)); ticked("07:20"); send(); CV.acknowledge(i, K5, SAM); assert ticked("07:25") == cleared(1); give(i, K2, MAYA); swept_ = TE.sweep(); assert ticked("07:55") == keyed("0755") and swept_
+        at("07:50", 13); assert true(cleared(1)[0]) is False and true(R("0755")) is True; put(R("0755"), state="dropped"); assert true(cleared(1)[0]) is True
         OB.queue(f"report:2026-10-14:2300:{TEAM}", TEAM, "x", kind="report", ref=dict(date="2026-10-14", mark=1380, made=clock.now)); assert true(cleared(1)[0]) is True, "another day's"
 
 @t
@@ -5704,6 +5694,7 @@ def a_row_that_cannot_be_worked_out_never_fails_today():
         assert (got[K5]["state"], got[K5]["told"], got[K5]["linked"]) == ("stopped", None, False) and got[K2]["linked"] is True
 
 @t
+@repeating
 def a_reminder_that_fails_on_the_page_is_answered_plainly():
     URL, SAY = "/api/relief/today/remind", "Telegram could not be reached just now. Try again."
     def locked(*a, **k): raise sqlite3.OperationalError(f"{SAM} a private line")
@@ -5824,6 +5815,7 @@ def no_lesson_counts_as_stopped_on_a_date_that_cannot_be_read():
             with unread(): swept(); assert outs("ask")[0]["text"].endswith("No new pick yet: open the app.")
 
 @t
+@repeating
 def a_day_that_cannot_be_read_is_reported_as_while_the_exams_cannot():
     for unread in UNREAD:
         with exam_school(SAM, MAYA, TEAM):
@@ -5853,7 +5845,7 @@ def a_lesson_stopped_is_reminded_of_only_while_its_date_cannot_be_read():
 
 @t
 def planned_says_how_many_will_be_covered():
-    assert TE.planned_text("Tue 13 Oct", "whole day", HUGO, 0) == PLANNED_N(0) == "📋 Relief planned for you\nTue 13 Oct · whole day\nPlanned by Mr Hugo Ong\nPlease acknowledge and set work for the relief teachers."
+    assert TE.planned_text("Tue 13 Oct", "whole day", HUGO, 0) == PLANNED_N(0) == "📋 Relief planned for you\nTue 13 Oct · whole day\nPlanned by Mr Hugo Ong\nPlease set work for the relief teachers."
     for classes, n in ((("3B",), 2), (("1A", "1B"), 1), (("1C",), 1), (("1A", "1B", "1C"), 0)):
         with exam_school(EVE): exam(*classes); absent(by=HUGO); swept(); assert said(EVE) == [PLANNED_N(n)], classes
     with exam_school(EVE): exam(); absent(by=HUGO, lessons=[dict(key=K2, needed=False)]); swept(); assert said(EVE) == [PLANNED_N(0)], "one not needed, one stopped"
@@ -5915,6 +5907,7 @@ def a_stopped_lesson_is_refused_as_on_the_page():
                 except ValueError as e: assert str(e) == sentence and file_of(i) == was
 
 @t
+@repeating
 def a_lesson_stopped_when_its_absence_was_sent_is_told_once_it_is_on():
     def row(ckey=K5): return next(v for v in call(TEAM, "get", f"/api/relief/today?date={D13}")["rows"] if v["ckey"] == ckey)
     def sent_by(who_, **kw): return call(who_, "post", "/api/relief/absences", dict(dict(dates=[D13], reason="Medical", reporting_officer=ROSA, lessons=[]), **kw))["id"]
@@ -5930,7 +5923,7 @@ def a_lesson_stopped_when_its_absence_was_sent_is_told_once_it_is_on():
             swept(); assert ticked("07:00") == keyed("0700", LEE, TEAM) and "Science (G2)" not in texts_to()[-1]; send(); CV.acknowledge(i, K2, MAYA); assert ticked("07:15") == cleared(1, LEE, TEAM) and texts_to()[-1].endswith("The 1 relief for today is acknowledged."); send()
             assert remind(asks(i, K5))["sent"] == 0 and said(SAM) == [] and {k for k, n in told_of()} <= {"planned", "remind", "relief", "report", "clear", "work"}, told_of()
             # withdrawn: it needs a relief, which is told as any other
-            at("07:20", 13); withdraw(e); assert swept() == 2 and told_of("covered") == [("covered", EVE)] and [r["key"][-3:] for r in outs("work")] == ["day"] and row()["state"] == "open" and FL.run(ids=[i])["picked"] == 1 and swept() == 0 and said(SAM) == [], "a pick is nobody's message"
+            at("07:20", 13); withdraw(e); assert swept() == 1 and told_of("covered") == [("covered", EVE)] and outs("work") == [] and row()["state"] == "open" and FL.run(ids=[i])["picked"] == 1 and swept() == 0 and said(SAM) == [], "a pick is nobody's message"
             on_cover(TEAM, i, K5, "approve", dict(who=SAM)); on_cover(TEAM, i, K5, "send-out", dict(who=SAM)); send(); assert said(SAM) == [RELIEF_K5] and row()["told"] == dict(state="sent", at=clock.now) and not told_of("again")
             assert ticked("07:30") == keyed("0730", LEE, TEAM) and texts_to()[-1] == head("07:30", 1) + SAM_LINE + "sent 07:20" and press(SAM, "ack") == ("✅ Acknowledged 07:30.", False)
             again_on(e); swept(); assert said(SAM)[1:] == [STOPPED_K5] and row()["told"] is None
@@ -5940,6 +5933,7 @@ def a_lesson_stopped_when_its_absence_was_sent_is_told_once_it_is_on():
 
 # ---- Task 6b, fix round 1
 @t
+@repeating
 def stopped_is_said_again_once_something_said_that_it_is_on():
     def stopped(i): return [x["key"] for x in dues(links=exam_links()) if x["kind"] == "stopped"]
     for unread in (*UNREAD, unreadable):                                                   # reminded by the team while it is not known, and stopped still
@@ -5983,20 +5977,12 @@ def nobody_else_is_not_said_of_a_date_that_cannot_be_read():
 def an_absence_with_nothing_to_cover_says_nothing_of_relief():
     alone = "Ms Evelyn Koh is away on Tue 13 Oct (whole day): Medical."; assert TE.officer_text(EVE, "Tue 13 Oct", "whole day", "Medical", False) == alone == OFFICER_EVE.split("\n")[0]
     with exam_school(EVE, ROSA):
-        e = exam("1A", "1B", "1C"); i = absent(by=HUGO); swept(); assert said(ROSA) == [alone] and said(EVE) == [PLANNED_N(0)]; at("15:00"); assert swept() == 0
-        withdraw(e); assert swept() == 1 and said(EVE)[1:] == [REMIND_EVE] and said(ROSA) == [alone], "something to cover: reminded"
-    with exam_school(EVE, ROSA): exam(); absent(by=HUGO); swept(); at("15:00"); swept(); assert said(ROSA) == [OFFICER_EVE] and said(EVE) == [PLANNED_N(1), REMIND_EVE], "one is left"
-    with exam_school(EVE):                                                                 # queued, and then nothing is left: dropped, and made anew
-        i = absent(by=HUGO); swept(); at("15:00"); assert TE.sweep() == 1; e = exam("1A", "1B", "1C"); assert send() == 0 and state(f"remind:{i}") == "dropped" and swept() == 0
-        withdraw(e); assert swept() == 1 and swept() == 0 and said(EVE) == [PLANNED_EVE, REMIND_EVE]
-    with exam_school(EVE):                                                                 # none of them needed
-        i = absent(by=HUGO); swept(); at("15:00"); TE.sweep(); absences.not_needed(i, K2, "x", HUGO); r, = outs("remind"); r = dict(r, ref=json.loads(r["ref"])); assert TE.still_true(r) is True
-        absences.not_needed(i, K5, "x", HUGO); assert TE.still_true(r) is False and send() == 0 and swept() == 2 and said(EVE)[0] == PLANNED_EVE
-        assert len(said(EVE)) == 3 and all(x.startswith("🚫 Relief not needed") for x in said(EVE)[1:]) and told_of("remind") == [("remind", EVE)], "no reminder: only that each was marked not needed"
+        e = exam("1A", "1B", "1C"); i = absent(by=HUGO); swept(); assert said(ROSA) == [alone] and said(EVE) == [PLANNED_N(0)]
+    with exam_school(EVE, ROSA): exam(); absent(by=HUGO); swept(); assert said(ROSA) == [OFFICER_EVE] and said(EVE) == [PLANNED_N(1)], "one is left"
     for unread in (*UNREAD, unreadable):                                                   # not known: to be covered
         with exam_school(EVE, ROSA):
             exam("1A", "1B", "1C"); absent(by=HUGO)
-            with unread(): swept(); at("15:00"); swept(); assert said(ROSA) == [OFFICER_EVE] and said(EVE) == [PLANNED_N(2), REMIND_EVE], unread.__name__
+            with unread(): swept(); assert said(ROSA) == [OFFICER_EVE] and said(EVE) == [PLANNED_N(2)], unread.__name__
     with exam_school(EVE, ROSA):                                                           # a duty and no lesson
         exam("5A", name=EXAM2, date="2026-10-15", duties=[(EVE, 630, 690)]); d = dict(teacher=EVE, dates=["2026-10-15"], periods=None, reason="Medical", reason_text="", remarks="", reporting_officer=ROSA, lessons=[])
         assert absences.new(d, SCHOOL, HUGO, "planned", may_choose=True, links=exam_links())["lessons"] == []; swept(); at("15:00", 14); assert swept() == 0
@@ -6344,8 +6330,9 @@ def a_week_with_an_absence_that_cannot_be_read_and_no_relief_is_not_done_with():
     with school(SAM, TEAM): good = damage_(a_relief()); good(); absences.cancel(absences.all_records()[0]["id"], "x", HUGO); assert weekly("15:00") == [] and marked() == MON12.toordinal(), "all can be read, and no relief: done with"
 
 @t
+@repeating
 def the_report_and_the_summary_do_not_stop_each_other():
-    def both(hm="07:30"): at(hm, 16); return [k.split(":")[0] for k in RE.tick()]
+    def both(hm="07:30"): return [k.split(":")[0] for k in ticked(hm, 16)]
     def week_(): a_relief(); j = absent(dates=["2026-10-16"]); give(j, KF, SAM); swept()
     early = dict(times=dict(weekly_at="07:30"))
     h = Grab(); KINDS.addHandler(h)
@@ -8199,7 +8186,7 @@ def t_(day, hm): return datetime.datetime.fromisoformat(f"2026-10-{day:02d}T{hm}
 @t
 def the_times_are_the_settings_with_their_defaults():
     with school():
-        h = HR.of(rs()); assert [f"{v:%H:%M}" for v in h] == ["06:30", "06:45", "14:00", "18:00", "07:00"]
+        h = HR.of(rs()); assert [f"{v:%H:%M}" for v in h] == ["06:30", "06:45", "14:00", "07:30"]
         assert "fill_at" not in rs()["times"] and HR.of(dict(times=dict(cut_off="25:00", morning_at=None))).cut_off == datetime.time(14)
         assert HR.on_duty(rs(), D(2026, 10, 13), [TEAM, LEE]) == sorted([TEAM, LEE]), "stage 1: the whole team"
         assert HR.duty_day(rs(), SCHOOL, D(2026, 10, 13)) and not HR.duty_day(rs(), SCHOOL, D(2026, 10, 17)), "a Saturday"
@@ -8282,7 +8269,7 @@ def a_cover_starts_and_ends_by_its_periods():
 @t
 def school_hours_never_raise_for_settings_of_the_wrong_shape():
     good = HR.of({}); cal = lambda **kw: dict(calendar=dict(TERM, **kw))
-    for bad in (None, [], "x", 5, dict(times="odd"), dict(times=[1]), dict(times=5), dict(times=dict(morning_at=630, send_from="6:45", cut_off="13:00\n", work_eve=None)),
+    for bad in (None, [], "x", 5, dict(times="odd"), dict(times=[1]), dict(times=5), dict(times=dict(morning_at=630, send_from="6:45", cut_off="13:00\n", work_at=None)),
                 dict(calendar="x"), dict(calendar=[TERM]), dict(calendar=dict(terms="x")), dict(calendar=dict(terms=[1])), dict(calendar=dict(terms=[dict(name="Term 4")])),
                 dict(calendar=dict(terms=[dict(TERM["terms"][0], start="soon")])), cal(holidays="x"), cal(holidays=[1]), cal(holidays=[dict(name="A made-up day")]), cal(holidays=None)):
         assert HR.of(bad) == good, bad
@@ -8415,10 +8402,11 @@ def reliefs_from_before_the_deploy_stay_in_reliefs_im_covering():
         at("23:00"); assert covering_of(SAM) == [K5], "approved before the deploy: there at any hour"
 
 @t
+@repeating
 def the_report_and_remind_count_only_what_reached_its_teacher():
     with school(SAM, MAYA, TEAM):
         at("09:00", day=13); i = absent(by=HUGO); give(i, K5, SAM); swept(); CV.change(i, K2, MAYA, TEAM, SCHOOL, rs())
-        at("09:15", day=13); RE.tick(); assert texts_to()[-1] == head("09:15", 1) + "\n• Mr Sam Tan · 1A, 1B Science (G2) P6–P7 · starts 10:30 · sent 09:00" + "\nStarted, never sent out:\n• Ms Maya Lee · 1C Science P3–P5 (09:00)", "Maya's, approved and never sent out: neither waiting nor started without acknowledgement"
+        ticked("09:15"); assert texts_to()[-1] == head("09:15", 1) + "\n• Mr Sam Tan · 1A, 1B Science (G2) P6–P7 · starts 10:30 · sent 09:00" + "\nStarted, never sent out:\n• Ms Maya Lee · 1C Science P3–P5 (09:00)", "Maya's, approved and never sent out: neither waiting nor started without acknowledgement"
         assert skips(remind(listed(i, K2))) == [(K2, MAYA, "Nobody to remind.")]
 
 @t
@@ -8503,9 +8491,10 @@ def on_telegram_a_relief_is_answered_only_once_it_has_reached_its_teacher():
         assert press(SAM, "ack") == ("✅ Acknowledged 23:00.", False) and state_of(i) == "acknowledged"
 
 @t
+@repeating
 def the_report_all_clear_remind_and_week_count_a_relief_once_it_has_reached_its_teacher():
     for case, there in REACHED.items():
-        with school(SAM, MAYA, TEAM, times=dict(send_from="07:45", report_every=5)):
+        with school(SAM, MAYA, TEAM, times=dict(send_from="07:45")):
             i = absent(by=HUGO); CV.change(i, K2, MAYA, TEAM, SCHOOL, rs()); legacy(i, K2); relief_as(case, i)   # Maya's: there all along
             if case == "held": assert CV.goes_at(covered(i, K5)[2], covered(i, K5)[1], rs(), SCHOOL).isoformat() == "2026-10-13T07:45:00+08:00"
             unsent = "\nApproved, not sent out (1):" + SAM_STARTED if case == "unsent" else ""                # approved and not sent out: listed as such (a held one goes by itself)
@@ -8514,8 +8503,8 @@ def the_report_all_clear_remind_and_week_count_a_relief_once_it_has_reached_its_
             if not there: assert skips(remind(asks(i, K5))) == [(K5, SAM, NOBODY)], case
             CV.acknowledge(i, K2, MAYA)
             if there: CV.acknowledge(i, K5, SAM)
-            if unsent: assert ticked("07:05") == keyed("0705") and texts_to()[-1] == head("07:05", 0) + unsent and outs("clear") == [], "no all clear while one is not sent out"
-            else: assert ticked("07:05") == cleared(1) and texts_to()[-1] == (all_clear("07:05", 2) if there else "✅ 07:05 · The 1 relief for today is acknowledged."), (case, texts_to())
+            if unsent: assert ticked("07:15") == keyed("0715") and texts_to()[-1] == head("07:15", 0) + unsent and outs("clear") == [], "no all clear while one is not sent out"
+            else: assert ticked("07:15") == cleared(1) and texts_to()[-1] == (all_clear("07:15", 2) if there else "✅ 07:15 · The 1 relief for today is acknowledged."), (case, texts_to())
             v = SU.week(SCHOOL, rs(), absences.all_records(), "2026-10-12", clock.now)
             assert (v["periods"], v["ahead"], v["on_day"]) == ((5, 5, 0) if there else (3, 3, 0)), (case, v)
             if case == "held":                                                             # at its time it is there, and it was arranged on the day
@@ -9515,110 +9504,88 @@ def a_failure_to_note_a_block_stops_nothing_else():
 WORK_13 = "✏️ Please set work · Tue 13 Oct\n2 lessons have no work yet: 1C Science P3–P5, 1A, 1B Science (G2) P6–P7.\nSet it in the app, in My absences. Your relief teacher sees it there."
 def works(): return sorted(r["key"].rsplit(":", 1)[-1] for r in outs("work"))
 
+def set_(i, key, **work): absences.set_work(i, key, dict(dict(text="", link="", files=[], known=[]), **work), EVE)
+def work_rows(): return [(r["key"].split(":", 2)[2], r["state"]) for r in outs("work")]
+
 @t
 def work_reminders_by_when_the_request_was_sent():
-    with school(): assert TE.work_moments(datetime.date(2026, 10, 19), rs()) == (t_(18, "18:00"), t_(19, "07:00")), "a Monday: Sunday at 18:00"
-    for sent, want in (("10:00", ["day", "eve"]), ("16:00", ["day", "eve"]), ("23:00", ["day"])):
-        with school(EVE):
-            at(sent); absent(); at("18:00"); swept(); at("07:00", day=13); swept(); assert works() == want, sent
-    for sent in ("06:50", "07:10"):
-        with school(EVE):
-            at(sent, day=13); absent(dates=("2026-10-13",)); at("07:00", day=13); swept(); at("07:30", day=13); swept(); assert works() == [], sent
-    with school(EVE):
-        at("16:00"); i = absent(); at("18:00"); swept(); assert said(EVE)[-1] == WORK_13
-        at("20:00"); absences.set_work(i, K2, dict(text="p. 5", link="", files=[], known=[]), EVE); absences.set_work(i, K5, dict(text="p. 6", link="", files=[], known=[]), EVE)
-        at("07:00", day=13); swept(); assert works() == ["eve"], "work set between the two: no 07:00"
+    with school(): assert TE.work_moment(datetime.date(2026, 10, 19), rs()) == t_(19, "07:30") == TE.work_moment("2026-10-19", rs())
+    for sent, d, want in (("10:00", 12, ["day"]), ("23:00", 12, ["day"]), ("07:00", 13, ["day"]), ("07:01", 13, []), ("07:40", 13, [])):   # sent under 30 minutes before, or after: it asked for the work itself
+        with school(EVE): at(sent, day=d); absent(dates=("2026-10-13",)); at("07:30", day=13); swept(); at("07:50", day=13); swept(); assert works() == want, sent
+    with school(EVE, times=dict(work_at="06:15")): absent(); at("06:14", day=13); swept(); assert works() == []; at("06:15", day=13); swept(); assert works() == ["day"], "the setting"
 
 @t
 def work_reminders_never_to_a_backup_or_for_a_lesson_that_does_not_need_cover():
     with school(EVE):
-        absent(lessons=[dict(key=K2, needed=False)]); at("18:00"); swept()
-        assert "1C Science" not in said(EVE)[-1] and said(EVE)[-1].startswith("✏️ Please set work · Tue 13 Oct\n1 lesson has no work yet: 1A, 1B Science (G2) P6–P7.")
+        absent(lessons=[dict(key=K2, needed=False)]); at("07:30", day=13); swept()
+        assert said(EVE)[-1].startswith("✏️ Please set work · Tue 13 Oct\n1 lesson has no work yet: 1A, 1B Science (G2) P6–P7.")
     with school(EVE):
-        i = absent(); change_record(i, lambda r: r.update(exams=dict(id="x", kind="exam"))); at("18:00"); swept(); assert works() == []
-
-def work_rows(): return [(r["key"].split(":", 2)[2], r["state"]) for r in outs("work")]
+        i = absent(); change_record(i, lambda r: r.update(exams=dict(id="x", kind="exam"))); at("07:30", day=13); swept(); assert works() == []
 
 @t
 def a_work_reminder_has_its_key_its_button_and_never_the_reason():
     with school(EVE):
         at("10:00"); i = absent(reason="Other", reason_text="A made-up private matter", remarks="Made-up remarks")
-        at("17:59"); swept(); assert works() == [], "not before its moment"
-        at("18:00"); swept(); r, = outs("work")
-        assert (r["key"], r["name"], json.loads(r["ref"])) == (f"work:{i}:2026-10-13:eve", EVE, dict(id=i, date="2026-10-13", which="eve"))
+        at("07:29", day=13); swept(); assert works() == [], "not before its moment"
+        at("07:30", day=13); swept(); r, = outs("work")
+        assert (r["key"], r["name"], json.loads(r["ref"])) == (f"work:{i}:2026-10-13:day", EVE, dict(id=i, date="2026-10-13", which="day"))
         assert buttons_of(r) == [[dict(text="Open in the app", url=BASE + "/relief#mine")]] and r["text"] == WORK_13
         for bad in ("Other", "private", "Made-up remarks", "/relief\n", "Personal - Medical Leave / Hospitalisation Leave"): assert bad not in r["text"] + r["ref"], bad
-        TE.sweep(); TE.sweep(); at("18:30"); swept(); at("06:59", day=13); swept(); assert work_rows() == [("2026-10-13:eve", "sent")], "once, however often it is swept"
-        at("07:00", day=13); swept(); at("07:01", day=13); swept(); assert work_rows() == [("2026-10-13:eve", "sent"), ("2026-10-13:day", "sent")] and said(EVE).count(WORK_13) == 2
-    with school(EVE):                                                                       # a request at 17:45: 18:00 is within 30 minutes of it
-        at("17:45"); absent(); at("18:00"); swept(); at("07:00", day=13); swept(); assert works() == ["day"]
+        TE.sweep(); TE.sweep(); at("08:30", day=13); swept(); assert work_rows() == [("2026-10-13:day", "sent")] and said(EVE).count(WORK_13) == 1, "once, however often it is swept"
     with school():                                                                          # not on Telegram: nothing
-        at("10:00"); absent(); at("18:00"); swept(); at("07:00", day=13); swept(); assert outs("work") == []
-    with school(EVE, since="2026-10-12T18:30:00+08:00"):                                   # the bot connected after 18:00: that one is not made late
-        at("10:00"); absent(); at("19:00"); swept(); at("07:00", day=13); swept(); assert works() == ["day"]
+        at("10:00"); absent(); at("07:30", day=13); swept(); assert outs("work") == []
+    with school(EVE, since="2026-10-13T07:45:00+08:00"):                                   # the bot connected after it: not made late
+        at("10:00"); absent(); at("08:00", day=13); swept(); assert works() == []
 
 @t
 def work_reminders_when_the_app_was_down():
-    with school(EVE):                                                                       # down at 18:00, up at 06:00: 18:00's is not made after 22:00, and 07:00's goes
-        at("10:00"); absent(); at("06:00", day=13); swept(); assert works() == []
-        at("07:00", day=13); swept(); assert works() == ["day"]
-    with school(EVE):                                                                       # down from 17:00 to 08:00: 18:00's is not made after 07:00
-        at("10:00"); absent(); at("08:00", day=13); swept(); assert works() == ["day"]
-    with school(EVE):                                                                       # queued at 18:00 and held up until 07:00: dropped, and 07:00's goes
-        at("10:00"); absent(); at("18:00"); TE.sweep(); at("07:00", day=13); send(); assert work_rows() == [("2026-10-13:eve", "dropped")] and said(EVE) == []
-        swept(); assert work_rows() == [("2026-10-13:eve", "dropped"), ("2026-10-13:day", "sent")] and said(EVE) == [WORK_13]
-    with school(EVE):                                                                       # down until the lessons are over: nothing
-        at("10:00"); absent(); at("11:30", day=13); swept(); assert outs("work") == []
+    with school(EVE): at("10:00"); absent(); at("08:00", day=13); swept(); assert works() == ["day"]
+    with school(EVE): at("10:00"); absent(); at("11:30", day=13); swept(); assert outs("work") == [], "until the lessons are over: nothing"
+    with school(EVE):                                                                       # the old evening one, still queued as the new code starts: dropped
+        i = absent(); OB.queue(f"work:{i}:2026-10-13:eve", EVE, WORK_13, kind="work", ref=dict(id=i, date="2026-10-13", which="eve")); at("07:30", day=13); send(); assert work_rows() == [("2026-10-13:eve", "dropped")] and said(EVE) == []
 
 @t
 def a_work_reminder_is_dropped_once_work_is_set_or_the_absence_cancelled():
     for how in ("work", "cancel"):
         with school(EVE):
-            at("10:00"); i = absent(); at("18:00"); TE.sweep()
+            at("10:00"); i = absent(); at("07:30", day=13); TE.sweep()
             if how == "work":
-                absences.set_work(i, K2, dict(text="", link="https://x.org/a", files=[], known=[]), EVE)                     # a link alone, and a file alone, are work
+                set_(i, K2, link="https://x.org/a")                                         # a link alone, and a file alone, are work
                 change_record(i, lambda r: next(x for x in r["lessons"] if x["key"] == K5)["work"].update(files=[dict(id="f", name="a.pdf")]))
             else: absences.cancel(i, "Better", EVE)
-            send(); assert work_rows() == [("2026-10-13:eve", "dropped")] and said(EVE) == [], how
-            at("07:00", day=13); swept(); assert work_rows() == [("2026-10-13:eve", "dropped")], how
-    with school(EVE):                                                                       # sent at 18:00, cancelled at 20:00: no 07:00
-        at("16:00"); i = absent(); at("18:00"); swept(); at("20:00"); absences.cancel(i, "Better", EVE); at("07:00", day=13); swept(); assert works() == ["eve"]
+            send(); assert work_rows() == [("2026-10-13:day", "dropped")] and said(EVE) == [], how
     with school(EVE):                                                                       # work set for one lesson: the other is still listed
-        at("10:00"); i = absent(); absences.set_work(i, K2, dict(text="p. 5", link="", files=[], known=[]), EVE); at("18:00"); swept()
+        at("10:00"); i = absent(); set_(i, K2, text="p. 5"); at("07:30", day=13); swept()
         assert said(EVE)[-1] == "✏️ Please set work · Tue 13 Oct\n1 lesson has no work yet: 1A, 1B Science (G2) P6–P7.\nSet it in the app, in My absences. Your relief teacher sees it there."
-    with school(EVE):                                                                       # 07:00, after one lesson is over: the one left alone
+    with school(EVE):                                                                       # after one lesson is over: the one left alone
         at("10:00"); i = absent(); at("10:45", day=13); swept(); assert said(EVE)[-1].split("\n")[1] == "1 lesson has no work yet: 1A, 1B Science (G2) P6–P7."
 
 @t
 def work_reminders_for_each_day_and_over_a_weekend():
     with school(EVE):                                                                       # two days: each on its own
         at("10:00"); i = absent(dates=("2026-10-13", "2026-10-14"))
-        for hm, d in (("18:00", 12), ("07:00", 13), ("18:00", 13), ("07:00", 14)): at(hm, day=d); swept()
-        assert [k for k, s in work_rows()] == ["2026-10-13:eve", "2026-10-13:day", "2026-10-14:eve", "2026-10-14:day"]
-        assert [x for x in said(EVE) if x.startswith("✏️")][2] == "✏️ Please set work · Wed 14 Oct\n1 lesson has no work yet: 2A Science P2.\nSet it in the app, in My absences. Your relief teacher sees it there."
+        for d in (13, 14): at("07:30", day=d); swept()
+        assert [k for k, s in work_rows()] == ["2026-10-13:day", "2026-10-14:day"]
+        assert said(EVE)[-1] == "✏️ Please set work · Wed 14 Oct\n1 lesson has no work yet: 2A Science P2.\nSet it in the app, in My absences. Your relief teacher sees it there."
     with school(EVE):                                                                       # work set for the second day only: the first is still reminded
-        at("10:00"); i = absent(dates=("2026-10-13", "2026-10-14")); absences.set_work(i, KW, dict(text="p. 9", link="", files=[], known=[]), EVE)
-        for hm, d in (("18:00", 12), ("07:00", 13), ("18:00", 13), ("07:00", 14)): at(hm, day=d); swept()
-        assert [k for k, s in work_rows()] == ["2026-10-13:eve", "2026-10-13:day"]
-    with school(EVE):                                                                       # sent on a Friday for a Monday: Sunday 18:00, Monday 07:00
+        at("10:00"); i = absent(dates=("2026-10-13", "2026-10-14")); set_(i, KW, text="p. 9")
+        for d in (13, 14): at("07:30", day=d); swept()
+        assert [k for k, s in work_rows()] == ["2026-10-13:day"]
+    with school(EVE):                                                                       # sent on a Friday for a Monday: nothing over the weekend
         at("10:00"); i = absent(dates=("2026-10-16",))
         change_record(i, lambda r: (r.update(at="2026-10-16T10:00:00+08:00", dates=["2026-10-19"]), [x.update(date="2026-10-19") for x in r["lessons"]]))
-        for hm, d in (("18:00", 16), ("18:00", 17), ("12:00", 18)): at(hm, day=d); swept()
+        for hm, d in (("18:00", 16), ("12:00", 18), ("18:00", 18)): at(hm, day=d); swept()
         assert outs("work") == []
-        at("18:00", day=18); swept(); assert said(EVE)[-1] == "✏️ Please set work · Mon 19 Oct\n1 lesson has no work yet: 1A Art P1–P2.\nSet it in the app, in My absences. Your relief teacher sees it there."
-        at("07:00", day=19); swept(); assert [k for k, s in work_rows()] == ["2026-10-19:eve", "2026-10-19:day"]
+        at("07:30", day=19); swept(); assert said(EVE)[-1] == "✏️ Please set work · Mon 19 Oct\n1 lesson has no work yet: 1A Art P1–P2.\nSet it in the app, in My absences. Your relief teacher sees it there."
 
 @t
-def work_reminders_follow_the_planned_reminder_and_count_what_needs_cover():
-    with school(EVE):                                                                       # planned by a head: its 15:00 reminder stays, and both follow
-        at("10:00"); absent(by=HUGO); swept(); at("15:00"); swept(); at("18:00"); swept(); at("07:00", day=13); swept()
-        assert [k for k, n in told_of(name=EVE)] == ["planned", "remind", "work", "work"]
+def work_reminders_count_what_needs_cover():
     with exam_school(EVE):                                                                  # a lesson an exam stops is not listed
-        at("10:00"); absent(); exam(); at("18:00"); swept(); assert said(EVE)[-1].split("\n")[1] == "1 lesson has no work yet: 1C Science P3–P5."
+        at("10:00"); absent(); exam(); at("07:30", day=13); swept(); assert said(EVE)[-1].split("\n")[1] == "1 lesson has no work yet: 1C Science P3–P5."
     with exam_school(EVE):                                                                  # every lesson stopped: nothing
-        at("10:00"); absent(); exam("1A", "1B", "1C"); at("18:00"); swept(); assert outs("work") == []
+        at("10:00"); absent(); exam("1A", "1B", "1C"); at("07:30", day=13); swept(); assert outs("work") == []
     with school(EVE):                                                                       # a relief acknowledged without work still needs it
-        at("10:00"); i = absent(); give(i, K5, SAM); CV.acknowledge(i, K5, SAM); at("18:00"); swept()
+        at("10:00"); i = absent(); give(i, K5, SAM); CV.acknowledge(i, K5, SAM); at("07:30", day=13); swept()
         assert [r["text"] for r in outs("work")] == [WORK_13]
     assert TE.work_text("Tue 13 Oct", [dict(classes=[f"{n}A"], subject="Art", p=n, n=1) for n in range(1, 8)]) == \
         "✏️ Please set work · Tue 13 Oct\n7 lessons have no work yet: 1A Art P2, 2A Art P3, 3A Art P4, 4A Art P5, 5A Art P6 and 2 more.\nSet it in the app, in My absences. Your relief teacher sees it there."
@@ -9631,6 +9598,7 @@ UNSENT_HEAD = "\nApproved, not sent out ({}):"
 SAM_1C, MAYA_1AB = "\n• Mr Sam Tan · 1C Science P3–P5", "\n• Ms Maya Lee · 1A, 1B Science (G2) P6–P7"
 
 @t
+@repeating
 def the_report_names_a_relief_approved_and_not_sent_out_and_gives_no_all_clear_while_one_is_left():
     with school(SAM, MAYA, TEAM):                                                          # the review's story: two approved at 21:00, one sent out
         at("15:00"); i = absent(); FL.run(ids=[i]); swept()
@@ -9652,6 +9620,7 @@ def the_report_names_a_relief_approved_and_not_sent_out_and_gives_no_all_clear_w
         assert buttons_of(outs("report")[-1]) == [TODAY_BUTTON]
 
 @t
+@repeating
 def a_held_relief_is_not_listed_as_not_sent_out():
     with school(SAM, TEAM, times=dict(send_from="07:30")):
         at("07:10", 13); i = absent(); CV.change(i, K5, SAM, TEAM, SCHOOL, rs()); out(i, K5); swept(); assert said(SAM) == []
@@ -9659,32 +9628,13 @@ def a_held_relief_is_not_listed_as_not_sent_out():
         at("07:30", 13); swept(); assert len(said(SAM)) == 1 and ticked("07:30") == keyed("0730") and texts_to()[-1] == head("07:30", 1) + SAM_LINE + "sent 07:30"
 
 @t
+@repeating
 def a_relief_not_sent_out_whose_lesson_has_started_no_longer_holds_back_the_all_clear():
     with school(SAM, MAYA, TEAM):
         i = today_reliefs((K5, SAM)); CV.acknowledge(i, K5, SAM); CV.change(i, K2, MAYA, TEAM, SCHOOL, rs())
         assert ticked("08:45") == keyed("0845") and texts_to()[-1] == head("08:45", 0) + UNSENT_HEAD.format(1) + "\n• Ms Maya Lee · 1C Science P3–P5 (09:00)"
         assert ticked("09:00") == keyed("0900") and texts_to()[-1] == head("09:00", 0) + "\nStarted, never sent out:\n• Ms Maya Lee · 1C Science P3–P5 (09:00)", "its lesson has started: listed once, in a block of its own"
         assert ticked("09:15") == cleared(1) and texts_to()[-1] == "✅ 09:15 · No reliefs are waiting now: 1 never sent out.", "no longer held back, and counted"
-
-@t
-def the_evening_work_reminder_is_not_made_at_night():
-    assert TE.WORK_EVE_UNTIL == "22:00"
-    with school(EVE, TEAM, LEE):                                                            # the review's story: an outage until 02:00
-        at("10:00"); i = absent(); FL.run(ids=[i])
-        at("02:00", 13); swept(); assert outs("work") == [] and said(EVE) == [], "nothing at 02:00"
-        at("07:00", 13); swept(); assert works() == ["day"] and said(EVE) == [WORK_13]
-    for hm, want in (("21:59", ["eve"]), ("22:00", []), ("23:30", [])):
-        with school(EVE):
-            at("10:00"); absent(); at(hm); swept(); assert works() == want, hm
-    with school(EVE):                                                                       # queued at 21:59 and held up past 22:00: dropped, and 07:00's goes
-        at("10:00"); absent(); at("21:59"); TE.sweep(); at("22:00"); send(); assert work_rows() == [("2026-10-13:eve", "dropped")] and said(EVE) == []
-        swept(); assert work_rows() == [("2026-10-13:eve", "dropped")]
-        at("07:00", 13); swept(); assert work_rows() == [("2026-10-13:eve", "dropped"), ("2026-10-13:day", "sent")]
-    with school(EVE, times=dict(work_eve="22:30")):                                         # its time at or after 22:00: until midnight
-        at("10:00"); absent(); at("22:29"); swept(); assert works() == []
-        at("23:59"); swept(); assert works() == ["eve"]
-    with school(EVE, times=dict(work_eve="22:30")):
-        at("10:00"); absent(); at("00:00", 13); swept(); assert works() == []
 
 @t
 def a_send_out_button_whose_approval_has_changed_is_taken_off():
@@ -9848,9 +9798,8 @@ def who_covers_you_keeps_the_morning_to_the_evening_work_time():
     assert "covered" in TE.GATES and "covered" not in TE.ANY_HOUR and TE.GATES["covered"] is TE._covered_may
     may = lambda hm, **times: TE._covered_may(t_(13, hm), dict(times=times), SCHOOL, {})
     assert [may(hm) for hm in ("00:00", "06:44", "06:45", "17:59", "18:00", "23:59")] == [False, False, True, True, False, False]
-    assert [may(hm, send_from="07:00", work_eve="20:30") for hm in ("06:59", "07:00", "20:29", "20:30")] == [False, True, True, False], "the settings' times"
-    for eve in ("06:00", "07:00"):                                                         # the wrong order: from the earliest send-out time to midnight
-        assert [may(hm, send_from="07:00", work_eve=eve) for hm in ("06:59", "07:00", "18:00", "23:59")] == [False, True, True, True], eve
+    assert [may(hm, send_from="07:00") for hm in ("06:59", "07:00", "17:59", "18:00")] == [False, True, True, False], "the setting's time"
+    assert [may(hm, send_from="18:30") for hm in ("06:59", "18:00", "18:30", "23:59")] == [False, False, True, True], "the wrong order: from the earliest send-out time to midnight"
     assert [TE._covered_may(t_(17, hm), {}, SCHOOL, {}) for hm in ("06:44", "06:45", "17:59", "18:00")] == [False, True, True, False], "a Saturday too"
 
 NEVER_HEAD, MAYA_1C = "\nStarted, never sent out:", "\n• Ms Maya Lee · 1C Science P3–P5 (09:00)"
@@ -9872,6 +9821,7 @@ def the_report_and_all_clear_texts_name_what_was_never_sent_out():
     assert RE.clear_text("09:15", 2, 1) == RE.clear_text("09:15", 2, 1, 0) and RE.clear_text("09:15", 4, 0) == "✅ 09:15 · All 4 reliefs for today are acknowledged."
 
 @t
+@repeating
 def the_report_names_once_a_relief_that_started_and_was_never_sent_out():
     with school(SAM, MAYA, TEAM):
         i = one_approved_never_sent_out()
@@ -9895,6 +9845,7 @@ def the_report_names_once_a_relief_that_started_and_was_never_sent_out():
         assert ticked("10:45") == cleared(1) and texts_to()[-1] == "✅ 10:45 · No reliefs are waiting now: 1 started without acknowledgement, 1 never sent out."
 
 @t
+@repeating
 def what_was_sent_out_late_stopped_or_cannot_be_known_is_not_listed_as_never_sent_out():
     with school(SAM, MAYA, TEAM):                                                          # sent out after its lesson started: told, so started without acknowledgement
         i = one_approved_never_sent_out(); ticked("08:45"); at("09:05", 13); out(i, K2); swept(); assert len(said(MAYA)) == 1
@@ -10044,6 +9995,7 @@ def the_team_s_own_hours_and_what_it_fills_in():
         h_confirm(TEAM, by=TEAM); swept(); assert said(TEAM) == [OK_T4] and said(LEE) == [], "their own, confirmed by themselves"
 
 @t
+@repeating
 def while_the_hours_cannot_be_read_none_goes_and_the_rest_do():
     with hours_school(EVE, SAM):
         h_ask(); TE.sweep(); h_ask(EVE); absent(by=HUGO)
@@ -10188,5 +10140,80 @@ def a_cleared_request_tells_nobody_and_put_back_tells_nobody_again():
         i = absent(by=HUGO); give(i, K5, SAM); swept(); assert told_of("relief"); n = len(told_of("relief"))
         CL.clear([dict(id=v["id"], mark=v["mark"]) for v in CL.rows() if v["id"] == i], TEAM); assert swept() == 0 and told_of("gone") == [] and told_of("cancelled") == []
         CL.put_back(i); assert swept() == 0 and len(told_of("relief")) == n and covered(i, K5)[2]["relief"] == SAM
+
+# ---- one report of each relief, and one reminder to set work (the lead's word, 31 Dec 2026) ----
+@t
+def each_relief_is_reported_once_thirty_minutes_after_it_was_sent_out():
+    with school(SAM, MAYA, TEAM):
+        i = today_reliefs((K5, SAM)); at("07:08", 13); give(i, K2, MAYA); swept()          # sent at 06:50 and at 07:08
+        for hm in ("07:00", "07:15", "07:19"): assert ticked(hm) == [], hm
+        assert ticked("07:20") == keyed("0720") and texts_to()[-1] == head("07:20", 1) + SAM_LINE + "sent 06:50"
+        assert buttons_of(outs("report")[-1])[0][0]["extra"]["covers"] == listed(i, K5)
+        for hm in ("07:21", "07:25", "07:37"): assert ticked(hm) == [], hm
+        assert ticked("07:40") == keyed("0740") and texts_to()[-1] == head("07:40", 1) + MAYA_LINE + "sent 07:08", "the new one alone"
+        for hm in ("08:00", "08:30", "08:59"): assert ticked(hm) == [], hm
+        assert ticked("09:00") == [] and ticked("10:30") == cleared(1) and texts_to()[-1] == none_waits("10:30", 2), "started: not listed a second time"
+    with school(SAM, TEAM):                                                                # acknowledged in time: no report at all
+        i = today_reliefs((K5, SAM)); at("07:10", 13); on_cover(SAM, i, K5, "acknowledge"); assert [ticked(hm) for hm in ("07:20", "09:00", "10:30")] == [[]] * 3
+
+@t
+def a_reminder_pressed_does_not_put_the_report_off():
+    with school(SAM, TEAM):
+        i = today_reliefs((K5, SAM)); at("07:10", 13); remind(asks(i, K5)); send(); assert ticked("07:20") == keyed("0720") and texts_to()[-1] == head("07:20", 1) + SAM_LINE + "sent 07:10"
+
+@t
+def a_relief_that_starts_before_its_thirty_minutes_is_reported_as_started_once():
+    with school(MAYA, TEAM):
+        at("08:45", 13); i = absent(by=HUGO); give(i, K2, MAYA); swept(); assert ticked("08:55") == [] and ticked("09:00") == keyed("0900") and texts_to()[-1] == head("09:00", 0) + STARTED + MAYA_STARTED
+        assert ticked("09:15") == cleared(1) and ticked("09:20") == []
+
+@t
+def a_relief_not_sent_out_is_reported_once_and_again_only_as_waiting_or_never_sent():
+    with school(SAM, TEAM):
+        at("06:50", 13); i = absent(); CV.change(i, K5, SAM, TEAM, SCHOOL, rs()); assert ticked("07:15") == []
+        assert ticked("07:20") == keyed("0720") and texts_to()[-1].startswith(head("07:20", 0) + UNSENT_HEAD.format(1)); assert ticked("07:25") == [] and ticked("08:00") == []
+        at("08:01", 13); out(i, K5); swept(); assert ticked("08:30") == [] and ticked("08:35") == keyed("0835") and texts_to()[-1] == head("08:35", 1) + SAM_LINE + "sent 08:01"
+    with school(SAM, TEAM):
+        at("06:50", 13); i = absent(); CV.change(i, K5, SAM, TEAM, SCHOOL, rs()); ticked("07:20"); assert ticked("10:30") == keyed("1030") and "Started, never sent out:" in texts_to()[-1] and ticked("10:35") == cleared(1)
+
+@t
+def the_minutes_are_the_settings_and_an_old_every_fifteen_is_not_read():
+    assert RS.defaults(SCHOOL)["times"]["report_after"] == 30
+    with school(SAM, TEAM, times=dict(report_after=10)): today_reliefs((K5, SAM)); assert ticked("06:59") == [] and ticked("07:00") == keyed("0700")
+    with school(SAM, TEAM, times=dict(report_every=15)): today_reliefs((K5, SAM)); assert "report_every" not in rs()["times"] and ticked("07:15") == [] and ticked("07:20") == keyed("0720")
+    for bad in ("x", None, 0, True, [1], 10 ** 9, 7.5):
+        with school(SAM, TEAM, times=dict(report_after=bad)): today_reliefs((K5, SAM)); assert ticked("07:15") == [] and ticked("07:20") == keyed("0720"), bad
+
+@t
+def a_report_that_never_went_is_made_again():
+    with school(SAM, TEAM):
+        i = today_reliefs((K5, SAM)); ticked("07:20"); r, = outs("report"); put(r["key"], state="failed"); assert ticked("07:25") == keyed("0725") and texts_to()[-1] == head("07:25", 1) + SAM_LINE + "sent 06:50"
+
+@t
+def a_later_report_does_not_take_the_place_of_one_still_waiting():
+    with school(SAM, MAYA, TEAM):
+        i = today_reliefs((K5, SAM)); at("06:55", 13); give(i, K2, MAYA); swept(); ticked("07:20"); ticked("07:25"); send(); assert [x.split("\n")[1].split(" · ")[0] for x in said(TEAM)] == [f"• {SAM}", f"• {MAYA}"], "each names another relief: both go"
+
+@t
+def the_absent_teacher_is_reminded_once_at_half_past_seven_to_set_work():
+    assert RS.defaults(SCHOOL)["times"]["work_at"] == "07:30"
+    for by, first in ((None, []), (HUGO, ["planned"])):
+        with school(EVE, times=dict(remind_at="15:00", work_eve="18:00", work_day="07:00")):   # the old times, still in the file
+            at("10:00"); absent(by=by)
+            for hm, d in (("10:01", 12), ("15:00", 12), ("18:00", 12), ("21:00", 12), ("07:00", 13), ("07:29", 13)): at(hm, day=d); swept()
+            assert [k for k, n in told_of(name=EVE)] == first, by
+            at("07:30", day=13); swept(); at("07:45", day=13); swept(); assert [k for k, n in told_of(name=EVE)] == first + ["work"] and said(EVE)[-1] == WORK_13
+            assert not {"remind_at", "work_eve", "work_day"} & set(rs()["times"])
+    with school(EVE):
+        at("10:00"); i = absent()
+        for k in (K2, K5): absences.set_work(i, k, dict(text="p. 5", link="", files=[], known=[]), EVE)
+        at("07:30", day=13); swept(); assert outs("work") == [], "work set: none"
+
+@t
+def the_absent_teacher_is_never_asked_to_acknowledge():
+    with school(EVE, SAM):
+        i = absent(by=HUGO); swept(); r, = outs("planned"); assert "cknowledge" not in r["text"] + r["buttons"] and r["text"].endswith("\nPlease set work for the relief teachers.") and buttons_of(r)[0][0]["text"] == "✏️ Set work"
+        assert "cknowledge" not in TE.changed_text("x", "d", "whole day", 1, 0, True) and TE.changed_text("x", "d", "whole day", 1, 0, True).endswith("\nPlease set work for the new lessons.")
+        assert "nudge" not in call(TEAM, "get", "/api/relief/absences")["absences"][0]
 
 print(f"{COUNT} relief telegram tests passed")

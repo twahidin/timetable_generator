@@ -2118,30 +2118,17 @@ def load_csv_neutralises_formulas():
     no(team.get("/api/relief/load.csv?week=nope"), 400, "Choose the dates again.")
 
 @rt
-def whats_in_counts_covers_and_marks_the_nudge():
+def whats_in_counts_covers():
     fresh()
     team = staff(TEAMER)
     i = absent_waiting(by=GRACE, lessons=[dict(key=K5, relief=SAM)])["id"]           # Tue 13: P3-P5 open, P6-P7 waiting, P9 not needed
-    j = absent(teacher=RUTH)["id"]                                             # asked by Ms Ruth Goh herself: never a nudge
-    k = absent(by=GRACE, dates=["2026-10-16"])["id"]                           # Fri 16: a nudge from Thu 15 at 15:00
-    def got():
-        rows = {x["id"]: x for x in ok(team.get("/api/relief/absences"))["absences"]}
-        return {x: (rows[x]["cover"], rows[x]["nudge"]) for x in (i, j, k)}
-    g = got()
-    assert g[i] == (dict(total=2, approved=0, waiting=1, open=1), False) and g[j] == (dict(total=2, approved=0, waiting=0, open=2), False), g
+    j = absent(teacher=RUTH)["id"]
+    def got(): return {x["id"]: x["cover"] for x in ok(team.get("/api/relief/absences"))["absences"]}
+    assert got() == {i: dict(total=2, approved=0, waiting=1, open=1), j: dict(total=2, approved=0, waiting=0, open=2)}, got()
     CV.approve(i, K5, SAM, TEAMER, PUB, ST)
     CV.split(i, K2, 3, TEAMER); CV.set_pick(i, K2 + "#1", pk(FLEX), PUB, ST)
-    assert got()[i][0] == dict(total=3, approved=1, waiting=1, open=1), got()[i]
-    with at("2026-10-12T14:59:00+08:00"): assert [v[1] for v in got().values()] == [False, False, False]
-    with at("2026-10-12T15:00:00+08:00"): assert [v[1] for v in got().values()] == [True, False, False]
-    with at("2026-10-15T15:00:00+08:00"): assert [v[1] for v in got().values()] == [False, False, True], "Tuesday's is past"
-    with saved_settings(times=dict(fill_at="15:00", remind_at="16:30", report_every=15, weekly_day="Fri", weekly_at="15:00")):
-        with at("2026-10-15T16:00:00+08:00"): assert got()[k][1] is False
-        with at("2026-10-15T16:30:00+08:00"): assert got()[k][1] is True
-    AB.acknowledge(k, EVE)
-    with at("2026-10-15T15:00:00+08:00"): assert got()[k][1] is False, "acknowledged"
-    AB.cancel(i, "Better", GRACE)
-    with at("2026-10-12T15:00:00+08:00"): assert got()[i] == (dict(total=0, approved=0, waiting=0, open=0), False), "cancelled"
+    assert got()[i] == dict(total=3, approved=1, waiting=1, open=1), got()[i]
+    AB.cancel(i, "Better", GRACE); assert got()[i] == dict(total=0, approved=0, waiting=0, open=0), "cancelled"
 
 @rt
 def whats_in_lists_todays_relief_teachers_who_have_not_acknowledged():

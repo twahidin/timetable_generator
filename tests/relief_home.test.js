@@ -13,7 +13,7 @@ async function home(me, { hash = "", covers = [], ask = false, absences = [] } =
     if (c.url === "/api/relief/covering") return ok({ covers: p.covers, ask_change: ask });
     if (c.url.startsWith("/api/relief/today")) return ok({ date: (/date=(.*)/.exec(c.url) || [0, TODAY])[1], rows: [], counts: {}, filling: false });
     if (c.url === "/api/relief/people") return ok([]);
-    if (c.url === "/api/relief/absences" && c.method === "GET") return ok({ absences, as_of: "2026-10-13T07:00:00+08:00" });
+    if (/^\/api\/relief\/absences(\/mine)?$/.test(c.url) && c.method === "GET") return ok({ absences, as_of: "2026-10-13T07:00:00+08:00" });
     return ok({ absences: [], lessons: [], periods: [] });
   } });
   p.covers = covers;
@@ -98,5 +98,18 @@ t("a head's requests have no Edit, and a click still opens the day", async () =>
 t("a head sent to one request sees the list, with nothing said to be wrong", async () => {
   const p = await home(HEAD, { absences: [request()] }); p.window.Relief.showRequest("r1"); await p.settle();
   assert.ok(!p.$("#pane-inbox").hidden && !p.$("#inBox .in-edit") && !p.$("#inBox .in-said"), p.text("#pane-inbox"));
+});
+const own = (date, work) => Object.assign(lesson(date), { needed: true, cover: { state: "none" }, work: Object.assign({ text: "", link: "", files: [] }, work) });
+const planned = more => request(Object.assign({ how: "planned", by: "Mr Hugo Ong", teacher: SAM, acknowledged: null, lessons: [own(TODAY)], editable: true }, more));
+t("My absences asks the absent teacher to set work, never to acknowledge", async () => {
+  const p = await home({}, { absences: [planned()] }), pane = p.text("#pane-mine");
+  assert.ok(pane.includes("Please set work") && !/acknowledge/i.test(pane), pane);
+  const labels = p.all("#pane-mine button").map(b => p.text(b)); assert.ok(labels.includes("Save the work") && !labels.some(x => /acknowledge/i.test(x)), labels.join());
+  assert.strictEqual(p.text("#mineN"), "1");
+});
+t("work set, a lesson past, or a cancelled absence: nothing to set, no red number", async () => {
+  for (const more of [{ lessons: [own(TODAY, { text: "p. 5" })] }, { lessons: [own(TODAY, { link: "https://x.org" })] }, { dates: ["2026-10-12"], lessons: [own("2026-10-12")] }, { cancelled: { by: SAM, why: "x", at: "2026-10-12T09:00:00+08:00" } }]) {
+    const p = await home({}, { absences: [planned(more)] }); assert.ok(!p.text("#pane-mine").includes("Please set work"), JSON.stringify(more)); assert.strictEqual(p.text("#mineN"), "");
+  }
 });
 run(all);

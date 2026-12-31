@@ -151,7 +151,7 @@ def defaults_pick_the_adjunct_role_and_the_schools_rules():
     d = S.defaults(PUB)
     assert d["fat_role"] == "FAJT" and d["rules"] == S.DEFAULT_RULES and d["rules"] is not S.DEFAULT_RULES
     assert d["limits"] == dict(fat_per_day=3, other_per_day=None, never=[])
-    assert d["times"] == dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00", morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00",
+    assert d["times"] == dict(report_after=30, weekly_day="Fri", weekly_at="15:00", morning_at="06:30", send_from="06:45", cut_off="14:00", work_at="07:30", pick_from="19:00",
                               head_first=3, head_second=1, head_at="07:30", head_eve="18:00")
     assert S.defaults(P.fake_pub([dict(name="A B")]))["fat_role"] == ""
     assert S.load(PUB)["saved_at"] is None
@@ -190,7 +190,7 @@ def save_refuses_with_one_plain_sentence():
     bad(lim, limits=dict(fat_per_day=0)); bad(lim, limits=dict(other_per_day=21)); bad(lim, limits=dict(fat_per_day="3x")); bad(lim, limits=dict(fat_per_day=True))
     bad("25:00 is not a time like 15:00.", times=dict(cut_off="25:00"))
     bad("3pm is not a time like 15:00.", times=dict(weekly_at="3pm"))
-    bad("Report every 5 to 60 minutes.", times=dict(report_every=4)); bad("Report every 5 to 60 minutes.", times=dict(report_every=61))
+    bad("Report 5 to 60 minutes after the send-out.", times=dict(report_after=4)); bad("Report 5 to 60 minutes after the send-out.", times=dict(report_after=61))
     bad("The weekly summary goes out on a weekday.", times=dict(weekly_day="Sat"))
     bad("Check the dates of Term 4.", calendar=dict(terms=[dict(name="Term 4", start="2026-13-01", end="2026-11-20", starts_as="Odd")], holidays=[]))
     bad("Check the dates of Term 4.", calendar=dict(terms=[dict(name="Term 4", start="2026-11-20", end="2026-09-07", starts_as="Odd")], holidays=[]))
@@ -825,8 +825,8 @@ def the_ai_starts_picking_at_a_time_of_its_own():
 @t
 def settings_edge_cases():
     fresh()
-    for k, label in (("remind_at", "Remind the absent teacher at"), ("weekly_at", "Weekly summary at"), ("morning_at", "Morning message to the relief team at"), ("send_from", "Earliest send-out to relief teachers"),
-                     ("cut_off", "Cut-off for the day's relief"), ("work_eve", "Remind the absent teacher to set work at"), ("work_day", "Remind the absent teacher to set work at"), ("pick_from", "The AI starts picking at")):
+    for k, label in (("weekly_at", "Weekly summary at"), ("morning_at", "Morning message to the relief team at"), ("send_from", "Earliest send-out to relief teachers"),
+                     ("cut_off", "Cut-off for the day's relief"), ("work_at", "Remind the absent teacher to set work at"), ("pick_from", "The AI starts picking at")):
         raises(ValueError, lambda: S.save(base(times={k: ""}), PUB, "x"), f"Give a time for {label}.")
     raises(ValueError, lambda: S.save(base(times=dict(cut_off="25:00")), PUB, "x"), "25:00 is not a time like 15:00.")
     for bad_json in ("[]", '"text"'):
@@ -866,7 +866,7 @@ def a_fill_time_sent_by_a_page_is_not_saved():
 @t
 def a_time_with_a_new_line_after_it_is_not_a_time():
     raises(ValueError, lambda: S.save(base(times=dict(morning_at="06:30\n")), PUB, "x"), "06:30\n is not a time like 15:00.")
-    raises(ValueError, lambda: S.save(base(times=dict(remind_at="15:00\n")), PUB, "x"), "15:00\n is not a time like 15:00.")
+    raises(ValueError, lambda: S.save(base(times=dict(work_at="15:00\n")), PUB, "x"), "15:00\n is not a time like 15:00.")
 @t
 def a_teacher_only_period_is_no_lesson_for_relief():
     from relief import lessons as LS

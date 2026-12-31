@@ -13,7 +13,7 @@ const OFF = { token_set: false, practice: false, connected: false, bot: null, ba
 const TOKEN = Object.assign({}, OFF, { token_set: true });
 const link = (name, handle = null, at = "2026-10-12T09:15:00+08:00") => ({ name, handle, at });
 const CONNECTED = Object.assign({}, TOKEN, { connected: true, bot: "made_up_bot", base: BASE, at: "2026-10-12T08:00:00+08:00", linked: [link(MAYA), link(SAM, "sam_made_up")], not_linked: [EVE, RUTH] });
-const SETTINGS = { settings: { rules: ["Use planned relief first."], limits: { fat_per_day: 3, other_per_day: null, never: [] }, times: { remind_at: "15:00", report_every: 15, weekly_day: "Fri", weekly_at: "15:00", morning_at: "06:30", send_from: "06:45", cut_off: "14:00", work_eve: "18:00", work_day: "07:00" },
+const SETTINGS = { settings: { rules: ["Use planned relief first."], limits: { fat_per_day: 3, other_per_day: null, never: [] }, times: { report_after: 30, weekly_day: "Fri", weekly_at: "15:00", morning_at: "06:30", send_from: "06:45", cut_off: "14:00", work_at: "07:30" },
   calendar: { terms: [], holidays: [] }, fat_role: "", missing: [], saved_at: "", saved_by: "" }, lists: { management: [], team: [], added: [] }, can_admin: false, people: [], roles: [], weeks: 2, can_save: true, can_codes: true };
 
 /* the settings page; api: "GET admin", "POST connect", … -> an answer, a promise of one, or a function of the call */
@@ -204,10 +204,11 @@ t("the times card: the three times in place of Fill open lessons at, and the wor
   for (const x of ["Morning message to the relief team at", "One message on Telegram with everything waiting for today. Not on weekends or holidays.",
                    "Earliest send-out to relief teachers", "Nothing reaches a relief teacher before this time of a school day, whenever Send out was pressed. School hours for relief teachers run from here to the cut-off.",
                    "Cut-off for the day's relief", "After it, nobody on the team is pinged about today, and the team works on the next school day. Until the next morning message, the team is not disturbed.",
-                   "Remind the absent teacher to set work at", "the evening before, and", "on the day", "Only while a lesson of that day has no work. Any absence, asked or planned."]) assert.ok(text.includes(x), x);
-  assert.ok(!text.includes("Fill open lessons at"));
+                   "Remind the absent teacher to set work at", "Once, on the day itself, and only while a lesson of that day has no work. Any absence, asked or planned.", "minutes after the relief was sent out", "To the relief team, once for each relief."]) assert.ok(text.includes(x), x);
+  assert.ok(!text.includes("Fill open lessons at") && !text.includes("to acknowledge and set work") && !text.includes("the evening before") && !text.includes("every"+" 15"));
   for (const x of ["The AI starts picking at", "On the school day before the lesson. Until then the two heads of the department can assign first. A request sent after it, or on the day, is picked for at once, and Fill now never waits."]) assert.ok(text.includes(x), x);
-  for (const k of ["morning_at", "send_from", "cut_off", "work_eve", "work_day", "pick_from"]) assert.ok(p.$(`input[data-t="${k}"]`), k);
+  for (const k of ["morning_at", "send_from", "cut_off", "work_at", "report_after", "pick_from"]) assert.ok(p.$(`input[data-t="${k}"]`), k);
+  for (const k of ["remind_at", "report_every", "work_eve", "work_day"]) assert.ok(!p.$(`[data-t="${k}"]`), k);
 });
 
 /* ---- Send-out, final fix wave ---- */
