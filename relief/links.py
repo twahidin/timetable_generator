@@ -15,7 +15,8 @@ A link is not tied to the account's sign-in number: each message and press is ju
 is there while accounts.people.find finds them (or nothing is published: a publish may be swapping folders) and they are not
 switched off; while the accounts file cannot be read nobody is. person, rights_of and rights_named answer only for a person who
 is there; chat_of, name_of, reachable and again only for one who has relief now too (somebody who lost it gets nothing and is
-nobody's chat; they can still unlink it); linked lists every link (the settings page unlinks any of them).
+nobody's chat; they can still unlink it). EAS staff, who have no relief but absences of their own (absence.own), link too: with own=True
+those answer for them as well, for the messages of OWN_KINDS and nothing else. linked lists every link (the settings page unlinks any of them).
 
 A person whose link the sender removed because the bot was blocked (outbox) gets a note, state `blocked:{name}` = the time
 (note_blocked, only while they have no link; blocked reads it). It is told to them on their own card until they link again, in
@@ -35,6 +36,7 @@ from relief import tg, tgdb
 
 CODE_MINUTES = 15
 CODE_LENGTH = 8
+OWN_KINDS = ("away", "officer", "cancelled")        # the kinds of message (relief/tell.py) that EAS staff get too, as the person away or a reporting officer
 VIA = "telegram"                                   # how a person answering on Telegram is signed in (not one of rights.STRONG)
 PRACTICE_BOT = "practice_bot"                      # the bot's name in practice mode (tg.call)
 BLOCKED = "blocked:"                                  # the start of the state key that says a person was unlinked because the bot was blocked
@@ -93,7 +95,7 @@ def use(code, chat, handle, lost=None):
     h = _hash(code)
     with tgdb.db(read=True) as c:
         r = c.execute("SELECT name FROM codes WHERE hash=? AND chat IS NULL AND until>?", (h, _clock())).fetchone()
-    if r is None or not _able(_there(r["name"])): return None
+    if r is None or not _able(_there(r["name"]), own=True): return None
     with tgdb.db() as c:
         if c.execute("UPDATE codes SET chat=? WHERE hash=? AND name=? AND chat IS NULL AND until>?", (chat, h, r["name"], _clock())).rowcount != 1:
             return None                                                        # used meanwhile
@@ -108,7 +110,7 @@ def again(code, chat):
     with tgdb.db(read=True) as c:
         r = c.execute("SELECT codes.name FROM codes JOIN links ON links.name=codes.name AND links.chat=codes.chat WHERE codes.hash=? AND codes.chat=? AND codes.until>?",
                       (_hash(code), chat, _clock())).fetchone()
-    return r["name"] if r and _able(_there(r["name"])) else None
+    return r["name"] if r and _able(_there(r["name"]), own=True) else None
 
 
 # ---- links
@@ -261,9 +263,9 @@ def _there(name):
     return p
 
 
-def _able(p):
-    """p, a person or None, has relief now"""
-    return "relief" in _rights.rights(p, VIA)
+def _able(p, own=False):
+    """p, a person or None, has relief now; own: or has absences of their own with no relief (EAS staff), for OWN_KINDS alone"""
+    return bool(({"relief", "absence.own"} if own else {"relief"}) & _rights.rights(p, VIA))
 
 
 def person(chat):
@@ -272,9 +274,9 @@ def person(chat):
     return _there(r["name"]) if r else None
 
 
-def name_of(chat):
+def name_of(chat, own=False):
     p = person(chat)
-    return p["name"] if _able(p) else None
+    return p["name"] if _able(p, own) else None
 
 
 def rights_of(chat):
@@ -287,13 +289,13 @@ def rights_named(name):
     return _rights.rights(_there(name), VIA)
 
 
-def chat_of(name):
+def chat_of(name, own=False):
     with tgdb.db(read=True) as c:
         r = c.execute("SELECT chat FROM links WHERE name=?", (name,)).fetchone()
-    return r["chat"] if r and _able(_there(name)) else None
+    return r["chat"] if r and _able(_there(name), own) else None
 
 
-def reachable(pub=None):
+def reachable(pub=None, own=False):
     """{name: chat} of everyone linked who is there and has relief now, the accounts read once (pub: the published timetable,
     read when None)"""
     data = _accounts_now()
@@ -302,4 +304,4 @@ def reachable(pub=None):
     known = {p["name"]: p for p in _accounts.staff(pub, data)}
     with tgdb.db(read=True) as c:
         got = {r["name"]: r["chat"] for r in c.execute("SELECT name, chat FROM links")}
-    return {n: chat for n, chat in got.items() if _able(known.get(n) or (None if pub else _stand_in(n, data)))}
+    return {n: chat for n, chat in got.items() if _able(known.get(n) or (None if pub else _stand_in(n, data)), own)}

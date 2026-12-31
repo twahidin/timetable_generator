@@ -133,6 +133,8 @@ from relief import hours as _hours
 from relief import inschool as _inschool
 from relief import free as _free
 from relief import heads as _heads
+from relief import away as _away
+from relief import awaytell as _awaytell
 from relief import headtell as _headtell
 from relief import lessons as _lessons
 from relief import links as _links
@@ -159,7 +161,7 @@ NOT_TOLD = "{officer} is not on Telegram: please tell them yourself."           
 OPEN_AHEAD = "Open Planned Relief Assignments"
 OPEN_TODAY = "Open Today's Relief Assignments"   # the button to that tab (relief/report.py's too)
 TOLD = ("relief:", "gone:", "moved:", "stopped:", "again:", "ask:", "planned:", "remind:", "officer:", "covered:", "needed:", "clash:", "unlinked:", "work:",
-        *(k + ":" for k in _headtell.KINDS), "hours:", "changed:", "notneeded:", "edited:", "late:")      # the keys due must know of
+        *(k + ":" for k in _headtell.KINDS), "hours:", "changed:", "notneeded:", "edited:", "late:", _awaytell.PREFIX)      # the keys due must know of
 SENT = ("sent", "unsure")                       # the states in which a person was told, or may have been
 WAITING = ("queued", "sending")                 # ... in which they will be by itself, or are now
 LIVE = (*SENT, *WAITING)
@@ -581,7 +583,7 @@ def _cancelled(w, r):
     by_itself = bool(r.get("exams")) and gone.get("by") == "app"
     told = [w.told.get(f"{kind}:{r['id']}") for kind in ("planned", "remind", "officer")]
     names = [] if by_itself else ([r.get("by")] if r.get("how") == "planned" else []) + [r["teacher"]]       # the planner, and the absent teacher
-    names = {n for n in names + [t["name"] for t in told if t and t["state"] in SENT] if n in w.reach}
+    names = {n for n in names + [t["name"] for t in told if t and t["state"] in SENT] if n in w.own}
     text = lambda n: cancelled_text(gone.get("by"), r["teacher"], words.days(r), own=n == r["teacher"])
     return [_item(f"cancelled:{r['id']}:{n}", n, "cancelled", text(n), ref=dict(id=r["id"], team=n not in names))        # team: as the team alone
             for n in sorted((names | set(() if by_itself else w.team)) - {gone.get("by")})]
@@ -656,7 +658,7 @@ def _officer(w, r):
     """officer:{id}, the absence, to its reporting officer; and officer:{id}:{at}, its last change (_last_change), once they were
     told of it (sent or unsure) and did not make the change themselves"""
     name = r.get("reporting_officer")
-    if name not in w.reach or name == r["teacher"]: return []
+    if name not in w.own or name == r["teacher"]: return []
     kind = r.get("reason") if r.get("reason") in _absences.REASONS + _absences.OLD_REASONS else "Other"        # one of the lists, never anything typed
     out = []
     if name != r.get("by") and _since(w, r.get("at")):
@@ -947,7 +949,7 @@ def _nobody_else(w, r, x, c, ckey):
     return not any(q["name"] != c["relief"] for g in got["groups"] for q in g["people"])
 
 
-def due(pub, settings, records, now, reach, told, since, team=(), base="", shorts=None, unread=(), links=None, alerts=None, school_hours=None, heads=None):
+def due(pub, settings, records, now, reach, told, since, team=(), base="", shorts=None, unread=(), links=None, alerts=None, school_hours=None, heads=None, own=None, away=()):
     """every message there should be now and is not there yet -> [dict(key, name, kind, text, buttons, files, ref)], as
     outbox.queue takes them, in the order to queue them. Pure. reach: {name: chat} of the people who can be reached; told:
     what outbox.told_for gives for the TOLD keys; since: when the bot was connected (unknown: now); team: the names on the
@@ -955,11 +957,13 @@ def due(pub, settings, records, now, reach, told, since, team=(), base="", short
     relief that should be in one of them is not said to be gone); links: what approved exams and events stop (fill._links;
     None: they cannot be read); alerts: the blocked-bot alerts noted (links.alerts); school_hours: dict(people: the scheduled hours'
     record, terms: {id: name} of the terms not over), or None: nothing is said of them; heads: a heads.Who, for the messages to the
-    two heads of each department (relief/headtell.py), or None: none are made"""
+    two heads of each department (relief/headtell.py), or None: none are made;
+    own: reach with the EAS staff too (links.OWN_KINDS; None: reach), and away: the absences with no relief (relief/awaytell.py)"""
     now = _fill._when(now)
     w = types.SimpleNamespace(pub=pub, settings=settings, records=records, now=now, today=now.date(), reach=reach, told=told, since=_time(since) or now,
                               team=sorted(n for n in set(team) if n in reach), base=base or "", shorts=shorts or {}, unread=unread, links=links,
-                              bnds=bounds((pub or {}).get("model") or {}), said=Said(told), alerts=alerts or {}, heads=heads)
+                              bnds=bounds((pub or {}).get("model") or {}), said=Said(told), alerts=alerts or {}, heads=heads, own=reach if own is None else own)
+    w.after = lambda at: _since(w, at)
     still = list(_each(sorted(records, key=lambda r: (str(r.get("at")), str(r.get("dates")))), lambda r: [r] if _last(r) >= w.today.isoformat() else []))
     covers = sorted(_each(still, lambda r: [t for t in _fill._covers([r], None, None, now, w.bnds) if not _stopped(links, t[1])]), key=lambda t: (t[1]["date"], int(t[2]["p"]), str(t[0]["id"]), t[3]))
     out = list(_each(_told_reliefs(w), lambda v: _of_told(w, *v)))       # what is theirs no more comes before what is theirs now
@@ -967,6 +971,7 @@ def due(pub, settings, records, now, reach, told, since, team=(), base="", short
     out += _each(covers, lambda t: _of_cover(w, *t))
     out += _each(sorted(w.alerts.items()), lambda v: _unlinked(w, *v[0], v[1]))
     out += _each([types.SimpleNamespace(**dict(vars(w), records=still))], _headtell.due)
+    out += _each(away, lambda r: _awaytell.of(w, r))
     if school_hours:                            # last, so that everything else goes first
         out += _each(sorted(school_hours["people"].items()), lambda v: _school_hours(w, *v, school_hours["terms"]))
     return [i for i in out if not _there(told, i["key"]) and _may(i, now, settings, pub)]
@@ -1067,13 +1072,13 @@ def _sweep(now):
     bot = _links.connected()                    # None without a token too
     pub = store.published() if bot else None
     if not pub: return 0                        # nothing published (a publish swaps folders): the next sweep
-    reach = _links.reachable(pub)
-    if not reach: return 0
+    reach, own = _links.reachable(pub), _links.reachable(pub, own=True)
+    if not own: return 0
     told = _told()
     now, settings, people = _fill._when(now), _settings.load(pub), _accounts.staff(pub)
     more = dict(team=[p["name"] for p in people if "relief.team" in _rights.rights(p, _links.VIA)], base=bot["base"], shorts={p["name"]: p["short"] for p in people},
                 links=_fill._links(pub, settings.get("calendar") or {}), alerts=_links.alerts(now.date() - datetime.timedelta(days=_hours.AHEAD)),
-                school_hours=_hours_now(settings, now.date()), heads=_heads.Who(pub, settings, None))
+                school_hours=_hours_now(settings, now.date()), heads=_heads.Who(pub, settings, None), own=own, away=_away.all_records())
     records, unread = _records() if os.path.isdir(_absences.DIR) else ([], {})          # none yet
     for kind in sorted(set(unread.values())): _log.warning("an absence could not be read (%s)", kind)
     items = due(pub, settings, records, now, reach, told, bot["at"], unread=unread, **more)
@@ -1211,6 +1216,7 @@ GATES = {**{kind: _lesson_may for kind in TEACHER_KINDS}, "ask": _ask_may, "askp
                                                         # outside that is told at the next send_from, if still so (the lead's answer 2, 24 Nov)
 ANY_HOUR = ("planned",                          # to the absent teacher: they need the evening to set work (call 9)
             "remind",                           # to the absent teacher, at remind_at the school day before (call 9)
+            "away",                             # an absence with no relief: to the officer and the person, at once, as officer
             "officer",                          # to the reporting officer, at once (call 9); its change too
             "changed",                          # to the absent teacher, at once: someone else changed their request (piece 2), as planned
             "notneeded",                        # to the absent teacher, at once: someone else marked a lesson not needed (piece 2), as planned
@@ -1462,6 +1468,9 @@ def _school_true(kind):
     return check
 
 
+def _away_true(ref, name): return _awaytell.true(_away.load(ref["id"]), ref, name, _fill._when(None).date())
+
+
 def _head_true(kind):
     """the check of that kind of message to a head (headtell.true), of the requests it is about as they are now"""
     def check(ref, name):
@@ -1477,7 +1486,7 @@ def _head_true(kind):
 # true (relief/report.py puts report, clear and weekly here, relief/morning.py morning)
 CHECKS = dict(relief=_relief_true, repeat=_repeat_true, gone=_ended_true, moved=_ended_true, stopped=_stopped_true, again=_again_true, kept=_kept_true, ask=_ask_true,
               askpick=_ask_true, planned=lambda ref, name: _absence_now(ref) is not None, remind=_remind_true,
-              officer=_officer_true, cancelled=_cancelled_true, changed=_changed_true, notneeded=_notneeded_true, edited=_edited_true, late=_late_true, needed=_needed_true, clash=_clash_true, covered=_covered_true,
+              away=_away_true, officer=_officer_true, cancelled=_cancelled_true, changed=_changed_true, notneeded=_notneeded_true, edited=_edited_true, late=_late_true, needed=_needed_true, clash=_clash_true, covered=_covered_true,
               unlinked=_unlinked_true, work=_work_true, **{kind: _school_true(kind) for kind in HOURS}, **{kind: _head_true(kind) for kind in _headtell.KINDS},
               new=lambda ref, name: False)            # new: the ping the late request replaced; one still queued from before is dropped
 

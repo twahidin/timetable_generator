@@ -1,6 +1,6 @@
 "use strict";
 /* The Relief home (/relief) for a member of staff signed in by name (their own code or password). Tabs: My absences and Ask for relief
-   (this file); Reliefs I'm covering, Scheduled hours, Relief Planning, All Relief Requests, Today's Relief Assignments, Planned Relief Assignments, Term Relief Report and Weekly summary come from relief-covering.js, relief-hours.js,
+   (this file); Submit absence and My staff (relief-away.js, the absences with no relief); Reliefs I'm covering, Scheduled hours, Relief Planning, All Relief Requests, Today's Relief Assignments, Planned Relief Assignments, Term Relief Report and Weekly summary come from relief-covering.js, relief-hours.js,
    relief-plan.js, relief-inbox.js, relief-today.js, relief-ahead.js, relief-load.js and relief-summary.js, which call
    Relief.tab(name, {init(pane, me), shown(pane), dirty()}). A tab shows only when the person may open it and its code is
    loaded. Each tab keeps its own part of the page, so moving between tabs loses nothing typed; leaving the page with
@@ -13,13 +13,14 @@
 (function () {
   const RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent;
   const $ = (s, el = document) => el.querySelector(s);
-  const TABS = [["mine", () => true], ["ask", () => true], ["covering", () => true], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!(me.can_view || me.can_team)],
+  const TABS = [["mine", () => true], ["ask", me => !me.eas || others(me).length > 0], ["away", me => !!me.eas || (me.away_for || []).length > 0], ["staff", me => !!me.can_staff], ["covering", me => !me.eas], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!(me.can_view || me.can_team)],
                 ["today", me => !!(me.can_view || me.can_team)], ["ahead", me => !!(me.can_view || me.can_team)], ["load", me => !!me.can_team], ["summary", me => !!me.can_team]];
+  function others(me) { return me.ask_for || []; }   /* whom Ask for relief is for too: those whose reporting officer one is, without Relief Planning */
   const UNREACHABLE = "Could not reach the server. Check the connection and try again.";
   const HOURS_UNREAD = "Scheduled hours could not be read, so the app is not choosing by itself. Check with the teacher before you choose one who leaves early.";
   const mods = {};
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const R = window.Relief = { me: null, cur: null, tab, linkCard, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays, cancelledWhy, hoursCount, coverCount, HOURS_UNREAD, SELF_STUDY: "Self-study, no relief teacher", selfStudy: x => !x.needed && !!x.not_needed && x.not_needed.self_study === true };
+  const R = window.Relief = { me: null, cur: null, tab, linkCard, mineAway, reliefOfMine, go, api, json, people, say, dirtyAny, absences, attach, span, reason, plural, reliefLines, approvedOf, sentSays, cancelledWhy, hoursCount, coverCount, HOURS_UNREAD, SELF_STUDY: "Self-study, no relief teacher", selfStudy: x => !x.needed && !!x.not_needed && x.not_needed.self_study === true };
 
   /* The relief line of a lesson to cover, read cover by cover (x.covers, in time order, never x.parts[i]): the relief teacher
      once approved (approved, acknowledged or asked to change) and the name is sent ("Being arranged" while it is not: the absent
@@ -482,13 +483,14 @@
   /* The Link Telegram card, then every absence of mine, newest first, as cards (R.absences). */
   const mine = absences({
     load: () => api("/api/relief/absences/mine").then(r => r.ok ? { ok: true, status: r.status, data: r.data.absences || [] } : r),
-    empty: `<div class="card"><p class="muted">No absences yet. When you ask for relief, or someone plans relief for you, it shows here.</p><button type="button" class="primary" data-go="ask">Ask for relief</button></div>`,
+    get empty() { return R.me.eas ? "" : `<div class="card"><p class="muted">No absences yet. When you ask for relief, or someone plans relief for you, it shows here.</p><button type="button" class="primary" data-go="ask">Ask for relief</button></div>`; },
     painted: paintCount,
   });
 
   function paintCount() {
     const n = (mine.list() || []).filter(needAck).length;
     tabCount("mine", n, `${plural(n, "absence")} to acknowledge`);
+    if (away) away.painted();
   }
 
   let link = null;
@@ -497,15 +499,23 @@
     if (mods.mine.started) mod.init($("#mineTelegram"));
   }
 
+  let away = null;
+  function mineAway(mod) {   /* the absences with no relief, above these (relief-away.js), as linkCard */
+    away = mod;
+    if (mods.mine.started) mod.init($("#mineAway"));
+  }
+  function reliefOfMine() { return (mine.list() || []).length; }
+
   tab("mine", {
     init(pane) {
-      pane.innerHTML = `<div id="mineTelegram"></div><div id="mineList"></div>`;
+      pane.innerHTML = `<div id="mineTelegram"></div><div id="mineAway"></div><div id="mineList"></div>`;
       mine.mount($("#mineList", pane));
       mine.load();
       if (link) link.init($("#mineTelegram", pane));
+      if (away) away.init($("#mineAway", pane));
     },
-    shown() { mine.load(); if (link) link.shown(); },
-    dirty() { return mine.dirty(); },
+    shown() { mine.load(); if (link) link.shown(); if (away) away.shown(); },
+    dirty() { return mine.dirty() || !!(away && away.dirty()); },
     reload() { mine.load(); },
   });
 
@@ -513,7 +523,7 @@
   /* The form is kept in A; the lessons and their work are kept by ReliefForm. The lessons are read again whenever the
      dates or the periods change; each answer also gives every period of the day, which "Some periods" offers. Nothing is
      sent while the lessons are being read or could not be read, or while "Some periods" has no from and to. */
-  const A = { pane: null, day: "today", picked: [], away: "whole", from: null, to: null, reason: "", text: "", ro: "", people: null, perr: null,
+  const A = { pane: null, who: "", day: "today", picked: [], away: "whole", from: null, to: null, reason: "", text: "", ro: "", people: null, perr: null,
               periods: [], readFor: "", lessons: [], lerr: null, loading: false, seq: 0, busy: false, msg: null, dirty: false };
 
   /* the reporting officer is remembered on this device for each person (a staffroom computer is shared) */
@@ -527,12 +537,19 @@
     return A.picked.slice().sort();
   }
 
+  const noOne = () => !!R.me.eas && !A.who;   /* EAS staff ask for one of theirs, never for themselves */
+  const readKey = () => (A.who ? A.who + "\n" : "") + dates().join(",");
+  function paintFor() {
+    $("#askFor", A.pane).innerHTML = others(R.me).length ? `<div class="flabel">Who is away?</div><select id="askForPick" class="reason-pick" aria-label="Who is away"><option value="">${R.me.eas ? "Choose a person" : "Myself"}</option>${others(R.me).map(n => `<option value="${esc(n)}"${n === A.who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "";
+  }
+
   const someWaiting = () => A.away === "some" && (A.from === null || A.to === null);
 
   function askBlock() {   /* why Send cannot be pressed yet, in a line; "" when it can */
+    if (noOne()) return "Choose who it is for first.";
     if (!dates().length) return "Choose the dates first.";
     if (someWaiting()) return "Choose the periods first: from and to.";
-    if (A.lerr) return "Nothing can be sent until your lessons are read.";
+    if (A.lerr) return `Nothing can be sent until ${A.who ? "their" : "your"} lessons are read.`;
     return "";
   }
 
@@ -573,8 +590,8 @@
 
   function paintLessons() {
     const sayBox = $("#askLessonsSay", A.pane), list = $("#askLessonList", A.pane);
-    const empty = A.loading || A.lerr ? "" : !dates().length ? "Choose the dates first." : someWaiting() ? "Choose the periods first." : "You have no lessons then.";
-    sayBox.innerHTML = A.lerr ? `<p>${say(A.lerr)}${A.lerr.status === 0 ? ` <button type="button" class="small" data-a="reread">Try again</button>` : ""}</p>` : A.loading ? `<p class="small muted">Reading your lessons…</p>` : "";
+    const empty = A.loading || A.lerr ? "" : noOne() ? "Choose who it is for first." : !dates().length ? "Choose the dates first." : someWaiting() ? "Choose the periods first." : A.who ? "They have no lessons then." : "You have no lessons then.";
+    sayBox.innerHTML = A.lerr ? `<p>${say(A.lerr)}${A.lerr.status === 0 ? ` <button type="button" class="small" data-a="reread">Try again</button>` : ""}</p>` : A.loading ? `<p class="small muted">Reading the lessons…</p>` : "";
     const shown = A.lerr ? [] : A.lessons, stopped = shown.filter(x => x.stopped), duties = A.lerr ? {} : A.duties || {};
     const lines = Object.keys(duties).sort().flatMap(d => (duties[d] || []).map(u => `<p class="small">${esc(`${day(d)}: ${u.what}, ${u.start}–${u.end}: ${u.replaces} replaces you.`)}</p>`));
     $("#askStopped", A.pane).innerHTML = stopped.map(x => `<p class="small muted"><b>${esc(RF.title(x))}</b> · ${esc(RF.when(x))}: ${esc("Not happening: " + x.stopped + " · no relief needed")}</p>`).join("") + lines.join("");
@@ -583,7 +600,8 @@
 
   function paintRO() {   /* the officer the account has is named, not asked for */
     const box = $("#askRO", A.pane);
-    if (R.me.ro) { box.innerHTML = `<b>${esc(R.me.ro)}</b>`; return; }
+    if (noOne()) { box.innerHTML = ""; return; }
+    if (R.me.ro || A.who) { box.innerHTML = `<b>${esc(A.who ? "You" : R.me.ro)}</b>`; return; }
     if (!A.people) { box.innerHTML = A.perr ? `${say(A.perr)} <button type="button" class="small" data-a="people">Try again</button>` : `<span class="small muted">Loading…</span>`; return; }
     RF.person(box, { people: A.people, value: A.ro, exclude: [R.me.name], label: "Find your reporting officer", onPick: name => { A.ro = name; changed(); } });
   }
@@ -591,7 +609,7 @@
   function paintSend() {
     const box = $("#askSend", A.pane), why = A.busy || A.loading ? "" : askBlock(), line = A.msg && !A.msg.bad ? "" : why;   /* beside "Sent.", no reason line */
     box.innerHTML = `<div class="bar"><button type="button" class="primary" data-a="send" ${A.busy || A.loading || why ? "disabled" : ""}>${A.busy ? "Sending…" : "Send to the relief team"}</button>${line ? `<span class="small muted">${esc(line)}</span>` : ""}${say(A.msg)}
-      ${A.msg && A.msg.sent ? `<button type="button" class="small" data-go="mine">Open My absences</button>` : ""}</div>${A.msg && A.msg.files ? `<div class="bar">${say(A.msg.files)}</div>` : ""}`;
+      ${A.msg && A.msg.sent ? `<button type="button" class="small" data-go="${A.msg.sent}">Open ${A.msg.sent === "staff" ? "My staff" : "My absences"}</button>` : ""}</div>${A.msg && A.msg.files ? `<div class="bar">${say(A.msg.files)}</div>` : ""}`;
   }
 
   function changed() {
@@ -600,7 +618,7 @@
   }
 
   async function reread() {
-    const ds = dates(), key = ds.join(","), seq = ++A.seq, some = A.away === "some", both = A.from !== null && A.to !== null;
+    const ds = noOne() ? [] : dates(), key = readKey(), seq = ++A.seq, some = A.away === "some", both = A.from !== null && A.to !== null;
     if (!ds.length) {
       A.readFor = ""; A.lessons = []; A.lerr = null; A.loading = false;
       paintAway(); paintLessons(); paintSend(); return;
@@ -608,7 +626,7 @@
     A.loading = true; A.lerr = null;
     if (A.readFor !== key) A.lessons = [];   /* other dates: the old lessons are not shown while the new ones are read */
     paintAway(); paintLessons(); paintSend();
-    const r = await api(`/api/relief/lessons?dates=${enc(key)}${some && both ? `&from=${A.from}&to=${A.to}` : ""}`);
+    const r = await api(`/api/relief/lessons?dates=${enc(ds.join(","))}${A.who ? `&teacher=${enc(A.who)}` : ""}${some && both ? `&from=${A.from}&to=${A.to}` : ""}`);
     if (seq !== A.seq) return;
     A.loading = false;
     if (!r.ok) { A.readFor = ""; A.lessons = []; A.lerr = { text: r.error, bad: true, status: r.status }; paintAway(); paintLessons(); paintSend(); return; }
@@ -654,17 +672,19 @@
     const list = $("#askLessonList", A.pane);
     A.busy = true; A.msg = null; paintSend();
     const body = { dates: dates(), periods: A.away === "some" ? [A.from, A.to] : null, reason: A.reason,
-                   reason_text: A.reason === "Other" ? A.text.trim() : "", reporting_officer: R.me.ro || A.ro, lessons: RF.read(list) };
+                   reason_text: A.reason === "Other" ? A.text.trim() : "", reporting_officer: A.who ? R.me.name : R.me.ro || A.ro, lessons: RF.read(list) };
+    if (A.who) body.teacher = A.who;
     const res = await api("/api/relief/absences", json("POST", body));
     if (!res.ok) { A.busy = false; A.msg = { text: res.error, bad: true, status: res.status }; paintSend(); return; }
     const failed = await attach(res.data, list);
-    if (!R.me.ro) roRemember(A.ro);
+    if (!R.me.ro && !A.who) roRemember(A.ro);
+    const to = A.who ? "staff" : "mine";
     window.ReliefDates.forget("ask");   /* Pick dates opens on the first school day's month again */
-    Object.assign(A, { day: "today", picked: [], away: "whole", from: null, to: null, reason: "", text: "", busy: false, dirty: false });
-    A.msg = { text: sentSays(res.data), bad: false, sent: true,
-              files: failed.length ? { text: `Not added: ${failed.join(" ")} Add them in My absences.`, bad: true } : null };
+    Object.assign(A, { who: "", day: "today", picked: [], away: "whole", from: null, to: null, reason: "", text: "", busy: false, dirty: false });
+    A.msg = { text: sentSays(res.data), bad: false, sent: to,
+              files: failed.length ? { text: `Not added: ${failed.join(" ")} Add them in ${to === "staff" ? "My staff" : "My absences"}.`, bad: true } : null };
     RF.reset(list);
-    paintDay(); paintAway(); paintReason(); paintSend(); reread();
+    paintFor(); paintRO(); paintDay(); paintAway(); paintReason(); paintSend(); reread();
     if (mods.mine.started) mods.mine.reload();
   }
 
@@ -685,6 +705,9 @@
   }
 
   function askChange(e) {
+    if (e.target.id === "askForPick") {   /* another person's lessons: the work typed for the first goes with them */
+      A.who = e.target.value; A.lessons = []; RF.reset($("#askLessonList", A.pane)); changed(); paintRO(); reread(); return;
+    }
     if (e.target.id === "askReasonPick") { pickReason(e.target.value); return; }
     const per = e.target.dataset.per;
     if (per !== "from" && per !== "to") return;
@@ -697,21 +720,21 @@
   tab("ask", {
     init(pane) {
       A.pane = pane;
-      pane.innerHTML = `<div class="card"><h2>Ask for relief</h2>
+      pane.innerHTML = `<div class="card"><h2>Ask for relief</h2><div class="field" id="askFor"></div>
         <div class="field"><div class="flabel">Which day?</div><div id="askDay"></div></div>
         <div class="field"><div class="flabel">Away for</div><div id="askAway"></div></div>
         <div class="field"><div class="flabel">Reason</div><div id="askReason"></div></div>
-        <div class="field"><div class="flabel">Your lessons then, and work for each</div><div id="askLessonsSay"></div><div id="askStopped"></div><div id="askLessonList"></div></div>
+        <div class="field"><div class="flabel">${others(R.me).length ? "Lessons" : "Your lessons"} then, and work for each</div><div id="askLessonsSay"></div><div id="askStopped"></div><div id="askLessonList"></div></div>
         <div class="field"><div class="flabel">Reporting officer</div><div id="askRO"></div></div>
         <div id="askSend"></div></div>`;
       pane.addEventListener("click", askClick);
       pane.addEventListener("input", askInput);
       pane.addEventListener("change", askChange);
-      paintDay(); paintAway(); paintReason(); paintRO(); paintSend();
+      paintFor(); paintDay(); paintAway(); paintReason(); paintRO(); paintSend();
       if (!R.me.ro) loadPeople();
       reread();
     },
-    shown() { if (A.day !== "pick" && !A.busy) { paintDay(); if (dates().join(",") !== A.readFor) reread(); } },
+    shown() { if (A.day !== "pick" && !A.busy) { paintDay(); if (!noOne() && readKey() !== A.readFor) reread(); } },
     dirty() { return A.dirty || A.busy; },
   });
 
@@ -722,7 +745,9 @@
     document.title = `Relief · ${me.name}`;
     $("#title").textContent = `Relief · ${me.name}`;
     $("#ttLink").href = `/timetable#teachers/${enc(me.name)}`;
-    const note = me.published === false ? `<p class="muted small">The timetable is not published yet.</p>` : "";
+    if (me.eas) { $("#ttLink").hidden = true; $("#sub").textContent = me.can_staff ? "Submit an absence, and see when your staff are away." : "Submit an absence. Your reporting officer is told."; }
+    else if ((me.away_for || []).length) $("#tab-away").textContent = "Submit absence for EAS staff";
+    const note = me.eas ? "" : me.published === false ? `<p class="muted small">The timetable is not published yet.</p>` : "";
     const about = [(me.depts || []).join(", "), me.on_management ? "Management" : "", me.on_team ? "Relief team" : ""].filter(Boolean).join(" · ");
     const w = $("#who"); w.textContent = about; w.hidden = !about;
     if (note) w.insertAdjacentHTML("afterend", note);

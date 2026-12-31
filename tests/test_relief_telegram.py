@@ -338,6 +338,14 @@ def record(name, **changes):
     finally: AP.update(back)
 
 @contextlib.contextmanager
+def no_relief(name):
+    """name there, and signed in as ever, with no right to relief or to absences of their own"""
+    real = AR.rights
+    AR.rights = lambda p, *a, **k: real(p, *a, **k) - ({"relief", "absence.own"} | {x for x in A.RIGHTS if x.startswith("relief.")} if p and p.get("name") == name else set())
+    try: yield
+    finally: AR.rights = real
+
+@contextlib.contextmanager
 def broken_accounts():
     """the accounts file there but not readable"""
     good = open(AP.PATH, encoding="utf-8").read()
@@ -380,6 +388,7 @@ def client(keys):
 
 def entries(n=5000): return history.read(kinds=["relief"], limit=n)
 
+HELLO_OWN = bot.HELLO_OWN                       # to EAS staff (tests/test_relief_away.py)
 HELLO = "Linked: {name}. You'll get your reliefs here. Send /relief to ask for relief, /stop to unlink."
 NOT_READ = "I can't read messages here. To answer a relief, press a button under it. Send /relief to ask for relief."
 NOT_LINKED = "This Telegram is not linked. Open Relief in the school's app, press Link Telegram and follow the link there."
@@ -826,14 +835,15 @@ def a_message_that_could_not_be_deleted_is_never_said_to_be():
 def a_code_needs_relief_when_it_is_used():
     with telegram():
         c = links.new_code(TIA)["code"]
-        with record(TIA, group="executive"):                                              # no relief now
+        with no_relief(TIA):                                              # no relief now
             assert "relief" not in AR.rights(AP.find(TIA, PUB), "telegram") and links.use(c, 501, None) is None and links.linked() == {}
             links.link(HUGO, 502, None); tg.PRACTICE_LOG.clear(); hook(msg(f"/start {c}", 502, message_id=8))
             assert sent() == [(502, BAD_CODE)] and deleted() == [(502, 8)] and len(links.tries.fails["tg:502"]) == 1 and links.name_of(502) == HUGO, "nobody is put off the chat"
             assert rows("codes")[0]["chat"] is None, "the code is not used up by it"
         assert links.use(c, 501, None) == TIA                                             # a teacher again: the code is still good
-        c = links.new_code(EXE)["code"]; assert links.use(c, 503, None) is None
-        with record(EXE, extras=dict(relief=True, exams=None, admin=False)): assert links.use(c, 503, None) == EXE, "an executive on the relief team links"
+        c = links.new_code(EXE)["code"]
+        with no_relief(EXE): assert links.use(c, 503, None) is None
+        assert links.use(c, 503, None) == EXE and links.name_of(503) is None, "an executive links, to be told of absences alone (tests/test_relief_away.py)"
         with record(EXE, extras=dict(relief=True, exams=None, admin=False), off=True): assert links.use(links.new_code(EXE)["code"], 504, None) is None
 
 @t
@@ -844,21 +854,21 @@ def without_the_relief_right_nobody_is_reached():
         assert links.chat_of(EXE) is None and links.name_of(505) is None and links.reachable() == links.reachable(PUB) == {TIA: 501}
         assert links.person(505)["name"] == EXE and "relief" not in links.rights_of(505) and EXE in links.linked(), "there, and linked, all the same"
         assert OB.queue("k", EXE, "x", kind="made-up") is False
-        hook(msg("/help", 505)); assert sent() == [(505, NOT_LINKED)] and len(links.tries.fails["tg:505"]) == 1
+        hook(msg("/help", 505)); assert sent() == [(505, HELLO_OWN.format(name=EXE))] and not links.tries.fails["tg:505"]
         with record(EXE, extras=ON):                                                       # the extra given: at once
             assert links.chat_of(EXE) == 505 and links.name_of(505) == EXE and links.reachable() == {TIA: 501, EXE: 505}
             tg.PRACTICE_LOG.clear(); hook(msg("/help", 505)); assert sent() == [(505, HELLO.format(name=EXE))] and OB.queue("k", EXE, "x", kind="made-up") is True
         assert OB.send_due()["sent"] == 0 and OB.told("k")["state"] == "dropped", "taken away before it went"
-        with record(TIA, group="executive"): assert links.chat_of(TIA) is None and links.name_of(501) is None and links.reachable() == {}
+        with no_relief(TIA): assert links.chat_of(TIA) is None and links.name_of(501) is None and links.reachable() == {}
         assert links.chat_of(TIA) == 501
         with no_pub():                                                                     # nothing published: from the record alone
             assert links.chat_of(EXE) is None and links.name_of(505) is None and links.chat_of(TIA) == 501 and links.reachable() == {TIA: 501}
             with record(EXE, extras=ON): assert links.reachable() == {TIA: 501, EXE: 505}
         c = links.new_code(TIA)["code"]; hook(msg(c, 501)); tg.PRACTICE_LOG.clear()
-        with record(TIA, group="executive"): assert links.again(c, 501) is None; hook(msg(c, 501, message_id=9)); assert sent() == [(501, BAD_CODE)], "the link pressed again"
+        with no_relief(TIA): assert links.again(c, 501) is None; hook(msg(c, 501, message_id=9)); assert sent() == [(501, BAD_CODE)], "the link pressed again"
         assert links.again(c, 501) == TIA
         n = len(entries()); tg.PRACTICE_LOG.clear(); hook(msg("/stop", 505))                # /stop still unlinks
-        assert EXE not in links.linked() and sent() == [(505, NOT_LINKED)] and [e["who"] for e in entries()[:len(entries()) - n]] == [EXE]
+        assert EXE not in links.linked() and sent() == [(505, STOPPED)] and [e["who"] for e in entries()[:len(entries()) - n]] == [EXE]
 
 @t
 def the_code_route_needs_a_person_and_a_connection():
@@ -872,7 +882,7 @@ def the_code_route_needs_a_person_and_a_connection():
         assert tia.get(API).get_json() == dict(off, on=True) and tia.post(API + "/code").status_code == 409
     with telegram():
         for c in (client({}), client(dict(role="committee")), client(dict(role="teacher")), client(dict(role="student")), client(dict(role="head")),
-                  client(dict(role="personal", sid="S001")), who(EXE), who(OFFIE), who(GONE_)):
+                  client(dict(role="personal", sid="S001")), who(OFFIE), who(GONE_)):
             for method, url in (("GET", API), ("POST", API + "/code"), ("DELETE", API + "/link")):
                 r = c.open(url, method=method); assert r.status_code == 401 and r.get_json() == AGAIN, (method, url, r.status_code)
         assert rows("codes") == []
@@ -2235,7 +2245,7 @@ def the_module_stands_alone():
     assert p.stdout.strip() == "[] True False", (p.stdout, p.stderr[-400:])
     assert not hasattr(TE, "links") and TE._links is links, "due has a parameter of that name: the module goes by another"
     assert OB.VALID is TE.still_true and TE.still_true(dict(key="any")) is True and TE.still_true(dict(key="x", kind="exam-duty", ref=None)) is True
-    assert {"relief", "repeat", "gone", "moved", "stopped", "again", "kept", "planned", "remind", "officer", "cancelled", "ask", "askpick", "new", "late", "morning", "report", "clear", "weekly", "needed", "clash", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} == set(TE.CHECKS)
+    assert {"relief", "repeat", "gone", "moved", "stopped", "again", "kept", "planned", "remind", "officer", "away", "cancelled", "ask", "askpick", "new", "late", "morning", "report", "clear", "weekly", "needed", "clash", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} == set(TE.CHECKS)
 
 # ---- the hooks: fill.AFTER, tell.soon, and who asks for a sweep
 @t
@@ -2979,7 +2989,7 @@ def the_texts_of_a_change():
     assert TE.edited_text(EVE, "P1", 1, 0, HUGO) == "✏️ Changed request for today · Ms Evelyn Koh\nNow: P1\nChanged by Mr Hugo Ong\n1 lesson needing relief added"
     assert TE.officer_changed_text(EVE, "Tue 13 Oct", "P1–P5", "Medical") == "Ms Evelyn Koh's absence has changed: now Tue 13 Oct (P1–P5): Medical."
     assert (WO.KINDS["changed"], WO.KINDS["notneeded"], WO.KINDS["edited"]) == ("Request changed", "Relief not needed", "Changed request for today")
-    assert TE.TOLD[-4:] == ("changed:", "notneeded:", "edited:", "late:")
+    assert TE.TOLD[-5:] == ("changed:", "notneeded:", "edited:", "late:", "away:")
 
 @t
 def a_change_by_someone_else_tells_the_absent_teacher():
@@ -4040,12 +4050,12 @@ def a_button_expires():
 
 @t
 def a_rights_change_between_is_honoured():
-    OFF, NONE = dict(off=True), dict(group="executive")
+    OFF = dict(off=True)
     with school(SAM, MAYA, EVE, TEAM):
         i = told_ask(); j = told_planned(dates=["2026-10-16"]); was, h = (file_of(i), file_of(j)), Since()
         for name, what in ((SAM, "ack"), (SAM, "change"), (EVE, "cancel"), (TEAM, "approve")):
             with record(name, **OFF): links.tries.fails.clear(); assert press(name, what) == (NOT_LINKED, True), what              # switched off: nobody's chat
-            with record(name, **NONE, extras=dict(relief=False, exams=None, admin=False)): assert press(name, what) == (NOT_YOURS_BUTTON, True), what      # there, without relief
+            with no_relief(name): assert press(name, what) == (NOT_YOURS_BUTTON, True), what      # there, without relief
             with broken_accounts(): links.tries.fails.clear(); assert press(name, what) == (NOT_LINKED, True), what
             with no_pub(RP.fake_pub([dict(name=HUGO)])): links.tries.fails.clear(); assert press(name, what) == (NOT_LINKED, True), "gone from the timetable"
         with record(TEAM, extras=dict(relief=False, exams=None, admin=False)):              # off the relief team, still a teacher
@@ -4054,11 +4064,11 @@ def a_rights_change_between_is_honoured():
         assert (file_of(i), file_of(j)) == was and h.new() == [] and edits() == [] and rows("talks") == [] and WHY_CANCEL not in said(EVE)
         assert press(TEAM, "approve")[0].startswith("✅ Approved: Ms Maya Lee"), "given back: at once"
     # between the press and the typed line
-    for change, want in ((OFF, NOT_LINKED), (NONE, NOT_LINKED)):
+    for change, want in (OFF, NOT_LINKED), (None, NOT_LINKED):
         with school(EVE, SAM):
             i, key = told_relief(); j = told_planned(dates=["2026-10-16"]); press(EVE, "cancel"); press(SAM, "change"); was = (file_of(i), file_of(j))
             for name in (EVE, SAM):
-                with record(name, **change): assert talk_to(name, lambda: say(name, "A meeting")) == [(want, None)]
+                with record(name, **change) if change else no_relief(name): assert talk_to(name, lambda: say(name, "A meeting")) == [(want, None)]
             assert (file_of(i), file_of(j)) == was and rows("talks") == [], "and the conversation is over"
             assert talk_to(EVE, lambda: say(EVE, "A meeting")) == [(NOT_READ, None)] and file_of(j) == was[1]
 
@@ -4198,7 +4208,7 @@ def a_refused_button_is_taken_off():
     for name, what, module, f in ((SAM, "ack", CV, "acknowledge_once"), (SAM, "change", CV, "_mine"), (EVE, "cancel", absences, "_editable"), (TEAM, "approve", CV, "approve")):        # (the second press of a cancel: its own test)
         stays(name, what, lambda i: press(name, what, chat=CHATS[MAYA]), (NOT_YOURS_BUTTON, True))
         stays(name, what, lambda i: (button(tok(name, what), until=0), press(name, what))[1], (OLD_BUTTON, True))
-        stays(name, what, lambda i: within(record(name, group="executive", extras=dict(relief=False, exams=None, admin=False)), name, what), (NOT_YOURS_BUTTON, True))
+        stays(name, what, lambda i: within(no_relief(name), name, what), (NOT_YOURS_BUTTON, True))
         stays(name, what, lambda i: within(record(name, off=True), name, what), (NOT_LINKED, True))
         stays(name, what, lambda i: within(stand_in(module, f, boom), name, what), (WENT_WRONG, True))
         stays(name, what, lambda i: within(no_pub(), name, what), (WB.NO_PUB, True))
@@ -4504,7 +4514,7 @@ def keep_it_ends_the_cancel_question():
     with school(EVE):                                                                      # nothing published, switched off, without relief
         i = told_planned(); press(EVE, "cancel"); key, m = talk_of(EVE)["key"], question(EVE)
         with record(EVE, off=True): assert press_keep(key, m) == (NOT_LINKED, True)
-        with record(EVE, group="executive", extras=dict(relief=False, exams=None, admin=False)): assert press_keep(key, m) == (NOT_YOURS_BUTTON, True)
+        with no_relief(EVE): assert press_keep(key, m) == (NOT_YOURS_BUTTON, True)
         with no_pub(): assert press_keep(key, m) == (NOTHING, False), "it changes nothing"
     with school(EVE):                                                                      # the question did not come: no talk, and its button keeps nothing
         i = told_planned(); real = tg.call
@@ -4577,7 +4587,7 @@ def the_second_press_is_judged_when_it_is_pressed():
     with school(EVE, MAYA):
         i, was, h, token, m = ready(); kept_ = talks()
         with record(EVE, off=True): assert press_keep(token, m) == (NOT_LINKED, True)
-        with record(EVE, group="executive", extras=dict(relief=False, exams=None, admin=False)): assert press_keep(token, m) == (NOT_YOURS_BUTTON, True)
+        with no_relief(EVE): assert press_keep(token, m) == (NOT_YOURS_BUTTON, True)
         with broken_accounts(): links.tries.fails.clear(); assert press_keep(token, m) == (NOT_LINKED, True)
         with no_pub(RP.fake_pub([dict(name=HUGO)])): links.tries.fails.clear(); assert press_keep(token, m) == (NOT_LINKED, True)
         with no_pub(): assert press_keep(token, m) == (WB.NO_PUB, True), "a publish swaps folders: pressed again, it works"
@@ -6670,7 +6680,7 @@ def an_unlinked_chat_cannot_ask():
         hook(msg("/relief", 990)); assert sent(990) == [(990, NOT_LINKED)] and len(links.tries.fails["tg:990"]) == 1 and talks() == []
         for k in range(8): hook(msg("/relief", 990))
         assert len(sent(990)) == 5 and talks() == [] and rows("buttons") == [], "held back as any"
-        with record(EVE, group="executive", extras=dict(relief=False, exams=None, admin=False)): assert relief_() == [(NOT_LINKED, None)] and talks() == [], "without the relief right"
+        with no_relief(EVE): assert relief_() == [(NOT_LINKED, None)] and talks() == [], "without the relief right"
         with record(EVE, off=True): assert relief_() == [(NOT_LINKED, None)]
         with broken_accounts(): links.tries.fails.clear(); assert relief_() == [(NOT_LINKED, None)]
         for kind in ("group", "supergroup", "channel"): n = len(tg.PRACTICE_LOG); hook(msg("/relief", CHATS[EVE], kind=kind)); assert len(tg.PRACTICE_LOG) == n
@@ -7359,7 +7369,7 @@ def a_talk_ends_after_thirty_minutes_and_on_cancel():
         relief_(); tap(EVE, "Tomorrow, Tue 13 Oct"); c = links.new_code(HUGO)["code"]; links.unlink(HUGO); assert [x for x, b in says(EVE, f"/start {c}")] == [NOT_SENT, TAKEN, HELLO.format(name=HUGO)] and rows("talks") == []
     with school(EVE):                                                                      # no right any more: NOT_LINKED alone
         relief_(); tap(EVE, "Tomorrow, Tue 13 Oct")
-        with record(EVE, group="executive", extras=dict(relief=False, exams=None, admin=False)): assert says(EVE, "/help") == [(NOT_LINKED, None)] and rows("talks") == []
+        with no_relief(EVE): assert says(EVE, "/help") == [(NOT_LINKED, None)] and rows("talks") == []
     # one nobody comes back to is deleted by the clock
     with school(EVE, SAM, ROSA):
         i, key = told_relief(); press(SAM, "change"); to_work(reason="Other"); at("09:15"); bot.forget(); assert sorted(x[1] for x in talks()) == ["ask", "change"]; at("09:15:01"); bot.forget(); assert [x[1] for x in talks()] == ["ask"]
@@ -7388,7 +7398,7 @@ def losing_the_right_or_the_link_mid_way():
     with school(EVE, ROSA, SAM):
         to_list(); was = talks(); u = lambda label="Send": tapping(EVE, label)
         with record(EVE, off=True): assert answered(u()) == (NOT_LINKED, True)
-        with record(EVE, group="executive", extras=dict(relief=False, exams=None, admin=False)): assert answered(u()) == (NOT_YOURS_BUTTON, True)
+        with no_relief(EVE): assert answered(u()) == (NOT_YOURS_BUTTON, True)
         with broken_accounts(): links.tries.fails.clear(); assert answered(u()) == (NOT_LINKED, True)
         with no_pub(RP.fake_pub([dict(name=HUGO)])): links.tries.fails.clear(); assert answered(u()) == (NOT_LINKED, True), "gone from the timetable"
         links.tries.fails.clear(); assert talks() == was and mine() == [], "nothing is done, and given back it goes on"
@@ -7442,7 +7452,7 @@ def an_officer_who_is_not_on_telegram_is_said_to_be():
     with school(EVE): to_list(); assert sends() == [(sent_text("2 lessons", "no work set yet", NOT_ON), OPEN_MINE)]
     with school(EVE, ROSA):
         to_list()
-        with record(ROSA, group="executive", extras=dict(relief=False, exams=None, admin=False)): assert sends()[0][0].endswith(NOT_ON), "linked, and without relief: not reached"
+        with no_relief(ROSA): assert sends()[0][0].endswith(NOT_ON), "linked, and without relief: not reached"
     for base in ("http://localhost", "", None):                                            # Telegram takes https buttons alone
         with school(EVE, ROSA, base=base): to_list(); assert sends() == [(sent_text("2 lessons", "no work set yet"), None)], base
 
@@ -7907,7 +7917,7 @@ def the_settings_say_what_could_not_be_sent_since_monday():
         assert u == dict(failed=3, unsure=1, since="2026-10-12", more=0, items=[
             dict(what="Relief planned", name=EVE, at="2026-10-13T07:10:00+08:00", state="failed"), dict(what="To the reporting officer", name=ROSA, at="2026-10-12T15:00:00+08:00", state="unsure"),
             dict(what="Weekly summary", name=TEAM, at="2026-10-12T15:00:00+08:00", state="failed"), dict(what="Message", name=ROSA, at="2026-10-12T09:00:00+08:00", state="failed")]), u
-        assert set(tgweb.UNSENT) == {"planned", "remind", "officer", "ask", "askpick", "kept", "cancelled", "gone", "moved", "stopped", "again", "weekly", "late", "morning", "repeat", "needed", "clash", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} and tgweb.UNSENT["covered"] == "Who covers you" and tgweb.UNSENT["needed"] == "Relief needed again" and tgweb.UNSENT["late"] == "Late request for today" and tgweb.UNSENT["morning"] == "Morning message"
+        assert set(tgweb.UNSENT) == {"away", "planned", "remind", "officer", "ask", "askpick", "kept", "cancelled", "gone", "moved", "stopped", "again", "weekly", "late", "morning", "repeat", "needed", "clash", "covered", "unlinked", "work", "changed", "notneeded", "edited", "hoursask", "hoursok", "hoursback", "hoursopen", "hourskept", "headnew", "headsoon", "headeve", "headday"} and tgweb.UNSENT["covered"] == "Who covers you" and tgweb.UNSENT["needed"] == "Relief needed again" and tgweb.UNSENT["late"] == "Late request for today" and tgweb.UNSENT["morning"] == "Morning message"
         call(EVE, "get", ADMIN, code=401)                                                  # need("relief.save"): as before
 
 @t
@@ -8783,7 +8793,7 @@ def every_kind_is_gated_or_may_go_at_any_hour():
 @t
 def the_late_request_goes_from_the_morning_time_until_the_cut_off_and_never_later():
     assert TE.late_text(EVE, "P3–P5", 2) == "🆕 Late request for today · Ms Evelyn Koh\nP3–P5\n2 lessons are waiting for your approval. Approve, then Send out."
-    assert TE.TOLD[-1] == "late:" and "new:" not in TE.TOLD
+    assert "late:" in TE.TOLD and "new:" not in TE.TOLD
     ten = dict(cut_off="10:00")                                                            # Eve's P6-P7 starts at 10:30: a lesson still to come after the cut-off
     for hm, goes in (("06:29:59", False), ("06:30", True), ("09:59:59", True), ("10:00", False)):
         with school(EVE, TEAM, LEE, times=ten):
@@ -9612,7 +9622,7 @@ def work_reminders_follow_the_planned_reminder_and_count_what_needs_cover():
     assert TE.work_text("Tue 13 Oct", [dict(classes=[f"{n}A"], subject="Art", p=n, n=1) for n in range(1, 8)]) == \
         "✏️ Please set work · Tue 13 Oct\n7 lessons have no work yet: 1A Art P2, 2A Art P3, 3A Art P4, 4A Art P5, 5A Art P6 and 2 more.\nSet it in the app, in My absences. Your relief teacher sees it there."
     assert TE.work_text("d", [dict(subject="Art", p=0, n=1)] * 5).split("\n")[1] == "5 lessons have no work yet: Art P1, Art P1, Art P1, Art P1, Art P1."
-    assert "work" in TE.ANY_HOUR and "work" not in TE.GATES and "work" not in TE.TEACHER_KINDS and TE.CHECKS["work"] is TE._work_true and "work:" in TE.TOLD and TE.TOLD[-1] == "late:"
+    assert "work" in TE.ANY_HOUR and "work" not in TE.GATES and "work" not in TE.TEACHER_KINDS and TE.CHECKS["work"] is TE._work_true and "work:" in TE.TOLD
     assert tgweb.UNSENT["work"] == "Please set work"
 
 # ---- Send-out, final fix wave ----

@@ -42,5 +42,6 @@ t("put back, and a refusal is said", async () => {
   await p.click(p.$('[data-cl="back"]')); assert.strictEqual(p.text("#clMsg"), "Made up refusal."); assert.ok(p.$('[data-cl="back"]'));
   no = false; await p.click(p.$('[data-cl="back"]')); assert.strictEqual(p.text("#clMsg"), "Put back."); assert.ok(!p.$("#clHeld")); assert.deepStrictEqual(p.posts()[1], ["/api/relief/clear/back", { id: "h" }]);
 });
+t("an absence of EAS staff is in the list too, with no lessons", async () => { const p = await opened(ok({ rows: [Object.assign(row("w", SAM, "2026-10-13", "To come"), { eas: true, lessons: 0 })], held: [], days: 30 })); await p.click("button", "Show the requests (1)"); assert.ok(p.card().includes("none (EAS absence)"), p.card()); });
 t("a name is text, never HTML", async () => { const p = await opened(ok({ rows: [row("x", "<b>Made</b>", "2026-10-13", "Past")], held: [], days: 30 })); await p.click("button", "Show the requests (1)"); assert.ok(p.card().includes("<b>Made</b>")); });
 run(all);

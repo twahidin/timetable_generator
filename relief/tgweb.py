@@ -125,7 +125,7 @@ def hook():
 def _mine():
     """-> (the person's name, None) or (None, the refusing answer)"""
     p = _me()
-    if p is None or not _has("relief"): return None, ({"error": SIGN_IN}, 401)
+    if p is None or not (_has("relief") or _has("absence.own")): return None, ({"error": SIGN_IN}, 401)
     return p["name"], None
 
 
@@ -136,14 +136,14 @@ def _status(name):
 
 
 @bp.get("/api/relief/telegram")
-@need("relief")
+@need("relief", "absence.own")
 def status():
     name, err = _mine()
     return err or _status(name)
 
 
 @bp.post("/api/relief/telegram/code")
-@need("relief")
+@need("relief", "absence.own")
 def code():
     """a one-time code for whoever is signed in, for themselves only, and the address that opens the bot with it: in practice mode
     the word practice, which is none (there is no bot, and a bot of that name may be anybody's): the page shows the code alone"""
@@ -156,7 +156,7 @@ def code():
 
 
 @bp.delete("/api/relief/telegram/link")
-@need("relief")
+@need("relief", "absence.own")
 def unlink_mine():
     name, err = _mine()
     if err: return err

@@ -9,13 +9,13 @@ os.environ.pop("RELIEF_JOBS", None)
 sys.path.insert(0, ROOT)
 import app as A, history as H, store  # noqa: E402
 from accounts import people as AP  # noqa: E402
-from relief import absences as AB, cleared as CL, cover as CV, files as FI, lessons as LS, people as P, settings as RS, tell as TE, tgdb  # noqa: E402
+from relief import absences as AB, away as AW, heads as HD, cleared as CL, cover as CV, files as FI, lessons as LS, people as P, settings as RS, tell as TE, tgdb  # noqa: E402
 from ttgen.spec import day_names  # noqa: E402
 
 COUNT = 0
 def t(f):
     global COUNT
-    for d in ("absences", "cleared", "files"): shutil.rmtree(os.path.join(DATA, "relief", d), ignore_errors=True)
+    for d in ("absences", "cleared", "files", "away"): shutil.rmtree(os.path.join(DATA, "relief", d), ignore_errors=True)
     with tgdb.db() as c: c.execute("DELETE FROM outbox"); c.execute("DELETE FROM buttons")
     NOW[0] = "2026-10-12T09:00:00+08:00"
     f(); COUNT += 1
@@ -28,6 +28,7 @@ def refused(f, text):
 
 # made-up people. Science: Ann and Ben are its two heads; Dan is its HOD, not chosen. Maths: Cay is its one head. Eve teaches both;
 # Rob, a head of nothing, is Eve's and Sam's reporting officer. Tim is on the relief team
+OLA = "Ola Office"                                      # EAS staff, whose absences need no relief
 ANN, BEN, CAY, DAN, EVE, ROB, SAM, TIM, FAY = "Ann Head", "Ben Head", "Cay Head", "Dan Hod", "Eve Teacher", "Rob Officer", "Sam Teacher", "Tim Team", "Fay Free"
 DAYS = day_names(2)
 TUE = next(d for d in DAYS if d.startswith("Even") and d.split()[-1].startswith("Tue"))
@@ -48,7 +49,7 @@ NOW = ["2026-10-12T09:00:00+08:00"]
 AB._now = lambda: NOW[0]
 A.store.published = lambda: PUB
 AP.update(lambda d: d["people"].update({ANN: dict(group="hod", depts=["Science"]), BEN: dict(group="sh", depts=["Science"]), CAY: dict(group="hod", depts=["Maths"]), DAN: dict(group="hod", depts=["Science"]),
-                                        ROB: dict(group="leader"), TIM: dict(extras=dict(relief=True)), FAY: dict(extras=dict(timetable=True)), EVE: dict(ro=ROB), SAM: dict(ro=ROB), ANN + " x": 3}))
+                                        ROB: dict(group="leader"), OLA: dict(group="executive", added=True, ro=ROB), TIM: dict(extras=dict(relief=True)), FAY: dict(extras=dict(timetable=True)), EVE: dict(ro=ROB), SAM: dict(ro=ROB), ANN + " x": 3}))
 os.makedirs(os.path.dirname(RS.PATH), exist_ok=True)
 store.write_json(RS.PATH, dict(calendar=CAL, heads={"Science": [ANN, BEN], "Maths": [CAY]}))
 TUE13, WED14, MON12 = "2026-10-13", "2026-10-14", "2026-10-12"
@@ -178,6 +179,32 @@ def one_that_cannot_be_cleared_does_not_stop_the_rest():
 def stopped_half_way_its_messages_come_back():
     a = ask(); told("relief:a", a["id"]); was = raw(a["id"]); CL.clear(pick(a["id"]), TIM); open(os.path.join(AB.DIR, a["id"] + ".json"), "w").write(was); assert keys() == []
     CL.expire(); assert keys() == ["relief:a"] and os.listdir(CL.DIR) == [], "at once, not after 30 days"
+
+# ---- an absence with no relief (relief/away.py): the same card, the same 30 days
+def away(**k): return AW.new(dict(dict(dates=[TUE13], reason="Other", reason_text="Made-up why", remarks="Made-up remark"), **k), PUB, HD.Who(PUB, RS.load(PUB), OLA, False))
+
+@t
+def an_absence_with_no_relief_is_cleared_and_put_back_the_same_way():
+    r = ask(); NOW[0] = "2026-10-12T10:00:00+08:00"; a = away(); was = open(AW._path(a["id"])).read()
+    got = CL.rows(); assert [v["id"] for v in got] == [a["id"], r["id"]] and got[0]["eas"] is True and got[0]["lessons"] == 0 and got[0]["state"] == "To come" and got[1]["eas"] is False and "Made-up" not in json.dumps(got), got
+    told(f"away:{a['id']}:0:{ROB}", a["id"], name=ROB, ckey=None, kind="away", state="queued", n="0"); told("relief:1", r["id"])
+    assert CL.clear(pick(a["id"]), TIM) == dict(cleared=[a["id"]], left=[]) and AW.all_records() == [] and keys() == ["relief:1"] and AB.load(r["id"])
+    h, = CL.held(); assert h["teacher"] == OLA and h["eas"] is True and "Made-up" not in json.dumps(h)
+    CL.put_back(a["id"]); assert open(AW._path(a["id"])).read() == was and keys() == sorted([f"away:{a['id']}:0:{ROB}", "relief:1"]) and CL.held() == [] and len(AB.all_records()) == 1
+    AW.change(a["id"], dict(dates=[WED14]), HD.Who(PUB, RS.load(PUB), OLA, False)); assert CL.clear([dict(id=a["id"], mark=got[0]["mark"])], TIM)["left"] == [a["id"]], "changed since it was shown"
+
+@t
+def one_put_back_over_another_absence_is_refused_and_30_days_end_it():
+    a = away(); CL.clear(pick(a["id"]), TIM); b = away()
+    try: CL.put_back(a["id"]); raise AssertionError("not refused")
+    except ValueError as e: assert str(e) == AW.TWICE.format(name=OLA)
+    AW.cancel(b["id"], "", HD.Who(PUB, RS.load(PUB), OLA, False)); CL.put_back(a["id"]); CL.clear(pick(a["id"]), TIM)
+    NOW[0] = "2026-11-12T09:00:01+08:00"; assert CL.held() == [] and CL.expire() == 1 and os.listdir(CL.DIR) == [] and AW.load(a["id"]) is None
+
+@t
+def both_kinds_go_in_one_press():
+    r, a = ask(), away(); j = ok(as_(TIM).post(URL, json=dict(rows=pick(r["id"], a["id"]), word="CLEAR"))); assert j["cleared"] == 2 and len(j["held"]) == 2 and j["rows"] == []
+    assert [v["id"] for v in ok(as_(TIM).post(URL + "/back", json=dict(id=a["id"])))["rows"]] == [a["id"]]
 
 # ---- the routes
 @t

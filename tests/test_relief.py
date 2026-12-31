@@ -439,7 +439,7 @@ def a_staff_code_signs_in_as_that_person():
         with c.session_transaction() as s: assert s["who"] == "Mr Darren Lim" and s["via"] == "code" and "role" not in s
         me = c.get("/api/relief/me").get_json()
         assert me == dict(name="Mr Darren Lim", depts=["Science"], published=True, on_team=False, on_management=False, can_settings=False,
-                          can_plan=False, can_view=False, can_team=False, reports=[], heads_for=[], ro=None, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False), me
+                          can_plan=False, can_view=False, can_team=False, reports=[], heads_for=[], ro=None, eas=False, away_for=[], ask_for=[], can_staff=False, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False), me
         r = c.get("/"); assert r.status_code == 302 and r.headers["Location"].endswith("/home")   # a person's front door: their tiles
         with A.app.test_request_context():
             A.session["role"], A.session["who"] = "staff", "Mr Darren Lim"
@@ -614,9 +614,9 @@ def a_relief_team_extra_alone_may_save_and_a_leader_only_read():
             assert lead.get("/api/relief/settings").status_code == 200
             assert lead.put("/api/relief/settings", json=base()).status_code == 401
             assert team.get("/api/relief/me").get_json() == dict(name="Ms Evelyn Koh", depts=["Science"], published=True, on_team=True, on_management=False, can_settings=True,
-                                                                     can_plan=True, can_view=True, can_team=True, reports=[], heads_for=[], ro=None, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False, hours_waiting=0)   # R16: the Relief team extra plans too
+                                                                     can_plan=True, can_view=True, can_team=True, reports=[], heads_for=[], ro=None, eas=False, away_for=[], ask_for=[], can_staff=False, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False, hours_waiting=0)   # R16: the Relief team extra plans too
             assert lead.get("/api/relief/me").get_json() == dict(name="Mr Darren Lim", depts=["Science"], published=True, on_team=False, on_management=True, can_settings=False,
-                                                                     can_plan=False, can_view=True, can_team=False, reports=[], heads_for=[], ro=None, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False)
+                                                                     can_plan=False, can_view=True, can_team=False, reports=[], heads_for=[], ro=None, eas=False, away_for=[], ask_for=[], can_staff=False, today=A.relief_lessons.today().isoformat(), covering=0, hours_asked=False)
     finally: AP.update(lambda d: (d["people"].pop("Ms Evelyn Koh"), d["people"].pop("Mr Darren Lim")))
     fresh()
 
@@ -771,11 +771,11 @@ def codes_csv_and_slips():
         r = com.get("/api/relief/code-slips.pdf"); assert r.status_code == 200 and r.data.startswith(b"%PDF") and r.mimetype == "application/pdf"
         sc = staff("Mdm Office Staff")
         assert sc.get("/api/relief/codes.csv").status_code == 401 and sc.get("/api/relief/code-slips.pdf").status_code == 401
-        # signed in with her code, she is that person: an executive, who sees the timetable and has no relief of her own
+        # signed in with her code, she is that person: an executive, who sees the timetable and has absences of her own, with no relief (tests/test_relief_away.py)
         with sc.session_transaction() as x: assert x["who"] == "Mdm Office Staff" and x["via"] == "code"
-        assert sc.get("/api/relief/me").get_json() == AGAIN and sc.get("/relief").headers["Location"].endswith("/login")
-        home = sc.get("/home"); page = home.get_data(as_text=True)    # her tiles: Timetables and her own exam duties, no Relief
-        assert home.status_code == 200 and 'href="/timetable"' in page and 'href="/exams"' in page and 'href="/relief"' not in page, page[-400:]
+        assert sc.get("/api/relief/me").get_json()["eas"] is True and sc.get("/api/relief/absences/mine").get_json() == {"absences": []} and sc.get("/api/relief/today").get_json() == AGAIN
+        home = sc.get("/home"); page = home.get_data(as_text=True)    # her tiles: Timetables and her own exam duties, and Relief to submit an absence
+        assert home.status_code == 200 and 'href="/timetable"' in page and 'href="/exams"' in page and 'href="/relief"' in page and "Submit an absence" in page, page[-400:]
     AP.update(lambda d: d["people"].pop("Mdm Office Staff"))
 
 @t

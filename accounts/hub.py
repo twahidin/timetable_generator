@@ -77,7 +77,7 @@ def local_path(nxt):
     return "/home" if n.startswith("/login") else n
 
 
-TABS = ("mine", "ask", "covering", "hours", "today", "inbox", "ahead", "plan", "load", "summary")    # of the relief page (static/relief.html)
+TABS = ("mine", "ask", "away", "covering", "hours", "today", "inbox", "ahead", "plan", "load", "summary", "staff")    # of the relief page (static/relief.html)
 _RELIEF = re.compile(r"(https?://[^/?#]+)/relief(?:\?week=(\d{4}-\d{2}-\d{2}))?#(%s)" % "|".join(TABS))
 
 

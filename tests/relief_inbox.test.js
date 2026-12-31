@@ -21,7 +21,7 @@ async function shown(absences) {
   RF.setToday(TODAY);
   let tab = null;
   window.Relief = { me: { can_team: true }, cur: "inbox", tab: (name, mod) => { assert.strictEqual(name, "inbox"); tab = mod; }, plural: (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`, span: () => "whole day", reason: r => r.reason,
-                    say: m => (m ? RF.esc(m.text) : ""), json: (method, body) => ({ method, body }), api: async url => (url.endsWith("/seen") ? { ok: true, data: {} } : { ok: true, data: { absences, as_of: "2026-10-12T09:00:00+08:00" } }) };
+                    say: m => (m ? RF.esc(m.text) : ""), json: (method, body) => ({ method, body }), api: async url => (url.endsWith("/seen") || url.endsWith("/away") ? { ok: true, data: {} } : { ok: true, data: { absences, as_of: "2026-10-12T09:00:00+08:00" } }) };
   vm.runInContext(read("relief-change.js"), ctx);   /* Edit shows only where the editor is there */
   vm.runInContext(read("relief-inbox.js"), ctx);
   tab.init(pane);

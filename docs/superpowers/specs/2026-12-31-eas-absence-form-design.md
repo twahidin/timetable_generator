@@ -1,6 +1,6 @@
 # Relief: the absence form for EAS staff
 
-Date: 31 December 2026. Status: **waiting for the lead's approval.**
+Date: 31 December 2026. Status: **approved by the lead on 31 December 2026** ("Yes, build it").
 
 This is Piece 3 of `2026-12-30-relief-eas-email-and-smc-view-design.md` (approved 30 December), brought up to date with what the lead
 decided since and with what the code does today. Where the two differ, this one counts. **My call** marks what the lead has not said.

@@ -1,7 +1,7 @@
 """Relief requests cleared as test data: taken out of the app whole, kept aside for DAYS days so that one can be put back, then
-deleted for good (the lead, 31 December 2026; docs/superpowers/specs/2026-12-31-relief-leave-out-and-clear-test-requests-design.md).
+deleted for good, the absences with no relief (relief/away.py) as the relief requests (the lead, 31 December 2026; docs/superpowers/specs/2026-12-31-relief-leave-out-and-clear-test-requests-design.md).
 
-A cleared request is DATA/relief/cleared/<id>.json: dict(record, by, at, messages: its rows of the Telegram outbox). Its work files
+A cleared request is DATA/relief/cleared/<id>.json: dict(record, by, at, messages: its rows of the Telegram outbox; away: it is an absence with no relief). Its work files
 stay in their folder until it is deleted for good: nothing reaches them without the record. Its messages go with it, so that nobody
 hears that a relief of it is off, and come back with it, so that nobody hears of it twice. A request an exam or event made is
 never cleared: it follows its schedule. Whoever clears asks for what was shown: one changed since (its mark) is left.
@@ -13,6 +13,7 @@ import datetime, hashlib, json, logging, os, shutil, sqlite3
 
 import store
 from relief import absences as _absences
+from relief import away as _away
 from relief import cover as _cover
 from relief import files as _files
 from relief import lessons as _lessons
@@ -31,25 +32,31 @@ def _path(id):
     return os.path.join(DIR, f"{id}.json")
 
 
+def _store(away):
+    """where a request of that kind is kept: relief/away.py or relief/absences.py, alike in _path and _save"""
+    return _away if away else _absences
+
+
 def _mark(r):
     """what a request was when it was shown: another when anything of it has changed"""
     return hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def _line(r, today, waiting=()):
-    """a request as the page lists it: never the reason or the remarks. told: whose relief it is, sent out to them, and waiting:
+def _line(r, today, waiting=(), away=False):
+    """a request as the page lists it: never the reason or the remarks. eas: an absence with no relief. told: whose relief it is, sent out to them, and waiting:
     who was told of a relief of it that is theirs no more, and has not heard so yet"""
     lessons, days = [x for x in r.get("lessons") or [] if isinstance(x, dict)], [str(d) for d in r.get("dates") or []]
     told = {c["relief"] for x in lessons if str(x.get("date")) >= today for c in _cover.covers(x) if _cover.state(r, x, c) in _cover.APPROVED and _cover.sent_out(c)}
     state = "Cancelled" if r.get("cancelled") else "To come" if any(d >= today for d in days) else "Past"
-    return dict(id=r["id"], teacher=str(r.get("teacher") or ""), dates=days, lessons=len(lessons), by=str(r.get("by") or ""), at=str(r.get("at") or ""), state=state, told=sorted(told | set(waiting)))
+    return dict(id=r["id"], eas=away, teacher=str(r.get("teacher") or ""), dates=days, lessons=len(lessons), by=str(r.get("by") or ""), at=str(r.get("at") or ""), state=state, told=sorted(told | set(waiting)))
 
 
 def rows() -> list:
     """every request that may be cleared, the newest first, each with its mark"""
     today, records = _lessons.today().isoformat(), _absences.all_records()
     waiting = _waiting(records)
-    return [dict(_line(r, today, waiting.get(r["id"], ())), mark=_mark(r)) for r in records if not r.get("exams")]
+    got = [dict(_line(r, today, waiting.get(r["id"], ())), mark=_mark(r)) for r in records if not r.get("exams")]
+    return sorted(got + [dict(_line(r, today, away=True), mark=_mark(r)) for r in _away.all_records()], key=lambda v: v["at"], reverse=True)
 
 
 def _of(ref, theirs):
@@ -110,7 +117,8 @@ def clear(shown, by) -> dict:
     done, left = [], []
     with _tell._going, _absences._LOCK:
         records, go = _absences.all_records(), {}
-        have = {r["id"]: r for r in records}
+        aways = {r["id"]: r for r in _away.all_records()}
+        have = {**{r["id"]: r for r in records}, **aways}
         for v in shown:
             r = have.get(v["id"])
             if r is not None and not r.get("exams") and _mark(r) == v["mark"]: go[r["id"]] = r
@@ -120,10 +128,10 @@ def clear(shown, by) -> dict:
             os.makedirs(DIR, exist_ok=True)
             for i, r in go.items():
                 try:
-                    store.write_json(_path(i), dict(record=r, by=by, at=_absences._now(), messages=messages[i]))
+                    store.write_json(_path(i), dict(record=r, by=by, at=_absences._now(), messages=messages[i], away=i in aways))
                     with tgdb.db() as c:                       # the messages stay if the request does
                         c.executemany("DELETE FROM outbox WHERE key=?", [(m["key"],) for m in messages[i]])
-                        os.remove(_absences._path(i))
+                        os.remove(_store(i in aways)._path(i))
                     done.append(i)
                 except (OSError, sqlite3.Error) as e:
                     _log.error("a request could not be cleared (%s)", type(e).__name__)
@@ -147,13 +155,13 @@ def _until(v):
 
 
 def _over(v): return datetime.datetime.fromisoformat(_absences._now()) > _until(v)
-def _back(id): return os.path.exists(_absences._path(id))
+def _back(id, v): return os.path.exists(_store(v.get("away"))._path(id))
 
 
 def held() -> list:
     """what can be put back, the last cleared first: as rows, with who cleared it, when, and the last day it is kept"""
     today = _lessons.today().isoformat()
-    got = [dict(_line(v["record"], today), by=v["by"], at=v["at"], until=_until(v).date().isoformat()) for i, v in _all() if not _over(v) and not _back(i)]
+    got = [dict(_line(v["record"], today, away=bool(v.get("away"))), by=v["by"], at=v["at"], until=_until(v).date().isoformat()) for i, v in _all() if not _over(v) and not _back(i, v)]
     return sorted(got, key=lambda v: v["at"], reverse=True)
 
 
@@ -177,15 +185,16 @@ def put_back(id) -> dict:
     with _tell._going, _absences._LOCK:
         path = _path(id)
         v = dict(_all()).get(str(id))
-        if v is None or _over(v) or _back(id): raise ValueError(GONE)
+        if v is None or _over(v) or _back(id, v): raise ValueError(GONE)
         r, backups = v["record"], []
-        if not r.get("cancelled"):
+        if not r.get("cancelled") and v.get("away"): _away._no_twice(r)
+        elif not r.get("cancelled"):
             records = _absences.all_records()
             _absences._no_overlap(records, r["teacher"], [x for x in r["lessons"] if x.get("needed") or _absences.self_study(x)])
             backups = _return(records, r)
         with tgdb.db() as c:
             _restore(c, v)
-        _absences._save(r)
+        _store(v.get("away"))._save(r)
         for o in backups: _absences._save(o)
         os.remove(path)
     return r
@@ -196,10 +205,10 @@ def expire() -> int:
     is there (stopped half way) has its messages again and loses its copy alone, at once. Runs every minute (app.py) and whenever the page reads the list"""
     n = 0
     for i, v in _all():
-        if not _over(v) and not _back(i): continue
+        if not _over(v) and not _back(i, v): continue
         with _tell._going, _absences._LOCK:
             if not os.path.exists(_path(i)): continue
-            if _back(i):
+            if _back(i, v):
                 with tgdb.db() as c: _restore(c, v)
             elif not _over(v): continue
             else:

@@ -114,7 +114,7 @@ def only_the_ro_submits_for_somebody_else():
     assert AB.all_records() == []
     r = ok(as_(ROB).post("/api/relief/absences", json=sent())); assert (r["by"], r["how"], r["reporting_officer"]) == (ROB, "planned", ROB)
     ok(as_(TIM).post("/api/relief/absences", json=sent(teacher=SAM))); ok(as_(ANN).post("/api/relief/absences", json=sent(teacher=ANN, reporting_officer=ROB)))
-    no(as_(FAY).post("/api/relief/absences", json=sent()), 403, "Only management and the relief team plan relief for a colleague.")
+    no(as_(FAY).post("/api/relief/absences", json=sent()), 403, HD.NOT_RO)
 
 @t
 def an_ro_who_is_no_head_sends_the_request_alone():
