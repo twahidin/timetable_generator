@@ -16,7 +16,7 @@ from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VE
 import access, checks, compare, draft, history, hubrooms, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
 import names_clean   # report() only: the clean itself is started at the bottom of this file
 from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
-from relief import bot as relief_bot, cleared as relief_cleared, clearweb as relief_clearweb, codes as relief_codes, cover as relief_cover, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
+from relief import away as relief_away, awayweb as relief_awayweb, bot as relief_bot, cleared as relief_cleared, clearweb as relief_clearweb, codes as relief_codes, cover as relief_cover, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
@@ -150,7 +150,7 @@ def _must_change_first():
 
 # every right a session can hold (accounts/rights.py gives them); need() refuses any other name when the app starts
 RIGHTS = frozenset({"committee", "setup", "timetable", "files", "history", "history.dept", "history.own", "codes", "admin", "own", "exams", "events",
-                    "relief", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team", "codes.look", "staff.reset", "options", "options.manage", "views"})
+                    "relief", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team", "absence.own", "codes.look", "staff.reset", "options", "options.manage", "views"})
 
 def need(*names):
     """the route needs one of these rights: the server decides, from the records, on every request. Without one, the
@@ -685,7 +685,7 @@ def logout():
 # the tiles of the home page, in order: (title, what it opens, link, the rights that show it)
 TILES = (("Committee page", "Set up, check and publish the timetable", "/", ("setup",)),
          ("Timetables", "Classes, teachers, rooms, Who's free", "/timetable", ("timetable",)),
-         ("Relief", "Ask for relief, your reliefs", "/relief", ("relief", "relief.settings")),
+         ("Relief", "Ask for relief, your reliefs", "/relief", ("relief", "absence.own", "relief.settings")),
          ("Student codes", "Look up a student's forgotten code", "/student-codes", ("codes.look",)),
          ("Reset a password", "A new temporary password for staff in your department", "/staff-reset", ("staff.reset",)),
          ("Exam timetable", "Exams and tests: dates, papers, rooms and invigilators", "/exams", ("exams", "committee")),
@@ -695,6 +695,7 @@ TILES = (("Committee page", "Set up, check and publish the timetable", "/", ("se
          ("Admin", "Staff, students and sign-in settings", "/admin", ("admin",)),
          ("History", "Who changed what, and when", "/history", ("history", "history.dept", "history.own")))
 OWN_HISTORY = "Your own changes"
+OWN_ABSENCES = "Submit an absence"
 GREYED = ("Committee page", "Admin", "Reset a password", "Timetable options")   # signed in with a code, these wait for the password
 DUTIES_TILE = ("My exam and event duties", "Your duties, your events and the lessons that don't happen")   # in place of Exam timetable for everyone else
 TO_PASSWORD = "Sign in with your password to open this."
@@ -715,6 +716,7 @@ def _tiles(p):
         if link == "/plan" and not plan_ai.enabled(): continue        # no AI on the server: no tile, for anyone
         if mine & set(need_):
             until = p["extras"].get("exams") if link == "/exams" else p["extras"].get("events") if link == "/specials" and "events" in mine else None
+            if link == "/relief" and "relief" not in mine and "absence.own" in mine: line = OWN_ABSENCES
             if link == "/history" and not mine & {"history", "history.dept"}: line = OWN_HISTORY     # only their own changes are there
             out.append((title, f"Until {_day(until)}" if until else line, link, False))
         elif title in GREYED and strong & set(need_): out.append((title, TO_PASSWORD, "/login/password", True))
@@ -808,12 +810,12 @@ def _bar_items():
         if link == "/plan" or not mine & set(need_): continue
         if link == "/exams" and _exams_rights(store.published()) is None: continue
         if link == "/specials" and "committee" not in mine: continue      # a shared head, teacher or student code is nobody's (specials_page)
-        out.append(dict(_bar_item(link), href="/relief/settings") if link == "/relief" and "relief" not in mine else _bar_item(link))
+        out.append(dict(_bar_item(link), href="/relief/settings") if link == "/relief" and not mine & {"relief", "absence.own"} else _bar_item(link))
     return out
 
 def _bar_subs():
     """the pages of the Relief and Exams switches that this session may open"""
-    relief = [dict(key="relief", label="Relief", href="/relief")] if has("relief") else []
+    relief = [dict(key="relief", label="Relief", href="/relief")] if has("relief") or has("absence.own") else []
     if has("committee") or has("relief.save"): relief.append(dict(key="rsettings", label="Relief settings", href="/relief/settings"))
     exams, writes = [], has("exams") or has("committee")
     if writes: exams.append(dict(key="exams", label="Exam timetable", href="/exams"))
@@ -2627,9 +2629,9 @@ def _no_longer_valid():
     return page("Relief", "<main class='login'><h1>Code no longer valid</h1><p class='muted'>You are not on the published timetable or the relief staff list. Ask the timetable committee for your code.</p><p><a href='/login'>Back</a></p></main>")
 
 @app.get("/relief")
-@need("relief", "relief.settings")
+@need("relief", "absence.own", "relief.settings")
 def relief_home():
-    if not has("relief"): return redirect("/relief/settings")   # the shared committee code: nobody's relief, its settings
+    if not (has("relief") or has("absence.own")): return redirect("/relief/settings")   # the shared committee code: nobody's relief, its settings
     return app.send_static_file("relief.html")   # need() has checked the person is still there
 
 @app.get("/relief/open/<tab>")
@@ -2641,10 +2643,10 @@ def relief_open(tab):
     try: week = f"?week={datetime.date.fromisoformat(week).isoformat()}"
     except ValueError: week = ""
     path = f"/relief{week}#{tab}"
-    return redirect(path if has("relief") else hub_signin.opening(path) or path)
+    return redirect(path if has("relief") or has("absence.own") else hub_signin.opening(path) or path)
 
 @app.get("/api/relief/me")
-@need("relief")
+@need("relief", "absence.own")
 def relief_me():
     # relief's old lists move into the accounts here too (a no-op after the first run), so a relief team member has their
     # tabs on the first open; when they moved just now, the rights are worked out again from the records in this request
@@ -2653,7 +2655,7 @@ def relief_me():
     if p is None: return {"error": "Please sign in again."}, 401
     pub_ = store.published(); pub = bool(pub_)   # nothing published: a publish may be swapping folders, so no departments, but the person still answers
     return jsonify(name=p["name"], depts=_relief_depts(pub_, p) if pub else [], published=pub, on_team=bool(p["extras"].get("relief")), on_management=p["group"] in people.MANAGEMENT,
-                   can_settings=has("relief.save"), **relief_web.standing(pub_, p["name"]), can_view=has("relief.view"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
+                   can_settings=has("relief.save"), **relief_web.standing(pub_, p["name"]), **relief_awayweb.facts(pub_, p), can_view=has("relief.view"), can_team=has("relief.team"), today=relief_lessons.today().isoformat(),
                    covering=relief_web.to_acknowledge(p["name"], pub_), **relief_inweb.counts(p["name"], has("relief.team"), pub_))
 
 @app.get("/relief/settings")
@@ -2754,6 +2756,8 @@ def _relief_entry(what, text, absence=None, who=None, via=None):
 # relief requests: relief/web.py, every route through need(), every right through has(), every save in the history
 relief_web.init(has=has, me=who, need=need, note=_relief_entry)
 app.register_blueprint(relief_web.bp)
+# the EAS staff's absences, which need no relief (relief/awayweb.py): its guard, rights and history are relief/web.py's
+app.register_blueprint(relief_awayweb.bp)
 # teachers' scheduled hours (relief/inweb.py), the same way
 relief_inweb.init(has=has, me=who, need=need, note=_relief_entry, school=school_name)
 app.register_blueprint(relief_inweb.bp)
@@ -2941,7 +2945,7 @@ def _last_officers(pub, data):
     """{name: the reporting officer on their last request that named one still on the staff list}; {} when the absences cannot be read"""
     try:
         here = {p["name"] for p in people.staff(pub, data) if not p["off"]}
-        got = sorted((r for r in relief_absences.all_records() if r.get("reporting_officer") in here and r["reporting_officer"] != r.get("teacher")), key=lambda r: str(r.get("at")))
+        got = sorted((r for r in relief_absences.all_records() + relief_away.all_records() if r.get("reporting_officer") in here and r["reporting_officer"] != r.get("teacher")), key=lambda r: str(r.get("at")))
         return {r["teacher"]: r["reporting_officer"] for r in got}
     except Exception as e:
         print(f"WARNING: the officers of the last requests could not be read ({type(e).__name__})", file=sys.stderr, flush=True)
@@ -3523,10 +3527,10 @@ def _rename_in_views(was, pub, choices):
     except Exception as e: print(f"WARNING: the new names could not be put into saved views after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
 
 def _rename_in_heads(was, pub, choices):
-    """after a publish: a renamed teacher who is one of a department's two heads (Relief settings) stays one. Never a failed publish"""
+    """after a publish: a renamed teacher who is one of a department's two heads (Relief settings) stays one, and the absences with no relief go with the name. Never a failed publish"""
     try:
         moves = renames.moves(was, pub["model"].get("setup"), choices)
-        if moves: relief_settings.rename_heads(moves)
+        if moves: relief_settings.rename_heads(moves); relief_away.rename(moves)
     except Exception as e: print(f"WARNING: the new names could not be put into the relief heads after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
 
 def _rename_pairs():

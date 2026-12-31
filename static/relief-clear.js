@@ -25,7 +25,7 @@
 
   function row(v) {
     return `<tr><td class="b" data-label="Clear"><input type="checkbox" data-cl="tick" data-id="${esc(v.id)}"${C.ticked.has(v.id) ? " checked" : ""}${off()} aria-label="Clear the request of ${esc(v.teacher)}, ${esc(dates(v))}"></td>
-      <td data-label="Away">${esc(v.teacher)}</td><td data-label="Dates">${esc(dates(v))}</td><td data-label="Lessons">${v.lessons}</td>
+      <td data-label="Away">${esc(v.teacher)}</td><td data-label="Dates">${esc(dates(v))}</td><td data-label="Lessons">${v.eas ? "none (EAS absence)" : v.lessons}</td>
       <td data-label="Sent by">${esc(v.by)}, ${esc(day(v.at))}</td><td data-label="State">${esc(v.state)}</td></tr>`;
   }
   function question() {
@@ -54,7 +54,7 @@
     const d = document.querySelector("#clHeld"); if (d) C.held = d.open;
     box.hidden = !C.data && !C.msg;
     box.innerHTML = box.hidden ? "" : `<div class="card tg"><h2>Clear test requests</h2>
-      ${C.data ? `<p class="small muted">Takes relief requests that were only tests out of the app, for good after ${C.data.days} days. Requests from an exam or event are not here: change its schedule instead.</p>
+      ${C.data ? `<p class="small muted">Takes relief requests, and absences of EAS staff, that were only tests out of the app, for good after ${C.data.days} days. Requests from an exam or event are not here: change its schedule instead.</p>
       ${C.data.rows.length ? `<button type="button" data-cl="open" aria-expanded="${C.open}">${C.open ? "Hide the requests" : `Show the requests (${C.data.rows.length})`}</button>` : `<p>There are no requests.</p>`}
       ${C.open && C.data.rows.length ? list() : ""}` : ""}
       <p class="msg${C.msg && C.msg.bad ? " bad" : ""}" id="clMsg" role="status">${C.msg ? esc(C.msg.text) : ""}</p>${C.data ? kept() : ""}</div>`;

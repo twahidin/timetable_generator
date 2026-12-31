@@ -62,7 +62,7 @@ def rights_table():
     assert R.rights(None, "personal") == {"own"}
     base = {"timetable", "files"}
     pbase = base | {"codes.look"}   # anyone signed in by name looks up a student's code (Student codes)
-    assert R.rights(person("executive"), "code") == pbase | {"history.own"}
+    assert R.rights(person("executive"), "code") == pbase | {"history.own", "absence.own"}
     assert R.rights(person("teacher"), "code") == pbase | {"relief", "history.own"}
     assert R.rights(person("leader"), "code") == pbase | {"relief", "relief.view", "relief.plan", "relief.settings", "history.own"}
     assert R.rights(person("hod"), "code") == pbase | {"relief", "relief.view", "relief.plan", "relief.settings", "history.own"}
@@ -70,7 +70,7 @@ def rights_table():
     c = R.rights(member(), "code")
     assert c == pbase | {"relief", "relief.settings", "relief.save", "history.own"} and not c & {"committee", "setup", "admin", "history", "codes"}
     assert "relief.plan" in R.rights(person("hod"), "code") and "setup" not in R.rights(person("hod"), "code")
-    assert R.rights(person("executive", relief=True) if False else dict(person("executive"), extras=dict(relief=True, exams=None, admin=False)), "code") == pbase | {"relief", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}
+    assert R.rights(person("executive", relief=True) if False else dict(person("executive"), extras=dict(relief=True, exams=None, admin=False)), "code") == pbase | {"relief", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own", "absence.own"}
     cs = R.rights(member(), "password")
     assert cs == pbase | {"relief", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}
     assert "admin" in R.rights(dict(member(), extras=dict(relief=False, exams=None, admin=True, timetable=True)), "password")
@@ -250,7 +250,7 @@ def nobody_s_rights_change_on_the_day():
             before = dict(stored, group=g or default)
             new = P._clean(dict(stored))
             after = dict(new, group=new["group"] or default)
-            assert R.rights(after, via, today=today) - {"events"} == old_rights(before, via, today=today), (stored, default, via)   # an old exams date also reads as an events date
+            assert R.rights(after, via, today=today) - {"events", "absence.own"} == old_rights(before, via, today=today), (stored, default, via)   # absence.own came later; an old exams date also reads as an events date
 
 @t
 def what_a_role_and_committees_give():
@@ -263,16 +263,16 @@ def what_a_role_and_committees_give():
     assert [g["text"] for g in R.gives(full, ["MA"], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: runs it, with the team's pages and settings.",
         "Setup: every step, the upload, the edit board and Publish.", "Exams: plans them and approves them.", "History: sees everyone's changes.", "Passwords: gives staff in their departments a new temporary password.", "My views: keeps up to 4 views of the timetable.", "People and access: this page."]
     ex = dict(group="executive", extras=dict(timetable=False, relief=False, exams="2026-12-31", events=None, admin=False), off=False)
-    assert [g["text"] for g in R.gives(ex, [], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Exams: plans exams and tests, until 31 Dec 2026."]
+    assert [g["text"] for g in R.gives(ex, [], T)] == ["Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Absences: submits their own, which need no relief. Their reporting officer is told.", "Exams: plans exams and tests, until 31 Dec 2026."]
     assert R.gives(dict(full, off=True), ["MA"], T) == [{"text": "Nothing: switched off, so they cannot sign in.", "strong": False}]
-    assert R.gives(dict(ex, extras=dict(ex["extras"], exams="2026-12-05")), [], T)[2]["text"] == "Exams: plans exams and tests, until 5 Dec 2026."
+    assert R.gives(dict(ex, extras=dict(ex["extras"], exams="2026-12-05")), [], T)[3]["text"] == "Exams: plans exams and tests, until 5 Dec 2026."
     assert [g["text"] for g in R.gives(dict(group="teacher", extras=dict(timetable=False, relief=False, exams="2026-11-22", admin=False), off=False), [], T)] == [
         "Sees the published timetable and the files.", "Student codes: looks up a student's forgotten code.", "Relief: opens the relief page and asks for cover."]
 
 NEEDS = (("Sees the published", "timetable"), ("Relief: opens", "relief"), ("Relief: plans", "relief.plan"), ("Relief: runs", "relief.team"),
          ("Setup: changes", "setup"), ("Setup: no department", "setup"), ("Setup: every", "committee"), ("Exams: plans them and", "committee"),
          ("Exams: plans exams", "exams"), ("Special timetables:", "events"), ("History: sees everyone", "history"), ("History: sees their", "history.dept"), ("People and access", "admin"),
-         ("Student codes:", "codes.look"), ("Passwords:", "staff.reset"), ("My views:", "views"))
+         ("Student codes:", "codes.look"), ("Absences:", "absence.own"), ("Passwords:", "staff.reset"), ("My views:", "views"))
 
 @t
 def a_marked_line_is_never_given_by_a_code():

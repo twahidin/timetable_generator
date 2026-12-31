@@ -7,7 +7,7 @@ from exams.days import bounds, hhmm
 from relief import absences as _absences
 
 ENTIRE = "Entire Class"
-KINDS = dict(planned="Relief planned", remind="Reminder to acknowledge", officer="To the reporting officer", ask="Request to change", askpick="New pick for a request to change",
+KINDS = dict(planned="Relief planned", remind="Reminder to acknowledge", officer="To the reporting officer", away="Absence with no relief", ask="Request to change", askpick="New pick for a request to change",
              kept="Relief kept", cancelled="Absence cancelled", gone="No longer needed", moved="Relief moved", stopped="Not happening", again="On again", weekly="Weekly summary",
              late="Late request for today", morning="Morning message", repeat="Reminder of a relief", needed="Relief needed again", clash="Relief teacher no longer free", covered="Who covers you",
              unlinked="Bot blocked alert", work="Please set work", changed="Request changed", notneeded="Relief not needed", edited="Changed request for today",

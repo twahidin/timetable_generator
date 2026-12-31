@@ -71,18 +71,18 @@ KINDS = {
     "shared teacher": (dict(role="teacher"), {"timetable", "files"}),
     "shared student": (dict(role="student"), {"timetable"}),
     "personal student": (dict(role="personal", sid="S001"), {"own"}),
-    "committee by password": (person(CORA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}),
-    "committee by code": (person(CORA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
+    "committee by password": (person(CORA, "password"), BASE | {"absence.own", "codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "history.own", "options", "options.manage"}),
+    "committee by code": (person(CORA, "code"), BASE | {"absence.own", "codes.look", "relief.settings", "relief.save", "history.own"}),
     "hod by password": (person(HAL, "password"), BASE | {"codes.look", "staff.reset", "relief.view", "relief.plan", "relief.settings", "setup", "history.dept", "history.own", "views"}),
     "hod by code": (person(HAL, "code"), BASE | {"codes.look", "relief.view", "relief.plan", "relief.settings", "history.own"}),
     "leader by password": (person(LEE, "password"), BASE | {"codes.look", "relief.view", "relief.plan", "relief.settings", "history.own"}),
     "teacher by code": (person(TINA, "code"), BASE | {"codes.look", "history.own"}),
-    "executive by code": (person(EVE, "code"), {"codes.look", "timetable", "files", "history.own"}),
+    "executive by code": (person(EVE, "code"), {"codes.look", "timetable", "files", "history.own", "absence.own"}),
     "teacher on the relief team": (person(RIA, "code"), BASE | {"codes.look", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team", "history.own"}),
     "teacher on exams until tomorrow": (person(ELI, "code"), BASE | {"codes.look", "exams", "history.own"}),
     "teacher whose exams ended yesterday": (person(MAX, "code"), BASE | {"codes.look", "history.own"}),
-    "admin by password": (person(ADA, "password"), BASE | {"codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "admin", "history.own", "options", "options.manage"}),
-    "admin by code": (person(ADA, "code"), BASE | {"codes.look", "relief.settings", "relief.save", "history.own"}),
+    "admin by password": (person(ADA, "password"), BASE | {"absence.own", "codes.look", "relief.settings", "relief.save", "committee", "setup", "history", "codes", "admin", "history.own", "options", "options.manage"}),
+    "admin by code": (person(ADA, "code"), BASE | {"absence.own", "codes.look", "relief.settings", "relief.save", "history.own"}),
     "relief stage 1 session": (dict(role="staff", who=TINA), BASE | {"codes.look", "history.own"}),
 }
 
@@ -333,36 +333,38 @@ GUARDS = {
     "read_table": ('committee',),
     "relief_code_slips": ('codes',),
     "relief_codes_csv": ('codes',),
-    "relief_home": ('relief', 'relief.settings'),
-    "relief_me": ('relief',),
+    "relief_home": ('relief', 'absence.own', 'relief.settings'),
+    "relief_me": ('relief', 'absence.own'),
     "relief_settings_get": ('relief.settings',),
     "relief_settings_page": ('relief.settings',),
     "relief_settings_put": ('relief.save',),
     "relief_clearweb.clear_list": ('relief.save',), "relief_clearweb.clear": ('relief.save',), "relief_clearweb.put_back": ('relief.save',),
     # relief requests (relief/web.py): the guard is relief on every route; the narrower rights (relief.plan, relief.team)
     # are checked inside the routes, with their own sentences, and pinned in RELIEF_INSIDE further down
-    "relief_web.acknowledge": ('relief',),
-    "relief_web.cancel": ('relief',),
-    "relief_web.change_preview": ('relief',),
-    "relief_web.change_request": ('relief',),
-    "relief_web.create": ('relief',),
-    "relief_web.download": ('relief',),
+    "relief_web.acknowledge": ('relief', 'absence.own'),
+    "relief_web.cancel": ('relief', 'absence.own'),
+    "relief_web.change_preview": ('relief', 'absence.own'),
+    "relief_web.change_request": ('relief', 'absence.own'),
+    "relief_web.create": ('relief', 'absence.own'),
+    "relief_web.download": ('relief', 'absence.own'),
     "relief_web.free": ('relief',),
-    "relief_web.lessons": ('relief',),
-    "relief_web.mine": ('relief',),
-    "relief_web.needed": ('relief',),
-    "relief_web.not_needed": ('relief',),
-    "relief_web.one": ('relief',),
-    "relief_web.people": ('relief',),
+    "relief_web.lessons": ('relief', 'absence.own'),
+    "relief_web.mine": ('relief', 'absence.own'),
+    "relief_web.needed": ('relief', 'absence.own'),
+    "relief_web.not_needed": ('relief', 'absence.own'),
+    "relief_web.one": ('relief', 'absence.own'),
+    "relief_web.people": ('relief', 'absence.own'),
     "relief_web.planned": ('relief',),
     "relief_web.planned_csv": ('relief',),
     "relief_web.relief": ('relief',),
     "relief_web.combine": ('relief',), "relief_web.cover_combine": ('relief',), "relief_web.self_study": ('relief',), "relief_web.ntl": ('relief',),
-    "relief_web.school_days": ('relief',),
+    "relief_web.school_days": ('relief', 'absence.own'),
     "relief_web.seen": ('relief',),
-    "relief_web.upload": ('relief',),
+    "relief_web.upload": ('relief', 'absence.own'),
     "relief_web.whats_in": ('relief',),
-    "relief_web.work": ('relief',),
+    "relief_web.work": ('relief', 'absence.own'),
+    # the EAS staff's absences, with no relief (relief/awayweb.py; tests/test_relief_away.py)
+    **{f"relief_awayweb.{x}": ('relief', 'absence.own') for x in ("mine", "staff", "create", "change", "cancel")}, "relief_awayweb.every": ('relief',),
     # relief stage 3: the relief team's (relief.team inside, in RELIEF_INSIDE) and the relief teacher's (relief plus "this
     # cover is yours", asked inside)
     "relief_web.today": ('relief',), "relief_web.ahead": ('relief',),
@@ -397,9 +399,9 @@ GUARDS = {
     "relief_inweb.report_pdf": ('relief',),
     "relief_inweb.read_csv": ('relief',),
     # Telegram (relief/tgweb.py): a person's own link, and connecting the bot (whoever saves the relief settings)
-    "relief_tg.status": ('relief',),
-    "relief_tg.code": ('relief',),
-    "relief_tg.unlink_mine": ('relief',),
+    "relief_tg.status": ('relief', 'absence.own'),
+    "relief_tg.code": ('relief', 'absence.own'),
+    "relief_tg.unlink_mine": ('relief', 'absence.own'),
     "relief_tg.remind": ('relief',),
     "relief_tg.summary": ('relief',),
     "relief_tg.admin": ('relief.save',),
@@ -446,7 +448,7 @@ GUARDS = {
     "timetable": ('timetable',),
     "timetable_views": ('views',),
     "timetable_views_save": ('views',),
-    "topbar_answer": ('admin', 'codes', 'codes.look', 'committee', 'events', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'relief.view', 'setup', 'staff.reset', 'timetable', 'views',),
+    "topbar_answer": ('absence.own', 'admin', 'codes', 'codes.look', 'committee', 'events', 'exams', 'files', 'history', 'history.dept', 'history.own', 'options', 'options.manage', 'own', 'relief', 'relief.plan', 'relief.save', 'relief.settings', 'relief.team', 'relief.view', 'setup', 'staff.reset', 'timetable', 'views',),
 }
 
 @t
@@ -556,7 +558,7 @@ def the_guards_are_the_brief_s_table():
     for endpoint, want in (("meta", ("setup",)), ("api_sample", ("setup",)), ("get_setup", ("setup",)), ("get_setup_changes", ("setup",)),
                            ("post_setup_changes", ("setup",)), ("status", ("setup",)), ("put_setup", ("committee",)), ("draft_publish", ("committee",)),
                            ("timetable", ("timetable",)), ("pdf_custom", ("timetable",)), ("pdf_one", ("timetable",)), ("files", ("files",)),
-                           ("me", ("own",)), ("pdf_me", ("own",)), ("relief_home", ("relief", "relief.settings")), ("relief_me", ("relief",)),
+                           ("me", ("own",)), ("pdf_me", ("own",)), ("relief_home", ("relief", "absence.own", "relief.settings")), ("relief_me", ("relief", "absence.own")),
                            ("relief_settings_page", ("relief.settings",)), ("relief_settings_get", ("relief.settings",)), ("relief_settings_put", ("relief.save",)),
                            ("relief_codes_csv", ("codes",)), ("relief_code_slips", ("codes",)), ("home", ("timetable",)), ("draft_preview_page", ("committee",))) + tuple(
                                (e, ("exams", "committee")) for e in EXAMS_ENDPOINTS + PLAN_ENDPOINTS) + tuple((e, ("exams", "committee", "timetable")) for e in EXAMS_DUTIES_PAGE) + EXAMS_SITE + tuple(
@@ -590,11 +592,16 @@ def the_known_rights_are_every_right_the_table_gives():
     assert seen == A.RIGHTS, (sorted(seen ^ A.RIGHTS))
 
 @t
-def an_executive_does_not_reach_relief():
-    c = client(person(EVE, "code"))
-    assert to_login(c.get("/relief")) and c.get("/api/relief/me").get_json() == AGAIN and c.get("/api/relief/me").status_code == 401
-    r = c.get("/home"); page = r.get_data(as_text=True)              # no Relief tile: Timetables, her own exam duties and her own History
-    assert r.status_code == 200 and re.findall(r'<a class="tile" href="([^"]+)"', page) == ["/timetable", "/student-codes", "/exams", "/specials", "/history"] and "My exam and event duties" in page, page[-600:]
+def an_executive_reaches_relief_for_their_own_absences_alone():
+    c = client(person(EVE, "code")); r = c.get("/relief"); assert r.status_code == 200 and b"relief.js" in r.data; r.close()
+    me = c.get("/api/relief/me").get_json(); assert me["eas"] and not (me["can_plan"] or me["can_view"] or me["can_team"] or me["can_settings"] or me["can_staff"])
+    for rule in A.app.url_map.iter_rules():                     # every other route of relief refuses them, whatever is asked
+        names = getattr(A.app.view_functions[rule.endpoint], "_need", ())
+        if not str(rule).startswith("/api/relief/") or "absence.own" in names or not names: continue
+        for m in rule.methods - {"HEAD", "OPTIONS"}:
+            r = c.open(re.sub("<[^>]+>", "x1", str(rule)), method=m, json={}); assert r.status_code == 401, (m, str(rule), r.status_code)
+    r = c.get("/home"); page = r.get_data(as_text=True)
+    assert r.status_code == 200 and re.findall(r'<a class="tile" href="([^"]+)"', page) == ["/timetable", "/relief", "/student-codes", "/exams", "/specials", "/history"] and "Submit an absence" in page and "My exam and event duties" in page, page[-600:]
     assert kept(c)["who"] == EVE
 
 @t

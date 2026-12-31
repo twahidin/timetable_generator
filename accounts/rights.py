@@ -24,6 +24,7 @@ def rights(person, via, shared=None, today=None):
     g, ex = person.get("group"), person.get("extras") or {}
     r = {"timetable", "files"}
     if g in ("teacher", "leader", "hod", "sh") or ex.get("timetable"): r.add("relief")
+    if g == "executive": r.add("relief" if person.get("teaches") else "absence.own")   # EAS staff: their own absences, no relief (relief/away.py); one who teaches asks for relief
     if g in ("leader", "hod", "sh"): r |= {"relief.view", "relief.plan", "relief.settings"}
     if ex.get("timetable"): r |= {"relief.settings", "relief.save"}
     if ex.get("relief"): r |= {"relief", "relief.view", "relief.plan", "relief.settings", "relief.save", "relief.team"}
@@ -71,6 +72,7 @@ def gives(person, depts, today=None):
     if "relief.team" in r: add("Relief: runs it, with the team's pages and settings.")
     elif "relief.plan" in r: add("Relief: plans cover, as management, and sees every request and arrangement.")
     elif "relief" in r: add("Relief: opens the relief page and asks for cover.")
+    if "absence.own" in r: add("Absences: submits their own, which need no relief. Their reporting officer is told.")
     if "setup" in r and "committee" not in r:
         add(f"Setup: changes the teaching groups of {', '.join(depts)} only." if depts else "Setup: no department ticked yet, so nothing to change.", True)
     if "committee" in r:

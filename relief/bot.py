@@ -68,6 +68,8 @@ from relief import web as _web
 from relief import words
 
 HELLO = "Linked: {name}. You'll get your reliefs here. Send /relief to ask for relief, /stop to unlink."
+HELLO_OWN = "Linked: {name}. You'll be told here about absences: your own, and those of staff you are the reporting officer of. Send /stop to unlink."
+ONLY_TOLD = "I only send messages here. To submit an absence, open Relief in the school's app. Send /stop to unlink."
 NOT_READ = "I can't read messages here. To answer a relief, press a button under it. Send /relief to ask for relief."
 NOT_LINKED = "This Telegram is not linked. Open Relief in the school's app, press Link Telegram and follow the link there."
 _BAD = "That code is not right or has run out. Get a new one in the app. If it was your personal code, do not send it here: it opens the app. "
@@ -185,11 +187,13 @@ def _message(m):
     with _counting:
         if links.tries.blocked(key): return
         name = links.name_of(chat)
+        own = None if name else links.name_of(chat, own=True)              # EAS staff: told things, and no more
         was = links.unlink_chat(chat) if cmd == "/stop" else None
-        if name is None: links.tries.fail(key)
+        if name is None and own is None: links.tries.fail(key)
     if was: _noted("telegram unlinked", "Telegram unlinked", was)
-    if name is None: reply(chat, NOT_LINKED)
+    if name is None and own is None: reply(chat, NOT_LINKED)
     elif was: reply(chat, STOPPED)
+    elif name is None: reply(chat, HELLO_OWN.format(name=own) if cmd in ("/start", "/help") else ONLY_TOLD)
     elif cmd == "/relief": _asking().start(chat, name)
     elif not _asking().stray(chat, m): reply(chat, HELLO.format(name=name) if cmd in ("/start", "/help") else NOT_READ)
 
@@ -228,7 +232,7 @@ def _code(chat, m, code):
         else:
             _noted("telegram unlinked", f"Telegram unlinked for {x['name']}: the same Telegram is now {name}'s", name)
             reply(x["chat"], TAKEN)
-    reply(chat, HELLO.format(name=name))
+    reply(chat, (HELLO if links.name_of(chat) else HELLO_OWN).format(name=name))
     if not twice: tell.soon()                # what is still to come for them, after HELLO
 
 

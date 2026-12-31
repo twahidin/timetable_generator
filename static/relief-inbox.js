@@ -17,7 +17,8 @@
    change and Cancel the request close it, what was done is said above the table and the list is read again, as it is after a
    save refused because the request changed meanwhile (onStale). A request that can no longer be changed when the list is read
    again (cancelled, every date past, gone) closes its Edit and says so above the table. The Submitted cell names the
-   request's last change (Changed by …). */
+   request's last change (Changed by …). The absences with no relief (EAS staff, /api/relief/away) are in the same list, marked EAS: no
+   day to open and no cover; the relief team's Edit of one is Relief.awayEdit. */
 (function () {
   const R = window.Relief, RF = window.ReliefForm, esc = RF.esc, day = RF.day;
   const $ = (s, el = document) => el.querySelector(s);
@@ -34,7 +35,7 @@
   const FEW = 3;   /* more dates than this fold away */
   const hasWork = x => { const w = x.work || {}; return !!(w.text || w.link || (w.files || []).length); };
   const team = () => !!(R.me && R.me.can_team);
-  const editable = r => team() && !r.cancelled && lastDate(r) >= RF.today() && !r.exams && !!window.ReliefChange;   /* a backup follows its exam or event: change the duty instead */
+  const editable = r => r.eas ? team() && !!r.may_change && !!R.awayEdit : team() && !r.cancelled && lastDate(r) >= RF.today() && !r.exams && !!window.ReliefChange;   /* a backup follows its exam or event: change the duty instead */
   const find = id => (I.list || []).find(r => r.id === id);
   function lastChange(r) {   /* "Changed by Mr Hugo Ong, Today, 08:15" for the record's last change, else "" */
     const c = Array.isArray(r.changes) ? r.changes[r.changes.length - 1] : null;
@@ -69,6 +70,8 @@
     return ds.length <= FEW ? all : `${esc(when)}<details class="in-more" data-of="${esc(r.id)}"${unfolded.has(r.id) ? " open" : ""}><summary>Open one of ${ds.length} days</summary>${all}</details>`;
   }
 
+  const hours = r => r.start ? `${r.start} to ${r.end}` : "whole day";
+
   function row(r) {
     const all = r.lessons || [], cover = all.filter(x => x.needed && !x.stopped), n = cover.length;
     const work = cover.filter(hasWork).length;
@@ -89,12 +92,13 @@
         ? `<button type="button" class="small" data-in="edit" data-id="${esc(r.id)}" aria-expanded="${open ? "true" : "false"}">Edit</button>` : "";
       tail = `<td>${ack}</td><td>${w}</td><td>${rel}</td><td class="act">${edit}</td>`;
     }
+    if (r.eas && !r.cancelled) tail = `<td colspan="3"><span class="chip st-off">No relief needed</span></td>${tail.slice(tail.lastIndexOf("<td"))}`;
     const ch = lastChange(r);
-    return `<tr data-row="${esc(r.id)}" class="${[r.new ? "new" : "", r.cancelled ? "off" : "", I.edit && I.edit.id === r.id && editable(r) ? "editing" : ""].filter(Boolean).join(" ")}">
+    return `<tr data-row="${esc(r.id)}" class="${[r.new ? "new" : "", r.cancelled ? "off" : "", r.eas ? "eas" : "", I.edit && I.edit.id === r.id && editable(r) ? "editing" : ""].filter(Boolean).join(" ")}">
       <td>${r.new ? `<span class="chip new">new</span><br>` : ""}${esc(stamp(r.at))}${ch ? `<div class="small muted">${esc(ch)}</div>` : ""}</td>
-      <td>${esc(r.by)}<div class="small muted">${esc(how)}</div></td>
-      <td>${esc(r.teacher)}</td>
-      <td>${days(r, when)}<div class="small muted">${esc(`${R.span(r)} · ${R.plural(n, "lesson")}`)}</div>${changed ? `<div class="small pl-changed">The lesson has changed since this was planned</div>` : ""}</td>
+      <td>${esc(r.by)}<div class="small muted">${esc(r.eas ? "app" : how)}</div></td>
+      <td>${esc(r.teacher)}${r.eas ? ` <span class="chip">EAS</span>` : ""}</td>
+      <td>${r.eas ? esc(when) : days(r, when)}<div class="small muted">${esc(r.eas ? hours(r) : `${R.span(r)} · ${R.plural(n, "lesson")}`)}</div>${changed ? `<div class="small pl-changed">The lesson has changed since this was planned</div>` : ""}</td>
       <td>${esc(R.reason(r))}</td>${tail}</tr>`;
   }
 
@@ -102,7 +106,7 @@
     const r = I.edit && rows.find(x => x.id === I.edit.id);
     if (!r || !editable(r)) return "";
     const when = RF.dayRuns(r.dates, d => (d === RF.today() ? "Today" : day(d)));
-    return `<div class="in-edit" role="group" aria-label="${esc(`Edit ${r.teacher}'s request`)}"><div class="in-for"><b>${esc(`Edit: ${r.teacher}'s request`)}</b> <span class="muted">${esc(`· ${when} · ${R.span(r)}`)}</span></div><div class="in-box"></div></div>`;
+    return `<div class="in-edit" role="group" aria-label="${esc(`Edit ${r.teacher}'s request`)}"><div class="in-for"><b>${esc(`Edit: ${r.teacher}'s request`)}</b> <span class="muted">${esc(`· ${when} · ${r.eas ? hours(r) : R.span(r)}`)}</span></div><div class="in-box"></div></div>`;
   }
 
   function paint() {
@@ -150,9 +154,10 @@
   function checkEdit() {
     if (!I.edit || !I.list) return;
     const r = find(I.edit.id);
-    if (r && editable(r)) return;
+    const other = r && r.eas && (r.changes || []).length !== I.edit.seen;   /* changed by somebody else while its Edit is open */
+    if (r && editable(r) && (!other || (I.edit.ed && I.edit.ed.busy()))) return;
     if (I.edit.ed) I.edit.ed.stop();
-    I.said = { text: `${(r && r.teacher) || I.edit.teacher}'s request can no longer be changed.`, bad: true };
+    I.said = other ? { text: R.CHANGED_SINCE, bad: true } : { text: `${(r && r.teacher) || I.edit.teacher}'s request can no longer be changed.`, bad: true };
     I.edit = null;
   }
 
@@ -163,16 +168,17 @@
     if (!r || !box) { if (I.edit.ed) I.edit.ed.stop(); I.edit = null; return; }   /* nothing hidden counts as unsaved */
     const id = r.id;
     if (I.edit.ed) I.edit.ed.attach(box, r);
+    else if (r.eas) I.edit.ed = R.awayEdit(box, r, { onDone: (rec, said) => editDone(id, rec, said), onStale: said => { I.edit = null; I.said = { text: said, bad: true }; load(); } });
     else I.edit.ed = window.ReliefChange.mount(box, r, { lessons: true, cancel: true, onDone: (rec, said) => editDone(id, rec, said), onStep: rec => stepDone(rec), onStale: () => load() });
   }
 
-  function toEdit() { const first = $("#inBox .in-edit .rc .seg button.on", I.pane); if (first) first.focus(); }   /* the focus into the open Edit */
+  function toEdit() { const first = $("#inBox .in-edit .rc button.on", I.pane); if (first) first.focus(); }   /* the focus into the open Edit */
 
   function openEdit(id) {
     const old = I.edit;
     if (old && old.ed && old.ed.busy()) return;   /* one on its way: it finishes first */
     if (old && old.ed) old.ed.stop();
-    I.edit = old && old.id === id ? null : { id, teacher: (find(id) || {}).teacher || "", ed: null };   /* Edit again closes it */
+    I.edit = old && old.id === id ? null : { id, teacher: (find(id) || {}).teacher || "", seen: ((find(id) || {}).changes || []).length, ed: null };   /* Edit again closes it */
     I.said = null;
     paint();
     if (I.edit) toEdit();
@@ -196,11 +202,11 @@
   async function load() {
     const seq = ++I.seq;
     I.loading = true; paint();
-    const r = await R.api("/api/relief/absences");
+    const [q, w] = await Promise.all([R.api("/api/relief/absences"), R.api("/api/relief/away")]), r = q.ok ? w.ok ? q : w : q;   /* both or neither: a list without the one kind would look whole */
     if (seq !== I.seq) return;
     I.loading = false;
     if (!r.ok) { I.want = ""; I.err = { text: r.error, bad: true, status: r.status }; paint(); return; }
-    I.err = null; I.list = r.data.absences || []; I.asOf = r.data.as_of || "";
+    I.err = null; I.list = (w.data.absences || []).concat(q.data.absences || []).sort((a, b) => String(b.at).localeCompare(String(a.at))); I.asOf = r.data.as_of || "";
     paint();
     if (I.want) openWanted();
     /* shown: what came in up to as_of is seen (only while this tab is the one on screen; a refusal here is not shown) */
@@ -245,7 +251,7 @@
     const b = e.target.closest("button[data-in]");
     if (!b) {   /* anywhere else on a request: its day (not while its text is being selected) */
       const tr = e.target.closest("tr[data-row]"), r = tr && !e.target.closest("a,button,details") && find(tr.dataset.row);
-      if (r && openDay(r) && !(window.getSelection && String(window.getSelection()))) toDay(openDay(r));
+      if (r && !r.eas && openDay(r) && !(window.getSelection && String(window.getSelection()))) toDay(openDay(r));
       return;
     }
     if (b.disabled) return;

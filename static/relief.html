@@ -103,6 +103,7 @@ nav.rtabs button .n:empty{display:none}
 .in-edit{margin:12px 0 0;max-width:100%}   /* the Edit of All Relief Requests: under the table, never in its scroller */
 .in-for{font-size:13.5px;margin:0 0 6px;overflow-wrap:anywhere}
 .in-edit .rc{margin:0;background:var(--panel)}
+table.inbox tbody tr.eas{cursor:default}
 table.rtable tr.editing td{background:#eef4ff}
 .rc-ask{display:inline-flex;align-items:center;gap:4px;margin-left:6px;white-space:nowrap}
 .in-said{margin:0 0 10px}
@@ -345,7 +346,7 @@ p.sh-note{margin:6px 0}
 <body>
 <header id="topbar" class="tb" data-area="relief" data-page="relief"></header>
 <div class="tb-row">
-  <div class="tb-head"><h1 class="tb-title" id="title">Relief</h1><p class="tb-sub">Ask for relief, plan relief and see the reliefs you cover.</p></div>
+  <div class="tb-head"><h1 class="tb-title" id="title">Relief</h1><p class="tb-sub" id="sub">Ask for relief, plan relief and see the reliefs you cover.</p></div>
   <nav id="tbswitch" class="tb-switch" hidden></nav>
   <div class="tb-acts"><a class="ghost filebtn" id="ttLink" href="/timetable">Your timetable</a></div>
 </div>
@@ -356,6 +357,8 @@ p.sh-note{margin:6px 0}
     <div class="rg-tabs" role="tablist" aria-labelledby="rg-me">
     <button type="button" role="tab" id="tab-mine" data-tab="mine" aria-controls="pane-mine" hidden>My absences<span class="n" id="mineN"></span></button>
     <button type="button" role="tab" id="tab-ask" data-tab="ask" aria-controls="pane-ask" hidden>Ask for relief</button>
+    <button type="button" role="tab" id="tab-away" data-tab="away" aria-controls="pane-away" hidden>Submit absence</button>
+    <button type="button" role="tab" id="tab-staff" data-tab="staff" aria-controls="pane-staff" hidden>My staff</button>
     <button type="button" role="tab" id="tab-covering" data-tab="covering" aria-controls="pane-covering" hidden>Reliefs I'm covering<span class="n" id="coveringN"></span></button>
     <button type="button" role="tab" id="tab-hours" data-tab="hours" aria-controls="pane-hours" hidden>Scheduled hours<span class="n" id="hoursN"></span></button>
     </div></div>
@@ -375,6 +378,8 @@ p.sh-note{margin:6px 0}
   <div id="loading" class="card"><p class="muted">Loading…</p></div>
   <section class="pane" id="pane-mine" role="tabpanel" aria-labelledby="tab-mine" hidden></section>
   <section class="pane" id="pane-ask" role="tabpanel" aria-labelledby="tab-ask" hidden></section>
+  <section class="pane" id="pane-away" role="tabpanel" aria-labelledby="tab-away" hidden></section>
+  <section class="pane" id="pane-staff" role="tabpanel" aria-labelledby="tab-staff" hidden></section>
   <section class="pane" id="pane-covering" role="tabpanel" aria-labelledby="tab-covering" hidden></section>
   <section class="pane" id="pane-hours" role="tabpanel" aria-labelledby="tab-hours" hidden></section>
   <section class="pane" id="pane-plan" role="tabpanel" aria-labelledby="tab-plan" hidden></section>
@@ -389,6 +394,7 @@ p.sh-note{margin:6px 0}
 <script src="/static/relief-dates.js"></script>
 <script src="/static/relief-change.js"></script>
 <script src="/static/relief.js"></script>
+<script src="/static/relief-away.js"></script>
 <script src="/static/relief-telegram.js"></script>
 <script src="/static/relief-day.js"></script>
 <script src="/static/relief-plan.js"></script>

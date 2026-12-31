@@ -678,6 +678,8 @@ def staff(name):
     return c
 
 PLAN_ONLY = "Only management and the relief team plan relief for a colleague."
+NOT_RO = "You can submit relief only for staff you are the reporting officer of."
+NOBODY = "Mr Nobody is not on the published timetable or the staff list."
 CHOOSE_ONLY = "Only management and the relief team choose relief teachers."
 TEAM_ONLY = "Only the relief team can open this."
 VIEW_ONLY = "Only management and the relief team can open this."
@@ -768,10 +770,10 @@ def planning_needs_the_right():
         sam, grace, team = staff(SAM), staff(GRACE), staff(TEAMER)
         before = files_in(ADIR)
         no(sam.get(f"/api/relief/free?absent={q(EVE)}&key={q(K5)}"), 403, CHOOSE_ONLY)
-        no(ask(sam), 403, PLAN_ONLY)
-        no(ask(sam, teacher="Mr Nobody"), 403, PLAN_ONLY)
-        no(sam.get(f"/api/relief/lessons?teacher={q(EVE)}&dates=2026-10-13"), 403, PLAN_ONLY)
-        no(sam.get(f"/api/relief/lessons?teacher=Mr%20Nobody&dates=2026-10-13"), 403, PLAN_ONLY)
+        no(ask(sam), 403, NOT_RO)
+        no(ask(sam, teacher="Mr Nobody"), 400, NOBODY)
+        no(sam.get(f"/api/relief/lessons?teacher={q(EVE)}&dates=2026-10-13"), 403, NOT_RO)
+        no(sam.get(f"/api/relief/lessons?teacher=Mr%20Nobody&dates=2026-10-13"), 400, NOBODY)
         no(sam.get("/api/relief/absences/planned"), 403, PLAN_ONLY)
         no(sam.get("/api/relief/planned.csv"), 403, PLAN_ONLY)
         no(sam.get("/api/relief/absences"), 403, VIEW_ONLY)
@@ -1078,7 +1080,7 @@ def me_has_can_plan_can_view_and_can_team():
             me = ok(staff(name).get("/api/relief/me"))
             assert (me["can_plan"], me["can_view"], me["can_team"]) == (plan, plan, team), (name, me)
         me = ok(staff(EVE).get("/api/relief/me"))
-        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_view", "can_team", "today", "covering", "hours_asked", "reports", "heads_for", "ro"}, me
+        assert set(me) == {"name", "depts", "published", "on_team", "on_management", "can_settings", "can_plan", "can_view", "can_team", "today", "covering", "hours_asked", "reports", "heads_for", "ro", "eas", "away_for", "away_ro", "ask_for", "can_staff"}, me
         assert me["today"] == "2026-10-12", "the school's date, from relief.lessons.today()"
         with A.app.test_request_context():
             _session["role"], _session["who"] = "staff", GRACE

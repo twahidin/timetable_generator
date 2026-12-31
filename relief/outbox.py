@@ -112,12 +112,15 @@ def _button(b):
     return {k: v for k, v in b.items() if k != "token"}
 
 
+def _chat(name, kind): return links.chat_of(name, own=True) if kind in links.OWN_KINDS else links.chat_of(name)
+
+
 def queue(key, name, text, *, kind, buttons=(), files=(), ref=None):
     """put a message for name under key -> True, or False when the key is there (unless dropped) or name has no Telegram now;
     ValueError for what could not be kept (a text that is not a str; _button; files, a ref or an extra that is not JSON).
     buttons: rows (a button alone is its own row) of dict(text, what, id, ckey, who, extra) or dict(text, url); files:
     [dict(id, file, name)] (relief/files.py); ref: JSON, given to VALID and back by told"""
-    chat = links.chat_of(name)
+    chat = _chat(name, kind)
     if chat is None: return False
     rows = [[_button(b) for b in (row if isinstance(row, (list, tuple)) else (row,))] for row in buttons or ()]
     files = list(files or ())
@@ -344,7 +347,7 @@ def _one(key, clock, again=False):
     except Later:
         with tgdb.db() as c: c.execute("UPDATE outbox SET next_at=? WHERE key=? AND state='queued'", (clock() + LATER, key))
         return "queued"
-    try: chat = links.chat_of(item["name"]) if true else None
+    try: chat = _chat(item["name"], item["kind"]) if true else None
     except sqlite3.OperationalError: raise
     except Exception as e:                                           # the app's records (the timetable being published), not the item
         _log.warning("a message could not be checked (%s)", type(e).__name__)
