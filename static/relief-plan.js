@@ -476,7 +476,7 @@
     const cover = (r.lessons || []).filter(x => x.needed && !x.stopped), k = cover.filter(x => R.approvedOf(x).length || (x.covers || []).some(c => c.planned)).length;
     const changedNow = !r.cancelled && (r.lessons || []).some(x => x.changed && !x.stopped && x.date >= RF.today());   /* a lesson that made way wholly is not happening, not changed (R30) */
     let chip;
-    if (r.cancelled) chip = `<span class="chip st-off">${esc(`Cancelled${r.cancelled.by === "app" ? "" : ` by ${who(r.cancelled.by)}`}: ${r.cancelled.why}`)}</span>`;
+    if (r.cancelled) chip = `<span class="chip st-off">${esc(`Cancelled${r.cancelled.by === "app" ? "" : ` by ${who(r.cancelled.by)}`}${R.cancelledWhy(r.cancelled)}`)}</span>`;
     else if (r.acknowledged) chip = `<span class="chip st-ok">✓ acknowledged${cover.length && cover.every(hasWork) ? ", work set" : ""}</span>`;
     else chip = `<span class="chip st-amber">not acknowledged yet</span>`;
     return `<tr class="${r.cancelled ? "off" : ""}">
@@ -635,7 +635,7 @@
           <div class="pl-dl"><span class="flabel">Download the relief sheet</span>
             <div class="line"><label for="plDlFrom">from</label><input type="date" id="plDlFrom" value="${esc(t)}"><label for="plDlTo">to</label><input type="date" id="plDlTo" value="${esc(t)}">
               <button type="button" class="small" data-pl="download">Download</button><span id="plDlMsg"></span></div>
-            <div class="small muted under">Every absence with lessons on those dates, as a spreadsheet: the lessons, the relief teacher, the remarks and who set it. Never the reason.</div></div>
+            <div class="small muted under">Every absence with lessons on those dates, as a spreadsheet: the lessons, the relief teacher, the remarks you may read and who set it. Never the reason.</div></div>
           <div id="plPlannedList"></div>
           <div id="plPlannedOne" class="bar" hidden><button type="button" class="small" id="plBack" data-pl="back">← All planned by me</button><span id="plOneMsg"></span></div></div>
         <div id="plDetail" hidden></div>`;

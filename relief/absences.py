@@ -825,7 +825,9 @@ def choose(id, key, relief_name, by, pub, links=None, combine=False, may=None):
                 for gone in _cover.booked(x): _cover._log(x, "dropped", gone, by, now)
             x.update(_cover.OPEN)
         else:
-            co = _can_take(pub, _settings.load(pub), all_records(), dict(x, date=datetime.date.fromisoformat(x["date"])), r["teacher"], relief_name, combine, links)
+            settings = _settings.load(pub)
+            if relief_name == x.get("relief") and x.get("approved"): settings = dict(settings, left_out=[])       # theirs already: it stays (cover.holds)
+            co = _can_take(pub, settings, all_records(), dict(x, date=datetime.date.fromisoformat(x["date"])), r["teacher"], relief_name, combine, links)
             if by != r["teacher"]:
                 if relief_name == x.get("relief") and _cover.planned_by(x) == by and co == (x.get("combined") or None): return r    # chosen already: nothing new to tell
                 _cover.chose(r, x, x, relief_name, by, now, co)

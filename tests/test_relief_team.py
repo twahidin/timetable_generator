@@ -2934,4 +2934,63 @@ def a_row_says_from_when_the_ai_picks():
 
 assert REAL == [], "a test reached the real call"
 
+# ---- left out of relief for some dates ----
+def out_line(who=SAM, start="2026-10-13", end="2026-10-14", note=""): return dict(who=who, start=start, end=end, note=note)
+UNTIL = "Left out of relief until Wed 14 Oct"
+
+@t
+def left_out_from_the_first_day_to_the_last():
+    st_ = lambda *lines: dict(ST, left_out=list(lines))
+    x = dict([y for y in LS.on_date(PUB, CAL, EVE, D13) if y["p"] == 5][0])
+    ask = lambda s: FR.free_then(PUB, s, [], x, EVE)
+    assert SAM in names(ask(ST))
+    for a, b, out in (("2026-10-13", "2026-10-13", True), ("2026-10-12", "2026-10-13", True), ("2026-10-13", "2026-10-20", True), ("2026-10-01", "2026-10-12", False), ("2026-10-14", "2026-10-20", False)):
+        got = ask(st_(out_line(start=a, end=b))); assert (SAM not in names(got)) is out and any(v["name"] == SAM for v in got["busy"]) is out, (a, b)
+    got = ask(st_(out_line(note="Made-up note"), out_line(start="2026-10-13", end="2026-10-13"))); assert dict(name=SAM, why=UNTIL) in got["busy"] and "Made-up note" not in str(got), "the last of its last days, never the note"
+    assert SAM in names(FR.free_then(PUB, st_(out_line()), [], x, EVE, keep=SAM)) and SAM not in names(FR.free_then(PUB, st_(out_line()), [], x, EVE, keep=MAYA))
+    assert RS.out_until(st_(dict(who=SAM), "x", None, dict(who=SAM, start=3, end=4)), SAM, "2026-10-13") == "", "a file changed by hand"
+
+@t
+def left_out_is_not_combined_with_either():
+    from relief import combine as CO
+    fresh(); i = absent()["id"]; r, x, c = cov(i, K5); s = dict(ST, left_out=[out_line(BUSY)])
+    rr = AB.load(absent(teacher=RUTH)["id"]); y, d = CV.find(rr, KR6)
+    assert CO.find(PUB, ST, [], y, d, KR6, RUTH, BUSY) and CO.find(PUB, s, [], y, d, KR6, RUTH, BUSY) is None
+    assert dict(name=BUSY, why=UNTIL) in CO.then(PUB, s, [], y, d, KR6, RUTH)["left"]
+    assert CO.find(PUB, s, [], y, d, KR6, RUTH, BUSY, kept=True)
+
+@t
+def left_out_ends_a_pick_and_keeps_what_is_approved():
+    fresh(); i = absent()["id"]; s = dict(ST, left_out=[out_line()])
+    CV.set_pick(i, K5, pk(SAM), PUB, ST); r, x, c = cov(i, K5)
+    assert CV.stale(PUB, s, AB.all_records(), r, x, c) and CV.clash(PUB, s, AB.all_records(), r, x, c) is None
+    refuses(nf(SAM), lambda: CV.approve(i, K5, SAM, TEAMER, PUB, s))
+    CV.approve(i, K5, SAM, TEAMER, PUB, ST); r, x, c = cov(i, K5); recs = AB.all_records()
+    assert not CV.stale(PUB, s, recs, r, x, c) and CV.clash(PUB, s, recs, r, x, c) is None and not CV.still_free(PUB, s, recs, r, x, c, SAM)
+    never = dict(s, limits=dict(ST["limits"], never=[SAM])); assert CV.stale(PUB, never, recs, r, x, c) and "never take relief" in CV.clash(PUB, never, recs, r, x, c), "another reason still counts, in its own words"
+    CV.send_out(i, K5, SAM, TEAMER, PUB, s); assert CV.sent_out(cov(i, K5)[2])
+    refuses(nf(SAM), lambda: CV.change(i, K2, SAM, TEAMER, PUB, s))
+
+@rt
+def left_out_on_the_pages_and_by_the_ai():
+    fresh(); team = staff(TEAMER)
+    with at("2026-10-12T09:00:00+08:00"):
+        i = absent()["id"]; CV.change(i, K5, SAM, TEAMER, PUB, ST); CV.set_pick(i, K2, pk(MAYA), PUB, ST)
+        with saved_settings(left_out=[out_line(), out_line(MAYA)]):
+            for url in ("/api/relief/ahead", "/api/relief/today?date=2026-10-13"):
+                j = ok(team.get(url)); row = {r["ckey"]: r for r in (j["days"][0]["rows"] if "days" in j else j["rows"])}
+                assert (row[K5]["state"], row[K5]["stale"], row[K5]["warn"]) == ("approved", False, None) and row[K2]["stale"] is True, (url, row)
+            FL.run(call=None, now=mon("09:30")); assert cov(i, K2)[2].get("relief") not in (SAM, MAYA) and cov(i, K5)[2]["relief"] == SAM, "the pick is made again, the approved one stays"
+
+@rt
+def saving_who_is_left_out_lists_the_reliefs_that_stay():
+    fresh(); team = staff(TEAMER)
+    with at("2026-10-12T09:00:00+08:00"):
+        i = absent()["id"]; CV.change(i, K5, SAM, TEAMER, PUB, ST); CV.set_pick(i, K2, pk(MAYA), PUB, ST)
+        with saved_settings():
+            j = ok(team.get("/api/relief/settings")); assert j["left_out_stays"] == [] and j["settings"]["left_out"] == []
+            j = ok(team.put("/api/relief/settings", json=dict(j["settings"], left_out=[out_line(note="Made-up"), out_line(MAYA)])))
+            assert j["left_out_stays"] == [dict(who=SAM, absent=EVE, date="2026-10-13", lesson="1A Science", periods="P6–P7")], j["left_out_stays"]
+            j = ok(team.put("/api/relief/settings", json=dict(j["settings"], left_out=[out_line(start="2026-10-14")]))); assert j["left_out_stays"] == []
+
 print(f"{COUNT} relief team tests passed")

@@ -19,7 +19,7 @@ const SETTINGS = { settings: { rules: ["Use planned relief first."], limits: { f
 /* the settings page; api: "GET admin", "POST connect", … -> an answer, a promise of one, or a function of the call */
 async function opened(api, settings = ok(SETTINGS)) {
   const p = open("relief-settings.html", { server: call => {
-    if (!call.url.startsWith(URL)) return settings;
+    if (!call.url.startsWith(URL)) return typeof settings === "function" ? settings(call) : settings;
     const a = p.api[`${call.method} ${call.url.slice(URL.length + 1)}`];
     return typeof a === "function" ? a(call) : a;
   } });
@@ -286,6 +286,22 @@ t("when the two heads are reminded, and who of them is not on Telegram", async (
   await p.type('select[data-head="Science"][data-i="0"]', ""); assert.strictEqual(p.text("#headsTg"), "", "drawn again with who is chosen now");
   const all = await opened({ "GET admin": ok(Object.assign({}, CONNECTED, { not_linked: [RUTH] })) }, ok(s)); assert.strictEqual(all.text("#headsTg"), "");
   const cannot = await opened({ "GET admin": no(403, "No.") }, ok(s)); assert.strictEqual(cannot.text("#headsTg"), "");
+});
+
+t("who is left out of relief for some dates: lines, the past ones folded, and which reliefs stay", async () => {
+  const people = [{ name: MAYA, depts: ["Maths"] }, { name: SAM, depts: ["Science"] }], set = Object.assign({}, SETTINGS.settings, { left_out: [{ who: SAM, start: "2026-10-01", end: "2026-10-09", note: "" }, { who: MAYA, start: "2026-10-13", end: "2026-10-20", note: "Made up" }] });
+  const base = Object.assign({}, SETTINGS, { settings: set, people, today: "2026-10-12", left_out_stays: [] }); let sent = null;
+  const p = await opened({ "GET admin": no(403, "No.") }, call => {
+    if (call.method === "PUT") { sent = call.body; return ok(Object.assign({}, base, { settings: sent, left_out_stays: [{ who: MAYA, absent: EVE, date: "2026-10-13", lesson: "1A Science", periods: "P6–P7" }] })); }
+    return ok(base);
+  });
+  assert.ok(p.$('[data-out="who"][data-i="1"]').innerHTML.includes(`<option value="${MAYA}" selected`)); assert.strictEqual(p.$('[data-out="note"][data-i="1"]').value, "Made up");
+  assert.strictEqual(p.text("#outPast summary"), "Past (1)"); assert.ok(p.$('#outPast [data-out="who"][data-i="0"]'), "kept, and folded away"); assert.ok(!p.text("#main").includes("stays with them"));
+  await p.click("button", "+ Leave someone out"); assert.ok(p.$('[data-out="who"][data-i="2"]'));
+  await p.type('[data-out="who"][data-i="2"]', SAM); await p.type('[data-out="start"][data-i="2"]', "2026-10-14"); await p.type('[data-out="end"][data-i="2"]', "2026-10-15"); await p.click(p.all("button").find(b => p.text(b) === "Save"));
+  assert.deepStrictEqual(sent.left_out[2], { who: SAM, start: "2026-10-14", end: "2026-10-15", note: "" }); assert.strictEqual(sent.left_out.length, 3);
+  assert.ok(p.text("#main").includes("Relief approved already stays with them. Change it if they should not take it: Ms Maya Lee · Tue 13 Oct · P6–P7 · 1A Science, for Ms Evelyn Koh"), p.text("#main"));
+  await p.click(p.$('[data-unout="1"]')); assert.ok(!p.$('[data-out="who"][data-i="2"]'));
 });
 
 run(all);

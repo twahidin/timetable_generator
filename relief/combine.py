@@ -39,11 +39,14 @@ def _then(pub, settings, date, p, n, links=None):
     return model, out
 
 
-def _why_not(settings, records, name, iso, p, n, ckey, absent, links):
-    """None: name may take the class in; "": not, and nothing is said of it (away, or on a duty); else why, for the page"""
+def _why_not(settings, records, name, iso, p, n, ckey, absent, links, kept=False):
+    """None: name may take the class in; "": not, and nothing is said of it (away, or on a duty); else why, for the page; kept: the relief
+    is approved to them already, so being left out of relief since does not count"""
     if name in set((settings.get("limits") or {}).get("never") or []): return NEVER
     if _free._absent_then(records, name, iso, p, n, links=links): return ""
     if links is not None and links.busy(name, iso, p, n): return ""
+    out = "" if kept else _free.left_out(settings, name, iso)
+    if out: return out
     return TAKEN if _free._chosen_then(records, name, iso, p, n, ckey, absent, links=links) else None
 
 
@@ -51,13 +54,13 @@ def _mine(L):
     return dict(classes=list(L.get("classes") or []), subject=L.get("subject") or "", group=L.get("group") or "", room=L.get("room") or "")
 
 
-def find(pub, settings, records, x, c, ckey, absent, who, key=None, links=None):
+def find(pub, settings, records, x, c, ckey, absent, who, key=None, links=None, kept=False):
     """who's own lesson (as combined holds it) that cover c (its key ckey) of the absent teacher's lesson x can be combined with
-    now, or None; key: that lesson and no other of theirs"""
+    now, or None; key: that lesson and no other of theirs; kept: as _why_not"""
     date, p, n = _free._date(x["date"]), int(c["p"]), int(c.get("n") or 1)
     if who == absent: return None
     got = next(((k, L) for k, L in _then(pub, settings, date, p, n, links)[1] if who in (L.get("teachers") or []) and k != x["key"] and key in (None, k)), None)
-    if got is None or _why_not(settings, records, who, date.isoformat(), p, n, ckey, absent, links) is not None: return None
+    if got is None or _why_not(settings, records, who, date.isoformat(), p, n, ckey, absent, links, kept) is not None: return None
     return dict(_mine(got[1]), key=got[0])
 
 

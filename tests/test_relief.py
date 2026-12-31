@@ -558,7 +558,7 @@ def settings_rights_by_the_accounts():
         r = com.put("/api/relief/settings", json=base(team=["Ms Evelyn Koh"], management=["Ms Evelyn Koh"], extra_staff=[dict(name="Mr Sent Anyway")]))
         assert r.status_code == 200, r.get_json()
         j = com.get("/api/relief/settings").get_json()
-        assert set(j) == {"settings", "departments", "can_head", "lists", "can_admin", "people", "roles", "weeks", "can_save", "can_codes", "published", "today", "primary"}, list(j)
+        assert set(j) == {"settings", "left_out_stays", "departments", "can_head", "lists", "can_admin", "people", "roles", "weeks", "can_save", "can_codes", "published", "today", "primary"}, list(j)
         assert j["lists"] == dict(management=["Ms Grace Wong"], team=["Mr Darren Lim"], added=[]) and j["can_admin"] is False, j["lists"]
         assert not {"management", "team", "extra_staff"} & set(j["settings"]) and "Mr Sent Anyway" not in str(j["people"])
         assert j["can_save"] is True and j["can_codes"] is True and j["roles"] == ["FAJT"] and j["weeks"] == 2
@@ -946,5 +946,41 @@ def heads_at_moves_only_for_a_department_that_changed():
             S._stamp = lambda: "two"; S.save(base(heads={"Science": [EVE_H, GRA_H], "Art": [DAR_H]}, heads_at={"Art": "sent"}), PUB, "x")
         finally: S._stamp = real
         assert S.load(PUB)["heads_at"] == {"Science": "two", "Art": "one"}, S.load(PUB)["heads_at"]
+
+@t
+def left_out_lines_are_checked_kept_and_read_back():
+    fresh(); E, D = "Ms Evelyn Koh", "Mr Darren Lim"
+    line = lambda **k: dict(dict(who=E, start="2026-10-13", end="2026-10-20", note=" Made-up note "), **k)
+    got = S.save(base(left_out=[line(), line(start="2026-11-02", end="2026-11-02", note=None)]), PUB, "x")["left_out"]
+    assert got == [dict(who=E, start="2026-10-13", end="2026-10-20", note="Made-up note"), dict(who=E, start="2026-11-02", end="2026-11-02", note="")], got
+    assert S.out_until(S.load(PUB), E, "2026-10-13") == "2026-10-20" and S.out_until(S.load(PUB), E, "2026-10-21") == "" and S.out_until(S.load(PUB), D, "2026-10-13") == ""
+    for bad, text in ((line(who=""), "Choose who to leave out of relief."), (line(who="Ms Nobody"), "Ms Nobody is not on the published timetable or the staff list."),
+                      (line(end=""), f"Give the first and last day {E} is left out of relief."), (line(start="nonsense"), f"Give the first and last day {E} is left out of relief."),
+                      (line(end="2026-10-12"), f"The last day {E} is left out is before the first."), (line(note="x" * 101), "Keep a note under 100 characters.")):
+        raises(ValueError, lambda: S.save(base(left_out=[bad]), PUB, "x"), text)
+    for bad in ("x", [3], [line(note=3)], None): raises(ValueError, lambda: S.save(base(left_out=bad), PUB, "x"), UNREAD)
+    assert S.load(PUB)["left_out"] == got, "a refused save changes nothing"
+
+@t
+def a_page_open_since_before_does_not_wipe_who_is_left_out():
+    fresh(); E = "Ms Evelyn Koh"; one = [dict(who=E, start="2026-10-13", end="2026-10-20", note="")]
+    S.save(base(left_out=one), PUB, "x"); old = base(); old.pop("left_out", None)
+    assert S.save(old, PUB, "x")["left_out"] == one and S.save(base(left_out=[]), PUB, "x")["left_out"] == []
+
+@t
+def someone_who_has_left_is_named_and_a_bad_file_is_read():
+    fresh(); E = "Ms Evelyn Koh"; good = dict(who=E, start="2026-10-13", end="2026-10-20", note="")
+    S.save(base(), PUB, "x"); saved = store.read_json(S.PATH, {})
+    store.write_json(S.PATH, dict(saved, left_out=[good, dict(good, who="Ms Gone Now"), dict(good, start=3), 5, dict(who=E)])); got = S.load(PUB)
+    assert got["left_out"] == [good] and "Ms Gone Now" in got["missing"], got
+    store.write_json(S.PATH, dict(saved, left_out="x")); assert S.load(PUB)["left_out"] == []
+
+@t
+def a_renamed_person_stays_left_out_and_never_asked():
+    fresh(); line = dict(who="Ms Old Name", start="2026-10-13", end="2026-10-20", note=""); S.save(base(), PUB, "x"); saved = store.read_json(S.PATH, {})
+    store.write_json(S.PATH, dict(saved, left_out=[line, 5], limits=dict(saved["limits"], never=["Ms Old Name"])))
+    assert S.rename_heads({"Ms Old Name": "Ms Evelyn Koh"}) is True
+    got = S.load(PUB); assert got["left_out"] == [dict(line, who="Ms Evelyn Koh")] and got["limits"]["never"] == ["Ms Evelyn Koh"] and got["missing"] == [], got
+    assert S.rename_heads({"Ms Old Name": "Ms Evelyn Koh"}) is False
 
 print(f"{COUNT} relief tests passed")
