@@ -413,6 +413,8 @@ The mailbox is set on the hub (`SMTP_USERNAME` and `SMTP_PASSWORD` on its API se
   away, for how long, how many of their lessons have relief arranged, and anybody reported after the last email. Never why, a remark, the reporting officer or who relieves whom. The subject holds no name.
 - **Reporting officers who are not on Telegram**: the words Telegram would give them, with the reason picked from the list and never anything typed.
 
+**Copy today's report** gives the day's email as text, to paste and send by hand; it needs no mailbox and no hub, and sends nothing.
+
 Somebody gets one only when their account here is linked to the hub and the hub has an address for them: **Who has no address?** lists the rest. When the hub cannot
 send, it is tried for an hour (the day's email never after noon), then the card says so and the relief team is told on Telegram. A copy of every email stays in the Sent folder of the school's mailbox, so whoever can open that mailbox can read who was away.
 

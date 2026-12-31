@@ -6,7 +6,7 @@
   const box = document.querySelector("#emails"), API = "/api/relief/email";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const NET = "Could not reach the server. Check the connection and try again.", WRONG = "Something went wrong. Try again.";
-  const E = { data: null, f: null, dirty: false, busy: "", msg: null, who: null };   /* busy: "save", "test" or "who" */
+  const E = { data: null, f: null, dirty: false, busy: "", msg: null, who: null, text: "" };   /* busy: "save", "test", "who" or "today"; text: today's report, once copied */
   const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const day = iso => { const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number); return y ? `${WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MO[m - 1]}` : ""; };
   const people = n => `${n} ${n === 1 ? "person" : "people"}`;
@@ -38,9 +38,12 @@
       <div class="line"><label><input type="checkbox" id="emRo"${f.ros ? " checked" : ""}${off()}> Email reporting officers who are not on Telegram</label></div>
       <p class="small muted">What Telegram would tell them: who is away, when, and the reason picked from the list. Nothing typed.</p>
       <div class="line"><button type="button" class="primary" id="emSave"${E.busy || !E.dirty ? " disabled" : ""}>${E.busy === "save" ? "Saving…" : "Save emails"}</button>
-        <button type="button" id="emTest"${off()}>${E.busy === "test" ? "Sending…" : "Send me a test"}</button><button type="button" id="emWho"${off()}>${E.busy === "who" ? "Asking the hub…" : "Who has no address?"}</button></div>` : ""}
+        <button type="button" id="emTest"${off()}>${E.busy === "test" ? "Sending…" : "Send me a test"}</button><button type="button" id="emWho"${off()}>${E.busy === "who" ? "Asking the hub…" : "Who has no address?"}</button></div>
+      <div class="line"><button type="button" id="emToday"${off()}>${E.busy === "today" ? "Making it…" : "Copy today's report"}</button><span class="small muted">The same words as the daily email, to send yourself.</span></div>` : ""}
       <p class="msg${E.msg && E.msg.bad ? " bad" : ""}" id="emMsg" role="status">${E.msg ? esc(E.msg.text) : E.dirty ? "Changes not saved." : ""}</p>
+      ${d && E.text ? `<textarea id="emText" rows="12" readonly aria-label="Today's report" style="width:100%"></textarea><div class="line"><button type="button" id="emHide">Hide the report</button></div>` : ""}
       ${d ? `${who()}<p class="small" id="emLast">Last daily email: ${last()}</p>${(d.ro_failed || []).length ? `<p class="small msg bad">Reporting officers who could not be emailed about an absence: ${esc(d.ro_failed.map(x => `${x.name} (${day(x.day)})`).join(", "))}. Please tell them yourself.</p>` : ""}${d.saved_by ? `<p class="small muted">Saved by ${esc(d.saved_by)}, ${esc(day(d.saved_at))}</p>` : ""}` : ""}</div>`;
+    const ta = box.querySelector("#emText"); if (ta) ta.value = E.text;
     const el = had && box.querySelector(had); if (el && !el.disabled) el.focus({ preventScroll: true });
   }
 
@@ -55,10 +58,20 @@
   function take(j) { E.data = j; E.f = { on: j.on, at: j.at, ros: j.ros }; E.dirty = false; }
   async function step(what, id, f) { E.busy = what; E.msg = null; draw(); const j = await f(); E.busy = ""; if (j) id(j); draw(`#em${what[0].toUpperCase()}${what.slice(1)}`); }
 
+  async function today() {
+    E.text = ""; await step("today", j => { E.text = j.text; }, () => call(API + "/today", "POST")); if (!E.text) return;
+    let done = false;
+    try { await navigator.clipboard.writeText(E.text); done = true; }
+    catch (e) { try { box.querySelector("#emText").select(); done = document.execCommand("copy"); } catch (x) { done = false; } }   /* not allowed here: the old way, from the box */
+    E.msg = done ? { text: "Copied. Check it, then paste it in your email or message." } : { text: "It could not be copied here. Select the text below and copy it.", bad: true }; draw("#emToday");
+  }
+
   box.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b || b.disabled) return;
     if (b.id === "emSave") step("save", j => { take(j); E.msg = { text: "Saved." }; }, () => call(API, "PUT", E.f));
     else if (b.id === "emTest") step("test", j => { E.msg = { text: j.said }; }, () => call(API + "/test", "POST"));
+    else if (b.id === "emToday") today();
+    else if (b.id === "emHide") { E.text = ""; E.msg = null; draw("#emToday"); }
     else if (b.id === "emWho") step("who", j => { E.who = j; }, () => call(API + "/who"));
   });
   box.addEventListener("change", e => {

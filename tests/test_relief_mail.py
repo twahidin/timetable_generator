@@ -329,6 +329,30 @@ def who_gets_none_is_said_by_name():
     HUB["up"] = False; r = as_(TIM).get(API + "/who"); assert r.status_code == 502 and r.get_json()["error"] == SN.UNREACHABLE
 
 @t
+def todays_report_can_be_copied_with_nothing_sent():
+    ask(UMA); away(); at("2026-10-13T09:00"); was = M.load(); c = as_(TIM); got = ok(c.post(API + "/today"))
+    assert got["text"].startswith("Staff absences · Tue 13 Oct · 2 away\n\n") and got["day"] == TUE13 and "Uma Teacher" in got["text"] and "EAS (1)" in got["text"], got
+    assert not CALLS and M.load() == was, "nothing is sent, and the day's email is as it was"
+    for r in (*AB.all_records(), *AW.all_records()): assert not r.get("reason") or r["reason"] not in got["text"], got
+    assert WHY not in got["text"], got
+    ask(EVE); assert "Eve Teacher" in ok(c.post(API + "/today"))["text"], "as it is now"
+
+@t
+def a_copied_report_says_nothing_of_a_last_email_while_they_are_off():
+    at("2026-10-12T09:00"); away(days=[MON]); at("2026-10-13T09:00"); say = lambda on: (M._keep(lambda s: s.update(on=on, last=dict(day=MON, ids=[]))), ok(as_(TIM).post(API + "/today"))["text"])[1]
+    assert "REPORTED AFTER" in say(True) and "REPORTED AFTER" not in say(False)
+
+@t
+def a_report_that_cannot_be_made_is_not_copied():
+    real, DR.make = DR.make, lambda *a, **k: 1 / 0
+    try: r = as_(TIM).post(API + "/today"); assert r.status_code == 500 and r.get_json()["error"] == M.NOT_MADE
+    finally: DR.make = real
+
+@t
+def only_whoever_saves_relief_settings_copies_it():
+    for n in (UMA, HAL): assert as_(n).post(API + "/today").status_code in (401, 403), n
+
+@t
 def the_test_goes_to_its_presser_alone_with_made_up_names():
     ask(); at("2026-10-13T09:00"); assert "Sent." in ok(as_(TIM).post(API + "/test"))["said"]; assert [x[3] for x in SENT] == ["hub-tim"] and EVE not in SENT[0][2] and "Teacher A" in SENT[0][2]
     HUB["none"] = {"hub-tim"}; assert "no address" in as_(TIM).post(API + "/test").get_json()["error"]; HUB["configured"] = False; assert as_(TIM).post(API + "/test").get_json()["error"] == M.NO_MAILBOX
