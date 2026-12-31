@@ -16,7 +16,7 @@ from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VE
 import access, checks, compare, draft, history, hubrooms, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
 import names_clean   # report() only: the clean itself is started at the bottom of this file
 from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
-from relief import away as relief_away, awayweb as relief_awayweb, bot as relief_bot, cleared as relief_cleared, clearweb as relief_clearweb, codes as relief_codes, cover as relief_cover, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
+from relief import away as relief_away, awayweb as relief_awayweb, bot as relief_bot, cleared as relief_cleared, clearweb as relief_clearweb, codes as relief_codes, cover as relief_cover, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, mail as relief_mail, mailweb as relief_mailweb, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
@@ -2767,12 +2767,16 @@ app.register_blueprint(relief_tgweb.bp)
 # test requests cleared, and put back (relief/clearweb.py)
 relief_clearweb.init(me=who, note=_relief_entry)
 app.register_blueprint(relief_clearweb.bp)
+# the emails: the day's absences, and reporting officers not on Telegram (relief/mailweb.py)
+relief_mailweb.init(me=who, note=_relief_entry)
+app.register_blueprint(relief_mailweb.bp)
 relief_outbox.UNLINKED.append(lambda name: _relief_entry("telegram unlinked", f"Telegram unlinked for {name}: the bot was blocked", via="app"))   # from the sender's thread
 relief_bot.at_start()                                             # what was typed in a Telegram conversation that has run out is deleted, whatever is on
 if os.environ.get("RELIEF_JOBS") == "on":                         # relief picks when due, every minute (the Dockerfile sets it; tests and local runs never do)
     relief_fill.AFTER.append(relief_cleared.expire)               # what was cleared 30 days ago is deleted for good
     relief_fill.AFTER.append(relief_tell.sweep)                   # and then what there is to say on Telegram (nothing while the bot is off)
     relief_fill.start()
+    relief_mail.start()                                           # the emails the hub sends for this app, every minute; nothing until switched on
 if os.environ.get("RELIEF_JOBS") == "on" and relief_tg.on():
     relief_tell.MINUTE.append(relief_tell.sweep)                  # what there is to say by the clock, every minute, whatever the picks are waiting for
     relief_tell.MINUTE.append(relief_report.tick)                 # and then the relief team's report of who has not acknowledged, and their weekly summary

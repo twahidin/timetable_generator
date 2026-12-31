@@ -308,8 +308,9 @@ def _minutes(bnds, periods):
 def _away_spans(bnds, records) -> dict:
     """{(teacher, ISO date): [(start, end) minutes]}: each absence of relief's own (not cancelled, not a backup) over its
     periods, or over the whole day; a malformed record is skipped, never raised"""
+    from relief import away as _away          # imported here, as relief imports this module
     out = {}
-    for r in records or []:
+    for r in [*(records or []), *_away.time_off()]:
         try:
             if not isinstance(r, dict) or r.get("cancelled") or r.get("exams") or not isinstance(r.get("teacher"), str) or not r["teacher"]:
                 continue

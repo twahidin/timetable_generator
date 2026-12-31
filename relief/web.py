@@ -73,6 +73,7 @@ import store
 from accounts import people as _accounts
 from exams.days import bounds, hhmm
 from relief import absences as _absences
+from relief import awaylessons as _awaylessons
 from relief import calendar as _calendar
 from relief import combine as _combine
 from relief import cover as _cover
@@ -509,7 +510,7 @@ def _periods(pub):
 def lessons():
     """a teacher's lessons on the dates (a,b) and periods (from, to), with every period of the day ({p, start, end}) for the
     forms' "Some periods"; each lesson's others are its other teachers who are there then (absences.as_now; none while the scheduled hours cannot be read: a shared lesson needs no relief
-    only while one of them is there); relief for yourself, relief.plan and being their reporting officer or one of their heads for anyone else"""
+    only while one of them is there); nothing: none of it needs covering, so the forms send it as an absence with no relief (/api/relief/away); relief for yourself, relief.plan and being their reporting officer or one of their heads for anyone else"""
     pub, me, err = _gate(own=True)
     if err: return err
     teacher = request.args.get("teacher") or me
@@ -527,8 +528,9 @@ def lessons():
                    for d in dates}                                                          # as new() decides
         every = _periods(pub)
         duties = {d.isoformat(): links.duties(teacher, d, periods) if links is not None else [] for d in dates}
+        nothing = not _awaylessons.dates_to_cover(teacher, [d.isoformat() for d in dates], *_awaylessons.hours_of(pub, periods), pub, settings, links, records)
     except ValueError as e: return _refusal(e)
-    return jsonify(lessons=[x for v in by_date.values() for x in v], by_date=by_date, periods=every, duties=duties)
+    return jsonify(lessons=[x for v in by_date.values() for x in v], by_date=by_date, periods=every, duties=duties, nothing=nothing)
 
 
 def _hours_unread(settings):
@@ -654,7 +656,8 @@ def _not_told(r, pub, by=None):
     officer = r.get("reporting_officer")
     if not officer or officer in (r["teacher"], by or r["by"]) or not _connected(): return None
     try:
-        if officer not in _chats.reachable(pub, own=True): return _tell.NOT_TOLD.format(officer=officer)
+        from relief import mail as _mail                  # it imports what imports this module
+        if officer not in _chats.reachable(pub, own=True) and not _mail.emailed(pub, officer): return _tell.NOT_TOLD.format(officer=officer)
     except Exception as e: current_app.logger.error("relief: whether the officer is on Telegram could not be read (%s)", type(e).__name__)
     return None
 

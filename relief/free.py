@@ -1,4 +1,5 @@
-"""Who is free for a lesson that needs relief, and how much relief each person already has. Pure: reads no files."""
+"""Who is free for a lesson that needs relief, and how much relief each person already has. Pure, but for who is away with
+nothing to cover (away.time_off): reads no other file."""
 import datetime
 
 import store as _store
@@ -69,7 +70,8 @@ def _absent_then(records, name, iso, p, n, links=None):
     person is on an exam duty or at an event) is read by its needed lessons only: its periods are the span of its lessons, for
     the pages, not time away. With links, a lesson an approved exam or event stops takes nobody's time (the absence's own
     periods still do)"""
-    for r in records:
+    from relief import away as _away          # it imports absences, which imports this module
+    for r in [*records, *_away.time_off()]:   # and those away with nothing to cover: they take nobody's relief then
         if r.get("cancelled") or r.get("teacher") != name or iso not in [_iso(d) for d in r.get("dates") or []]: continue
         per = r.get("periods")
         if not r.get("exams") and (per is None or _overlap(per[0], per[1] - per[0] + 1, p, n)): return True

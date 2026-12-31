@@ -4,16 +4,20 @@ checks them as those. Pure: no file is read here. Never anything typed: "Other" 
 
 away:{id}:{n}:{ro or person}, once for each state n of it (state): 0 as sent, then 1, 2 for each change, off when cancelled. One not sent before
 the next came is dropped (true), and the next says it all. An officer who does not know of it yet is told of it as new, with its
-days as they are now, and nothing of one cancelled by then. Whoever did it is not told. At any hour, until its last day is over."""
+days as they are now, and nothing of one cancelled by then. Whoever did it is not told. At any hour, until its last day is over.
+
+awayneeds:{id}:{person}: to the relief team in their window, once, when it needs relief after all (needed)."""
 import re
 
 from relief import absences as _absences
+from relief import awaylessons as _awaylessons
 from relief import words
 
 KIND = "away"
 PREFIX = "away:"
 SENT = ("sent", "unsure")
 OPEN = "Open in the app"
+NEEDS, NEEDS_PREFIX, OPEN_ALL = "awayneeds", "awayneeds:", "Open All Relief Requests"
 
 
 def state(r) -> str:
@@ -61,6 +65,17 @@ def of(w, r) -> list:
         out.append(dict(key=f"{PREFIX}{r['id']}:{n}:{_role(r, name)}", name=name, kind=KIND, text=_text(r, name, by, knows), buttons=[[dict(text=OPEN, url=f"{w.base}/relief#{tab}")]], files=[],
                         ref=dict(id=r["id"], n=n)))
     return out
+
+
+def needed(w, r) -> list:
+    """to each of the relief team, once an absence: it was taken with nothing to cover, and since then there are lessons. Nothing while the
+    exams and events cannot be read"""
+    if not r.get("taught") or w.links is None or not w.team: return []
+    days = _awaylessons.came_up(r, w.pub, w.settings, w.links, w.records, w.today.isoformat())
+    if not days: return []
+    text = f"{r['teacher']} is away on {words.days(dict(dates=days))}, sent in with no lessons to cover. They have lessons then now, and no relief was asked for."
+    return [dict(key=f"{NEEDS_PREFIX}{r['id']}:{n}", name=n, kind=NEEDS, text=text, buttons=[[dict(text=OPEN_ALL, url=f"{w.base}/relief#inbox")]], files=[], ref=dict(id=r["id"]))
+            for n in w.team if n != r["teacher"]]
 
 
 def true(r, ref, name, today) -> bool:

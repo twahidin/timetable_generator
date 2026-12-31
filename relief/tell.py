@@ -134,6 +134,7 @@ from relief import inschool as _inschool
 from relief import free as _free
 from relief import heads as _heads
 from relief import away as _away
+from relief import awaylessons as _awaylessons
 from relief import awaytell as _awaytell
 from relief import headtell as _headtell
 from relief import lessons as _lessons
@@ -161,7 +162,7 @@ NOT_TOLD = "{officer} is not on Telegram: please tell them yourself."           
 OPEN_AHEAD = "Open Planned Relief Assignments"
 OPEN_TODAY = "Open Today's Relief Assignments"   # the button to that tab (relief/report.py's too)
 TOLD = ("relief:", "gone:", "moved:", "stopped:", "again:", "ask:", "planned:", "remind:", "officer:", "covered:", "needed:", "clash:", "unlinked:", "work:",
-        *(k + ":" for k in _headtell.KINDS), "hours:", "changed:", "notneeded:", "edited:", "late:", _awaytell.PREFIX)      # the keys due must know of
+        *(k + ":" for k in _headtell.KINDS), "hours:", "changed:", "notneeded:", "edited:", "late:", _awaytell.PREFIX, _awaytell.NEEDS_PREFIX)      # the keys due must know of
 SENT = ("sent", "unsure")                       # the states in which a person was told, or may have been
 WAITING = ("queued", "sending")                 # ... in which they will be by itself, or are now
 LIVE = (*SENT, *WAITING)
@@ -972,6 +973,7 @@ def due(pub, settings, records, now, reach, told, since, team=(), base="", short
     out += _each(sorted(w.alerts.items()), lambda v: _unlinked(w, *v[0], v[1]))
     out += _each([types.SimpleNamespace(**dict(vars(w), records=still))], _headtell.due)
     out += _each(away, lambda r: _awaytell.of(w, r))
+    if _team_may(now, settings, pub): out += _each(away, lambda r: _awaytell.needed(w, r))
     if school_hours:                            # last, so that everything else goes first
         out += _each(sorted(school_hours["people"].items()), lambda v: _school_hours(w, *v, school_hours["terms"]))
     return [i for i in out if not _there(told, i["key"]) and _may(i, now, settings, pub)]
@@ -1217,6 +1219,7 @@ GATES = {**{kind: _lesson_may for kind in TEACHER_KINDS}, "ask": _ask_may, "askp
          "cancelled": lambda now, settings, pub, ref: not ref.get("team") or _team_may(now, settings, pub),     # the team's copy alone
          "unlinked": lambda now, settings, pub, ref: _team_may(now, settings, pub),          # the blocked-bot alert: made again in its window (_unlinked)
          "edited": lambda now, settings, pub, ref: _team_may(now, settings, pub),            # a teacher changed today's request: to the team in their window, made again in it
+         _awaytell.NEEDS: lambda now, settings, pub, ref: _team_may(now, settings, pub),     # lessons came up in an absence with no relief
          **_headtell.GATES,                              # to the heads of a department: each at its moment (relief/headtell.py)
          **{kind: _covered_may for kind in HOURS},       # scheduled hours: to the teacher, as Who covers you, in the holidays too
          "covered": _covered_may}                       # Who covers you: from send_from (06:45) to before work_eve (18:00), any day; an acknowledgement
@@ -1227,6 +1230,7 @@ ANY_HOUR = ("planned",                          # to the absent teacher: they ne
             "officer",                          # to the reporting officer, at once (call 9); its change too
             "changed",                          # to the absent teacher, at once: someone else changed their request (piece 2), as planned
             "notneeded",                        # to the absent teacher, at once: someone else marked a lesson not needed (piece 2), as planned
+            "mailfail",                         # the day's email could not be sent (relief/mail.py): made once, within the hour after its time, dropped the next day
             "report", "clear",                  # the team's report and all clear: made only at their marks of a school day, and OLD after 30 minutes
             "weekly",                           # the weekly summary: at its own setting, whatever the day (call 10)
             "morning",                          # the morning message: made only from the morning time, claimed once a day, dropped at the cut-off
@@ -1478,6 +1482,13 @@ def _school_true(kind):
 def _away_true(ref, name): return _awaytell.true(_away.load(ref["id"]), ref, name, _fill._when(None).date())
 
 
+def _awayneeds_true(ref, name):
+    """there are lessons to cover in it still, and nobody asked for relief since"""
+    r, (pub, cal, links) = _away.load(ref["id"]), _exams()
+    if r is None or not pub or not _on_team(name): return False
+    return bool(_awaylessons.came_up(r, pub, _settings.load(pub), links, _absences.all_records(), _fill._when(None).date().isoformat()))
+
+
 def _head_true(kind):
     """the check of that kind of message to a head (headtell.true), of the requests it is about as they are now"""
     def check(ref, name):
@@ -1493,7 +1504,7 @@ def _head_true(kind):
 # true (relief/report.py puts report, clear and weekly here, relief/morning.py morning)
 CHECKS = dict(relief=_relief_true, repeat=_repeat_true, gone=_ended_true, moved=_ended_true, stopped=_stopped_true, again=_again_true, kept=_kept_true, ask=_ask_true,
               askpick=_ask_true, planned=lambda ref, name: _absence_now(ref) is not None, remind=_remind_true,
-              away=_away_true, officer=_officer_true, cancelled=_cancelled_true, changed=_changed_true, notneeded=_notneeded_true, edited=_edited_true, late=_late_true, needed=_needed_true, clash=_clash_true, covered=_covered_true,
+              away=_away_true, awayneeds=_awayneeds_true, officer=_officer_true, cancelled=_cancelled_true, changed=_changed_true, notneeded=_notneeded_true, edited=_edited_true, late=_late_true, needed=_needed_true, clash=_clash_true, covered=_covered_true,
               unlinked=_unlinked_true, work=_work_true, **{kind: _school_true(kind) for kind in HOURS}, **{kind: _head_true(kind) for kind in _headtell.KINDS},
               new=lambda ref, name: False)            # new: the ping the late request replaced; one still queued from before is dropped
 

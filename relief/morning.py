@@ -23,6 +23,7 @@ import logging
 
 import store
 from exams.days import bounds
+from relief import away as _away
 from relief import cover as _cover
 from relief import fill as _fill
 from relief import hours as _hours
@@ -84,7 +85,7 @@ def _away_all_day(records, iso) -> set:
     """the names away the whole day on iso: an absence of theirs, not cancelled, not an exam's or event's backup, dated iso, with
     no periods; a record that cannot be read is passed over"""
     out = set()
-    for r in records:
+    for r in [*records, *_away.time_off()]:
         try:
             if not r.get("cancelled") and not r.get("exams") and iso in (r.get("dates") or []) and words.away(r) == "whole day": out.add(r["teacher"])
         except Exception as e: _log.warning("an absence could not be read (%s)", type(e).__name__)

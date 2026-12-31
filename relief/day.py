@@ -4,6 +4,7 @@ gives no reason for an absence or a block-out."""
 import store as _store
 from exams.days import bounds, hhmm, rule_on_day
 from ttgen.spec import rules_with_staff
+from relief import away as _away
 from relief import cover as _cover
 from relief import free as _free
 from relief import lessons as _lessons
@@ -40,7 +41,7 @@ def days(pub, settings, records, names, date, skip=None, links=None):
         people[name].append(dict(dict(title="", classes=[], subject="", group="", room="", who=""), kind=kind, p=a, n=b - a, start=start, end=stop, **k))
 
     away = {n: [] for n in names}
-    for r in records:
+    for r in [*records, *_away.time_off()]:
         if r.get("cancelled"): continue
         if r.get("teacher") in away and not r.get("exams") and iso in [_free._iso(x) for x in r.get("dates") or []]:
             a, b = r["periods"] if r.get("periods") is not None else (0, end - 1)

@@ -177,10 +177,13 @@ def _chosen(w, dates):
     return _span(dates=dates)
 
 
+ON_THE_PAGE = "If you will be away, say so on the page: Ask for relief, in the app."
+
+
 def _if_nothing(e):
     """the one refusal that is said before a question is asked again; any other goes on"""
     if type(e) is not ValueError or str(e) != _absences.NO_LESSONS: raise e
-    return [str(e)]
+    return [f"{e} {ON_THE_PAGE}"]
 
 
 def _span(**more): return _at("span", WHOLE_OR_SOME, [[(WHOLE, "whole"), (SOME, "some")]], **more)

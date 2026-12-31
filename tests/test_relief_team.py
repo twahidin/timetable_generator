@@ -1503,7 +1503,7 @@ def the_ticker_is_not_started_in_tests():
     env = dict(os.environ, DATA_DIR=tempfile.mkdtemp(), RELIEF_JOBS="on")
     code = "import threading, app; from relief import fill; print(fill.ON, sorted(x.name for x in threading.enumerate() if x.name.startswith('relief')))"
     done = subprocess.run([sys.executable, "-c", code], env=env, cwd=ROOT, capture_output=True, text=True, timeout=120)
-    assert done.returncode == 0 and done.stdout.strip().splitlines()[-1] == "True ['relief-ticker']", (done.stdout[-300:], done.stderr[-300:])
+    assert done.returncode == 0 and done.stdout.strip().splitlines()[-1] == "True ['relief-mail', 'relief-ticker']", (done.stdout[-300:], done.stderr[-300:])
     docker = open(os.path.join(ROOT, "Dockerfile")).read().splitlines()
     assert "ENV RELIEF_JOBS=on" in docker and docker.index("ENV RELIEF_JOBS=on") < [n for n, x in enumerate(docker) if x.startswith("CMD")][0]
     # a tick catches every error, logs its kind alone, and the ticker keeps going

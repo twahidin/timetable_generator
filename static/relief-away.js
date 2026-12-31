@@ -99,13 +99,16 @@
   R.awayEdit = awayEdit;
   R.CHANGED_SINCE = "This absence was changed since you opened it. Here it is as it is now.";
 
+  const own = () => !!(R.me.eas || R.me.away_self);   /* Submit absence is their own form */
+  /* the timetable changed after it was sent in, and nobody asked for relief since (awaylessons.came_up) */
+  const needs = R.awayNeeds = r => !r.cancelled && (r.needs || []).length ? `Has lessons now, no relief asked for: ${RF.dayRuns(r.needs)}` : "";
   /* ---------------------------------------------------------------- the cards */
   function card(r, open) {
     const c = r.cancelled, ch = (r.changes || [])[(r.changes || []).length - 1], sub = [`Sent by ${who(r.by)}`];
     if (r.remarks) sub.push(`Remarks: ${r.remarks}`);
     if (ch) sub.push(`Changed by ${who(ch.by)}, ${day(String(ch.at).slice(0, 10))}${ch.why ? `: ${ch.why}` : ""}`);
     const head = [r.teacher === R.me.name ? "" : `<b>${esc(r.teacher)}</b>`, `<b>${esc(RF.dayRuns(r.dates))}</b>`, esc(hours(r)), esc(R.reason(r))].filter(Boolean).join(" · ");
-    return `<div class="card ab${c ? " cancelled" : ""}" data-id="${esc(r.id)}"><div class="ab-top"><div>${head}</div><span class="chip st-off">${esc(c ? `Cancelled by ${who(c.by)}${R.cancelledWhy(c)}` : "No relief needed")}</span></div>
+    return `<div class="card ab${c ? " cancelled" : ""}" data-id="${esc(r.id)}"><div class="ab-top"><div>${head}</div><span class="chip st-off">${esc(c ? `Cancelled by ${who(c.by)}${R.cancelledWhy(c)}` : "No relief needed")}</span></div>${needs(r) ? `<p class="pl-changed">${esc(`${needs(r)}. Cancel this and ask for relief.`)}</p>` : ""}
       <div class="small muted ab-sub">${esc(sub.join(" · "))}</div>${open ? `<div class="aw-box"></div>` : r.may_change ? `<div class="bar"><button type="button" data-aw="edit">Change or cancel</button></div>` : ""}</div>`;
   }
 
@@ -146,7 +149,7 @@
 
   /* ---------------------------------------------------------------- My absences */
   async function loadMine() { mine.set(await R.api(API + "/mine"), d => d.absences || []); }
-  const mine = cards({ load: loadMine, empty: () => R.me.eas && !R.reliefOfMine() ? `<div class="card"><p class="muted">No absences yet. When you submit one, or your reporting officer does for you, it shows here.</p><button type="button" class="primary" data-go="away">Submit an absence</button></div>` : "" });
+  const mine = cards({ load: loadMine, empty: () => own() && !R.reliefOfMine() ? `<div class="card"><p class="muted">No absences yet. When you submit one, or your reporting officer does for you, it shows here.</p><button type="button" class="primary" data-go="away">Submit an absence</button></div>` : "" });
   R.mineAway({
     init(box) { mine.mount(box); box.addEventListener("click", e => { if (e.target.closest('[data-go="away"]')) R.go("away"); }); loadMine(); },
     shown() { mine.quiet(); loadMine(); }, dirty: mine.dirty, painted: mine.paint,
@@ -154,11 +157,11 @@
 
   /* ---------------------------------------------------------------- Submit absence */
   const A = { pane: null, P: null, who: "", reason: "", text: "", remarks: "", ro: "", people: null, perr: null, busy: false, dirty: false, msg: null };
-  const self = () => A.who ? A.who === R.me.name : !!R.me.eas;
+  const self = () => A.who ? A.who === R.me.name : own();
   const others = () => R.me.away_for || [];
 
   function paintFor() {
-    $("#awForBox", A.pane).innerHTML = others().length ? `<div class="flabel">Who is away?</div><select id="awFor" class="reason-pick" aria-label="Who is away"><option value="">${R.me.eas ? "Myself" : "Choose a person"}</option>${others().map(n => `<option value="${esc(n)}"${n === A.who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "";
+    $("#awForBox", A.pane).innerHTML = others().length ? `<div class="flabel">Who is away?</div><select id="awFor" class="reason-pick" aria-label="Who is away"><option value="">${own() ? "Myself" : "Choose a person"}</option>${others().map(n => `<option value="${esc(n)}"${n === A.who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "";
   }
   function paintReason() { $("#awReason", A.pane).innerHTML = RF.reasonField("aw", A.reason, A.text); }
   function paintRO() {
@@ -177,7 +180,7 @@
     paintRO();
   }
   function paintSend() {
-    const no = A.busy ? "" : !A.who && !R.me.eas ? "Choose who it is for first." : A.P.why(), line = A.msg && !A.msg.bad ? "" : no, to = A.msg && A.msg.to;
+    const no = A.busy ? "" : !A.who && !own() ? "Choose who it is for first." : A.P.why(), line = A.msg && !A.msg.bad ? "" : no, to = A.msg && A.msg.to;
     $("#awSend", A.pane).innerHTML = `<div class="bar"><button type="button" class="primary" data-aw="send"${A.busy || no ? " disabled" : ""}>${A.busy ? "Sending…" : "Submit"}</button>${line ? `<span class="small muted">${esc(line)}</span>` : ""}${R.say(A.msg)}${to ? `<button type="button" class="small" data-aw="open" data-v="${to[0]}">${esc(to[1])}</button>` : ""}</div>`;
   }
   function touched() { A.dirty = true; if (!A.busy) { A.msg = null; paintSend(); } }

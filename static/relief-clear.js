@@ -25,7 +25,7 @@
 
   function row(v) {
     return `<tr><td class="b" data-label="Clear"><input type="checkbox" data-cl="tick" data-id="${esc(v.id)}"${C.ticked.has(v.id) ? " checked" : ""}${off()} aria-label="Clear the request of ${esc(v.teacher)}, ${esc(dates(v))}"></td>
-      <td data-label="Away">${esc(v.teacher)}</td><td data-label="Dates">${esc(dates(v))}</td><td data-label="Lessons">${v.eas ? "none (EAS absence)" : v.lessons}</td>
+      <td data-label="Away">${esc(v.teacher)}</td><td data-label="Dates">${esc(dates(v))}</td><td data-label="Lessons">${v.eas ? v.taught ? "none to cover" : "none (EAS absence)" : v.lessons}</td>
       <td data-label="Sent by">${esc(v.by)}, ${esc(day(v.at))}</td><td data-label="State">${esc(v.state)}</td></tr>`;
   }
   function question() {
