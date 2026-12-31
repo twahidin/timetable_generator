@@ -64,3 +64,4 @@ html{scrollbar-gutter:stable}
  .planner .side.open{display:block}.planner .closeside{display:inline-block;float:right}
 }
 @media(max-width:640px){.planner{padding:10px}.planner .cards{grid-template-columns:1fr 1fr}.planner .mini{height:56px}.planner .f{grid-template-columns:minmax(0,1fr);gap:4px}.planner .menu>div{right:auto;left:0}}
+.planner .b.one b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
