@@ -10,7 +10,7 @@ AP.update(lambda d: d["people"].update({SAM: dict(hub="hub-sam"), UMA: dict(ro=H
 _t = t
 def t(f):
     if os.path.exists(MR.PATH): os.remove(MR.PATH)
-    MR._down[0] = None
+    if hasattr(MR, "_down"): MR._down[0] = None
     return _t(f)
 def switch(on=True, **k): return M.save(dict(dict(on=False, at="08:00", ros=False, reliefs=on), **k), TIM, "https://app.example")
 def give(r, i=0, who=SAM, by=TIM):
@@ -208,7 +208,18 @@ def the_bot_away_for_a_moment_makes_no_email():
 
 @t
 def kept_as_it_is_is_said_once_whatever_they_are_on():
-    assert "kept:" in TE.TOLD
+    def asked_and_kept(r, k): at("2026-10-12T07:05"); CO.ask_change(r["id"], k, "Busy then", SAM); at("2026-10-12T07:06"); CO.keep(r["id"], k, TIM)
+    try:
+        bot(); clean(); switch(); r = ask(); k = give(r); M.tick(); asked_and_kept(r, k); M.tick(); assert SENT[-1][1] == MR.KINDS["kept"] and "Busy then" not in SENT[-1][2], SENT
+        LK.link(SAM, 70, None); TE.sweep(); assert (SAM, "kept") not in queued(), queued()
+        at("2026-10-12T07:00"); n = len(SENT); k = give(r, 1); TE.sweep(); asked_and_kept(r, k); TE.sweep(); assert (SAM, "kept") in queued()
+        with tgdb.db() as c: c.execute("UPDATE outbox SET state='sent'")
+        LK.unlink(SAM); at("2026-10-12T07:08"); M.tick(); assert len(SENT) == n, SENT[n:]
+    finally: no_bot(); clean()
+
+@t
+def a_relief_that_cannot_be_read_again_is_not_emailed_with_what_was_typed():
+    item = dict(kind="relief", ref=dict(id="x", ckey="x", who=SAM), text="Typed by hand"); assert MR._text(item, [], RS.load(PUB), "https://app.example") is None
 
 @t
 def the_rows_say_what_is_so():
@@ -219,6 +230,6 @@ def the_rows_say_what_is_so():
 
 @t
 def a_save_wakes_the_emails_only_while_they_are_on():
-    M._wake.clear(); M.soon(); assert not M._wake.is_set(); switch(); M.soon(); assert M._wake.is_set(); M._wake.clear()
+    M._wake.clear(); M.soon(); assert not M._wake.is_set(); switch(); M.soon(); assert M._wake.is_set(); M._wake.clear(); from relief import web as W; W._tell_soon(); assert M._wake.is_set(), "a save"; M._wake.clear()
 
 print(COUNT, "relief teachers' emails tests passed")

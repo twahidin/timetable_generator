@@ -86,11 +86,13 @@ def teachers_without(pub, can) -> list:
 
 
 # ---- the words
-def _text(item, records, settings, base) -> str:
+def _text(item, records, settings, base):
+    """the words, or None when its relief is not there to be read"""
     link = f"{base}/relief#covering" if str(base).startswith("https://") else ""
     ref, body = item["ref"], item["text"]
     ask = item["kind"] in ("relief", "again") or item["kind"] == "repeat" and not ref.get("acked")
     got = _tell._holder(records, ref) if ask and item["kind"] != "again" else None
+    if ask and item["kind"] != "again" and not got: return None          # never the words Telegram has: what was typed is in them
     if got:
         r, x, c = got
         start, end = words.times(store.published(), x, c)
@@ -167,7 +169,10 @@ def reliefs(now=None) -> int:
         if not true:
             if true is False: _keep(lambda s: s["asked"].pop(key, None))
             continue
-        try: _one(pub, item, _text(item, records, settings, switch["base"]), to[item["name"]], tried, now)
+        try:
+            text = _text(item, records, settings, switch["base"])
+            if text is None: continue
+            _one(pub, item, text, to[item["name"]], tried, now)
         except Exception as e: _log.error("an email to a relief teacher could not be made (%s)", type(e).__name__); continue        # the others go on
         n += 1
     return n
