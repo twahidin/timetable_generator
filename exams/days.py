@@ -11,6 +11,12 @@ from relief.calendar import school_day
 from ttgen.spec import plain_rules as _plain_rules, staff_items as _staff_items
 
 
+def places(room) -> list:
+    """the rooms a lesson's room text says: itself, and each of them for a special lesson in several ("Hall / LT1", specials.rules.JOIN)"""
+    text = str(room or "")
+    return list(dict.fromkeys([text] + text.split(" / "))) if text else []
+
+
 def minutes(t):
     m = re.fullmatch(r"(\d{1,2}):(\d{2})", str(t).strip())
     if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:

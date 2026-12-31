@@ -64,7 +64,7 @@ def rooms_free(pub, cal, sched, sitting, xset, taken, elsewhere=()) -> list:
             if span is None:
                 continue
             who = ", ".join(l["classes"])
-            if l["room"] == name:
+            if name in _days.places(l["room"]):
                 if span[1] <= sitting["start"]:   # busy only for the minutes before the paper the invigilators come early
                     return f"{l['subject']} with {who} until {_days.hhmm(span[1])} (invigilators arrive {_days.hhmm(lo)})"
                 if span[0] >= hi - rules["stay"]:   # busy only for the minutes they stay after the last finish

@@ -1,5 +1,5 @@
 """Plain-assert tests for exams: .venv/bin/python tests/test_exams.py"""
-import contextlib, io, json, os, re, secrets, sys, tempfile, time
+import contextlib, copy, io, json, os, re, secrets, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
 KEY = secrets.token_hex(16)
@@ -472,6 +472,11 @@ def rooms_busy_with_running_lessons():
     s["use_anyway"] = [["2026-10-05 09:00", "Hall"]]
     got = {r["name"]: r["busy"] for r in SE.rooms_free(_PUB, F.CAL, s, _first(s), _xset(), set())}
     assert got["Hall"] == "", got
+    joined = copy.deepcopy(_PUB["model"])      # a special lesson in several places holds each of them
+    next(l for l in joined["lessons"] if l["subject"] == "Literature")["room"] = "3-02 / LT2"
+    s9 = _sit([_paper(date="2026-10-05", start="08:45")])
+    got = {r["name"]: r["busy"] for r in SE.rooms_free(dict(_PUB, model=joined), F.CAL, s9, _first(s9), _xset(), set())}
+    assert "Literature" in got["3-02"] and "Literature" in got["LT2"] and "Literature" in got["LT1&2"] and got["LT1"] == "", got
 
 @t
 def a_lesson_with_two_rain_rooms_keeps_both():

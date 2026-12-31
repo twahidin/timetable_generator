@@ -143,7 +143,7 @@
   function savedText() { const x = $("#saved"); if (!x) return; x.textContent = S.sheet ? "Not saved yet" : S.failed ? "Not saved. Trying again…" : S.saving || S.dirty.size ? "Saving…" : "Saved"; x.className = `saved${S.failed ? " no" : ""}`; }
   async function flush() {
     clearTimeout(S.timer);
-    if (S.saving) return S.saving;
+    if (S.saving) { const ok = await S.saving; return ok === true ? flush() : false; }      // whoever waits (Send, a template) waits for what was changed since, too
     if (!S.dirty.size || S.sheet) return true;
     S.saving = post([...S.dirty], []); savedText();
     const ok = await S.saving; S.saving = false; savedText();
@@ -427,22 +427,24 @@
     const was = C.clone(Object.fromEntries(S.dates.map(d => [d, day(d).blocks]))), keys = {};
     dates.forEach(d => { const bs = keys[d] = x.days[d].map(keyed); day(d).blocks = C.compose(day(d).blocks, bs.filter(b => b.classes.every(c => ours.includes(c))), x.classes); });
     const gone = dates.reduce((n, d) => n + was[d].filter(b => b.classes.some(c => x.classes.includes(c))).length, 0);
-    S.sheet = { was, dates, classes: x.classes, left: x.left, gone, no: out.map(fmt).concat(others), looks: x.looks.filter(l => dates.includes(l.date)).map(l => Object.assign({}, l, { key: l.block === null ? null : keys[l.date][l.block].key })), list: false };
+    S.sheet = { was, dates, classes: x.classes, left: x.left, gone, no: out.map(fmt).concat(others), looks: x.looks.filter(l => dates.includes(l.date)).map(l => Object.assign({}, l, { key: l.block === null ? null : keys[l.date][l.block].key })), open: {} };
     S.undo = []; S.sel = null; if (dates.length) S.day = dates[0]; draw();
   }
   function sheetBox() {
     const box = $("#sheet"), X = S.sheet; if (!box) return; if (!X) { box.innerHTML = ""; return; }
-    const many = X.looks.filter(l => l.kind === "noplace"), rest = X.looks.filter(l => l.kind !== "noplace"), must = X.looks.filter(l => l.kind === "end").length;
+    const many = X.looks.filter(l => l.kind === "noplace"), homes = X.looks.filter(l => l.kind === "home"), rest = X.looks.filter(l => l.kind === "end").concat(X.looks.filter(l => !["noplace", "home", "end"].includes(l.kind))), must = X.looks.filter(l => l.kind === "end").length;
     const btn = (i, v, t) => `<button type="button" data-look="${i} ${esc(v)}">${esc(t)}</button>`;
     const answers = (l, i) => l.kind === "place" ? l.choices.map(c => btn(i, `+${c}`, c)).join("") + btn(i, "ok", "No room") : l.kind === "mixed" ? btn(i, "own", "Own classrooms") + l.places.map(c => btn(i, `+${c}`, c)).join("")
       : l.kind === "home" ? btn(i, "ok", "Yes") + btn(i, "normal", "Normal lessons carry on") : l.kind === "end" ? btn(i, "home", "They go home") + btn(i, "ok", "Normal lessons carry on") : l.kind === "gap" ? btn(i, "ok", "Yes") + btn(i, "free", "Nothing then") : btn(i, "ok", "OK");
     const li = l => { const i = X.looks.indexOf(l); return `<li>${esc(fmt(l.date))}: ${esc(l.text)}${l.key ? `<button type="button" data-show="${l.date} ${l.key}">Show</button>` : ""}${answers(l, i)}</li>`; };
+    const fold = (k, xs, t) => xs.length ? `<details data-fold="${k}"${X.open[k] ? " open" : ""}><summary>${t}</summary><ul>${xs.map(li).join("")}</ul><button type="button" data-okall="${k}">OK to all of these</button></details>` : "";
     box.innerHTML = `<div class="say xl"><div class="line"><b>Read from your sheet. Nothing is saved yet.</b><span class="grow"></span><button type="button" class="wide" id="xall">Class Parents are with their classes for everything</button><button type="button" class="wide" id="xno">Cancel</button><button type="button" class="primary" id="xgo"${must || X.no.length || !X.dates.length ? " disabled" : ""}>Put these in</button></div>
       <p class="muted">${X.gone ? `${X.gone} ${X.gone === 1 ? "activity" : "activities"} already on these days for these classes will be replaced. ` : ""}A teacher on no activity shows as free, so relief may pick them.</p>
       ${X.no.length ? `<p class="msg bad">This special timetable does not cover ${esc(C.and(X.no))}. Cancel, then add them with More, Change its name, dates or classes.</p>` : ""}${must ? `<p class="msg bad">${must} ${must === 1 ? "level needs" : "levels need"} an answer first: what happens after its last activity.</p>` : ""}
       ${X.left.length ? `<b>Left out</b><ul>${X.left.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p>Everything on the sheet was read.</p>`}
-      ${rest.length ? `<b>Check these</b><ul>${rest.map(li).join("")}</ul>` : ""}${many.length ? `<details${X.list ? " open" : ""}><summary>${many.length} ${many.length === 1 ? "activity has" : "activities have"} no place on the sheet</summary><ul>${many.map(li).join("")}</ul></details>` : ""}</div>`;
-    const d = $("details", box); if (d) d.ontoggle = () => { X.list = d.open; };
+      ${rest.length ? `<b>Check these</b><ul>${rest.map(li).join("")}</ul>` : ""}${fold("homes", homes, `Go home, from the black cells: ${homes.length === 1 ? "1 time" : `${homes.length} times`} to check`)}${fold("many", many, `${many.length} ${many.length === 1 ? "activity has" : "activities have"} no place on the sheet`)}</div>`;
+    $$("[data-fold]", box).forEach(d => { d.ontoggle = () => { X.open[d.dataset.fold] = d.open; }; });
+    $$("[data-okall]", box).forEach(b => { b.onclick = () => { const kind = b.dataset.okall === "homes" ? "home" : "noplace"; X.looks = X.looks.filter(l => l.kind !== kind); sheetBox(); }; });
     $$("[data-show]", box).forEach(b => { b.onclick = () => { const [iso, k] = b.dataset.show.split(" "); show(iso, +k); }; });
     $$("[data-look]", box).forEach(b => { b.onclick = () => { const m = b.dataset.look, i = m.indexOf(" "); look(X.looks[+m.slice(0, i)], m.slice(i + 1)); }; });
     $("#xall").onclick = () => { remember(); X.dates.forEach(iso => day(iso).blocks.forEach(b => { if (C.act(b) && b.classes.some(c => X.classes.includes(c))) b.cps = true; })); draw(); };

@@ -182,10 +182,10 @@ def freed(pub, cal, s, elsewhere=()) -> list:
                 used.update(_seat._related(b["room"], parts))
         for l in view["lessons"]:
             if any(sp[0] < e["end"] and sp[1] > e["start"] for sp in l["running"]):
-                for r in [l["room"]] + _rains(l):
+                for r in _days.places(l["room"]) + _rains(l):
                     if r:
                         used.update(_seat._related(r, parts))
-        rooms = sorted({l["room"] for l in view["lessons"] if l["stopped"] and l["room"] and l["room"] not in used})
+        rooms = sorted({l["room"] for l in view["lessons"] if l["stopped"] and l["room"] and not used & set(_days.places(l["room"]))})
         if rooms:
             out.append(dict(date=e["date"], start=_days.hhmm(e["start"]), end=_days.hhmm(e["end"]), rooms=rooms))
     return out
@@ -200,8 +200,8 @@ def flags(pub, cal, s) -> list:
             for sp in l["running"]:
                 if not (sp[0] < e["end"] and sp[1] > e["start"]):
                     continue
-                if l["room"] and l["room"] in taken:
-                    room, wet = l["room"], ""
+                if any(x in taken for x in _days.places(l["room"])):
+                    room, wet = next(x for x in _days.places(l["room"]) if x in taken), ""
                 elif any(x in taken for x in _rains(l)):
                     room, wet = next(x for x in _rains(l) if x in taken), " in wet weather"
                 else:
@@ -219,8 +219,8 @@ def flags(pub, cal, s) -> list:
                     for sp in l["running"]:
                         if not (sp[0] < b and sp[1] > a):
                             continue
-                        if l["room"] and l["room"] in held:
-                            room, wet = l["room"], ""
+                        if any(x in held for x in _days.places(l["room"])):
+                            room, wet = next(x for x in _days.places(l["room"]) if x in held), ""
                         elif any(x in held for x in _rains(l)):
                             room, wet = next(x for x in _rains(l) if x in held), " in wet weather"
                         else:
