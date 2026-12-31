@@ -1,6 +1,6 @@
 # Exam planner with AI: from a rough document to a draft you can drag
 
-Date: 31 December 2026. Status: **waiting for the lead's approval**; nothing is built. Mockup, all made-up data:
+Date: 31 December 2026. Status: **approved by the lead on 31 December 2026** ("Yes, plan it"); nothing is built. Mockup, all made-up data:
 `2026-12-31-exam-planner-with-ai-mockup.html` beside this file. Read once by a builder against the code, and corrected.
 
 ## What the lead asked for

@@ -1,7 +1,7 @@
 # Plan with AI: a chat that asks, fills in and makes an exam
 
-> Stage 1 of this is live. A design of 31 December 2026, `2026-12-31-exam-planner-with-ai-design.md`, proposes to change parts of the rest
-> (drafting times, PDFs, the stages). Until that is approved, this one stands.
+> Stage 1 of this is live. A design of 31 December 2026, `2026-12-31-exam-planner-with-ai-design.md`, approved that day, changes parts of the rest
+> (drafting times, PDFs, the stages). Where the two differ, that one stands.
 
 Date: 22 November 2026. Status: **approved by the committee lead on 22 November 2026** ("Approved, plan it"); nothing is
 built. Reviewed once by a builder's reading and corrected. Mockups, all with made-up names: `2026-11-22-ai-planning-chat-mockups.html` beside this
