@@ -35,6 +35,7 @@ t("a test, and who has no address", async () => {
   await p.click("#emTest"); assert.strictEqual(p.text("#emMsg"), "Sent. Look in your inbox, and in Spam."); await p.click("#emWho");
   assert.ok(p.card().includes("Leaders, HODs and SHs the hub has no address for: Mr Sam Tan.") && p.card().includes("Reporting officers not on Telegram: the hub has an address for everybody."), p.card());
 });
+t("an officer who could not be emailed is named", async () => { const p = await opened({ ro_failed: [{ name: SAM, day: "2026-10-12" }] }); assert.ok(p.card().includes("could not be emailed about an absence: Mr Sam Tan (Mon 12 Oct). Please tell them yourself."), p.card()); });
 t("no hub is said", async () => { const p = await opened({ set_up: false }); assert.ok(p.card().includes("not connected to the hub")); });
 
 run(all);

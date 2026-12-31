@@ -26,6 +26,7 @@ from relief import links as _links
 from relief import report as _report
 from relief import settings as _settings
 from relief import tell as _tell
+from relief import words
 
 PATH = os.path.join(store.DATA, "relief", "email.json")
 AT, NOON = "08:00", "12:00"
@@ -39,7 +40,10 @@ NOT_SET_UP = "This app is not connected to the hub."
 NO_EMAIL_YET = "The hub cannot send email for this app yet."
 WHEN = "Choose a time from 06:00 to 11:55."
 WRONG = "The settings could not be read. Reload the page and try again."
+NOT_MADE = "The report could not be made. Tell whoever looks after the app."
+OVER = "The time for it ran out."
 KIND = "mailfail"
+LINKED_LATE = datetime.timedelta(hours=1)      # an officer with no address: how often the hub is asked again
 SUBJECT = "Staff absence"
 WHY_YOU = "You are getting this email because you are their reporting officer and are not on Telegram."
 _AT = re.compile(r"\A(0[6-9]|1[01]):[0-5]\d\Z")
@@ -95,7 +99,7 @@ def load() -> dict:
     if last and not (isinstance(last.get("day"), str) and isinstance(last.get("ids"), list)): last = None
     return dict(on=s.get("on") is True, at=s["at"] if isinstance(s.get("at"), str) and _AT.match(s["at"]) else AT, ros=s.get("ros") is True, ros_since=of("ros_since", str, None),
                 base=of("base", str, ""), saved_by=of("saved_by", str, None), saved_at=of("saved_at", str, None), done=of("done", str, ""), last=last, run=of("run", dict, None),
-                result=of("result", dict, None), told=of("told", dict, {}), trying=of("trying", dict, {}), who=of("who", dict, None))
+                result=of("result", dict, None), told=of("told", dict, {}), trying=of("trying", dict, {}), who=of("who", dict, None), ro_failed=of("ro_failed", list, []))
 
 
 def _keep(change):
@@ -109,13 +113,13 @@ def _keep(change):
 
 def save(new, by, base, now=None) -> dict:
     """the switches and the time, by whom. Switched on after today's time, the first one goes the next day, and what was sent in before is not
-    "after the last email\""""
+    "after the last email"; off and on again on a day whose email went, or is going, changes nothing of that day"""
     if not isinstance(new, dict) or not all(isinstance(new.get(k), bool) for k in ("on", "ros")): raise ValueError(WRONG)
     if not isinstance(new.get("at"), str) or not _AT.match(new["at"]) or new["at"] > "11:55": raise ValueError(WHEN)
     now = _fill._when(now)
     day = now.date().isoformat()
     def change(s):
-        if new["on"] and not s["on"]:
+        if new["on"] and not s["on"] and s["done"] != day and (s["run"] or {}).get("day") != day:
             s.update(run=None, result=None, last=dict(day=day, ids=[r["id"] for r in [*_absences.all_records(), *_away.all_records()] if day in (r.get("dates") or [])]))
             s["done"] = day if f"{now:%H:%M}" >= new["at"] else ""
         if new["ros"] and not s["ros"]: s.update(ros_since=now.isoformat(), trying={})
@@ -164,42 +168,76 @@ def _records():
     """(the relief requests, the absences with no relief, how many could not be read)"""
     records, unread = _report._records()
     for kind in sorted(set(unread.values())): _log.warning("an absence could not be read (%s)", kind)
-    good = [r for r in records if isinstance(r.get("teacher"), str) and isinstance(r.get("dates"), list) and isinstance(r.get("lessons") or [], list)]
-    return good, _away.all_records(), len(unread) + len(records) - len(good)
+    def whole(r):
+        return isinstance(r.get("teacher"), str) and isinstance(r.get("dates"), list) and all(isinstance(d, str) for d in r["dates"]) and isinstance(r.get("lessons") or [], list) and \
+            all(isinstance(x, dict) for x in r.get("lessons") or [])
+    good = [r for r in records if whole(r)]
+    return good, _away.all_records(), len(unread) + len(records) - len(good) + _away.unread()
+
+
+def _report_of(pub, s, iso) -> dict:
+    """the day's report as it is now; somebody switched off since is not in it"""
+    settings, (records, aways, unread) = _settings.load(pub), _records()
+    off = {p["name"] for p in _accounts.staff(pub) if p["off"]}
+    here = lambda L: [r for r in L if r["teacher"] not in off]
+    got = _dayreport.make(pub, settings, _fill._links(pub, settings.get("calendar") or {}), here(records), here(aways), iso, last=s["last"], base=s["base"], unread=unread)
+    return dict(got, school=_hours.school(settings, pub, iso))
+
+
+def _end(pub, run, now, why):
+    """run, not done in its time, is ended with nothing more sent, and that is said"""
+    names = {i: n for n, i in readers(pub).items() if i}
+    result = dict(day=run["day"], at=now.isoformat(timespec="minutes"), sent=run["sent"], unsure=run["unsure"], none=run["none"], failed=sorted(names[i] for i in run["left"] if i in names), why=why, over=True)
+    def change(s):
+        s.update(run=None, result=result, done=run["day"])
+        if run["sent"] + run["unsure"]: s["last"] = dict(day=run["day"], ids=run["ids"] or [])
+    _keep(change)
+    if result["failed"]: _alarm(pub, run["day"], result)
 
 
 def daily(now=None) -> bool:
-    """the day's email, when it is to go now -> whether the hub was asked"""
+    """the day's email, when it is to go now -> whether it was tried. What it holds is noted (ids) before the hub is asked, so that whoever is sent in
+    after that is in the next one, whatever becomes of the answer"""
     s, now = load(), _fill._when(now)
     iso, clock = now.date().isoformat(), f"{now:%H:%M}"
-    if not s["on"] or s["done"] == iso or now.weekday() > 4 or clock < s["at"]: return False
+    if not s["on"] or s["done"] == iso or clock < s["at"]: return False
+    if s["run"] and s["run"].get("day") != iso:                  # the app was down for the rest of that day
+        pub = store.published()
+        if not pub: return False
+        _end(pub, s["run"], now, OVER); s = load()
+    if now.weekday() > 4: return False
     run = s["run"] if s["run"] and s["run"].get("day") == iso else None
     if run is None and clock >= NOON: return False
     if run and (_iso(run.get("next")) or now) > now: return False
     pub = store.published()
     if not pub: return False                    # a publish swaps folders: the next minute
-    settings = _settings.load(pub)
-    records, aways, unread = _records()
-    got = _dayreport.make(pub, settings, _fill._links(pub, settings.get("calendar") or {}), records, aways, iso, last=s["last"], base=s["base"], unread=unread)
+    if run and clock >= NOON:
+        _end(pub, run, now, (s["result"] or {}).get("why") or OVER); return False
+    try: got = _report_of(pub, s, iso)
+    except Exception as e:                      # said as any other failure: no email is not to look like a quiet day
+        _log.error("the day's report could not be made (%s)", type(e).__name__)
+        got = None
     if run is None:
-        if not got["away"] and not got["late"] and not _hours.school(settings, pub, now.date()):
+        if got and not got["away"] and not got["late"] and not got["school"]:
             _keep(lambda s: s.update(done=iso)); return False
         people = readers(pub)
-        run = dict(day=iso, began=now.isoformat(), left=sorted({i for i in people.values() if i}), sent=0, unsure=0, none=sorted(n for n, i in people.items() if not i))
+        run = dict(day=iso, began=now.isoformat(), left=sorted({i for i in people.values() if i}), sent=0, unsure=0, none=sorted(n for n, i in people.items() if not i), ids=None)
     names = {i: n for n, i in readers(pub).items() if i}
     left = [i for i in run["left"] if i in names]                 # one switched off, or no longer in SMC, since the first try gets none
-    answers, wrong = _send(f"absences:{iso}", got["subject"], got["text"], left) if left else ({}, None)
+    if got and run["ids"] is None: run["ids"] = got["ids"]        # those of the first copy that may have gone
+    run["next"] = (now + RETRY).isoformat()
+    _keep(lambda s: s.update(run=run))
+    if not got: answers, wrong = {i: "failed" for i in left}, NOT_MADE
+    else: answers, wrong = _send(f"absences:{iso}", got["subject"], got["text"], left) if left else ({}, None)
     count = lambda what: [i for i in left if answers[i] == what]
-    run.update(left=count("failed"), sent=run["sent"] + len(count("sent")), unsure=run["unsure"] + len(count("unsure")), none=sorted({*run["none"], *(names[i] for i in count("no_address"))}),
-               next=(now + RETRY).isoformat())
+    run.update(left=count("failed"), sent=run["sent"] + len(count("sent")), unsure=run["unsure"] + len(count("unsure")), none=sorted({*run["none"], *(names[i] for i in count("no_address"))}))
     over = not run["left"] or now - (_iso(run["began"]) or now) >= GIVE_UP
     reached = run["sent"] + run["unsure"]
     result = dict(day=iso, at=now.isoformat(timespec="minutes"), sent=run["sent"], unsure=run["unsure"], none=run["none"], failed=sorted(names[i] for i in run["left"]), why=wrong, over=over)
     def change(s):
         s.update(run=None if over else run, result=result)
         if over: s["done"] = iso
-        if over and reached: s["last"] = dict(day=iso, ids=run.get("ids") or got["ids"])
-    if reached and not run.get("ids"): run["ids"] = got["ids"]    # those of the first copy that went: a later one is after it
+        if over and reached: s["last"] = dict(day=iso, ids=run["ids"] or [])
     _keep(change)
     if over and run["left"]: _alarm(pub, iso, result)
     return True
@@ -210,8 +248,8 @@ def _alarm(pub, iso, result):
     n = len(result["failed"])
     _log.error("the day's email failed for %d", n)
     if _links.connected() is None: return
-    text = f"The email of today's absences could not be sent to {n} {'person' if n == 1 else 'people'}. {result['why'] or 'The hub could not send it.'} See Relief settings."
-    _report._to_each(_report._team(pub)[1], KIND, f"{KIND}:{iso}", text, [], dict(date=iso))
+    text = f"The email of the absences of {words.day(iso)} could not be sent to {n} {'person' if n == 1 else 'people'}. {result['why'] or 'The hub could not send it.'} See Relief settings."
+    _report._to_each(_report._team(pub)[1], KIND, f"{KIND}:{iso}", text, [], dict(date=result["at"][:10]))
 
 
 _tell.CHECKS[KIND] = lambda ref, name: ref["date"] == _fill._when(None).date().isoformat() and _tell._on_team(name)
@@ -245,12 +283,18 @@ def officers(now=None) -> int:
         got, began = answers[to[item["name"]]], tried.get("began") or now.isoformat()
         n += 1
         def change(s):
+            s["trying"] = {k: v for k, v in s["trying"].items() if (_iso(v.get("next")) or now) > now - datetime.timedelta(days=2)}      # what there is nothing to say of any more
+            if got == "no_address": s["trying"][key] = dict(began=None, next=(now + LINKED_LATE).isoformat()); return      # asked until they have one, while there is still something to say
             if got == "failed" and now - (_iso(began) or now) < GIVE_UP: s["trying"][key] = dict(began=began, next=(now + RETRY).isoformat()); return
             s["trying"].pop(key, None)
             s["told"][key] = dict(name=item["name"], state=got if got in ("sent", "unsure") else "failed", at=now.isoformat())
             s["told"] = {k: v for k, v in s["told"].items() if (_iso(v.get("at")) or now) > now - KEEP}
-        _keep(change)
-        if got == "failed": _log.warning("an officer's email failed")
+            if got == "failed": s["ro_failed"] = [*s["ro_failed"], dict(name=item["name"], day=now.date().isoformat())][-20:]
+        s2 = _keep(change)
+        if got == "failed":
+            _log.warning("an officer's email failed")
+            if key in s2["told"] and _links.connected() is not None:
+                _report._to_each(_report._team(pub)[1], KIND, f"{KIND}:{hashlib.sha256(key.encode()).hexdigest()[:16]}", f"{item['name']} is not on Telegram, and an email to them about an absence could not be sent. Please tell them yourself.", [], dict(date=now.date().isoformat()))
     return n
 
 

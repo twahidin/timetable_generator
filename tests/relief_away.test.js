@@ -157,7 +157,7 @@ t("with a lesson to cover it is a relief request, as ever", async () => {
   const p = await home(TEACHER, { hash: "#ask", answer: lessonsAre([LESSON], false) }); assert.strictEqual(p.text('[data-a="send"]'), "Send to the relief team"); await p.click('[data-a="send"]'); assert.strictEqual(p.posts()[0][0], "/api/relief/absences");
 });
 t("a leader who teaches nothing has the EAS form as their own", async () => {
-  const p = await home(Object.assign({}, TEACHER, { away_self: true }), { hash: "#away" }); assert.deepStrictEqual(p.tabs(), ["My absences", "Submit absence", "Reliefs I'm covering"]); assert.ok(!p.$("#awFor") && !p.send().disabled);
+  const p = await home(Object.assign({}, TEACHER, { away_self: true }), { hash: "#away" }); assert.deepStrictEqual(p.tabs(), ["My absences", "Ask for relief", "Submit absence", "Reliefs I'm covering"], "Ask for relief too: a duty at an exam needs it"); assert.ok(!p.$("#awFor") && !p.send().disabled);
 });
 t("lessons that came up are said on All Relief Requests and on the card", async () => {
   const w = rec({ teacher: EVE, by: EVE, taught: true, needs: ["2026-10-14"] }), q = await home(TEAM, { hash: "#inbox", every: [w] }), row = q.text("#pane-inbox tbody"); assert.ok(row.includes("Has lessons now, no relief asked for: ") && !row.includes("Koh EAS") && !row.includes("No relief needed"), row);

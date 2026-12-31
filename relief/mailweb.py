@@ -1,11 +1,14 @@
 """The routes of the emails (relief/mail.py has the rules), for a card on Relief settings. Registered from app.py after init(me=..., note=...),
 as relief/clearweb.py is. Whoever saves Relief settings may (relief.save), signed in by their own name: the History says who switched what, and the
 test goes to whoever presses it and nobody else. No address is ever here: the hub has them, and answers for whom it has one."""
+import datetime
+
 from flask import Blueprint, jsonify, request
 
 import store
 import student_names as _hub
 from accounts import people as _accounts
+from relief import fill as _fill
 from relief import mail as _mail
 from relief import tgweb as _tgweb
 from relief import web as _web
@@ -22,7 +25,7 @@ def init(me, note):
 
 def _now(**more):
     s = _mail.load()
-    return jsonify(**{k: s[k] for k in ("on", "at", "ros", "saved_by", "saved_at", "result")}, set_up=_hub._set_up(), readers=len(_mail.readers(store.published())), **more)
+    return jsonify(**{k: s[k] for k in ("on", "at", "ros", "saved_by", "saved_at", "result")}, ro_failed=[x for x in s["ro_failed"] if x.get("day", "") >= (_fill._when(None).date() - datetime.timedelta(days=7)).isoformat()], set_up=_hub._set_up(), readers=len(_mail.readers(store.published())), **more)
 
 
 @bp.get("/api/relief/email")

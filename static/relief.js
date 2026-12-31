@@ -13,7 +13,7 @@
 (function () {
   const RF = window.ReliefForm, esc = RF.esc, day = RF.day, enc = encodeURIComponent;
   const $ = (s, el = document) => el.querySelector(s);
-  const TABS = [["mine", () => true], ["ask", me => !own(me) || others(me).length > 0], ["away", me => own(me) || (me.away_for || []).length > 0], ["staff", me => !!me.can_staff], ["covering", me => !me.eas], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!(me.can_view || me.can_team)],
+  const TABS = [["mine", () => true], ["ask", me => !me.eas || others(me).length > 0], ["away", me => own(me) || (me.away_for || []).length > 0], ["staff", me => !!me.can_staff], ["covering", me => !me.eas], ["hours", me => !!(me.hours_asked || me.can_team)], ["plan", me => !!me.can_plan], ["inbox", me => !!(me.can_view || me.can_team)],
                 ["today", me => !!(me.can_view || me.can_team)], ["ahead", me => !!(me.can_view || me.can_team)], ["load", me => !!me.can_team], ["summary", me => !!me.can_team]];
   function own(me) { return !!(me.eas || me.away_self); }   /* Submit absence is their own form: EAS staff, and leaders and HODs who teach nothing */
   function others(me) { return me.ask_for || []; }   /* whom Ask for relief is for too: those whose reporting officer one is, without Relief Planning */
@@ -538,10 +538,10 @@
     return A.picked.slice().sort();
   }
 
-  const noOne = () => own(R.me) && !A.who;   /* EAS staff ask for one of theirs, never for themselves */
+  const noOne = () => !!R.me.eas && !A.who;   /* EAS staff ask for one of theirs, never for themselves */
   const readKey = () => (A.who ? A.who + "\n" : "") + dates().join(",");
   function paintFor() {
-    $("#askFor", A.pane).innerHTML = others(R.me).length ? `<div class="flabel">Who is away?</div><select id="askForPick" class="reason-pick" aria-label="Who is away"><option value="">${own(R.me) ? "Choose a person" : "Myself"}</option>${others(R.me).map(n => `<option value="${esc(n)}"${n === A.who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "";
+    $("#askFor", A.pane).innerHTML = others(R.me).length ? `<div class="flabel">Who is away?</div><select id="askForPick" class="reason-pick" aria-label="Who is away"><option value="">${R.me.eas ? "Choose a person" : "Myself"}</option>${others(R.me).map(n => `<option value="${esc(n)}"${n === A.who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "";
   }
 
   const someWaiting = () => A.away === "some" && (A.from === null || A.to === null);

@@ -11,7 +11,8 @@ LATE_DAYS = 14                # the late ones looked back for, at most
 
 
 def _span(pub, r, eas) -> str:
-    a, b = (r.get("start"), r.get("end")) if eas else _awaylessons.hours_of(pub, r.get("periods"))
+    try: a, b = (r.get("start"), r.get("end")) if eas else _awaylessons.hours_of(pub, r.get("periods"))
+    except ValueError: return words.away(r)                 # periods the day no longer has, since a new timetable
     return f"{a} to {b}" if a else "whole day"
 
 
@@ -39,7 +40,7 @@ def _of_day(records, aways, iso) -> list:
 def _line(pub, settings, links, records, r, eas, iso) -> str:
     head = f"{r['teacher']} · {_span(pub, r, eas)}"
     if eas and not r.get("taught"): return head
-    if eas: return head + (" · has lessons now, no relief asked for" if _awaylessons.dates_to_cover(r["teacher"], [iso], r.get("start"), r.get("end"), pub, settings, links, records) else " · no lessons to cover")
+    if eas: return head + (" · has lessons now, no relief asked for" if iso in _awaylessons.came_up(r, pub, settings, links, records, iso) else " · no lessons to cover")
     got, n = arranged(r, iso, links)
     return head + (f" · relief arranged for {got} of {n} {'lesson' if n == 1 else 'lessons'}" if n else " · no lessons to cover")
 

@@ -34,7 +34,7 @@ def is_school_day(pub, settings, iso) -> bool:
 def _at_once(x, start, end): return (start or "00:00") < x["end"] and x["start"] < (end or "24:00")
 
 
-def dates_to_cover(name, dates, start, end, pub, settings, links, records) -> list:
+def dates_to_cover(name, dates, start, end, pub, settings, links, records, stopped=True) -> list:
     """those of dates (ISO) on which name has something that needs covering between start and end, and that no request of theirs has, nor
     one of their co-teacher's (the lesson is the same one)"""
     asked = {x.get("key") for r in records if not r.get("cancelled") for x in r.get("lessons") or [] if r.get("teacher") == name or x.get("needed")}
@@ -45,11 +45,11 @@ def dates_to_cover(name, dates, start, end, pub, settings, links, records) -> li
         mine = [x for x in _lessons.on_date(pub, settings["calendar"], name, d) if _at_once(x, start, end) and x["key"] not in asked]
         now = [_absences.as_now(records, x, links, settings, pub) for x in mine]
         duties = links.duties(name, d, None) if links is not None else []
-        if any(not x["others"] or x["stopped"] for x in now) or any(_at_once(u, start, end) for u in duties): out.append(iso)
+        if any(x["stopped"] if x["stopped"] and stopped else not x["others"] and not x["stopped"] for x in now) or any(_at_once(u, start, end) for u in duties): out.append(iso)
     return out
 
 
 def came_up(r, pub, settings, links, records, today) -> list:
     """the dates from today (ISO) of an absence with no relief that need some after all; none of one of EAS staff, cancelled or over"""
-    if not pub or not r.get("taught") or r.get("cancelled"): return []
-    return dates_to_cover(r["teacher"], [d for d in r["dates"] if d >= today], r.get("start"), r.get("end"), pub, settings, links, records)
+    if not pub or not r.get("taught") or r.get("cancelled") or (settings.get("in_hours") or {}).get("unread"): return []     # not while who is in school cannot be read: a co-teacher may be there
+    return dates_to_cover(r["teacher"], [d for d in r["dates"] if d >= today], r.get("start"), r.get("end"), pub, settings, links, records, stopped=False)     # one that is stopped needs nobody

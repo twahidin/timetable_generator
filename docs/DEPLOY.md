@@ -414,7 +414,7 @@ The mailbox is set on the hub (`SMTP_USERNAME` and `SMTP_PASSWORD` on its API se
 - **Reporting officers who are not on Telegram**: the words Telegram would give them, with the reason picked from the list and never anything typed.
 
 Somebody gets one only when their account here is linked to the hub and the hub has an address for them: **Who has no address?** lists the rest. When the hub cannot
-send, it is tried for an hour, then the card says so and the relief team is told on Telegram. A copy of every email stays in the Sent folder of the school's mailbox, so whoever can open that mailbox can read who was away.
+send, it is tried for an hour (the day's email never after noon), then the card says so and the relief team is told on Telegram. A copy of every email stays in the Sent folder of the school's mailbox, so whoever can open that mailbox can read who was away.
 
 ## Student names
 

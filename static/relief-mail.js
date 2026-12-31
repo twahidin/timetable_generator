@@ -40,7 +40,7 @@
       <div class="line"><button type="button" class="primary" id="emSave"${E.busy || !E.dirty ? " disabled" : ""}>${E.busy === "save" ? "Saving…" : "Save emails"}</button>
         <button type="button" id="emTest"${off()}>${E.busy === "test" ? "Sending…" : "Send me a test"}</button><button type="button" id="emWho"${off()}>${E.busy === "who" ? "Asking the hub…" : "Who has no address?"}</button></div>` : ""}
       <p class="msg${E.msg && E.msg.bad ? " bad" : ""}" id="emMsg" role="status">${E.msg ? esc(E.msg.text) : E.dirty ? "Changes not saved." : ""}</p>
-      ${d ? `${who()}<p class="small" id="emLast">Last daily email: ${last()}</p>${d.saved_by ? `<p class="small muted">Saved by ${esc(d.saved_by)}, ${esc(day(d.saved_at))}</p>` : ""}` : ""}</div>`;
+      ${d ? `${who()}<p class="small" id="emLast">Last daily email: ${last()}</p>${(d.ro_failed || []).length ? `<p class="small msg bad">Reporting officers who could not be emailed about an absence: ${esc(d.ro_failed.map(x => `${x.name} (${day(x.day)})`).join(", "))}. Please tell them yourself.</p>` : ""}${d.saved_by ? `<p class="small muted">Saved by ${esc(d.saved_by)}, ${esc(day(d.saved_at))}</p>` : ""}` : ""}</div>`;
     const el = had && box.querySelector(had); if (el && !el.disabled) el.focus({ preventScroll: true });
   }
 

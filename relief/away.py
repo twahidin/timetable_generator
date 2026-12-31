@@ -74,6 +74,11 @@ def all_records() -> list:
     return sorted((r for r in got if r), key=lambda r: r["at"], reverse=True)
 
 
+def unread() -> int:
+    """how many files here all_records passes over"""
+    return sum(load(f[:-5]) is None for f in os.listdir(DIR) if f.endswith(".json")) if os.path.isdir(DIR) else 0
+
+
 def _save(r):
     global _seen
     os.makedirs(DIR, exist_ok=True)

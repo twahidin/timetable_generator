@@ -175,7 +175,7 @@ def after_an_hour_the_relief_team_is_told_once_and_the_next_one_has_what_was_mis
         for i in range(0, 90, 5): at(f"2026-10-13T{8 + i // 60:02d}:{i % 60:02d}"); M.tick()
         r = M.load()["result"]; assert r["over"] and r["failed"] == [HAL, LEE, UNA] and r["why"] == M.NO_MAILBOX and len(CALLS) == 13, (r, len(CALLS))
         with tgdb.db(read=True) as c: rows = [(x["key"], x["text"]) for x in c.execute("SELECT key, text FROM outbox")]
-        assert rows == [("mailfail:2026-10-13:" + TIM, "The email of today's absences could not be sent to 3 people. The hub has no mailbox set up yet. See Relief settings.")], rows
+        assert rows == [("mailfail:2026-10-13:" + TIM, "The email of the absences of Tue 13 Oct could not be sent to 3 people. The hub has no mailbox set up yet. See Relief settings.")], rows
         HUB["configured"] = True; at("2026-10-14T08:00"); M.tick(); assert "Tue 13 Oct · Eve Teacher" in SENT[-1][2], SENT[-1][2]
     finally: os.environ.pop("TELEGRAM_BOT_TOKEN"); LK.unlink(TIM); tgdb.set_state("bot", None)
 
@@ -189,7 +189,98 @@ def somebody_switched_off_between_tries_gets_none():
 def a_big_list_goes_ten_at_a_time():
     got, why = M._send("k", "s", "t", [f"h{i}" for i in range(23)]); assert [len(c[1]["to"]) for c in CALLS] == [10, 10, 3] and set(got.values()) == {"sent"} and why is None
 
+@t
+def a_request_that_no_longer_fits_the_day_does_not_stop_the_email():
+    r = ask(UMA, periods=[7, 8]); b = ask(EVE); on(); r["periods"] = [30, 31]; AB._save(r); at("2026-10-13T08:00"); M.tick()
+    assert len(SENT) == 3 and "Uma Teacher · P31–P32" in SENT[0][2], SENT
+    b["lessons"] = [5]; AB._save(b); r["dates"] = [None]; AB._save(r); at("2026-10-14T08:00"); M.tick(); assert len(SENT) == 6 and "could not be read" in SENT[-1][2], SENT[-1:]
+
+@t
+def a_report_that_cannot_be_made_is_a_failure_that_is_said():
+    on(); real, DR.make = DR.make, lambda *a, **k: 1 / 0
+    try:
+        for i in range(0, 70, 5): at(f"2026-10-13T{8 + i // 60:02d}:{i % 60:02d}"); M.tick()
+    finally: DR.make = real
+    r = M.load()["result"]; assert not CALLS and r["over"] and r["failed"] == [HAL, LEE, UNA] and r["why"] == M.NOT_MADE and M.load()["done"] == TUE13, r
+
+@t
+def one_sent_in_after_a_lost_answer_is_in_the_next_one():
+    on(); real = M._post
+    def lost(path, body, timeout): real(path, body, timeout); raise SN.Problem(SN.UNREACHABLE)
+    ask(UMA); M._post = lost; at("2026-10-13T08:00")
+    try: M.tick()
+    finally: M._post = real
+    ask(EVE); at("2026-10-13T08:05"); M.tick(); at("2026-10-14T08:00"); M.tick(); assert "Tue 13 Oct · Eve Teacher" in SENT[-1][2] and UMA not in SENT[-1][2], SENT[-1][2]
+
+@t
+def one_sent_in_after_nobody_was_away_is_in_the_next_one():
+    on(); HUB["fail"] = {"hub-hal"}; at("2026-10-13T08:00"); M.tick(); ask(EVE); HUB["fail"] = set(); at("2026-10-13T08:05"); M.tick()
+    at("2026-10-14T08:00"); M.tick(); assert "Tue 13 Oct · Eve Teacher" in SENT[-1][2], SENT[-1][2]
+
+@t
+def a_stop_in_the_middle_of_sending_loses_nobody():
+    on(); real = M._post
+    class Stop(BaseException): pass
+    def stop(*a): raise Stop
+    M._post = stop; at("2026-10-13T08:00")
+    try: M.daily()
+    except Stop: pass
+    finally: M._post = real
+    ask(EVE); at("2026-10-13T08:06"); M.tick(); at("2026-10-14T08:00"); M.tick(); assert "Tue 13 Oct · Eve Teacher" in SENT[-1][2], SENT[-1][2]
+
+@t
+def off_and_on_again_the_same_day_loses_nobody():
+    on(); at("2026-10-13T08:00"); M.tick(); at("2026-10-13T09:00"); ask(EVE); on(on=False); at("2026-10-13T10:00"); on(at="11:00"); at("2026-10-13T11:00"); n = len(CALLS); M.tick(); assert len(CALLS) == n
+    at("2026-10-14T11:00"); M.tick(); assert "Tue 13 Oct · Eve Teacher" in SENT[-1][2], SENT[-1][2]
+
+@t
+def a_run_not_done_by_noon_ends_there():
+    on(); HUB["up"] = False; at("2026-10-13T08:00"); M.tick(); HUB["up"] = True; at("2026-10-13T17:00"); M.tick(); r = M.load()["result"]
+    assert not SENT and r["over"] and r["failed"] == [HAL, LEE, UNA] and M.load()["done"] == TUE13 and M.load()["run"] is None
+
+@t
+def a_run_left_from_another_day_is_ended_and_said():
+    on(); HUB["up"] = False; ask(); at("2026-10-13T08:00"); M.tick(); HUB["up"] = True; at("2026-10-14T00:10"); M.tick(); assert not M.load()["result"]["over"], "not at night"
+    seen, real = [], M._alarm; M._alarm = lambda pub, iso, result: seen.append((iso, result["over"], result["failed"]))
+    try: at("2026-10-14T08:00"); M.tick()
+    finally: M._alarm = real
+    assert seen == [(TUE13, True, [HAL, LEE, UNA])] and len(SENT) == 3 and "Tue 13 Oct · Eve Teacher" in SENT[-1][2]
+
+@t
+def an_absence_with_no_relief_that_cannot_be_read_is_said():
+    r = away(); open(AW._path(r["id"]), "w").write("{"); on(); at("2026-10-13T08:00"); M.tick(); assert "1 absence could not be read" in SENT[0][2], SENT[0][2]
+
+@t
+def somebody_switched_off_is_not_away():
+    away(); on(); AP.update(lambda d: d["people"][OLA].update(off=True))
+    try: at("2026-10-13T08:00"); M.tick(); assert "Nobody is away." in SENT[0][2]
+    finally: AP.update(lambda d: d["people"][OLA].pop("off"))
+
+@t
+def lessons_with_somebody_there_or_stopped_did_not_come_up():
+    away(SAM); x = L(TUE, 3, 1, "1C", "Science", SAM, UMA); PUB["model"]["lessons"].append(x); real = RS._inschool.confirmed
+    try:
+        assert "no lessons to cover" in report()["text"]; RS._inschool.confirmed = lambda: dict(people={}, unread=True); assert "no lessons to cover" in report()["text"], "who is in school is not known"
+        RS._inschool.confirmed = real; x["teachers"] = [SAM]; assert "has lessons now" in report()["text"]
+        class K:
+            def stopped(self, x): return "exam"
+            def duties(self, *a): return []
+            def busy(self, *a): return False
+        assert "no lessons to cover" in DR.make(PUB, RS.load(PUB), K(), [], AW.all_records(), TUE13)["text"]
+    finally: PUB["model"]["lessons"].remove(x); RS._inschool.confirmed = real
+
 # ---- reporting officers who are not on Telegram
+@t
+def an_officer_who_could_not_be_emailed_is_said_on_the_card():
+    on(on=False, ros=True); at("2026-10-12T09:00"); HUB["up"] = False; away(days=[WED14])
+    for i in range(0, 80, 5): at(f"2026-10-12T{9 + i // 60:02d}:{i % 60:02d}"); M.tick()
+    assert ok(as_(TIM).get("/api/relief/email"))["ro_failed"] == [dict(name=QUIN, day=MON)], M.load()["ro_failed"]
+
+@t
+def an_officer_with_no_address_yet_gets_it_once_they_have_one():
+    on(on=False, ros=True); at("2026-10-12T09:00"); HUB["none"] = {"hub-quin"}; away(days=[WED14]); M.officers(); at("2026-10-12T09:30"); M.officers(); assert len(CALLS) == 1
+    HUB["none"] = set(); at("2026-10-12T14:00"); M.officers(); M.officers(); assert [x[3] for x in SENT] == ["hub-quin"]
+
 @t
 def an_officer_not_on_telegram_is_emailed_what_the_bot_would_say():
     ask(); at("2026-10-12T07:01"); on(on=False, ros=True); M.tick(); assert not SENT, "sent in before it was switched on"
