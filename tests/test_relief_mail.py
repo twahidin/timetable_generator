@@ -325,7 +325,7 @@ def the_switches_are_kept_and_said_in_the_history():
 
 @t
 def who_gets_none_is_said_by_name():
-    HUB["none"] = {"hub-una", "hub-quin"}; d = ok(as_(TIM).get(API + "/who")); assert d == dict(readers=[NIC, UNA], officers=[QUIN]), d
+    HUB["none"] = {"hub-una", "hub-quin"}; d = ok(as_(TIM).get(API + "/who")); assert d == dict(readers=[NIC, UNA], officers=[QUIN], teachers=[NIC, SAM, UMA, UNA]), d
     HUB["up"] = False; r = as_(TIM).get(API + "/who"); assert r.status_code == 502 and r.get_json()["error"] == SN.UNREACHABLE
 
 @t

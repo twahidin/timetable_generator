@@ -771,7 +771,7 @@ t("Copy WhatsApp message reads the day again: what came in since the page was op
   const p = await copying([inState("acknowledged")]); p.day = () => ok(day([maya({ state: "waiting", approved: null })], { whatsapp: MESSAGE }));
   await p.click("#tdWaBtn"); await p.settle(); assert.ok(p.text("#waWarn").endsWith("there is still 1 waiting for approval.")); assert.strictEqual(p.text("#waSaid"), "Copied. Paste it in WhatsApp.");
   p.day = () => ok(day([row({ out: "sent", linked: true, told: { state: "failed", at: "" } })], { whatsapp: "New wording", telegram: true }));
-  await p.click("button", "Copy again"); await p.settle(); assert.ok(p.text("#waWarn").endsWith("there is still 1 whose Telegram message may not have gone.")); assert.strictEqual(p.text("#waSaid"), "", "the wording changed: not what was copied");
+  await p.click("button", "Copy again"); await p.settle(); assert.ok(p.text("#waWarn").endsWith("there is still 1 whose message may not have gone.")); assert.strictEqual(p.text("#waSaid"), "", "the wording changed: not what was copied");
 });
 t("Copy WhatsApp message follows the day chosen, and is off on a day past", async () => {
   const p = await copying([]); p.day = c => ok(day([], { whatsapp: MESSAGE, date: c.url.slice(-10) })); await p.click("#tdWaBtn");
@@ -792,4 +792,15 @@ t("management looks only: no step, no tool of the relief team, and whom each one
   assert.deepStrictEqual(p.top(), ["Today still has 2 to arrange: show today ."], "nothing it says is for them to do");
   const q = await today(d); assert.ok(q.text("#pane-today").includes("Waiting for you") && q.btn("Approve", "s1") && q.$("#tdWaBtn") && q.top().length > 1, "the relief team's page is as it was");
 });
+const MAIL = (state, more) => row(Object.assign({ linked: false, told: null, mail: { state, at: "2026-10-13T07:20:00+08:00" } }, more));
+t("who is not on Telegram and is emailed: what became of it, and Remind", async () => {
+  for (const telegram of [true, false]) for (const [state, says, remind, warn] of [["sent", "Emailed 07:20", 1, 0], ["queued", "Being emailed…", 1, 0], ["waiting", "Being emailed…", 1, 0], ["later", "Not emailed yet", 1, 0], ["trying", "Not emailed yet: trying again", 1, 1], ["unsure", "May not have been emailed: tell them yourself", 1, 1],
+    ["failed", "Could not be emailed: tell them yourself", 1, 1], ["no_address", `Not on Telegram, no email address: they see it in ${SEES}`, 0, 0], ["no_link", `Not on Telegram, no email address: they see it in ${SEES}`, 0, 0]]) {
+    const p = await today(day([MAIL(state)], { email: true, telegram })), all = p.text("#pane-today");
+    assert.ok(all.includes(says), `${state}: ${all}`); assert.strictEqual(!!p.$('[data-td="remind"]'), !!remind, state); assert.strictEqual(p.all(".td-state .td-warn").length, warn, state);
+  }
+  const off = await today(day([MAIL("sent")])); assert.ok(off.text("#pane-today").includes(NOT_ON), "the emails are off"); assert.ok(!off.$('[data-td="remind"]'));
+  const was = await today(day([MAIL("telegram", { told: told("sent") })], { email: true })); assert.ok(was.text("#pane-today").includes("Sent 07:20 · not on Telegram now"));
+});
+
 run(all);

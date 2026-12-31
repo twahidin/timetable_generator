@@ -405,13 +405,16 @@ if the agent should not see the student list at all.
 
 ## Emails
 
-**Relief settings → Emails** has two switches, both off until somebody on the timetable committee or the relief team turns them on. The school's hub sends the
+**Relief settings → Emails** has three switches, all off until somebody on the timetable committee or the relief team turns them on. The school's hub sends the
 emails from the school's own mailbox; this app says what and to whom (by hub account) with `HUB_API_URL` and `HUB_API_KEY`, and never holds an email address.
 The mailbox is set on the hub (`SMTP_USERNAME` and `SMTP_PASSWORD` on its API service).
 
 - **The day's absences**, to school leaders, HODs and SHs (whoever holds that role that morning and is not switched off), every school day at the time set (08:00): who is
   away, for how long, how many of their lessons have relief arranged, and anybody reported after the last email. Never why, a remark, the reporting officer or who relieves whom. The subject holds no name.
 - **Reporting officers who are not on Telegram**: the words Telegram would give them, with the reason picked from the list and never anything typed.
+- **Relief teachers who are not on Telegram**: each relief once it is sent out, in the hours Telegram has, to acknowledge in the app (signed in: a link that did it by itself would be pressed by what
+  scans the school's mail); then its reminders, the team's **Remind**, and that it is theirs no more. The work the absent teacher typed is not in it. What failed is tried for 20 minutes, then the row on
+  Today's Relief Assignments says so and the relief team is told. Email is slow for a relief of today: still call whoever has not acknowledged.
 
 **Copy today's report** gives the day's email as text, to paste and send by hand; it needs no mailbox and no hub, and sends nothing.
 
