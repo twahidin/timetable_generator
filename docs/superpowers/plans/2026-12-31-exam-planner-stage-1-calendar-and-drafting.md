@@ -13,6 +13,8 @@ holds the calendar (`static/exam-board*.js`) with today's chat (`static/plan.js`
 
 **Spec:** `docs/superpowers/specs/2026-12-31-exam-planner-with-ai-design.md` (stage 1 of 4); mockup beside it.
 
+**Branch:** `exam-planner`, made from this worktree's `special-upload` as it stands (`origin/main` 1d95dbd plus the design and this plan).
+
 **Run tests with** `../timetable_generator/.venv/bin/python tests/<name>.py` and `node tests/<name>.test.js` (this worktree has no `.venv`).
 
 ## Not in this stage
@@ -34,6 +36,7 @@ does not show the document card until then. Make on this page is stage 3.
 - With no AI on the server the page, its tile and every new route work; only the chat is hidden.
 - Exact words: **Exam planner**, **Answer a few questions**, **Fill it in myself**, **Carry on**, **Draft the rest**, **Try another**, **Undo**, **Agreed**, **Take out**,
   **All details**, **Make seats and duties**, **No time yet**, **No start yet**, "Nobody sits this in the published timetable. Check who sits it."
+- `board.view` and `board.spots` each answer in under 1 second on the big made-up school, also with no paper timed.
 - Commit after each task. No push, merge or deploy without the lead's word.
 
 ## Review focus
@@ -48,7 +51,7 @@ does not show the document card until then. Make on this page is stage 3.
 
 74 papers, 1,200 students, 13 dates with 2 part days, 5% with extra time, one "sits with" per level: all placed, no line added to the check, 10 s + 3 s on one
 thread. With 4 s all were placed too, with slightly more two-paper days. Other threads never waited more than 0.02 s. One whole check took 0.02 s, so checking every place for
-a card is affordable. Wishes were not in the trial. The live server's speed is not known.
+a card is affordable. Wishes, and papers fixed beforehand, were not in the trial. The live server's speed is not known.
 
 ## Files
 
@@ -82,7 +85,8 @@ a card is affordable. Wishes were not in the trial. The live server's speed is n
 
 ```python
 def findings_name_the_papers_of_each_line():
-    # Sec 3, 2026-10-05: English 60 min 08:00 (id "a"), Mathematics 60 min 08:00 ("b"), Pure Chemistry 60 min 09:10 ("c")
+    # Sec 3, 2026-10-05, every paper who="level" (in the sample school 3A alone has English lessons and 3B alone Mathematics):
+    # English 60 min 08:00 (id "a"), Mathematics 60 min 08:00 ("b"), Pure Chemistry 60 min 09:10 ("c")
     got = P.findings(s, model, CAL)
     clash = next(f for f in got if "at the same time" in f["text"])
     assert clash["kind"] == "error" and set(clash["papers"]) == {"a", "b"}
@@ -193,7 +197,7 @@ def the_new_fields_are_kept_and_never_make_seats_stale():
 | `wishes` | `add: [wish]`, `remove: [ids]` | a new wish that matches no paper is refused: `"No paper in this exam matches that."` |
 | `starts` | `starts` | sets `times.starts` |
 | `fill` | | `fill_from_subjects`; none to add: `"Every subject has a paper already."` |
-| `draft` | `rev, times: {id: [date, start]}, out: [ids], given: {id: dict}` | Task 5's job only: refused unless the stored revision is `rev`; the times are marked suggested; those `out` lose theirs |
+| `draft` | `rev, times: {id: [date, start]}, out: [ids], given: {id: dict}, mark` | Task 5's job only: refused unless the stored revision is `rev`; the times are marked suggested; those `out` lose theirs; `mark` is stored as `drafted` |
 
 - `move` refuses a date outside the exam (`"{nice} is not a date of this exam."`) and a paper whose stored time is not `was` (`"That paper was changed since you looked. Look again."`).
 - The AI's tools do not reach these: `plan/ai.py` is unchanged.
@@ -218,10 +222,14 @@ def undo_goes_back_step_by_step_by_hand_and_by_chat():
     # a chat step (papers added), then a hand move, then a wish: back() three times gives the first exam again, the talk's line says Taken back
     # another owner's top() is None; 21 pushes keep 20; after drop_owner, None
 
-def undo_leaves_someone_elses_change_and_goes_on():
-    # move "a", move "b"; someone else moves "b" on the exam page
-    raises(Refused, lambda: U.back("p:1", env, ex))                  # "Nothing was taken back: Sec 3 ... changed since (last saved by ...)."
-    U.back("p:1", env, ex); assert env.load(ex)["papers"][0]["date"] is None   # "a" is back where it was
+def undo_leaves_someone_elses_change_and_goes_on():                  # Review focus 5
+    for i in ("a", "b"): U.push("p:1", ST.run(env, ST.Hand(ex), "move", dict(id=i, date="2026-10-06", start="08:00" if i == "a" else "10:30", was=[None, None])))
+    env.by_hand(ex, edit=lambda s: s["papers"][1].update(date="2026-10-07"))          # Mr Page Person, on the exam page
+    try: U.back("p:1", env, ex); assert False
+    except Refused as e: assert str(e).startswith("Nothing was taken back: ") and "Mr Page Person" in str(e)
+    U.back("p:1", env, ex); a, b = env.load(ex)["papers"][:2]
+    assert (a["date"], a["start"]) == (None, None) and (b["date"], b["start"]) == ("2026-10-07", "10:30")
+    raises(Refused, lambda: U.back("p:1", env, ex), "There is nothing to undo.")
 ```
 
 - [ ] **Step 2:** run them; expect failures. **Step 3:** write the code. **Step 4:** run `test_exam_board.py` and `test_plan.py`; both pass.
@@ -239,7 +247,8 @@ def undo_leaves_someone_elses_change_and_goes_on():
 - `drafting.draft(sched, pub, cal, xset, another=False, halt=None, seconds=12.0) -> dict(times, out, given, placed, same, stopped)`. `sched` is not changed. `same`: nothing changed since the last draft, so nothing was tried.
   Raises `drafting.Failed` when its result would add a line to the check.
 - `drafting.reasons(sched, pub, cal, xset) -> {paper id: dict(why, help)}`, for each paper with no date or no start that fits nowhere as the exam stands; a paper that fits somewhere is not in it.
-- `drafting.mark(sched, pub, xset) -> str`: the hash for `drafted`, over papers, `suggested`, `given`, `wishes`, days, dates, levels, classes, `times` without `report`, access, the arrive and stay rules, and who sits each paper.
+- `drafting.applied(sched, got) -> dict`: a copy of the exam with a draft's result put in, as the `draft` step leaves it.
+- `drafting.mark(sched, pub, xset) -> str`: the hash for `drafted` (the job works it out on `applied(...)` and gives it to the step), over papers, `suggested`, `given`, `wishes`, days, dates, levels, classes, `times` without `report`, access, the arrive and stay rules, and who sits each paper.
 - `drafting.Halt`: `stop()` may be called from another thread; it ends the solve at once.
 - `drafting.need(sched, pub) -> str`: why drafting cannot run, or `""`: no students (`facts.NO_STUDENTS`'s first sentence), no papers (`"Add the papers first."`), no usual start times (`"Set the usual start times first."`).
 
@@ -252,18 +261,21 @@ def undo_leaves_someone_elses_change_and_goes_on():
 4. First solve, up to three quarters of `seconds`, one weighted sum, each weight larger than all below it can add up to: items placed; if-possible wishes broken; suggested papers moved (left out for `another`); students with two or more papers in a day.
    Hint: where the papers are now. Second solve, the rest of the time: the first result held, minimise the sum of students × minutes × day number, so large papers come early.
    `num_workers = 1`, `random_seed = 1`; for `another` the seed comes from `drafted` and the present arrangement of the suggested papers is forbidden.
-5. Any item still out that fits somewhere goes in its first such place. Then `findings` before and after are compared by text (`Counter`); a new line, or a newly broken must-wish, raises `Failed`.
-6. `reasons`: each place of the item is tried and gets the first of: outside the time, a clash, less than the break, too many that day, a must-wish. The sentence counts them: `"At 9 of 14 starts its students have another paper; at 5 they would have 3 papers that day."`
+5. Any item still out that fits somewhere goes in its first such place. Then `findings` are compared by text (`Counter`): the exam with the draft in, against the exam **with every movable paper's time taken
+   out**, never against the exam as it stood (a line holds a count, "3 students have 3 papers", so moving a suggested paper off a full day would read as a new line). A new line, or any broken must-wish on a movable paper, raises `Failed`.
+6. `reasons` works out who is busy when once for the whole exam, then tries each place with plain sums (as `plan/facts._slots` does), never a whole check for each. Each place of the item gets the first of: outside the time, a clash, less than the break, too many that day, a must-wish. The sentence counts them: `"At 9 of 14 starts its students have another paper; at 5 they would have 3 papers that day."`
    No place at all: `"Sec 3 has no exam day it can be on."`, `"It is longer than the exam time of every day it can be on."`, or `"The wish “…” leaves no day for it."`. Nobody: the fixed sentence above.
    `help` is the first of these that gives it a place with everything else where it is: `"One more paper a day would make room."`, `"A 10-minute break would make room."`, `"One more exam day, Fri 9 Oct, would make room."`, else `""`.
 
 - [ ] **Step 1: write the failing tests:**
 
 ```python
-def judge(s, got):          # used by every test: put it in, and nothing new is said, nothing fixed moved
-    after = put(s, got); new = Counter(f["text"] for f in P.findings(after, m, CAL)) - Counter(f["text"] for f in P.findings(s, m, CAL))
-    assert not new and all(b == a for b, a in zip(s["papers"], after["papers"]) if fixed(s, b)), new
-    assert not [b for b in W.broken(after, m, CAL) if b["must"]]
+def judge(s, got):          # used by every test: against the exam with only its fixed times, nothing new is said and nothing fixed has moved
+    after, bare = D.applied(s, got), only_fixed(s)
+    new = Counter(f["text"] for f in P.findings(after, m, CAL)) - Counter(f["text"] for f in P.findings(bare, m, CAL))
+    assert not new, new
+    assert all(b == a for b, a in zip(s["papers"], after["papers"]) if fixed(s, b))
+    assert not [b for b in W.broken(after, m, CAL) if b["must"] and any(not fixed(s, p) for p in named(after, b["papers"]))]
     return after
 
 def every_paper_gets_a_time_and_a_second_press_changes_nothing():
@@ -275,9 +287,26 @@ def a_big_school_with_extra_time_and_part_days_is_placed_in_time():
     pub, s = F.big_pub(); t = time.time(); got = D.draft(s, pub, CAL, XS, seconds=6)
     judge(s, got); assert got["placed"] == len(s["papers"]) and time.time() - t < 9
 
-def a_date_with_no_start_keeps_its_date_however_often():             # given == {"a": {"date": "2026-10-07", "start": None}}
-def fixed_papers_that_break_the_rules_do_not_stop_it():              # two fixed clash, one student group has 3 fixed that day: the rest is placed elsewhere
-def a_group_follows_its_fixed_member_or_stays_out():                 # and a make-up member counts as fixed; it is never moved itself
+def a_date_with_no_start_keeps_its_date_however_often():             # Review focus 1
+    # "a" has the date 2026-10-07 and no start
+    one = judge(s, D.draft(s, pub, CAL, XS)); a = one["papers"][0]
+    assert a["date"] == "2026-10-07" and a["start"] in ("08:00", "10:30") and "a" in one["suggested"]
+    assert one["given"] == {"a": dict(date="2026-10-07", start=None)}
+    two = judge(one, D.draft(one, pub, CAL, XS, another=True)); assert two["papers"][0]["date"] == "2026-10-07"
+
+def fixed_papers_that_break_the_rules_do_not_stop_it():              # Review focus 2
+    # all of Sec 3; fixed on Mon: "a" and "b" both 08:00 (a clash), "c" 10:30 (three that day). "d" is suggested on Mon 13:00 (four), "e" has no time
+    after = judge(s, D.draft(s, pub, CAL, XS)); by = {p["id"]: p for p in after["papers"]}
+    assert [by[i]["date"] for i in "abc"] == ["2026-10-05"] * 3
+    assert by["d"]["date"] not in (None, "2026-10-05") and by["e"]["date"] not in (None, "2026-10-05")
+
+def a_group_follows_its_fixed_member_or_stays_out():                 # Review focus 4
+    # "a" (Sec 3 Art, fixed 2026-10-06 10:30) and "b" (Sec 4 Art) share "Art"; 10:30 is not a usual start here
+    assert D.draft(s, pub, CAL, XS)["times"]["b"] == ("2026-10-06", "10:30")
+    s["papers"].append(sec4_fixed_paper("2026-10-06", "10:30"))      # b's students now have another paper then
+    got = D.draft(s, pub, CAL, XS); assert "b" not in got["times"] and "b" in D.reasons(s, pub, CAL, XS)
+    # the same with "a" a make-up paper: with a time, "b" follows it; with none, "b" is placed freely, and "a" is never in times or out
+
 def wishes_that_must_hold_hold_and_the_others_are_kept_where_they_can():   # one test per kind; an if-possible one that cannot hold still leaves the paper placed
 def after_a_wish_only_what_must_move_moves():                        # "not on Monday" for one paper: the others with a free choice stay
 def what_does_not_fit_says_why_and_what_would_help():                # 1 day, 1 start, 3 subjects of one class: 2 out; "why" counts clashes; "help" names one more day
@@ -300,9 +329,10 @@ def stop_ends_it_at_once():                                          # halt.stop
   `exam` (id, name, kind, status label, rev, start, end, link), `levels`, `days` (`date, nice, school, whole, window, levels, starts`: `day_starts` and every start in use that day, in order), `papers` (`id, label, level, subject, paper, minutes, date, start, end, suggested,
   makeup, together, count, colour, why`), `waiting` (`{paper id: dict(why, help)}` from `drafting.reasons`), `wishes` (`id, text, must, none`), `together` (`name, text`), `starts`, `checks` (errors, warnings), `can` (`change`, `draft`, and the sentence for each that is off).
 - A placed paper's `colour`: `red` when it is in an error, `amber` in a warning or a broken must-wish, else `""`; `why` its first such line, and "and 2 more" when there are.
-- `board.spots(sched, pub, cal, xset, paper_id) -> list[dict(date, start, colour, why)]` for every row of every school day its level sits: `red`, `amber` or `green` from the lines that place would *add* with its partners moved along.
+- `board.spots(sched, pub, cal, xset, paper_id) -> list[dict(date, start, colour, why)]` for every row of every school day its level sits: the colour and reason
+  the card itself would have in `view` once it and its partners were put there (`green` where the card has none). A place on a day that already has a warning about this paper's students is amber, though the move adds no line.
 - `draftjob.start(owner, env, exam, another)`, `state(owner, exam) -> dict(state, text)` (`none`, `working`, `done`, `failed`), `stop(owner, exam)`. One runs on the whole server; another: `"Another draft is being worked out. Try again in a moment."` It solves on a
-  copy with no lock, then runs the `draft` step with the revision it read, pushes it for Undo and tells the talks. Changed meanwhile: `"The exam was changed while the draft was being worked out, so nothing was put in. Press Draft the rest again."`
+  copy with no lock (through the module's `DRAFT`, which is `drafting.draft`; tests put a stand-in), then runs the `draft` step with the revision it read, pushes it for Undo and tells the talks. Changed meanwhile: `"The exam was changed while the draft was being worked out, so nothing was put in. Press Draft the rest again."`
   `Failed`: `"Drafting did not work, and nothing was changed. Place the papers by hand, or try again."` Done: `"Gave 5 papers a time. 1 has none yet."` Stopped: `"Stopped. Nothing was changed."` Same: `"Nothing changed since the last draft. Try another gives a different one."`
 
 | Route (all under `/api/plan/exams`) | Body | Runs |
@@ -325,9 +355,16 @@ def the_places_are_what_the_whole_check_would_say():
     assert at["2026-10-05", "08:00"]["colour"] == "red" and "at the same time" in at["2026-10-05", "08:00"]["why"]
     assert at["2026-10-05", "09:10"]["colour"] == "amber" and "less than 20 minutes" in at["2026-10-05", "09:10"]["why"]
     assert at["2026-10-05", "10:30"]["colour"] == "green"
-    # and for 50 random exams, every place: the same colour as papers.check with the paper really put there
+    # and for 50 random exams with wishes, every place: put the paper there with the move step; view's colour and why for that card are the spot's
 
-def a_draft_that_meets_a_change_puts_nothing_in():        # the exam page saves while the job runs (a stand-in draft that waits): state "failed", the sentence, the paper as the page left it
+def a_filled_exam_with_nothing_timed_opens_quickly():
+    pub, s = F.big_pub(); t = time.time(); B.view(s, pub, CAL, XS, TODAY); assert time.time() - t < 1
+
+def a_draft_that_meets_a_change_puts_nothing_in():        # Review focus 3; J.DRAFT is a stand-in that waits for go.set()
+    J.start("p:1", env, ex, False); env.by_hand(ex, edit=lambda s: s["papers"][0].update(date="2026-10-07", start="08:00"))
+    was = env.load(ex); go.set(); wait_done("p:1", ex)
+    assert J.state("p:1", ex) == dict(state="failed", text="The exam was changed while the draft was being worked out, so nothing was put in. Press Draft the rest again.")
+    assert env.load(ex) == was and U.top("p:1", ex) is None
 def one_draft_at_a_time_and_undo_takes_it_back_whole():
 def the_routes_need_the_exam_right_and_no_ai():           # every route above: 200 with AI off for the exam committee; 403 for a teacher; 401 signed out
 def an_exam_on_the_main_site_is_read_only():              # view.can.change is False with steps' sentence; every POST 400 with it, nothing saved
@@ -405,5 +442,5 @@ def odd_bodies_get_a_sentence():                          # not JSON, a list, wr
 - [ ] **Step 2:** run the app locally on made-up data and go through it in a browser, with the AI off and then with the stand-in (`TYPED_REQUEST_MODEL=mock`): a new exam by hand; fill; start times; three wishes; draft; drag to green, amber and red; Undo to the start; a date with no start; Try another;
   Stop; a phone width by touch; the keyboard alone; two browsers on one exam; All details and Make.
 - [ ] **Step 3:** time a draft of the big made-up school while another request loads pages, and write down both. The live server's own speed stays unknown until it is there; say so.
-- [ ] **Step 4:** search the branch's whole diff for real names. One fresh reviewer reads the whole branch against the design; fix what is found.
+- [ ] **Step 4:** search the whole diff from `origin/main` for real names. One fresh reviewer reads the whole branch against the design; fix what is found.
 - [ ] **Step 5:** write `docs/superpowers/plans/2026-12-31-exam-planner-stage-1-notes.md` (what differs from this plan and why), commit, and report to the lead. Pushing, merging and going live wait for the lead's word.
