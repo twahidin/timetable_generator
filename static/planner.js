@@ -114,7 +114,7 @@
 
   /* ================================================================ the planner */
   const S = { id: "", d: null, rev: 0, day: "", dates: [], ctx: null, np: 0, first: 0, last: 0, sel: null, open: {}, undo: [], armed: null, drag: null, find: "", more: false, rooms: false, sheet: null,
-    bars: {}, held: false, dirty: new Set(), saving: false, timer: 0, failed: false, clashes: [], told: {}, saved: {}, seen: {} };
+    bars: {}, held: false, shut: false, dirty: new Set(), saving: false, timer: 0, failed: false, clashes: [], told: {}, saved: {}, seen: {} };
   let nextKey = 1;
   const day = iso => S.d.days[iso || S.day], blocks = () => day().blocks, chosen = () => blocks().find(b => b.key === S.sel) || null, may = () => S.d.can_change;
   const keyed = b => Object.assign({ key: nextKey++ }, b);
@@ -251,7 +251,7 @@
     const un = $("#un"); if (un) un.disabled = !S.undo.length;
   }
   function show(iso, key) { S.day = iso; S.sel = key; draw(); const e = $(`[data-b="${key}"]`); if (e && e.scrollIntoView) e.scrollIntoView({ block: "center" }); people(); }
-  function choose(key) { if (S.sel !== key) { S.find = ""; S.more = S.rooms = false; } S.sel = key; paint(); panel(); }
+  function choose(key) { if (S.sel !== key) { S.find = ""; S.more = S.rooms = false; } S.sel = key; S.shut = false; paint(); panel(); }
   function change(f) { remember(); f(); touched(); paint(); panel(); }
   function remove(key) { change(() => { day().blocks = blocks().filter(b => b.key !== key); S.sel = null; }); toast("Deleted. Undo puts it back."); }
   function put(b, to) { if (!to) return false; b.p = to.p; b.n = to.n; return true; }
@@ -270,7 +270,7 @@
 
   /* ---------------------------------------------------------------- the panel */
   function panel(focus) {
-    const s = $(".side"), b = chosen(), D = day(), T = S.d.times; s.classList.toggle("open", !!b);
+    const s = $(".side"), b = chosen(), D = day(), T = S.d.times; s.classList.toggle("open", !!b && !S.shut);
     if (!b) { s.innerHTML = `<h3>Nothing selected</h3><p class="muted">Click a block to ${may() ? "change its name, place or teachers. Drag it to move it. Drag its bottom edge to make it longer, or its right edge to add levels" : "see who is with it and where"}.</p>`; return; }
     const act = C.act(b), title = { home: "Go home", break: "Break", free: "Nothing then" }[b.kind] || "Activity", tm = `${C.start(T, b.p)} to ${C.end(T, b.p, b.n)}`;
     if (!may()) { s.innerHTML = `<button type="button" class="closeside" id="cl">Done</button><h3>${esc(b.name)}</h3><p>${tm}<br>${esc(b.classes.join(", "))}</p>${act ? `<p>${esc(b.own ? "Own classrooms" : b.places.join(", ") || "No place given")}</p><p>${esc(b.rows ? [...new Set(b.rows.flatMap(r => r.teachers))].join(", ") : "")}</p>` : ""}`; $("#cl").onclick = () => choose(null); return; }
@@ -281,7 +281,7 @@
       ${act ? `<label>Where (tap all that apply)</label>${placesHTML(b)}${whoHTML(b)}` : ""}${b.group && b.group !== C.ENTIRE ? `<p class="muted">Only for students in ${esc(b.group)}. Change that on the class by class page.</p>` : ""}
       <label>Classes</label>${S.ctx.levels.map(([l, cs]) => `<div><button type="button" class="chip ${on(cs.every(c => b.classes.includes(c)))}" data-l="${esc(l)}" aria-pressed="${cs.every(c => b.classes.includes(c))}"><b>${esc(l)}</b></button>${cs.map(c => `<button type="button" class="chip ${on(b.classes.includes(c))}" data-c="${esc(c)}" aria-pressed="${b.classes.includes(c)}">${esc(c)}</button>`).join("")}</div>`).join("")}
       <div class="line" style="margin-top:12px"><button type="button" id="du">Duplicate</button><button type="button" class="danger" id="de">Delete</button></div>`;
-    $("#cl").onclick = () => choose(null);
+    $("#cl").onclick = () => { S.shut = true; panel(); };      // on a phone the panel lies over the day: Done puts it away and the block stays chosen, to drag
     const n = $("#bn"); if (n) {
       let had = b.name; n.onfocus = () => { had = b.name; };
       n.oninput = () => { if (b.name === had) remember(); b.name = n.value; if (n.value.trim()) touched(); paint(); };
@@ -368,6 +368,7 @@
       track(ev => { to = spot(ev); set(); paint(); }, (ev, gone) => { if (gone) { D.blocks = was; S.undo.pop(); S.sel = null; return paint(); } if (b.n === 1) b.n = C.stretch(b, 2, D.place, S.np); touched(); paint(); panel(true); });
       return;
     }
+    if (e.pointerType !== "mouse" && +el.dataset.b !== S.sel) { const x = e.clientX, y = e.clientY; track(() => {}, (ev, gone) => { if (!gone && Math.hypot(ev.clientX - x, ev.clientY - y) < 8) choose(+el.dataset.b); }); return; }      // a finger: a tap chooses it, then it can be dragged; a swipe scrolls the page
     e.preventDefault(); const b = blocks().find(x => x.key === +el.dataset.b), h = e.target.dataset.h, b0 = C.clone(b), u = cols(), was = C.clone(Object.fromEntries(S.dates.map(d => [d, day(d).blocks])));
     const cover = u.map((x, i) => x.classes.every(c => b0.classes.includes(c)) ? i : -1).filter(i => i >= 0), whole = cover.flatMap(i => u[i].classes).length === b0.classes.length; let moved = false, last = "";
     track(ev => {
@@ -379,7 +380,7 @@
         const to = C.moveTo(next, b0.p + q.p - w.p, D.place, S.np, 1); if (to) Object.assign(b, { p: to.p, n: to.n, classes: to.classes });
       }
       S.sel = b.key; paint();
-    }, (ev, gone) => { S.drag = null; if (gone) Object.assign(b, b0); else if (JSON.stringify(b) !== JSON.stringify(b0)) { S.undo.push(was); touched(); } choose(b.key); });
+    }, (ev, gone) => { S.drag = null; if (gone) Object.assign(b, b0); else if (JSON.stringify(b) !== JSON.stringify(b0)) { S.undo.push(was); touched(); } choose(b.key); if (moved && e.pointerType !== "mouse") { S.shut = true; panel(); } });
   }
   function addNew(w) { const b = block({ n: 2, classes: cols()[w.i].classes.slice() }), to = C.moveTo(b, w.p, day().place, S.np) || C.moveTo(Object.assign({}, b, { n: 1 }), w.p, day().place, S.np); if (!to) return noFit(b); change(() => { put(b, to); blocks().push(b); S.sel = b.key; }); panel(true); }
 
