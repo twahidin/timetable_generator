@@ -21,7 +21,7 @@ from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
 import exams.relief_links as exams_relief_links
-from specials import files as special_files, review as special_review, rules as special_rules
+from specials import blocks as special_blocks, files as special_files, people as special_people, sheet as special_sheet, templates as special_templates, review as special_review, rules as special_rules
 from plan import ai as plan_ai, steps as plan_steps, web as plan_web
 from ttgen import choices
 import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
@@ -2060,6 +2060,7 @@ def _after_publish(pairs, choices):
             if not pub: return
             on = {x["name"] for x in relief_people.people(pub, [])}      # as _apply_renames: a pair counts only when the new name is on the timetable just published and the old one is not
             special_files.rename_teachers(_same_pairs(pairs, choices, on))   # one record at a time: one that fails is logged there
+            special_templates.rename_teachers(_same_pairs(pairs, choices, on))
             cal, stamp = _exam_cal(pub), (pub.get("meta") or {}).get("published_at")
             saved = special_files.all_saved()
         except Exception as e:    # nothing to check again, but relief is still brought in step below (R37)
@@ -2385,7 +2386,7 @@ def _timetable_lines(pub, shown, on, base="/timetable", cls=None):
             c = copies.get(sid)
             if c is None: continue
             out.append('<div class="banner sp">' + esc(f"Special timetable: {c['name']} · {special_rules.who_text(c['who'])}, {special_rules.periods_text(c, NP)}, "
-                       f"{timetables.span_text(c['first'], c['last'], year=False)}. The rest of the day is the main timetable.") + "</div>")
+                       f"{timetables.span_text(c['first'], c['last'], year=False)}." + ("" if special_rules.goes_home(c, cls) else " The rest of the day is the main timetable.")) + "</div>")
     if on and overlay.week_of(on)[0] != overlay.week_of(_default_day())[0]:
         out.append(f"<div class=\"banner\">You are looking at the week of {exams_days.nice(overlay.week_of(on)[0].isoformat())}. · <a href=\"{esc(base)}\">Back to today's timetable</a></div>")
     return '<div class="ttlines">' + "".join(out) + "</div>" if out else ""
@@ -4257,6 +4258,12 @@ def specials_page():
     if who() is None and not has("committee"): return redirect("/")      # their own page, as /exams does for a code that is nobody's
     return app.send_static_file("specials.html")
 
+@app.get("/specials/new")
+@need("committee", "timetable")
+def specials_new_page():
+    """the planner's start page: a blank day, a template or an Excel sheet; for anyone signed in by name"""
+    return app.send_static_file("planner.html") if who() is not None else redirect("/specials")
+
 @app.get("/specials/<id>")
 @need("committee", "timetable")
 def specials_one_page(id):
@@ -4265,7 +4272,7 @@ def specials_one_page(id):
     if who() is None and not has("committee"): return redirect("/")      # a shared code is nobody's: its own page, as /specials does
     pub, name, every, sp, err = _special_open(id)
     if err: return "That special timetable is not there.", 404
-    return app.send_static_file("specials.html")
+    return app.send_static_file("specials.html" if request.args.get("view") == "classes" else "planner.html")     # the planner, unless the class by class page is asked for
 
 @app.get("/exams/settings")
 @need("exams", "committee")
@@ -5086,7 +5093,7 @@ def specials_list():
     mine = [s for s in special_files.all_saved() if _special_access(s, name, every)]
     counts = _special_relief_counts() if any(s.get("approved") for s in mine) else {}
     rows = [dict(id=s["id"], name=s["name"], in_charge=s.get("in_charge"), first=s["first"], last=s["last"], who=special_rules.who_text(s["who"]),
-                 periods=special_rules.periods_text(s, m["NP"]), lessons=len(s.get("lessons") or []),
+                 periods=special_rules.periods_text(s, m["NP"]), lessons=len(special_rules.lesson_rows(s)),
                  relief=counts.get(s["id"], 0) if s.get("approved") else 0, label=special_rules.label(s, today), status=s.get("status"),
                  can_change=_special_access(s, name, every) == "change") for s in sorted(mine, key=lambda s: (s["first"], s["name"]))]
     state = _special_state(pub, {}, name, every)
@@ -5129,10 +5136,10 @@ def specials_create():
 def _special_grid(pub, sp, iso):
     """one date as the page draws it: per class (the special timetable's classes first, then the model's others), per period, the
     main lesson there, whether the cell is in the special timetable (space), kept (the main lesson stays), the special lesson's id
-    there (or None) and whether it is lesson time (slot)"""
+    there (or None), whether something may go there (slot) and, on a usual recess or lunch, its name (brk)"""
     m, cal = pub["model"], _exam_cal(pub)
     d = special_rules.day_index(m, cal, iso)
-    sc = special_rules.space(sp, m, cal, iso)
+    sc = special_rules.space(sp, m, cal, iso, place=True)
     changed = (sp.get("changed") or {}).get(iso) or {}
     held = {(c, q): x["id"] for x in sp.get("lessons") or [] if x["date"] == iso for c in x["classes"] for q in range(x["p"], x["p"] + x["n"])}
     main = {}     # (class, period) -> every main lesson there, in model order (a split cell holds several)
@@ -5144,23 +5151,136 @@ def _special_grid(pub, sp, iso):
     order = [c for c in m.get("classes") or [] if c["name"] in ours] + [c for c in m.get("classes") or [] if c["name"] not in ours]
     classes = []
     for c in order:
-        slots = special_rules.lesson_slots(m, c["name"], d) if d is not None else set()
+        slots = special_rules.place_slots(m, c["name"], d) if d is not None else set()
+        codes = (special_rules.day_codes(m, c["name"], d) or "") if d is not None else ""
         cells = []
         for q in range(m["NP"]):
             xs = main.get((c["name"], q)) or []
             inside = q in sc.get(c["name"], ())
             cells.append(dict(mains=[dict(id=x["id"], subject=x["subject"], teachers=x["teachers"], room=x["room"], group=x["group"]) for x in xs],   # id: the page merges periods in a row of the same lessons (R39)
                               space=inside, kept=inside and q not in (changed.get(c["name"]) or []), lesson=held.get((c["name"], q)), slot=q in slots))
+            if codes[q:q + 1] in ("R", "U"): cells[-1]["brk"] = "Recess" if codes[q] == "R" else "Lunch"
         classes.append(dict(name=c["name"], level=c["level"], in_space=c["name"] in ours, periods=cells))
     return dict(date=iso, day=m["days"][d] if d is not None else None, classes=classes)
 
 def _special_review(pub, sp):
     """what approving it would do to the main timetable (specials.review): laid with the other special timetables as they are laid
     (or waiting). Writes nothing. A fault gives None (one WARNING line): the page still opens, with its rev, to change or withdraw it"""
-    try: return special_review.review(sp, pub, _exam_cal(pub), _special_others(sp))
+    try: return special_review.review(sp, pub, _exam_cal(pub), _special_others(sp), people=_special_people(pub, sp, sorted({x["date"] for x in sp["lessons"] if x.get("teachers")})))
     except Exception as e:
         print(f"WARNING: what a special timetable changes could not be worked out ({type(e).__name__})", file=sys.stderr, flush=True)
         return None
+
+def _special_people(pub, sp, dates):
+    """{date: who is free then and what holds the others (specials.people.day_people)}; {} after a fault (one WARNING line): nobody is
+    said to be busy, and the page still opens and saves"""
+    try:
+        cal, records, links = _exam_cal(pub), relief_absences.all_records(), exams_relief_links.Links.load(pub, _exam_cal(pub))
+        settings, others, staff = relief_settings.load(pub), _special_others(sp), relief_staff(pub)
+        return {iso: special_people.day_people(pub, settings, records, links, sp, others, cal, iso, staff) for iso in dates}
+    except Exception as e:
+        print(f"WARNING: who is free for a special timetable could not be worked out ({type(e).__name__})", file=sys.stderr, flush=True)
+        return {}
+
+def _special_blocks(sp, iso):
+    """the date's activities for the planner (specials.blocks); None after a fault (one WARNING line): the class page still opens"""
+    try: return special_blocks.blocks_of(sp, iso)
+    except Exception as e:
+        print(f"WARNING: a special timetable's activities could not be read ({type(e).__name__})", file=sys.stderr, flush=True)
+        return None
+
+def _own_name():
+    """-> (the person's name, None), or (None, the refusal) for a session that is nobody's"""
+    return (who()["name"], None) if who() is not None else (None, ({"error": ONLY_OWN_SPECIALS}, 403))
+
+def _templates_answer(name): return jsonify(templates=special_templates.visible(name), school=has("events"))
+
+@app.get("/api/special-templates")
+@need("committee", "timetable")
+def special_templates_list():
+    """the templates this person may use: the ready ones, the school's and their own"""
+    name, err = _own_name()
+    return err or _templates_answer(name)
+
+@app.post("/api/special-templates")
+@need("committee", "timetable")
+def special_templates_save():
+    """keep a special timetable's activities as this person's template: {special, name}"""
+    name, err = _own_name()
+    if err: return err
+    b = _exam_json()
+    pub, _, _, sp, err = _special_open(b.get("special"))
+    if err: return err
+    try: special_templates.save(sp, pub["model"], b.get("name"), name)
+    except ValueError as e: return {"error": str(e)}, 400
+    return _templates_answer(name)
+
+@app.delete("/api/special-templates/<id>")
+@need("committee", "timetable")
+def special_templates_delete(id): return _template_change(id, None)
+
+@app.post("/api/special-templates/<id>/school")
+@need("committee", "timetable")
+def special_templates_school(id):
+    """{school: true or false}: a template for everyone, for the Events committee to say"""
+    return _template_change(id, _exam_json().get("school") is True)
+
+def _template_change(id, school):
+    name, err = _own_name()
+    if err: return err
+    try: special_templates.change(id, name, has("events"), school)
+    except ValueError as e: return {"error": str(e)}, 400
+    return _templates_answer(name)
+
+PLAN_DATES = 20      # who is free is worked out for this many dates at once; past it, for the date asked
+@app.get("/api/specials/<id>/plan")
+@need("committee", "timetable")
+def specials_plan(id):
+    """everything the planner draws, for all the dates at once, so that dragging never waits for the server"""
+    pub, name, every, sp, err = _special_open(id)
+    if err: return err
+    m, cal, st, dates = pub["model"], _exam_cal(pub), _special_state(pub, sp, name, every), sorted(sp["days"])
+    asked = dates if len(dates) <= PLAN_DATES else [d for d in dates if d == request.args.get("date")] or dates[:1]
+    people = _special_people(pub, sp, asked) if st["can_change"] else {}
+    empty = special_people.empties(sp)
+    days = {}
+    for iso in dates:
+        sc, d = special_rules.space(sp, m, cal, iso, place=True), special_rules.day_index(m, cal, iso)
+        days[iso] = dict(blocks=_special_blocks(sp, iso) or [], people=people.get(iso), empty=empty.get(iso) or {},
+                         codes={c: special_rules.day_codes(m, c, d) or "" for c in sp["classes"]}, place={c: sorted(q) for c, q in sc.items()})
+    ours = set(sp["classes"])
+    return jsonify(special={k: sp.get(k) for k in ("id", "name", "who", "in_charge", "first", "last", "start", "status", "classes")}, rev=sp.get("rev"),
+                   note=sp.get("note") or "", checked=(sp.get("checked") or {}).get("lines") or [],
+                   label=special_rules.label(sp, _exams_today().isoformat()), days=days, clashes=special_rules.refusals(sp, m, cal, _special_others(sp)),
+                   unsent=sp.get("status") != "waiting" and special_rules.fp(sp) != special_rules.fp(sp.get("approved") or {}),
+                   parents=special_blocks.parents_of(m), homes=special_blocks.homes_of(m), rooms=[[r["name"], r.get("kind") or ""] for r in m.get("rooms") or []], room_parts=m.get("room_parts") or {},
+                   levels=[[lv, [c["name"] for c in m["classes"] if c["level"] == lv and c["name"] in ours]] for lv in m.get("levels") or [] if any(c["level"] == lv and c["name"] in ours for c in m["classes"])],
+                   times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(m)], **st)
+
+@app.post("/api/specials/<id>/template")
+@need("committee", "timetable")
+def specials_template(id):
+    """a template on this special timetable's dates, from {date} on: {days, gone}. It saves nothing: the page sends the days to .../blocks"""
+    pub, name, every, sp, err = _special_open(id, "change")
+    if err: return err
+    b = _exam_json()
+    dates = sorted(sp["days"])
+    if b.get("date") is not None: dates = [d for d in dates if d >= str(b["date"])]
+    try: return jsonify(special_templates.fill(special_templates.find(b.get("template"), name), sp, pub["model"], _exam_cal(pub), dates))
+    except ValueError as e: return {"error": str(e)}, 400
+
+@app.post("/api/specials/sheet")
+@need("committee", "timetable")
+def specials_sheet():
+    """an Excel programme sheet read into the planner's activities (specials.sheet). It saves nothing: the page shows what was read,
+    then sends the days it is told to put in to .../blocks"""
+    pub, name, every, err = _special_gate()
+    if err: return err
+    if who() is None: return {"error": ONLY_OWN_SPECIALS}, 403
+    f = request.files.get("file")
+    if not f: return {"error": "Choose the Excel sheet to read."}, 400
+    try: return jsonify(special_sheet.read(f.read(special_sheet.SIZE_MOST + 1), pub["model"], _exam_cal(pub), exams_days.bounds(pub["model"]), request.form.get("tab") or None))
+    except ValueError as e: return {"error": str(e)}, 400
 
 @app.get("/api/specials/<id>")
 @need("committee", "timetable")
@@ -5173,7 +5293,9 @@ def specials_get(id):
     st = _special_state(pub, sp, name, every)
     unsent = sp.get("status") == "approved" and bool(sp.get("approved")) and special_rules.fp(sp) != special_rules.fp(sp["approved"])   # W5: Send's test (M8)
     return jsonify(special=sp, rev=sp.get("rev"), label=special_rules.label(sp, _exams_today().isoformat()), review=_special_review(pub, sp), unsent=unsent,
-                   grid=_special_grid(pub, sp, iso), readonly=not st["can_change"],
+                   grid=_special_grid(pub, sp, iso), blocks=_special_blocks(sp, iso), parents=special_blocks.parents_of(pub["model"]),
+                   people=_special_people(pub, sp, [iso]).get(iso) if st["can_change"] and iso in sp["days"] else None, empty=special_people.empties(sp).get(iso) or {},
+                   homes=special_blocks.homes_of(pub["model"]), readonly=not st["can_change"],
                    teachers=[p["name"] for p in relief_staff(pub)], rooms=[r["name"] for r in pub["model"].get("rooms") or []],
                    times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(pub["model"])],
                    levels=pub["model"].get("levels") or [], classes=[[c["name"], c["level"]] for c in pub["model"].get("classes") or []], **st)   # levels, classes: the Change form's ticks (as the list's)
@@ -5210,7 +5332,7 @@ def specials_lesson_delete(id, lid):
     def act(pub, sp, name, now, b):
         n = int(lid) if lid.isdigit() else None
         if not any(x["id"] == n for x in sp["lessons"]): raise ValueError(special_rules.NO_LESSON)
-        special_rules.drop_lesson(sp, n)
+        special_rules.drop_lesson(sp, n, pub["model"], _exam_cal(pub))
     return _special_do(id, act)
 
 def _sp_cells(pub, sp, name, now, b):
@@ -5228,6 +5350,18 @@ def _sp_copy_day(pub, sp, name, now, b):
 @app.post("/api/specials/<id>/copy-day")
 @need("committee", "timetable")
 def specials_copy_day(id): return _special_do(id, _sp_copy_day)
+
+def _sp_blocks(pub, sp, name, now, b):
+    if not isinstance(b.get("days"), dict) or not isinstance(b.get("fresh") or [], list): raise ValueError(SPECIAL_WRONG)
+    fresh = b.get("fresh") or []
+    people = _special_people(pub, sp, sorted(d for d in b["days"] if d in sp["days"]))
+    free = special_people.free_for(copy.deepcopy(sp), people, special_blocks.parents_of(pub["model"]), fresh)
+    numbers = special_blocks.set_days(sp, pub["model"], _exam_cal(pub), b["days"], fresh, free)
+    return dict(numbers=numbers, empty={d: special_people.empties(sp).get(d) or {} for d in b["days"]}, clashes=special_rules.refusals(sp, pub["model"], _exam_cal(pub), _special_others(sp)))
+
+@app.post("/api/specials/<id>/blocks")
+@need("committee", "timetable")
+def specials_blocks(id): return _special_do(id, _sp_blocks)
 
 def _sp_send(pub, sp, name, now, b):
     special_rules.send(sp, name, now, special_rules.refusals(sp, pub["model"], _exam_cal(pub), _special_others(sp)))

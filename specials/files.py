@@ -109,6 +109,8 @@ def _rename_one(sp, m) -> int:
     out, hit = copy.deepcopy(sp), set()
     for x in list(out.get("lessons") or []) + list((out.get("approved") or {}).get("lessons") or []):
         x["teachers"] = _renamed(x.get("teachers"), m, hit)
+        if x.get("named"):
+            x["named"] = _renamed(x["named"], m, hit)
     if out.get("in_charge") in m:
         hit.add(out["in_charge"])
         out["in_charge"] = m[out["in_charge"]]

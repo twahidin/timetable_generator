@@ -136,6 +136,33 @@ def _rule_hits(rule, day, p, n):
     return _overlap(a, b - a + 1, p, n)
 
 
+def day_rules(setup) -> list:
+    """the setup's rules with its teacher-only periods as Must block-outs, for kept_out"""
+    return rules_with_staff(setup or {})
+
+
+def kept_out(settings, records, links, rules, who, day, date, p, n, bnds, key=None, absent=None, never=(), left="") -> dict:
+    """what besides their own lessons keeps who (an entry of people.people) from the periods p..p+n-1 of date (day: its timetable day), as
+    dict(why, silent, marks): why: the sentence of an exam duty or event, their confirmed hours or a teacher-only period; silent: away, on
+    another relief (key and absent: the cover asked about, which does not count), in never, or a Must block-out, which is never said;
+    left: left_out's sentence, when the question is who gives relief; marks: what only marks them. Nothing in any of them: free. rules: day_rules"""
+    name, iso = who["name"], _iso(date)
+    out = dict(why="", silent=False, marks=[])
+    why = links.busy(name, date, p, n) if links is not None else ""
+    if why: return dict(out, why=why)
+    if _absent_then(records, name, iso, p, n, links=links) or _chosen_then(records, name, iso, p, n, key, absent, links=links) or name in never: return dict(out, silent=True)
+    why = left or not_in(settings, name, date, p, n, bnds)
+    if why: return dict(out, why=why)
+    blocked, staff = False, ""
+    for r in rules:
+        if r.get("rule") == "Not available" and r.get("scope") == "Teacher" and r.get("target") == name and _rule_hits(r, day, p, n):
+            if str(r.get("strength") or "Must") == "Must": blocked = True; staff = staff or r.get("staff") or ""
+            elif "prefers not" not in out["marks"]: out["marks"].append("prefers not")
+        elif r.get("rule") == "Keep free together" and r.get("scope") == "Department" and r.get("target") in who["depts"] and _rule_hits(r, day, p, n):
+            if "department meeting time" not in out["marks"]: out["marks"].append("department meeting time")
+    return dict(out, why=f"Teacher-only period: {staff}" if staff else "", silent=blocked and not staff)
+
+
 def free_then(pub, settings, records, lesson, absent, links=None, only=None, keep=None):
     """the people free for the lesson (a dict from lessons.on_date) of the absent teacher; "teaches {subject}" compares
     subject families (ttgen.spec.family: Mathematics G2 teaches a Mathematics G3 lesson), the title keeps the lesson's own subject:
@@ -152,7 +179,7 @@ def free_then(pub, settings, records, lesson, absent, links=None, only=None, kee
     model = ((dated or {}).get("model") or {})
     iso = date.isoformat()
     day = lesson.get("day") or school_day(cal, model.get("days") or [], date)
-    rules = rules_with_staff(model.get("setup") or {})   # a teacher-only period is a marked Must block-out: busy, with its name, not dropped silently
+    rules = day_rules(model.get("setup"))   # a teacher-only period is a marked Must block-out: busy, with its name, not dropped silently
     term = term_of(cal, date)
     term_dates = []
     if term:
@@ -171,22 +198,11 @@ def free_then(pub, settings, records, lesson, absent, links=None, only=None, kee
         if who["staff_only"] or name == absent or (only is not None and name != only): continue
         if any(links is None or not links.stopped(x) for x in _lessons.on_date(dated, cal, name, date, periods=(p, p + n - 1))):
             teaching.append(name); continue
-        why = links.busy(name, date, p, n) if links is not None else ""
-        if why:
-            busy.append(dict(name=name, why=why)); continue
-        if _absent_then(records, name, iso, p, n, links=links) or _chosen_then(records, name, iso, p, n, lesson.get("key"), absent, links=links) or name in never: continue
-        why = (left_out(settings, name, iso) if name != keep else "") or not_in(settings, name, date, p, n, bnds)
-        if why:
-            busy.append(dict(name=name, why=why)); continue
-        marks, blocked, staff = [], False, ""
-        for r in rules:
-            if r.get("rule") == "Not available" and r.get("scope") == "Teacher" and r.get("target") == name and _rule_hits(r, day, p, n):
-                if str(r.get("strength") or "Must") == "Must": blocked = True; staff = staff or r.get("staff") or ""
-                elif "prefers not" not in marks: marks.append("prefers not")
-            elif r.get("rule") == "Keep free together" and r.get("scope") == "Department" and r.get("target") in who["depts"] and _rule_hits(r, day, p, n):
-                if "department meeting time" not in marks: marks.append("department meeting time")
-        if staff: busy.append(dict(name=name, why=f"Teacher-only period: {staff}")); continue
-        if blocked: continue
+        got = kept_out(settings, records, links, rules, who, day, date, p, n, bnds, key=lesson.get("key"), absent=absent, never=never,
+                       left=left_out(settings, name, iso) if name != keep else "")
+        if got["why"]: busy.append(dict(name=name, why=got["why"])); continue
+        if got["silent"]: continue
+        marks = got["marks"]
         skip = (absent, lesson.get("key"))
         today = relief_periods(records, name, {date}, skip=skip, links=links)   # this lesson's own periods are added below, not counted twice
         fat = bool(fat_role) and who["role"] == fat_role

@@ -120,7 +120,9 @@ def refusals_check_lessons_against_the_current_model():
     s = sp(PUB, start="main")
     R.put_lesson(s, M, CAL, lesson(D5, 2, 2)); R.put_lesson(s, M, CAL, lesson(D6, 4, classes=("3A", "3B")))
     m2 = copy.deepcopy(M); m2["cgrid"] = {"3A": ["L" * 3 + "R" + "L" * 22] * 10}
-    assert R.refusals(s, m2, CAL, []) == [R.NOT_LESSON.format(cls="3A", p=4, date="Mon 5 Oct")]
+    assert R.refusals(s, m2, CAL, []) == [], "a special lesson may be on a recess (31 December 2026)"
+    m2["cgrid"] = {}; m2["grid"] = {lv: ["L" * 3 + "F" + "L" * 22] * 10 for lv in m2["levels"]}
+    assert R.refusals(s, m2, CAL, [])[0] == R.NOT_LESSON.format(cls="3A", p=4, date="Mon 5 Oct")
     m3 = copy.deepcopy(M); m3["classes"] = [c for c in m3["classes"] if c["name"] != "3B"]; m3["class_ix"].pop("3B")
     assert R.refusals(s, m3, CAL, []) == [R.OUTSIDE.format(cls="3B", p=5, date="Tue 6 Oct")]
 

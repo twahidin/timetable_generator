@@ -636,8 +636,13 @@ def one_special_timetable_page_opens_for_the_teacher_in_charge_and_the_committee
     fresh()
     s = make()
     for c in (maker, approver, committee):
-        r = c.get(f"/specials/{s['id']}"); h = r.get_data(as_text=True); r.close()
-        assert r.status_code == 200 and "/static/specials.js" in h and 'data-area="specials"' in h, (r.status_code, h[:200])
+        for tail, js in (("", "/static/planner.js"), ("?view=classes", "/static/specials.js")):
+            r = c.get(f"/specials/{s['id']}{tail}"); h = r.get_data(as_text=True); r.close()
+            assert r.status_code == 200 and js in h and 'data-area="specials"' in h, (r.status_code, h[:200])
+    r = maker.get("/specials/new"); h = r.get_data(as_text=True); r.close()
+    assert r.status_code == 200 and "/static/planner.js" in h
+    r = committee.get("/specials/new"); r.close()
+    assert r.status_code == 302 and r.headers["Location"].endswith("/specials"), "a shared code is nobody: it makes none"
     r = other.get(f"/specials/{s['id']}"); r.close()
     assert r.status_code == 404, r.status_code
     r = maker.get("/specials/aaaaaaaaaaaa"); r.close()

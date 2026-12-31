@@ -399,6 +399,7 @@ def check_model(m):
         k = m.get("keep", {}).get(m["days"][x["d"]])
         if k is not None and x["p"] + x["n"] > k:   # Settings 'Lessons end by': runs past the time for its day
             put(x, f"{x['subject']} {x['group']} ends after {m['times'][min(k, m['NP'] - 1)][0]} on {where(x['d'], x['p'])} (Settings: Lessons end by)."); continue
+        if x.get("special"): continue   # a special timetable's lesson may be on a usual recess or lunch: specials.overlay lays it only where one may go
         if lv in m["grid"] and any(m["grid"][lv][x["d"]][q] not in "LA" and not (m["grid"][lv][x["d"]][q] == "U" and lunch_free(m, x["classes"], x["d"], q)) for q in range(x["p"], min(m["NP"], x["p"] + x["n"]))):
             put(x, f"{x['subject']} {x['group']} sits in a break or outside the day on {where(x['d'], x['p'])}.")
         elif any(m["cgrid"][c][x["d"]][q] == "R" for c in x["classes"] if c in m["cgrid"] for q in range(x["p"], min(m["NP"], x["p"] + x["n"]))):
@@ -456,6 +457,12 @@ def _codes_for(m, levels):
             row.append(cs.pop() if len(cs) == 1 else "L" if cs & set("LA") else ("R" if "R" in cs else sorted(cs)[0]))
         out.append("".join(row))
     return out
+
+def _lesson_time(codes, rows):
+    """codes with the periods of the special lessons among rows as lesson time: a teacher's or room's page draws no usual recess over one"""
+    for x in rows if codes else ():
+        if x.get("special"): codes[x["d"]] = "".join("L" if x["p"] <= q < x["p"] + x["n"] else ch for q, ch in enumerate(codes[x["d"]]))
+    return codes
 
 def _by_id(rows):
     g = collections.OrderedDict()
@@ -630,7 +637,7 @@ def teacher_view(m, t):
     sub = " · ".join(x for x in (own, f"{ext} after-school periods" if ext else "") if x)
     lv = [x["level"] for x in rows]; mine = [c["name"] for c in m["classes"] if t in (c.get("parents") or [])]
     pl = f"{m.get('parents_name') or 'Form teachers'} of {', '.join(mine)}" if mine else ""
-    return _look(m, dict(kind="teachers", key=t, kicker="Teacher", title=t, subtitle=((sub or "Teacher") + f" · {pl}") if pl else (sub or "Teacher"), pdf_subtitle=sub or "Teacher", parents_line=pl, stats=stats, codes=_codes_for(m, lv), cells=cells,
+    return _look(m, dict(kind="teachers", key=t, kicker="Teacher", title=t, subtitle=((sub or "Teacher") + f" · {pl}") if pl else (sub or "Teacher"), pdf_subtitle=sub or "Teacher", parents_line=pl, stats=stats, codes=_lesson_time(_codes_for(m, lv), rows), cells=cells,
                 legend=legend, legend_title="Teaching", group=info["dept"] or "Other"), own or "Teacher")
 
 def room_view(m, r):
@@ -646,7 +653,7 @@ def room_view(m, r):
             k = (x["subject"], x["group"] if x["group"] != ENTIRE else ", ".join(x["classes"]))
             e = ent.setdefault(k, dict(x=x, periods=0)); e["periods"] += x["n"]
     legend = [dict(color=_color(m, s), label=abbrev(s), text=f"{who} · {_tshort(m, e['x']['teachers'])} · {e['periods']} periods") for (s, who), e in ent.items()]
-    lv = [x["level"] for x in rows]; codes = _codes_for(m, lv)
+    lv = [x["level"] for x in rows]; codes = _lesson_time(_codes_for(m, lv), rows)
     open_ = sum(ch in "L" for row in (codes or []) for ch in row) or 1
     stats = [(info["kind"], "kind"), (str(m["room_cap"].get(r, 1)), "groups at once"), (str(len(used)), "periods used"), (f"{round(100 * len(used) / open_)}%", "of lesson time")]
     plain = f"{info['kind'].capitalize()}" + (f" · holds {info['capacity']}" if info["capacity"] else "")
@@ -1276,6 +1283,7 @@ def html_data(m, view="full", student_id=None, app=None):
             if x.get("left"): left[x["id"]] = sorted(set(left.get(x["id"], ())) | set(x["left"]))
     if special: d["special"] = special
     if left: d["left"] = left
+    if m.get("joined") and view == "full": d["joined"] = m["joined"]   # a special lesson in several places: its text -> their rooms
     # a laid week's day line (W2): per date, each special timetable laid on it and whom it touches (specials.overlay._touched). Only a laid
     # model has it, so a page of a week with none is as it was; a student's own page (no date box) never gets it, nor rooms a page with no room views
     if m.get("touched") and view != "personal":

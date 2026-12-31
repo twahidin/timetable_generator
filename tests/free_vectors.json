@@ -1,0 +1,1088 @@
+[
+ {
+  "say": "nothing on: free",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": ""
+ },
+ {
+  "say": "the activity frees its own class's teacher",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [
+    {
+     "p": 2,
+     "n": 3,
+     "classes": [
+      "3A"
+     ],
+     "subject": "English"
+    }
+   ],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": ""
+ },
+ {
+  "say": "only as far as the activity goes",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [
+    {
+     "p": 2,
+     "n": 3,
+     "classes": [
+      "3A"
+     ],
+     "subject": "English"
+    }
+   ],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 1,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   },
+   {
+    "name": "Quiz",
+    "p": 4,
+    "n": 1,
+    "classes": [
+     "3B"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 1,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": "teaching 3A English"
+ },
+ {
+  "say": "another activity frees them too, periods apart",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [
+    {
+     "p": 2,
+     "n": 3,
+     "classes": [
+      "3A"
+     ],
+     "subject": "English"
+    }
+   ],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 3,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   },
+   {
+    "name": "Quiz",
+    "p": 4,
+    "n": 1,
+    "classes": [
+     "3B"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 1,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": ""
+ },
+ {
+  "say": "a band that keeps one class keeps its teacher",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [
+    {
+     "p": 2,
+     "n": 2,
+     "classes": [
+      "3A",
+      "3B"
+     ],
+     "subject": "Science"
+    }
+   ],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": "teaching 3A, 3B Science"
+ },
+ {
+  "say": "a band whose classes are all out frees its teacher",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [
+    {
+     "p": 2,
+     "n": 2,
+     "classes": [
+      "3A",
+      "3B"
+     ],
+     "subject": "Science"
+    }
+   ],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   },
+   {
+    "name": "Recess",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3B"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": "break"
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": ""
+ },
+ {
+  "say": "half of the band's time is not enough",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [
+    {
+     "p": 2,
+     "n": 2,
+     "classes": [
+      "3A",
+      "3B"
+     ],
+     "subject": "Science"
+    }
+   ],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   },
+   {
+    "name": "Go home",
+    "p": 3,
+    "n": 9,
+    "classes": [
+     "3B"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": "home"
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": "teaching 3A, 3B Science"
+ },
+ {
+  "say": "many classes are not all named",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [
+    {
+     "p": 2,
+     "n": 2,
+     "classes": [
+      "3A",
+      "3B",
+      "3C",
+      "4A"
+     ],
+     "subject": "PE"
+    }
+   ],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": "teaching 3A, 3B, 3C and others PE"
+ },
+ {
+  "say": "a class with nothing then does not hold them",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [
+    {
+     "p": 2,
+     "n": 2,
+     "classes": [
+      "3A",
+      "3B"
+     ],
+     "subject": "Science"
+    }
+   ],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {
+   "3B": [
+    2,
+    3
+   ]
+  },
+  "why": ""
+ },
+ {
+  "say": "another special timetable's lesson",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [
+    {
+     "p": 3,
+     "n": 1,
+     "name": "Camp"
+    }
+   ],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": "at Camp"
+ },
+ {
+  "say": "one period not available is enough",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": [
+    3
+   ]
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": "not available"
+ },
+ {
+  "say": "not available outside it does not matter",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": [
+    1,
+    4
+   ]
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": ""
+ },
+ {
+  "say": "named on another activity then",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   },
+   {
+    "name": "Quiz",
+    "p": 3,
+    "n": 1,
+    "classes": [
+     "3B"
+    ],
+    "teachers": [
+     "Eve"
+    ],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": "at Quiz"
+ },
+ {
+  "say": "named on one that only touches it",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   },
+   {
+    "name": "Quiz",
+    "p": 4,
+    "n": 1,
+    "classes": [
+     "3B"
+    ],
+    "teachers": [
+     "Eve"
+    ],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": ""
+ },
+ {
+  "say": "named on a break: nobody is with a break",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   },
+   {
+    "name": "Recess",
+    "p": 3,
+    "n": 1,
+    "classes": [
+     "3B"
+    ],
+    "teachers": [
+     "Eve"
+    ],
+    "cps": false,
+    "kind": "break"
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": ""
+ },
+ {
+  "say": "a Class Parent there with their class",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": []
+  },
+  "name": "Bob",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   },
+   {
+    "name": "Quiz",
+    "p": 3,
+    "n": 1,
+    "classes": [
+     "3B"
+    ],
+    "teachers": [],
+    "cps": true,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": "at Quiz"
+ },
+ {
+  "say": "a Class Parent who teaches then is not there",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [
+    {
+     "p": 4,
+     "n": 1,
+     "classes": [
+      "4A"
+     ],
+     "subject": "Maths"
+    }
+   ],
+   "other": [],
+   "off": []
+  },
+  "name": "Bob",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": false,
+    "kind": ""
+   },
+   {
+    "name": "Quiz",
+    "p": 3,
+    "n": 2,
+    "classes": [
+     "3B"
+    ],
+    "teachers": [],
+    "cps": true,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": ""
+ },
+ {
+  "say": "a Class Parent of two activities at once is at the first",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": []
+  },
+  "name": "Ann",
+  "blocks": [
+   {
+    "name": "One",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": true,
+    "kind": ""
+   },
+   {
+    "name": "Two",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "4A"
+    ],
+    "teachers": [],
+    "cps": true,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": ""
+ },
+ {
+  "say": "and not at the second",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": []
+  },
+  "name": "Ann",
+  "blocks": [
+   {
+    "name": "One",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": true,
+    "kind": ""
+   },
+   {
+    "name": "Two",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "4A"
+    ],
+    "teachers": [],
+    "cps": true,
+    "kind": ""
+   }
+  ],
+  "i": 1,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": "at One"
+ },
+ {
+  "say": "named elsewhere comes before Class Parent",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": []
+  },
+  "name": "Ann",
+  "blocks": [
+   {
+    "name": "One",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [],
+    "cps": true,
+    "kind": ""
+   },
+   {
+    "name": "Two",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "4B"
+    ],
+    "teachers": [
+     "Ann"
+    ],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": "at Two"
+ },
+ {
+  "say": "their own name on the activity asked about is no reason",
+  "person": {
+   "levels": [
+    "Sec 3"
+   ],
+   "main": [],
+   "other": [],
+   "off": []
+  },
+  "name": "Eve",
+  "blocks": [
+   {
+    "name": "Talk",
+    "p": 2,
+    "n": 2,
+    "classes": [
+     "3A"
+    ],
+    "teachers": [
+     "Eve"
+    ],
+    "cps": false,
+    "kind": ""
+   }
+  ],
+  "i": 0,
+  "parents": {
+   "3A": [
+    "Ann"
+   ],
+   "3B": [
+    "Bob"
+   ],
+   "4A": [
+    "Ann",
+    "Dan"
+   ]
+  },
+  "empty": {},
+  "why": ""
+ }
+]

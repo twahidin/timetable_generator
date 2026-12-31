@@ -55,7 +55,7 @@ def _known(m) -> dict:
     (compared through key), in a stable order. No room and TBC are none of them"""
     names = [r.get("name") for r in m.get("rooms") or []]
     for whole, parts in (m.get("room_parts") or {}).items():
-        names += [whole] + list(parts or [])
+        names += ([] if whole in (m.get("joined") or {}) else [whole]) + list(parts or [])
     out = {}
     for n in names:
         n = str(n or "").strip()
@@ -91,9 +91,10 @@ def holds(pub, cal, copies, start: datetime.date, end: datetime.date) -> dict:
         if store.unlaid(pub, d):
             out["unsure"].append(iso)
             continue
-        parts = m.get("room_parts") or {}
+        joined = m.get("joined") or {}      # a special lesson in several places holds each of them, never their joined text
+        parts = {k: v for k, v in (m.get("room_parts") or {}).items() if k not in joined}
         for r in _days.merged_view(pub, cal, copies, iso)["lessons"]:
-            names = _rooms([r["room"]] + _split_list(r["rain"]), parts)
+            names = _rooms(joined.get(r["room"], [r["room"]]) + _split_list(r["rain"]), parts)
             rows += [(iso, n, a, b, "lesson") for a, b in r["running"] for n in names]
         if id(m) not in staff:
             setup = m.get("setup") if isinstance(m.get("setup"), dict) else {}

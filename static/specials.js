@@ -157,7 +157,7 @@
           q += k - 1;
         } else if (act === "change") {
           const k = runOf(c.periods, q);
-          tds += `<td class="cell main kept"${k > 1 ? ` colspan="${k}"` : ""}>${mainsHTML(x.mains)}${ro ? "" : `<button type="button" class="small" data-act="change" ${at} data-n="${k}">Change</button>`}</td>`;
+          tds += `<td class="cell main kept"${k > 1 ? ` colspan="${k}"` : ""}>${mainsHTML(x.mains) || (x.brk ? `<div class="m">${esc(x.brk)}</div>` : "")}${ro ? "" : `<button type="button" class="small" data-act="change" ${at} data-n="${k}">Change</button>`}</td>`;
           q += k - 1;
         } else if (act === "edit") {
           let k = 1; while (q + k < c.periods.length && c.periods[q + k].lesson === x.lesson && c.periods[q + k].kept === false) k++;
@@ -219,6 +219,7 @@
     return `<div class="side" id="spLesson"><h3>Special lesson</h3>
       ${mains}
       <label>Name</label><input type="text" data-lf="name" maxlength="120" value="${esc(form.name)}">
+      ${form.kind === "home" || form.kind === "free" ? "" : `<label class="tick"><input type="checkbox" data-lf="brk"${form.kind === "break" ? " checked" : ""}> This is a break</label>`}
       <label>Classes</label><div>${ticks || `<span class="muted small">No classes.</span>`}</div>
       <label>Who in the class</label><select data-lf="group" aria-label="Who in the class">${groupOptions(groups, form.group)}</select>
       <label>First period and length</label><div class="row"><select data-lf="p" aria-label="First period">${firsts}</select> for <select data-lf="n" aria-label="Number of periods">${lens}</select> period(s)</div>
@@ -239,7 +240,7 @@
       frees: { date, classes: [c], p: q, n: len } };
   }
   function formFromLesson(L) {
-    return { id: L.id, date: L.date, p: L.p, n: L.n, name: L.name, classes: (L.classes || []).slice(), teachers: (L.teachers || []).slice(), room: L.room || "", group: L.group || ENTIRE };
+    return { id: L.id, date: L.date, p: L.p, n: L.n, name: L.name, classes: (L.classes || []).slice(), teachers: (L.teachers || []).slice(), room: L.room || "", group: L.group || ENTIRE, kind: L.kind || "" };
   }
   function formFromEmpty(date, c, q) { return { date, p: q, n: 1, name: "", classes: [c], teachers: [], room: "", group: ENTIRE }; }
 
@@ -445,7 +446,7 @@
   function draw() {
     const I = S.info;
     $("#main").innerHTML = `<div class="head"><h2>Special timetables</h2>
-      <div class="row">${I.can_make ? `<button type="button" class="primary" data-act="open"${S.open ? " disabled" : ""}>+ New special timetable</button>` : ""}</div></div>
+      <div class="row">${I.can_make ? `<button type="button" data-act="open"${S.open ? " disabled" : ""}>Certain periods only</button><a class="btn primary" href="/specials/new">+ New special timetable</a>` : ""}</div></div>
       ${S.open ? newFormHTML(I) : ""}${listHTML(I.specials)}`;
   }
 
@@ -481,7 +482,7 @@
     const r = await api("POST", "/api/specials", readForm());
     if (r.status === 401) return;
     if (!r.ok) { btn.disabled = S.info.calendar_ok === false; msg.textContent = r.j.error || "That did not work. Try again."; return; }
-    location.href = "/specials/" + r.j.id;
+    location.href = `/specials/${r.j.id}?view=classes`;      // made for certain periods or empty: the class by class page
   }
 
   /* the school-days sentence under the dates, once both are set; an answer that arrives late for older dates is dropped */
@@ -572,7 +573,7 @@
       groups: groupChoices(d.grid, SP.form.classes, SP.form.p, SP.form.n, SP.form.group) })}</div>`
       : `<div>${gridHTML(d.grid, spOpts())}${boxHTML(d.review, SP.date)}</div>`;
     $("#main").innerHTML = `<div class="head"><div><h2>${esc(sp.name)} <span class="chip ${chip}">${esc(d.label)}</span></h2>
-        <div class="muted small">${esc(fmtDate(sp.first))}${sp.first === sp.last ? "" : ` to ${esc(fmtDate(sp.last))}`} · ${esc((sp.classes || []).join(", "))} · teacher in charge ${esc(sp.in_charge || "")} · <a href="/specials">All special timetables</a></div></div>
+        <div class="muted small">${esc(fmtDate(sp.first))}${sp.first === sp.last ? "" : ` to ${esc(fmtDate(sp.last))}`} · ${esc((sp.classes || []).join(", "))} · teacher in charge ${esc(sp.in_charge || "")} · <a href="/specials/${esc(sp.id)}?date=${esc(SP.date)}">Back to the planner</a> · <a href="/specials">All special timetables</a></div></div>
       ${actionsHTML(d)}</div>
       ${editHTML(d, SP.edit)}${changesHTML(d)}${approvalHTML(sp, d.review, whoOf(d))}${stateHTML(d)}${copyHTML(d)}${daysHTML(SP.dates, SP.date, SP.dates.filter(x => !(sp.days || {})[x]))}${dayControlHTML(d)}
       <p class="msg bad" id="spMsg" role="status"></p>${cols}`;
@@ -586,7 +587,7 @@
     if (tok !== SP.tok || r.status === 401) return false;
     if (!r.ok) { fail(r.status === 404 ? "That special timetable is not there any more." : r.j.error); return false; }
     SP.d = r.j; SP.date = r.j.grid.date;
-    if (typeof history !== "undefined" && history.replaceState) history.replaceState(null, "", `${location.pathname}?date=${encodeURIComponent(SP.date)}`);
+    if (typeof history !== "undefined" && history.replaceState) history.replaceState(null, "", `${location.pathname}?view=classes&date=${encodeURIComponent(SP.date)}`);
     const days = Object.keys(r.j.special.days || {});
     if (!SP.dates.length || days.some(x => !SP.dates.includes(x))) await loadDates(days);
     drawOne();
@@ -625,7 +626,7 @@
     const body = { date: f.date, p: +v("p").value, n: +v("n").value, name: v("name").value,
       classes: Array.from(root.querySelectorAll("[data-lc]:checked")).map(x => x.getAttribute("data-lc")),
       teachers: Array.from(v("teachers").selectedOptions).map(o => o.value), room: v("room").value,
-      group: v("group") ? v("group").value : f.group || ENTIRE };     // R41: always sent, so the whole class can replace an old group
+      group: v("group") ? v("group").value : f.group || ENTIRE, kind: v("brk") ? (v("brk").checked ? "break" : "") : f.kind || "" };     // R41: always sent, so the whole class can replace an old group
     if (f.id != null) body.id = f.id;
     return body;
   }
