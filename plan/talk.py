@@ -21,6 +21,7 @@ from exams import schedules as _schedules
 from plan import ai as _ai
 from plan import facts as _facts
 from plan import steps as _steps
+from plan import undo as _undo
 from plan.names import Names
 from plan.steps import Refused
 import student_names
@@ -53,6 +54,8 @@ EMPTY_LIST = "Paste the list, or give an Excel or Word file."
 NOT_WAITING = "That list is not waiting any more."
 CARRY_ON = "This talk carries on with {name}. Say what you want to do next."
 GONE = _steps.GONE
+BY_HAND = "Changed by hand on the page:"
+MANY_BY_HAND = "The person changed more by hand on the page. Read the exam again before you say how it stands."
 
 THINKING = "Thinking"
 PROGRESS = dict(read_exam="Reading the draft", read_school="Reading the timetable", read_checks="Checking the times",
@@ -374,6 +377,12 @@ def _end(talk, status, texts, quick):
     talk.add("sys", _ai.SENTENCES.get(status, _ai.SENTENCES["failed"]))
 
 
+def keep(talk, step):
+    """(under the talk's lock) a step of this talk, to be taken back at its line or by the planner's Undo: one object in both"""
+    talk.steps[step["id"]] = step
+    _undo.push(talk.owner, step)
+
+
 # ---------------------------------------------------------------- the tools
 def _tool(talk, env, name, args, quick, seen):
     """one tool the AI asked for -> its result, names made codes. Never raises for a refusal: the sentence is the result"""
@@ -462,7 +471,7 @@ def _handle(talk, env, name, args, quick, seen):
         action, a, said = _ai.args_of(name, args)
         step = _steps.run(env, talk, action, _back(talk.names, a), said)
         with talk.lock:
-            talk.steps[step["id"]] = step
+            keep(talk, step)
             talk.add("did", talk.names.back(step["text"]), step=step["id"], undo=bool(step.get("can_undo")))
         out = dict(text=step["text"])
         if action in CHANGES:
@@ -489,6 +498,21 @@ def _handle(talk, env, name, args, quick, seen):
 
 
 # ---------------------------------------------------------------- the person's own actions
+def tell(owner, exam, text):
+    """the person changed the exam outside the chat (by hand, by a draft, by Undo): in their talks on it no earlier offer
+    stands, and the AI is told at the top of the next message; after a handful, to read the exam again"""
+    with _server:
+        mine = [t for t in _talks.values() if t.owner == owner and t.exam == exam and not t.closed]
+    for t in mine:
+        with t.lock:
+            t.offered = {}
+            hand = [n for n in t.notes if n.startswith(BY_HAND)]
+            if len(hand) < 5:
+                t.notes.append(f"{BY_HAND} {text}")
+            else:
+                t.notes = [n for n in t.notes if n != MANY_BY_HAND] + [MANY_BY_HAND]
+
+
 def undo(talk, env, step_id):
     """take a step of this talk back; the AI is told at the top of the next message"""
     with talk.lock:

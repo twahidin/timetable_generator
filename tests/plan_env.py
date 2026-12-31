@@ -16,6 +16,7 @@ class Talk:
 class FakeEnv:
     """the Env of the tests: schedules kept by the real exams.schedules on the test's DATA_DIR; the rules of create, change
     and remove are plan.steps' own, as the app's Env uses them"""
+    hand = False                                               # True: a change by hand, not the chat's
     def __init__(self, pub=None, name="Ms Ivy Teo", today=_dt.date(2026, 9, 1)):
         self.name, self._pub, self._today, self.right, self.history = name, pub or F.sample_pub(), today, True, []
     def pub(self): return self._pub

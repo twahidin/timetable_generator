@@ -240,4 +240,165 @@ def last_times_choices_keep_this_exams_start_times_unless_they_bring_their_own()
     ST.run(env, Talk(s["id"]), "keep_last", {})
     same(env.load(s["id"])["times"]["starts"], ["08:00"])
 
+# ---------------------------------------------------------------- changes by hand
+from plan import undo as U, talk as T  # noqa: E402
+def by_hand(papers=(), **kw):
+    """(env, exam id, do): do(action, args) makes a change by hand and keeps it for Undo, as the routes do"""
+    shutil.rmtree(XS.DIR, ignore_errors=True)
+    env = FakeEnv(PUB); env.hand = True
+    s = an_exam(papers, saved=True, **kw)
+    def do(action, args):
+        step = ST.run(env, ST.Hand(s["id"]), action, args); U.push("p:1", step); return step
+    return env, s["id"], do
+def at(env, ex): return {p["id"]: (p["date"], p["start"]) for p in env.load(ex)["papers"]}
+def bare(s): return {k: v for k, v in s.items() if k not in ("rev", "saved_at", "saved_by")}
+
+@t
+def a_paper_moved_by_hand_is_fixed_and_takes_its_partners_along():
+    env, ex, do = by_hand([a_paper("a", date=MON, start="08:00", together="Art"), a_paper("b", "Sec 4", date=MON, start="08:00", together="Art"), a_paper("c")],
+                          suggested=["a", "b"], given={"a": dict(date=MON, start=None)})
+    step = do("move", dict(id="a", date=TUE, start="10:30", was=[MON, "08:00"]))
+    s = env.load(ex); same(at(env, ex), dict(a=(TUE, "10:30"), b=(TUE, "10:30"), c=(None, None)))
+    same((s["suggested"], s["given"]), ([], {}))
+    same(env.history[-1]["by"], "Ms Ivy Teo"); assert env.history[-1]["text"].startswith("Mid-Year: Sec 3 English moved from 08:00 on Mon 5 Oct to 10:30 on Tue 6 Oct"), env.history[-1]
+    raises(Refused, lambda: do("move", dict(id="a", date=None, start=None, was=[MON, "08:00"])), "That paper was changed since you looked. Look again.")
+    raises(Refused, lambda: do("move", dict(id="a", date="2026-10-12", start="08:00", was=[TUE, "10:30"])), "Mon 12 Oct is not a date of this exam.")
+    raises(Refused, lambda: do("move", dict(id="zz", date=MON, start="08:00", was=[None, None])))
+    for odd in (dict(id="a", date=MON, start="08:00"), dict(id="a", date=MON, start="8 am", was=[TUE, "10:30"]), dict(id="a", date=MON, start="08:00", was="x"), dict(id=["a"], date=MON, start=None, was=[None, None])):
+        raises(Refused, lambda: do("move", odd))
+    do("move", dict(id="c", date=WED, start=None, was=[None, None])); same(at(env, ex)["c"], (WED, None))
+    do("move", dict(id="a", date=None, start=None, was=[TUE, "10:30"])); same(at(env, ex), dict(a=(None, None), b=(None, None), c=(WED, None)))
+    U.back("p:1", env, ex); U.back("p:1", env, ex); U.back("p:1", env, ex)
+    s = env.load(ex); same((at(env, ex)["a"], s["suggested"], s["given"]), ((MON, "08:00"), ["a", "b"], {"a": dict(date=MON, start=None)}))
+
+@t
+def a_make_up_can_be_moved_to_a_day_outside_the_exam():
+    env, ex, do = by_hand([a_paper("m", who="students", students=["3A-01"], date=MON, start="08:00")])
+    do("move", dict(id="m", date="2026-10-13", start="08:00", was=[MON, "08:00"])); same(at(env, ex)["m"], ("2026-10-13", "08:00"))
+
+@t
+def agreeing_makes_a_suggested_time_the_persons():
+    env, ex, do = by_hand([a_paper("a", date=MON, start="08:00"), a_paper("b", date=TUE, start="08:00")], suggested=["a", "b"], given={"a": dict(date=MON, start=None)})
+    same(do("agree", dict(ids=["a"]))["text"], "Agreed 08:00 on Mon 5 Oct for Sec 3 English")
+    s = env.load(ex); same((s["suggested"], s["given"]), (["b"], {}))
+    raises(Refused, lambda: do("agree", dict(ids=["a"])), "That is how it is already.")
+    raises(Refused, lambda: do("agree", dict(ids=["zz"]))); raises(Refused, lambda: do("agree", dict(ids=[])))
+
+@t
+def papers_can_be_made_to_sit_together_and_apart_again():
+    env, ex, do = by_hand([a_paper("a", subject="Art"), a_paper("b", "Sec 4", "Art"), a_paper("c", subject="English", together="Art"), a_paper("d", subject="Literature")])
+    tog = lambda: [p["together"] for p in env.load(ex)["papers"]]
+    same(do("together", dict(ids=["a", "b"]))["text"], "Sec 3 Art and Sec 4 Art sit together"); same(tog(), ["Art 2", "Art 2", "Art", ""])
+    do("together", dict(ids=["d", "a"])); same(tog(), ["Art 2", "Art 2", "Art", "Art 2"])
+    same(do("together", dict(name="Art 2"))["text"], "Sec 3 Art, Sec 4 Art and Sec 3 Literature no longer sit together"); same(tog(), ["", "", "Art", ""])
+    for odd in (dict(ids=["a"]), dict(ids=["a", "a"]), dict(ids=["a", "zz"]), dict(name=""), dict(name="Nope"), dict(ids=["a", "b"], name="Art"), {}):
+        raises(Refused, lambda: do("together", odd))
+
+@t
+def wishes_go_in_by_the_papers_they_name():
+    env, ex, do = by_hand([a_paper("a"), a_paper("b", subject="Mathematics")])
+    w = dict(kind="days", must=True, who=who(subject="English"), only=False, dates=[], weekdays=[4])
+    step = do("wishes", dict(add=[w])); kept, = env.load(ex)["wishes"]
+    same((step["text"], {k: v for k, v in kept.items() if k != "id"}), ("Added the wish: English: not on a Friday", w))
+    raises(Refused, lambda: do("wishes", dict(add=[dict(w, who=who(subject="Drama"))])), "No paper in this exam matches that.")
+    raises(Refused, lambda: do("wishes", dict(add=[dict(kind="apart", must=True, who=who(subject="English"), other=who(subject="Drama"), days=1)])), "No paper in this exam matches that.")
+    raises(Refused, lambda: do("wishes", dict(add=[w])), "That is how it is already.")
+    do("wishes", dict(add=[dict(w, must=False)])); same([(x["id"], x["must"]) for x in env.load(ex)["wishes"]], [(kept["id"], False)])
+    raises(Refused, lambda: do("wishes", dict(add=[dict(w, who=who())])), "Say which papers this is for.")
+    raises(Refused, lambda: do("wishes", dict(remove=["zz"]))); raises(Refused, lambda: do("wishes", {}))
+    same(do("wishes", dict(remove=[kept["id"]]))["text"], "Took out the wish: English: not on a Friday, if possible"); same(env.load(ex)["wishes"], [])
+    U.back("p:1", env, ex); same(len(env.load(ex)["wishes"]), 1); U.back("p:1", env, ex); same(env.load(ex)["wishes"], [kept])
+    U.back("p:1", env, ex); same(env.load(ex).get("wishes") or [], [])
+
+@t
+def start_times_and_papers_from_the_subjects_go_in_by_hand():
+    env, ex, do = by_hand()
+    same(do("starts", dict(starts=["10:30", "8:00"]))["text"], "Set the usual start times: 08:00 and 10:30"); same(env.load(ex)["times"]["starts"], ["08:00", "10:30"])
+    raises(Refused, lambda: do("starts", dict(starts=["soon"])), "Give a time such as 08:00."); raises(Refused, lambda: do("starts", dict(starts="08:00")))
+    n = len(P.fill_from_subjects(env.load(ex), MODEL)); same(do("fill", {})["text"], f"Added {n} papers from the subjects"); same(len(env.load(ex)["papers"]), n)
+    raises(Refused, lambda: do("fill", {}), "Every subject has a paper already.")
+    do("starts", dict(starts=[])); same(env.load(ex)["times"].get("starts"), [])
+    for _ in range(3): U.back("p:1", env, ex)
+    s = env.load(ex); same((s["papers"], "starts" in s["times"]), ([], False))
+
+@t
+def a_draft_goes_in_as_one_step_and_only_on_the_exam_it_was_worked_out_for():
+    env, ex, do = by_hand([a_paper("a", date=WED), a_paper("b", date=MON, start="08:00"), a_paper("c", date=MON, start="10:30"), a_paper("d", date=TUE, start="08:00")], suggested=["b", "c"], given={"c": dict(date=MON, start=None)})
+    first = env.load(ex); args = dict(rev=first["rev"], times={"a": [WED, "08:00"], "b": [TUE, "10:30"]}, out=["c"], given={"a": dict(date=WED, start=None)}, mark="m1")
+    raises(Refused, lambda: do("draft", dict(args, rev=first["rev"] - 1)), "The exam was changed while the draft was being worked out, so nothing was put in. Press Draft the rest again.")
+    step = do("draft", args); s = env.load(ex)
+    same(at(env, ex), dict(a=(WED, "08:00"), b=(TUE, "10:30"), c=(MON, None), d=(TUE, "08:00")))
+    same((sorted(s["suggested"]), s["given"], s["drafted"]), (["a", "b"], {"a": dict(date=WED, start=None)}, "m1"))
+    same(step["text"], "Drafted the times: 1 paper given a time, 1 moved, 1 left without")
+    from exams import drafting as DR
+    ap = DR.applied(first, {k: args[k] for k in ("times", "out", "given")})
+    same({k: ap[k] for k in ("papers", "given")}, {k: s[k] for k in ("papers", "given")}); same(sorted(ap["suggested"]), sorted(s["suggested"]))
+    U.back("p:1", env, ex); same({k: v for k, v in bare(env.load(ex)).items() if k not in ("drafted", "suggested")}, {k: v for k, v in bare(first).items() if k != "suggested"})
+    same(sorted(env.load(ex)["suggested"]), ["b", "c"])
+
+# ---------------------------------------------------------------- Undo
+def a_talk(env, ex):
+    T._talks.clear()
+    return T.open("p:1", env, ex)
+
+@t
+def undo_goes_back_step_by_step_by_hand_and_by_chat():
+    env, ex, do = by_hand([a_paper("a")]); first = bare(env.load(ex)); talk = a_talk(env, ex)
+    env.hand = False
+    T._handle(talk, env, "set_papers", dict(add=[dict(level="Sec 3", subject="Mathematics", paper="", minutes=60, who="groups", together="")], change=[], remove=[]), [], {})
+    line = talk.lines[-1]; same(line["text"], "Added 1 paper"); same(env.history[-1]["by"], "Ms Ivy Teo, with Plan with AI"); env.hand = True
+    do("move", dict(id="a", date=MON, start="08:00", was=[None, None]))
+    do("wishes", dict(add=[wish("early", subject="English")]))
+    same(U.top("p:1", ex)["action"], "wishes"); same(U.top("p:2", ex), None); same(U.top("p:1", "other"), None)
+    U.back("p:1", env, ex); U.back("p:1", env, ex); same(at(env, ex)["a"], (None, None)); same(len(env.load(ex)["papers"]), 2)
+    same(U.back("p:1", env, ex)["text"], "Taken back: Added 1 paper")
+    same(bare(env.load(ex)), first)
+    same([l["undo"] for l in T.view(talk, env)["lines"] if l["n"] == line["n"]], [False])                      # the talk's own line says Taken back
+    raises(Refused, lambda: U.back("p:1", env, ex), "There is nothing to undo.")
+
+@t
+def a_step_taken_back_in_the_talk_is_not_undone_twice():
+    env, ex, do = by_hand([a_paper("a")]); talk = a_talk(env, ex)
+    do("move", dict(id="a", date=MON, start="08:00", was=[None, None]))
+    T._handle(talk, env, "set_papers", dict(add=[], change=[dict(id="a", level=None, subject=None, paper=None, minutes=90, who=None, together=None)], remove=[]), [], {})
+    T.undo(talk, env, talk.lines[-1]["step"]); same(U.top("p:1", ex)["action"], "move")
+
+@t
+def the_last_twenty_are_kept_until_the_person_signs_out_or_twelve_hours():
+    env, ex, do = by_hand([a_paper("a")])
+    for i in range(21): do("move", dict(id="a", date=MON, start="%02d:%02d" % (8 + i // 6, i % 6 * 10), was=list(at(env, ex)["a"])))
+    for i in range(20): U.back("p:1", env, ex)
+    raises(Refused, lambda: U.back("p:1", env, ex), "There is nothing to undo."); same(at(env, ex)["a"], (MON, "08:00"))
+    do("move", dict(id="a", date=TUE, start="08:00", was=[MON, "08:00"]))
+    real = U._now; U._now = lambda: real() + 12 * 3600
+    try: same(U.top("p:1", ex), None)
+    finally: U._now = real
+    do("move", dict(id="a", date=WED, start="08:00", was=[TUE, "08:00"])); assert U.top("p:1", ex)
+    from plan import web
+    web.signed_out(["p:1", None]); same(U.top("p:1", ex), None)
+
+@t
+def undo_leaves_someone_elses_change_and_goes_on():
+    env, ex, do = by_hand([a_paper("a"), a_paper("b", subject="Mathematics")])
+    do("move", dict(id="a", date=TUE, start="08:00", was=[None, None])); do("move", dict(id="b", date=TUE, start="10:30", was=[None, None]))
+    env.by_hand(ex, edit=lambda s: s["papers"][1].update(date=WED))           # Mr Page Person, on the exam page
+    said = raises(Refused, lambda: U.back("p:1", env, ex)); assert said.startswith("Nothing was taken back: ") and "Mr Page Person" in said, said
+    U.back("p:1", env, ex); same(at(env, ex), dict(a=(None, None), b=(WED, "10:30")))
+    raises(Refused, lambda: U.back("p:1", env, ex), "There is nothing to undo.")
+
+@t
+def undo_waits_when_the_person_may_not_change_the_exam_now():
+    env, ex, do = by_hand([a_paper("a")]); do("move", dict(id="a", date=TUE, start="08:00", was=[None, None]))
+    env.right = False; raises(Refused, lambda: U.back("p:1", env, ex)); env.right = True
+    env.by_hand(ex, status="waiting"); raises(Refused, lambda: U.back("p:1", env, ex), ST.SENT)
+    env.by_hand(ex, status="draft"); U.back("p:1", env, ex); same(at(env, ex)["a"], (None, None))
+
+@t
+def the_talk_is_told_what_was_done_by_hand():
+    env, ex, do = by_hand([a_paper("a")]); talk = a_talk(env, ex); talk.offered["a"] = [dict(date=MON, start="08:00")]
+    T.tell("p:2", ex, "x"); T.tell("p:1", "other", "x"); same((len(talk.offered), talk.notes), (1, []))
+    T.tell("p:1", ex, "Sec 3 English set for 08:00 on Mon 5 Oct"); same((talk.offered, talk.notes), ({}, ["Changed by hand on the page: Sec 3 English set for 08:00 on Mon 5 Oct"]))
+    for i in range(30): T.tell("p:1", ex, "Moved %d" % i)
+    assert len(talk.notes) <= 6 and "Read the exam again" in talk.notes[-1], talk.notes
+
 print(f"{COUNT} exam board tests passed")

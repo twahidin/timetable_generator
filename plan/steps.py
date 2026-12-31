@@ -1,4 +1,5 @@
-"""The changes the planning chat makes to an exam draft at once. Each is a Step that can be taken back on its own. No Flask
+"""The changes the exam planner makes to an exam draft at once: the chat's, a person's by hand on the calendar, and a draft of
+the times. Each is a Step that can be taken back on its own. No Flask
 here and nothing of app.py: the app gives an Env (the tests a fake), whose create, change and remove keep the rules of
 do_create, do_change and do_remove below, so the real and the fake Env never differ. Wrong input from the AI answers with a
 sentence (Refused), changes nothing and never half-saves."""
@@ -12,8 +13,10 @@ from typing import Protocol
 
 from exams import approval as _approval
 from exams import days as _days
+from exams import drafting as _drafting
 from exams import papers as _papers
 from exams import schedules as _schedules
+from exams import wishes as _wishes
 from plan import facts as _facts
 
 
@@ -28,6 +31,10 @@ def _fault(e):
 
 class Refused(ValueError):
     """a change the app will not make; its text is the sentence that says why"""
+
+
+class Stays(Refused):
+    """nothing of a step was taken back: all it changed has been changed since"""
 
 
 WAITING = "This exam is waiting for the timetable committee. Change it on the exam page."
@@ -56,11 +63,17 @@ BAD_TIME = "Give a time such as 08:00."
 PART_DAY = "Give the start and the end of part of a day."
 WHOLE_DAY_TIMES = "A whole day takes no start or end. Say it is part of a day, or leave the times out."
 NO_ACTION = "The app cannot make that change here."
+NOT_AS_SEEN = "That paper was changed since you looked. Look again."
+NO_MATCH = "No paper in this exam matches that."
+ALL_THERE = "Every subject has a paper already."
+TWO = "Choose at least two papers."
+CHANGED_DRAFT = "The exam was changed while the draft was being worked out, so nothing was put in. Press Draft the rest again."
 WRONG = _schedules.WRONG
 BY = "{name}, with Plan with AI"
 MAX_PAPERS, AT_MOST, LONGEST = 200, 60, 120
-ACTIONS = ("start", "what", "days", "papers", "times", "suggested", "day_times", "choices", "keep_last", "put_list")
-STALE = ("days", "papers", "times", "suggested", "put_list")    # after these (and taking one back) no earlier offer stands
+HAND = ("move", "agree", "together", "wishes", "starts", "fill", "draft")       # by hand on the calendar: the AI has no tool for them
+ACTIONS = HAND + ("start", "what", "days", "papers", "times", "suggested", "day_times", "choices", "keep_last", "put_list")
+STALE = HAND + ("days", "papers", "times", "suggested", "put_list")    # after these (and taking one back) no earlier offer stands
 FIELDS = ("name", "levels", "classes", "start", "end", "times", "seating", "supervision", "scripts")
 FIELD_WORDS = dict(name="the name", levels="the levels", classes="the classes", start="the first day", end="the last day",
                    times="the report time and breaks", seating="the seating choices", supervision="who supervises",
@@ -68,9 +81,16 @@ FIELD_WORDS = dict(name="the name", levels="the levels", classes="the classes", 
 ODD = (TypeError, KeyError, AttributeError, IndexError)      # what odd input or an odd stored draft gives
 
 
+class Hand:
+    """what a change by hand has in place of a talk: the exam, no words and no offers"""
+    def __init__(self, exam):
+        self.exam, self.words, self.offered, self.last_rev = exam, [], {}, None
+
+
 class Env(Protocol):
     """what the app gives the steps (app.py writes the real one; the tests a fake with the same names)"""
     name: str
+    hand: bool                                      # a change by hand on the calendar, not the chat's (absent: False)
     def pub(self) -> dict: ...
     def cal(self) -> dict: ...
     def settings(self) -> dict: ...
@@ -111,8 +131,8 @@ def _words(words, before, after) -> str:
 
 
 def _entry(env, sched, words, before, after) -> dict:
-    """the history entry of a step: "{exam}: {words}" by "{name}, with Plan with AI" """
-    return dict(text=f"{sched.get('name')}: {_words(words, before, after)}", exam=sched.get("id"), by=BY.format(name=env.name))
+    """the history entry of a step: "{exam}: {words}" by "{name}, with Plan with AI", or by the person alone for one by hand"""
+    return dict(text=f"{sched.get('name')}: {_words(words, before, after)}", exam=sched.get("id"), by=env.name if getattr(env, "hand", False) else BY.format(name=env.name))
 
 
 def _checked(f):
@@ -603,13 +623,137 @@ def _put_list_of(env, st, a, said):
     return fn
 
 
-BUILD = dict(what=_what, days=_days_of, papers=_papers_of, times=_times_of, suggested=_suggested_of, day_times=_day_times_of,
+# ---------------------------------------------------------------- by hand, and a draft
+def _ids_of(v, least=1) -> list:
+    if not all(isinstance(i, str) for i in _items(v, most=MAX_PAPERS, too_many=TOO_MANY)) or len(set(v)) < len(v):
+        raise Refused(ONCE if isinstance(v, list) and all(isinstance(i, str) for i in v) else WRONG)
+    if len(v) < least:
+        raise Refused(TWO)
+    return list(v)
+
+
+def _move_of(env, st, a, said):
+    _keys(a, ("id", "date", "start", "was"), ("id", "date", "start", "was"))
+    id, date, start, was = a["id"], _date(a["date"], True), _time(a["start"], True), a["was"]
+    if not isinstance(was, list) or len(was) != 2:
+        raise Refused(WRONG)
+    was = (_date(was[0], True), _time(was[1], True))
+
+    def fn(s):
+        p = _find(s, id)
+        if (p.get("date") or None, p.get("start") or None) != was:
+            raise Refused(NOT_AS_SEEN)
+        name = str(p.get("together") or "").strip()              # as the check reads it
+        moved = [q for q in s["papers"] if q is p or (name and str(q.get("together") or "").strip() == name)]
+        if date and not (s["start"] <= date <= s["end"]) and any(q.get("who") != "students" for q in moved):
+            raise Refused(f"{_days.nice(date)} is not a date of this exam.")
+        for q in moved:
+            q.update(date=date, start=start)
+            _unmark(s, q["id"])
+    return fn
+
+
+def _agree_of(env, st, a, said):
+    _keys(a, ("ids",), ("ids",))
+    ids = _ids_of(a["ids"])
+
+    def fn(s):
+        for i in ids:
+            _find(s, i)
+            _unmark(s, i)
+    return fn
+
+
+def _together_of(env, st, a, said):
+    _keys(a, ("ids", "name"))
+    if ("ids" in a) == ("name" in a):
+        raise Refused(WRONG if a else NOTHING)
+    ids, name = (_ids_of(a["ids"], least=2), "") if "ids" in a else ([], _txt(a["name"], blank_ok=False))
+
+    def fn(s):
+        if not ids:
+            mine = [p for p in s["papers"] if name and str(p.get("together") or "").strip() == name]
+            if not mine:
+                raise Refused(WRONG)
+            for p in mine:
+                p["together"] = ""
+            return
+        ps = [_find(s, i) for i in ids]
+        use = next((p["together"].strip() for p in ps if str(p.get("together") or "").strip()), "")
+        if not use:
+            taken, base, n = {_fold(p.get("together") or "") for p in s["papers"]}, _txt(ps[0].get("subject"))[:LONGEST - 4], 2
+            use = base
+            while _fold(use) in taken:
+                use, n = f"{base} {n}", n + 1
+        for p in ps:
+            p["together"] = use
+    return fn
+
+
+def _wishes_of(env, st, a, said):
+    _keys(a, ("add", "remove"))
+    add = [_checked(lambda w=w: _wishes.shape(dict(w, id=secrets.token_hex(4)) if isinstance(w, dict) else w)) for w in _items(a.get("add", []), empty_ok=True)]
+    remove = _items(a.get("remove", []), empty_ok=True)
+    if not (add or remove):
+        raise Refused(NOTHING)
+
+    def fn(s):
+        have = list(s.get("wishes") or [])
+        for i in remove:
+            if i not in [w["id"] for w in have]:
+                raise Refused("That wish is not there any more.")
+        have = [w for w in have if w["id"] not in remove]
+        for w in add:
+            if not all(_wishes.matches(w[k], s) for k in ("who", "other") if k in w):
+                raise Refused(NO_MATCH)
+            old = next((n for n, x in enumerate(have) if _wishes.same(x, w)), None)
+            if old is None:
+                have.append(w)
+            else:
+                have[old] = dict(have[old], must=w["must"])           # the same wish again: only whether it must hold can change
+        s["wishes"] = have
+    return fn
+
+
+def _starts_of(env, st, a, said):
+    _keys(a, ("starts",), ("starts",))
+    v = _items(a["starts"], empty_ok=True)
+    return lambda s: s.__setitem__("times", dict(s.get("times") or {}, starts=list(v)))
+
+
+def _fill_of(env, st, a, said):
+    _keys(a, ())
+
+    def fn(s):
+        new = _papers.fill_from_subjects(s, _model(env))
+        if not new:
+            raise Refused(ALL_THERE)
+        s["papers"] = s["papers"] + new
+        if len(s["papers"]) > MAX_PAPERS:
+            raise Refused(TOO_MANY)
+    return fn
+
+
+def _draft_of(env, st, a, said):
+    """a draft's result, from plan/draftjob.py only: worked out for the exam as it was at rev, and put in whole or not at all"""
+    _keys(a, ("rev", "times", "out", "given", "mark"), ("rev", "times", "out", "given", "mark"))
+
+    def fn(s):
+        if _schedules.rev_of(s) != a["rev"]:
+            raise Refused(CHANGED_DRAFT)
+        _drafting.put(s, a)
+        s["drafted"] = a["mark"]
+    return fn
+
+
+BUILD = dict(move=_move_of, agree=_agree_of, together=_together_of, wishes=_wishes_of, starts=_starts_of, fill=_fill_of, draft=_draft_of, what=_what, days=_days_of, papers=_papers_of, times=_times_of, suggested=_suggested_of, day_times=_day_times_of,
              choices=_choices_of, put_list=_put_list_of)
 
 
 # ---------------------------------------------------------------- the parts of a step and its words
 def _value(s, key):
-    """the stored value of a part: a field, a day (None: not set), a paper (None: absent), a suggested mark (bool)"""
+    """the stored value of a part: a field, a day (None: not set), a paper (None: absent), a wish, what the person gave a
+    paper (None: nothing), a suggested mark (bool)"""
     kind, _, k = key.partition(":")
     if not k:
         return s.get(key)
@@ -617,11 +761,15 @@ def _value(s, key):
         return (s.get("days") if isinstance(s.get("days"), dict) else {}).get(k)
     if kind == "paper":
         return _paper_ids(s).get(k)
+    if kind == "wish":
+        return next((w for w in s.get("wishes") or [] if w.get("id") == k), None)
+    if kind == "given":
+        return (s.get("given") or {}).get(k)
     return k in (s.get("suggested") if isinstance(s.get("suggested"), list) else [])
 
 
 def parts_of(before, after) -> dict:
-    """{key: [before, after]} of everything that differs: the fields, day:<date>, paper:<id>, suggested:<id>"""
+    """{key: [before, after]} of everything that differs: the fields, day:<date>, paper:<id>, suggested:<id>, given:<id>, wish:<id>"""
     out = {k: [copy.deepcopy(before.get(k)), copy.deepcopy(after.get(k))] for k in FIELDS if before.get(k) != after.get(k)}
     days = lambda s: s.get("days") if isinstance(s.get("days"), dict) else {}
     for d in sorted(set(days(before)) | set(days(after))):
@@ -633,9 +781,14 @@ def parts_of(before, after) -> dict:
         if bp.get(i) != ap.get(i):
             out["paper:" + i] = [copy.deepcopy(bp.get(i)), copy.deepcopy(ap.get(i))]
     for i in ids:
-        b, a = _value(before, "suggested:" + i), _value(after, "suggested:" + i)
+        for kind in ("suggested:", "given:"):
+            b, a = _value(before, kind + i), _value(after, kind + i)
+            if b != a:
+                out[kind + i] = [copy.deepcopy(b), copy.deepcopy(a)]
+    for i in dict.fromkeys(w["id"] for s in (before, after) for w in s.get("wishes") or []):
+        b, a = _value(before, "wish:" + i), _value(after, "wish:" + i)
         if b != a:
-            out["suggested:" + i] = [b, a]
+            out["wish:" + i] = [copy.deepcopy(b), copy.deepcopy(a)]
     return out
 
 
@@ -663,10 +816,39 @@ def _moved(b, a) -> str:
     return f"{lb} moved from {_at(b)} to {_at(a)}"
 
 
+def _hand_text(action, parts, papers, after) -> str:
+    timed = lambda p: bool(p and p.get("date") and p.get("start"))
+    if action == "agree" or (action == "move" and not papers):
+        ps = [p for k in parts if k.startswith("suggested:") for p in [_paper_ids(after).get(k[10:])] if p]
+        return f"Agreed {_at(ps[0])} for {_papers.label(ps[0])}" if len(ps) == 1 else f"Agreed {len(ps)} suggested times"
+    if action == "move":
+        return "; ".join(_moved(b, a) for b, a in papers)
+    if action == "together":
+        off = not any(a.get("together") for _, a in papers)
+        name = next((a["together"] for _, a in papers if a.get("together")), "")
+        ps = [a for _, a in papers] if off else [p for p in after["papers"] if p.get("together") == name]
+        return _join([_papers.label(p) for p in ps]) + (" no longer sit together" if off else " sit together")
+    if action == "wishes":
+        said = [("Took out the wish: " if a is None else "Added the wish: " if b is None else "Changed the wish: ") + _wishes.text(a or b)
+                for k, (b, a) in parts.items() if k.startswith("wish:")]
+        return "; ".join(said[:3] + ([f"and {len(said) - 3} more"] if len(said) > 3 else []))
+    if action == "starts":
+        got = after["times"]["starts"]
+        return "Set the usual start times: " + _join(got) if got else "Took out the usual start times"
+    if action == "fill":
+        return f"Added {_n(len(papers), 'paper', 'papers')} from the subjects"
+    new, gone = sum(timed(a) and not timed(b) for b, a in papers), sum(timed(b) and not timed(a) for b, a in papers)
+    moved = sum(timed(a) and timed(b) and (a["date"], a["start"]) != (b["date"], b["start"]) for b, a in papers)
+    said = ([_n(new, "paper", "papers") + " given a time"] if new else []) + ([f"{moved} moved"] if moved else []) + ([f"{gone} left without"] if gone else [])
+    return "Drafted the times: " + ", ".join(said) if said else "Drafted the times"
+
+
 def _text(action, parts, after, ctx) -> str:
     """the plain words of a step (no tick: the page puts it)"""
     fields = [FIELD_WORDS[k] for k in FIELDS if k in parts]
     papers = [(v[0], v[1]) for k, v in parts.items() if k.startswith("paper:")]
+    if action in HAND:
+        return _hand_text(action, parts, papers, after)
     if action == "start":
         return f"Started the {after.get('kind') or 'exam'} {after.get('name')}"
     if action == "days":
@@ -761,11 +943,11 @@ def undo_text(step) -> str:
 
 
 def _units(parts) -> list:
-    """the parts put back together or not at all: a paper with its suggested mark, every other part alone"""
+    """the parts put back together or not at all: a paper with its suggested mark and what was given, every other part alone"""
     out, seen = [], {}
     for k in parts:
         kind, _, i = k.partition(":")
-        u = "p:" + i if kind in ("paper", "suggested") else k
+        u = "p:" + i if kind in ("paper", "suggested", "given") else k
         if u not in seen:
             seen[u] = []
             out.append(seen[u])
@@ -780,6 +962,8 @@ def _label(s, unit, parts) -> str:
         return FIELD_WORDS.get(k, k)
     if kind == "day":
         return _days.nice(i)
+    if kind == "wish":
+        return "the wish " + _wishes.text(next(v for v in parts[k] if v))
     p = _paper_ids(s).get(i) or next((v for kk in unit for v in parts[kk] if isinstance(v, dict)), {"subject": "a paper"})
     return _papers.label(p)
 
@@ -808,6 +992,18 @@ def _put(s, key, value, places):
             s["papers"][at] = copy.deepcopy(value)
         else:
             s["papers"].insert(min(places.get(i, len(s["papers"])), len(s["papers"])), copy.deepcopy(value))
+    elif kind == "wish":
+        have = list(s.get("wishes") or [])
+        at = next((n for n, w in enumerate(have) if w["id"] == i), len(have))
+        s["wishes"] = have[:at] + ([copy.deepcopy(value)] if value else []) + have[at + 1:]
+        if not s["wishes"]:
+            s.pop("wishes")
+    elif kind == "given":
+        s["given"] = {k: v for k, v in (s.get("given") or {}).items() if k != i}
+        if value:
+            s["given"][i] = copy.deepcopy(value)
+        if not s["given"]:
+            s.pop("given")
     else:
         marks = [x for x in (s.get("suggested") if isinstance(s.get("suggested"), list) else []) if x != i]
         s["suggested"] = marks + [i] if value else marks
@@ -842,7 +1038,7 @@ def undo(env, step, st=None) -> dict:
         stay = [u for u in units if u not in back]
         why = f"{_join([_label(s, u, parts) for u in stay])} changed since ({_stamp(s)})" if stay else ""
         if not back:
-            raise Refused(f"Nothing was taken back: {why}.")
+            raise Stays(f"Nothing was taken back: {why}.")
         order = lambda u: min(places.get(k.partition(":")[2], len(s["papers"])) if k.startswith("paper:") else -1 for k in u)
         for u in sorted(back, key=order):
             for k in u:

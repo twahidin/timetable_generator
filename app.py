@@ -4004,7 +4004,8 @@ def admin_first():
 # ------------------------------------------------------------------------------------------------ Plan with AI (plan/)
 # The chat has exactly the rights of the person typing: its Env is built in the request from a snapshot of who is asking and
 # then never reads the request again (an answer runs on a thread of its own, with no request), re-reading the records at
-# every step. Its saves are the exam pages' own (plan.steps' rules), recorded as "<name>, with Plan with AI".
+# every step. Its saves are the exam pages' own (plan.steps' rules), recorded as "<name>, with Plan with AI"; a change by hand on
+# the planner's calendar goes the same way and is recorded as "<name>".
 def _plan_snapshot():
     """who is asking, as the chat's Env keeps it: the person's name (None for the shared committee code), how they signed
     in, their record's sign-in number, the password session's end, the shared code, the saved-by name and by()"""
@@ -4016,8 +4017,9 @@ def _plan_snapshot():
 class AppEnv:
     """plan.steps' Env for the app (plan/steps.py's Env protocol). No method touches the request, the session, g, who(),
     has(), rights(), via() or by(): each works on a plain thread"""
-    def __init__(self, snap):
-        self._snap, self.name = dict(snap), snap["saved_by"]
+    def __init__(self, snap, hand=False):
+        """hand: the changes are the person's own on the calendar: the history names them alone"""
+        self._snap, self.name, self.hand = dict(snap), snap["saved_by"], hand
 
     def may(self):
         """the person may change exams now, from the records read again (as _check and accounts/rights.py work it out on every

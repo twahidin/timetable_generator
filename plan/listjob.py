@@ -247,7 +247,7 @@ def _papers_in(step) -> int:
 
 def _did(talk, step):
     with talk.lock:
-        talk.steps[step["id"]] = step
+        T.keep(talk, step)
         talk.add("did", talk.names.back(step["text"]), step=step["id"], undo=bool(step.get("can_undo")))
 
 

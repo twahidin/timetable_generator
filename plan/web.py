@@ -23,6 +23,7 @@ from plan import facts as _facts
 from plan import listread as _listread
 from plan import steps as _steps
 from plan import talk as _talk
+from plan import undo as _undo
 from plan.steps import Refused
 
 bp = Blueprint("plan_web", __name__)
@@ -271,8 +272,9 @@ def close(id):
 
 
 def signed_out(owners):
-    """the talks of these owners are gone (the session signed out)"""
+    """the talks of these owners are gone, and what their Undo could take back (the session signed out)"""
     for o in owners:
         if o:
             _talk.drop_owner(o)
+            _undo.drop_owner(o)
 
