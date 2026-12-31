@@ -81,13 +81,22 @@
   const bot = () => !!T.data && T.data.telegram === true;
   /* "unsent" | "held" | "sent" (it has reached its teacher) for an approved row, null for the others; a row of an answer without out: as before, "sent" */
   const sentOut = r => (typeof r.out === "string" ? r.out : r.out === null ? null : SENT.includes(r.state) ? "sent" : null);
-  const toRemind = () => (bot() ? rows().filter(r => r.state === "approved" && r.linked && sentOut(r) === "sent") : []);   /* approved, reached them, not acknowledged, and can be reached */
-  const isWrong = r => r.linked && !!r.told && (r.told.state === "unsure" || r.told.state === "failed");
+  /* who is not on Telegram is emailed, once that is on in Relief settings: r.mail, dict(state, at), else null */
+  const mailed = () => !!T.data && T.data.email === true;
+  const viaMail = r => mailed() && !!r.mail, noMail = r => ["no_address", "no_link"].includes(r.mail.state), mailComing = r => ["queued", "waiting"].includes(r.mail.state);
+  const canRemind = r => r.state === "approved" && sentOut(r) === "sent" && (viaMail(r) ? !noMail(r) : bot() && r.linked);
+  const toRemind = () => rows().filter(canRemind);   /* approved, reached them, not acknowledged, and can be reached */
+  const isWrong = r => (viaMail(r) ? ["unsure", "failed", "trying"].includes(r.mail.state) : r.linked && !!r.told && (r.told.state === "unsure" || r.told.state === "failed"));
   const untold = r => !r.told || r.told.state === "dropped";
-  const isComing = r => r.state === "approved" && r.linked && sentOut(r) === "sent" && (untold(r) ? T.follow.has(rid(r)) : r.told.state === "queued");   /* being sent, or about to be */
-  const again = () => !!T.data && (T.data.filling || (bot() && T.reads < READS && rows().some(isComing)));   /* the day is to be read again by itself */
+  const isComing = r => r.state === "approved" && sentOut(r) === "sent" && (viaMail(r) ? mailComing(r) : r.linked && (untold(r) ? T.follow.has(rid(r)) : r.told.state === "queued"));   /* being sent, or about to be */
+  const again = () => !!T.data && (T.data.filling || ((bot() || mailed()) && T.reads < READS && rows().some(isComing)));   /* the day is to be read again by itself */
 
   function told(r) {   /* an approved row's line: what its teacher was sent */
+    if (viaMail(r) && r.mail.state !== "telegram") {
+      const m = r.mail.state;
+      return m === "sent" ? `Emailed ${clock(r.mail.at)}`.trim() : m === "unsure" ? `May not have been emailed${past() ? "" : ": tell them yourself"}` : m === "failed" ? `Could not be emailed${past() ? "" : ": tell them yourself"}`
+        : m === "trying" ? "Not emailed yet: trying again" : noMail(r) ? `Not on Telegram, no email address: they see it in Reliefs I'm covering` : past() ? "Not emailed" : "Being emailed…";
+    }
     const s = r.told ? r.told.state : "", sent = s === "sent" ? `Sent ${clock(r.told.at)}`.trim() : "";
     if (!r.linked) return sent ? `${sent} · not on Telegram now` : "Not on Telegram: they see it in Reliefs I'm covering";
     if (sent) return sent;
@@ -141,7 +150,7 @@
       case "open": return c("No relief teacher yet", "");
       case "waiting": return c(WAITS(), "st-amber") + (r.asked_after ? `<div class="small muted">${esc(`Asked at ${r.asked_after}, after the cut-off: nobody was pinged`)}</div>` : "");
       case "approved": if (sentOut(r) !== "sent") return c("Approved", "st-sent") + `<div class="small muted">${esc(planned(r) + (sentOut(r) === "held" && goes(r) ? `Will be sent at ${goes(r)}` : "Approved · not sent out"))}</div>` + by(r);
-        return (bot() ? c("Approved", "st-sent") + `<div class="${isWrong(r) ? "td-warn" : "small muted"}">${esc(planned(r) + told(r))}</div>`
+        return (bot() || viaMail(r) ? c("Approved", "st-sent") + `<div class="${isWrong(r) ? "td-warn" : "small muted"}">${esc(planned(r) + told(r))}</div>`
           : c("Approved: they see it in Reliefs I'm covering", "st-sent") + (r.planned_by ? `<div class="small muted">${esc(`Planned by ${r.planned_by}`)}</div>` : ""))
         + by(r);
       case "acknowledged": return c(`✓ Acknowledged${r.ack && clock(r.ack.at) ? ` ${clock(r.ack.at)}` : ""}`, "st-ok");
@@ -163,7 +172,7 @@
     if (r.state === "self-study") return r.over ? "" : `<div class="bar td-btns">${b("needed", "Relief needed after all")}</div>`;
     const both = T.open === k && !!(T.free.get(k) || {}).combine, listOpen = T.open === k && !both;
     out.push(b(listOpen ? "close" : "free", listOpen ? "Close the list" : r.state === "open" ? "Choose" : "Change", "", ` aria-expanded="${listOpen ? "true" : "false"}"`));
-    if (bot() && r.state === "approved" && r.linked && sentOut(r) === "sent") out.push(b("remind", "Remind"));   /* after Change, where the focus goes when Approve is gone */
+    if (canRemind(r)) out.push(b("remind", "Remind"));   /* after Change, where the focus goes when Approve is gone */
     if (r.state === "change" && r.pick) out.push(b("keep", `Keep ${r.pick.who}`));
     if (Number(r.n) >= 2 && (r.state === "open" || r.state === "waiting")) {
       const on = T.split === k;
@@ -332,8 +341,8 @@
 
   function waWarn() {   /* the message says they have been sent out */
     const n = rows().filter(r => r.state === "approved" && sentOut(r) !== "sent").length, w = rows().filter(r => r.state === "waiting").length, o = rows().filter(r => r.state === "open").length;
-    const f = bot() ? rows().filter(r => r.state === "approved" && sentOut(r) === "sent" && isWrong(r)).length : 0;
-    const bits = [n ? `${n} approved but not told yet` : "", w ? `${w} waiting for approval` : "", o ? `${o} with no relief teacher` : "", f ? `${f} whose Telegram message may not have gone` : ""].filter(Boolean);
+    const f = bot() || mailed() ? rows().filter(r => r.state === "approved" && sentOut(r) === "sent" && isWrong(r)).length : 0;
+    const bits = [n ? `${n} approved but not told yet` : "", w ? `${w} waiting for approval` : "", o ? `${o} with no relief teacher` : "", f ? `${f} whose message may not have gone` : ""].filter(Boolean);
     return bits.length ? `Before you post it: the message says reliefs have been sent out, and there ${n + w + o + f === 1 ? "is" : "are"} still ${bits.join(", ")}.` : "";
   }
 

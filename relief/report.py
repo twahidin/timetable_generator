@@ -76,6 +76,7 @@ WEEKLY, DAY = ("Fri", "15:00"), datetime.timedelta(days=1)               # when 
 AGAIN, OPEN_TODAY, OPEN_SUMMARY = "Remind them again", tell.OPEN_TODAY, "Open the full summary"
 NOBODY = "Nobody to remind."
 NOT_ON = "Not on Telegram."
+NO_ADDRESS = "Not on Telegram, and the hub has no email address for them."
 TOO_SOON = "Sent at {at}: wait a few minutes."                   # the last of a relief's messages (itself, or a reminder of it) went
 TRIED = "Last tried at {at}: wait a few minutes."                # ... or may have gone, waits in the queue or is on its way
 QUIET = "Not sent outside school hours: remind them from {at}."  # its teacher may not be messaged now (hours.teacher_open)
@@ -374,19 +375,28 @@ def _send_again(w, v):
     r, x, c = got
     who = c["relief"]
     if not _remindable(w, v, r, x, c): return who, NOBODY
-    if who not in w.reach: return who, NOT_ON
+    by_email = who not in w.reach and bool(w.mail.people.get(who))
+    if who not in w.reach and not by_email: return who, NOT_ON
+    if by_email and w.mail.of(r, c, v["ckey"])["state"] == "no_address": return who, NO_ADDRESS
     if not _hours.teacher_open(w.now, w.settings, w.pub, x["date"]): return who, _quiet(w, x)
-    item = tell.relief_item(w.pub, w.settings, w.reach, w.said.told, r, x, c, v["ckey"], base=w.base)
+    said = tell.Said({**w.said.told, **w.mail.told}) if by_email else w.said
+    item = tell.relief_item(w.pub, w.settings, {who: 0} if by_email else w.reach, said.told, r, x, c, v["ckey"], base=w.base)
     if item is None: return who, NOBODY         # approved at no time (changed by hand)
-    key, last = item["key"], w.said.last(item["key"])
+    key, last = item["key"], said.last(item["key"])
     if last is not None and (last[1] in tell.WAITING or w.now - last[0] <= WAIT): return who, _too_soon(*last)
-    if tell._there(w.said.told, key):           # else it was never queued, or dropped: the message itself, as the sweep would
-        n = 1 + max(w.said.copies(key), default=0)
+    if tell._there(said.told, key):           # else it was never queued, or dropped: the message itself, as the sweep would
+        n = 1 + max(said.copies(key), default=0)
         item = dict(item, key=f"{key}:r{n}", ref=dict(item["ref"], n=n))
+    if by_email: return who, None if _by_email().remind(item) else TRIED.format(at=f"{w.now:%H:%M}")
     if not outbox.queue(item["key"], who, item["text"], kind="relief", buttons=item["buttons"], files=item["files"], ref=item["ref"]):
         t = outbox.told(item["key"])            # somebody else was first (a key is queued once); else they have no Telegram by now
         return who, _too_soon(tell._time(t["at"]), t["state"]) if t and t["state"] != "dropped" else NOT_ON
     return who, None
+
+
+def _by_email():
+    from relief import mailrelief      # it needs this module
+    return mailrelief
 
 
 def _remind(date, covers, now, done, skipped):
@@ -394,7 +404,7 @@ def _remind(date, covers, now, done, skipped):
     if not pub: raise ValueError(_web.NO_PUB)
     settings = _settings.load(pub)
     cal = settings.get("calendar") or {}
-    w = types.SimpleNamespace(pub=pub, settings=settings, now=_fill._when(now), date=date, bnds=bounds(pub.get("model") or {}), reach=_links.reachable(pub),
+    w = types.SimpleNamespace(pub=pub, settings=settings, now=_fill._when(now), date=date, bnds=bounds(pub.get("model") or {}), reach=_links.reachable(pub) if _links.connected() else {}, mail=_by_email().view(pub),
                               links=tell.known(_fill._links(pub, cal), date), records=_absences.all_records(), said=tell.said(), base=(_links.connected() or {}).get("base") or "")
     for v in covers:
         try: who, why = _send_again(w, v)

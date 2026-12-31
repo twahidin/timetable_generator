@@ -1,6 +1,6 @@
 "use strict";
-/* Emails, a card on Relief settings (relief/mailweb.py): the day's absences to the school leaders, HODs and SHs, and reporting officers who are
-   not on Telegram; both off until switched on. It has a Save of its own, apart from the page's. Who gets none is asked of the hub when the card
+/* Emails, a card on Relief settings (relief/mailweb.py): the day's absences to the school leaders, HODs and SHs, and reporting officers and relief teachers who are
+   not on Telegram; all off until switched on. It has a Save of its own, apart from the page's. Who gets none is asked of the hub when the card
    is opened by a press, since the hub may be slow. Nothing is drawn for whoever may not change it (401). */
 (function () {
   const box = document.querySelector("#emails"), API = "/api/relief/email";
@@ -23,8 +23,8 @@
   function who() {
     const w = E.who; if (!w) return "";
     const line = (what, L) => `<p class="small">${L.length ? `${what} the hub has no address for: ${esc(L.join(", "))}.` : `${what}: the hub has an address for everybody.`}</p>`;
-    return line("Leaders, HODs and SHs", w.readers) + line("Reporting officers not on Telegram", w.officers) +
-      (w.readers.length + w.officers.length ? `<p class="small muted">They get one once they link their Google account on the hub, and open this app from the hub once.</p>` : "");
+    return line("Leaders, HODs and SHs", w.readers) + line("Reporting officers not on Telegram", w.officers) + line("Teachers not on Telegram", w.teachers || []) +
+      (w.readers.length + w.officers.length + (w.teachers || []).length ? `<p class="small muted">They get one once they link their Google account on the hub, and open this app from the hub once.</p>` : "");
   }
 
   function draw(focus) {
@@ -37,6 +37,8 @@
       <p class="small muted">Who is away, for how long, and how much of their relief is arranged. No reasons.</p>
       <div class="line"><label><input type="checkbox" id="emRo"${f.ros ? " checked" : ""}${off()}> Email reporting officers who are not on Telegram</label></div>
       <p class="small muted">What Telegram would tell them: who is away, when, and the reason picked from the list. Nothing typed.</p>
+      <div class="line"><label><input type="checkbox" id="emRe"${f.reliefs ? " checked" : ""}${off()}> Email relief teachers who are not on Telegram</label></div>
+      <p class="small muted">Each relief sent out to them, to acknowledge in the app, and its reminders. For a relief today, still call whoever has not acknowledged.</p>
       <div class="line"><button type="button" class="primary" id="emSave"${E.busy || !E.dirty ? " disabled" : ""}>${E.busy === "save" ? "Saving…" : "Save emails"}</button>
         <button type="button" id="emTest"${off()}>${E.busy === "test" ? "Sending…" : "Send me a test"}</button><button type="button" id="emWho"${off()}>${E.busy === "who" ? "Asking the hub…" : "Who has no address?"}</button></div>
       <div class="line"><button type="button" id="emToday"${off()}>${E.busy === "today" ? "Making it…" : "Copy today's report"}</button><span class="small muted">The same words as the daily email, to send yourself.</span></div>` : ""}
@@ -55,7 +57,7 @@
     E.msg = r.status === 401 && !E.data ? null : { text: j.error || WRONG, bad: true };
     return null;
   }
-  function take(j) { E.data = j; E.f = { on: j.on, at: j.at, ros: j.ros }; E.dirty = false; }
+  function take(j) { E.data = j; E.f = { on: j.on, at: j.at, ros: j.ros, reliefs: !!j.reliefs }; E.dirty = false; }
   async function step(what, id, f) { E.busy = what; E.msg = null; draw(); const j = await f(); E.busy = ""; if (j) id(j); draw(`#em${what[0].toUpperCase()}${what.slice(1)}`); }
 
   async function today() {
@@ -75,7 +77,7 @@
     else if (b.id === "emWho") step("who", j => { E.who = j; }, () => call(API + "/who"));
   });
   box.addEventListener("change", e => {
-    const el = e.target, k = { emOn: "on", emRo: "ros", emAt: "at" }[el.id]; if (!k) return;
+    const el = e.target, k = { emOn: "on", emRo: "ros", emRe: "reliefs", emAt: "at" }[el.id]; if (!k) return;
     E.f[k] = k === "at" ? el.value : el.checked; E.dirty = true; E.msg = null; draw("#" + el.id);
   });
   window.addEventListener("beforeunload", e => { if (E.dirty) { e.preventDefault(); e.returnValue = ""; } });

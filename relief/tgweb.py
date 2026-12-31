@@ -27,6 +27,7 @@ from relief import bot, links, report, tg, tgdb
 from relief import calendar as _calendar
 from relief import outbox as _outbox
 from relief import lessons as _lessons
+from relief import mail as _mail
 from relief import settings as _settings
 from relief import summary as _summary
 from relief import web as _web
@@ -176,7 +177,7 @@ def remind():
     b = _web._body()
     try:
         date, covers = _web._date_in(b.get("date")), [dict(id=v["id"], ckey=v["ckey"]) for v in report.asked(b.get("covers"))]
-        if links.connected() is None: return {"error": NOT_CONNECTED}, 409
+        if links.connected() is None and not _mail.load()["reliefs"]: return {"error": NOT_CONNECTED}, 409
         got = report.remind(date, covers, None)
     except ValueError as e: return _web._refusal(e)
     except _web.BAD_INPUT as e:

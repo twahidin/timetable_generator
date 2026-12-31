@@ -1280,6 +1280,15 @@ def _told(said, r, c, row):
         return None
 
 
+def _mailed(mail, r, c, row):
+    """what the relief teacher of the row, not on Telegram, was sent by email (mailrelief.View.of), as _told"""
+    if row["state"] not in APPROVED or row.get("out") != "sent": return None
+    try: return mail.of(r, c, row["ckey"])
+    except Exception as e:
+        current_app.logger.error("relief: what was emailed of a relief could not be worked out (%s)", type(e).__name__)
+        return None
+
+
 def _day_hours(pub, settings, now):
     """(hours, opens): the times the page speaks of, dict(morning, send_from, cut_off, today, next_day, past_cut_off), and the
     date Today opens on when none is asked for. next_day: the next school day after today, within 30 days, else None.
@@ -1345,7 +1354,7 @@ def today():
     its out: approved once it has reached its teacher) and filling: picks are being made (the page fetches again). On Telegram, each row: told,
     dict(state "sent" | "unsure" (it may have been) | "queued" | "failed" | "dropped", at) of the last message of the relief
     approved, its reminders too, else None (tell.Said.of; a stopped lesson's is None), and linked, its relief teacher can be
-    reached, and asked_after (_asked_after: "14:10" for an absence sent today, for today, after the cut-off, else None); telegram: the
+    reached, mail (_mailed: what one who is not on Telegram was sent by email; email: that is on), and asked_after (_asked_after: "14:10" for an absence sent today, for today, after the cut-off, else None); telegram: the
     bot is connected (the page shows neither while it is not); hours (_day_hours, with today_left: _today_left); hours_unread (_hours_unread); whatsapp:
     the message for WhatsApp as relief settings have it, {date} and {name} not filled in. relief.view: someone who is not on the
     relief team looks only, so telegram is False, whatsapp "", and no row has told or linked"""
@@ -1360,18 +1369,20 @@ def today():
     cut = _hours.of(settings).cut_off
     links = _links_or_none(pub, settings["calendar"])
     team = _has("relief.team")
+    from relief import mailrelief as _mailrelief            # it needs relief/report.py, which needs this module
     said, reach = _telegram(pub) if team else (_tell.Said({}), {})
+    mail = _mailrelief.view(pub if team else None)
     for r in records:
         for x in r.get("lessons") or []:
             if x.get("date") != date or not (x.get("needed") or (_absences.self_study(x) and not r.get("cancelled"))): continue
             for i, c in enumerate(_day_covers(x)):
                 row = _row(pub, settings, records, r, x, c, i, links, now)
                 who = c.get("relief")
-                rows.append(dict(row, told=_told(said, r, c, row) if team else None, linked=isinstance(who, str) and who in reach, asked_after=_asked_after(r, date, hrs, cut)))
+                rows.append(dict(row, told=_told(said, r, c, row) if team else None, mail=_mailed(mail, r, c, row), linked=isinstance(who, str) and who in reach, asked_after=_asked_after(r, date, hrs, cut)))
     rows.sort(key=lambda v: (v["p"], v["absent"], v["ckey"]))
     counts = _counts(rows)
     hrs = dict(hrs, today_left=_today_left(pub, records, links, hrs, date, now))
-    return jsonify(date=date, filling=filling, counts=counts, rows=rows, telegram=team and _connected(), hours=hrs, hours_unread=_hours_unread(settings),
+    return jsonify(date=date, filling=filling, counts=counts, rows=rows, telegram=team and _connected(), email=bool(mail.people), hours=hrs, hours_unread=_hours_unread(settings),
                    whatsapp=settings["whatsapp"] if team else "")
 
 

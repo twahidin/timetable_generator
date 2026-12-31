@@ -10,6 +10,7 @@ import student_names as _hub
 from accounts import people as _accounts
 from relief import fill as _fill
 from relief import mail as _mail
+from relief import mailrelief as _mailrelief
 from relief import tgweb as _tgweb
 from relief import web as _web
 
@@ -26,7 +27,7 @@ def init(me, note):
 
 def _now(**more):
     s = _mail.load()
-    return jsonify(**{k: s[k] for k in ("on", "at", "ros", "saved_by", "saved_at", "result")}, ro_failed=[x for x in s["ro_failed"] if x.get("day", "") >= (_fill._when(None).date() - datetime.timedelta(days=7)).isoformat()], set_up=_hub._set_up(), readers=len(_mail.readers(store.published())), **more)
+    return jsonify(**{k: s[k] for k in ("on", "at", "ros", "reliefs", "saved_by", "saved_at", "result")}, ro_failed=[x for x in s["ro_failed"] if x.get("day", "") >= (_fill._when(None).date() - datetime.timedelta(days=7)).isoformat()], set_up=_hub._set_up(), readers=len(_mail.readers(store.published())), **more)
 
 
 @bp.get("/api/relief/email")
@@ -42,7 +43,7 @@ def email_put():
     was = _mail.load()
     try: s = _mail.save(request.get_json(force=True, silent=True), p["name"], _tgweb._base())
     except ValueError as e: return {"error": str(e)}, 400
-    did = [f"{what} switched {'on' if s[k] else 'off'}" for k, what in (("on", "The daily absence email"), ("ros", "Emails to reporting officers")) if s[k] != was[k]]
+    did = [f"{what} switched {'on' if s[k] else 'off'}" for k, what in (("on", "The daily absence email"), ("ros", "Emails to reporting officers"), ("reliefs", "Emails to relief teachers")) if s[k] != was[k]]
     if s["at"] != was["at"]: did.append(f"The daily absence email goes at {s['at']}")
     if did: _note("emails", ". ".join(did))
     return _now()
@@ -51,12 +52,12 @@ def email_put():
 @bp.get("/api/relief/email/who")
 @_web.need("relief.save")
 def email_who():
-    """who gets none, by name: those of the readers, and of the reporting officers who are not on Telegram, the hub has no address for"""
+    """who gets none, by name: those of the readers, and of the reporting officers and teachers who are not on Telegram, the hub has no address for"""
     if not _me(): return {"error": BY_NAME}, 403
     pub = store.published()
-    try: can = set(_mail.ask_who(pub))
+    try: can = set(_mail.ask_who(pub, more=_mailrelief.people(pub).values()))
     except _hub.Problem as e: return {"error": str(e)}, 502
-    return jsonify(readers=sorted(n for n, i in _mail.readers(pub).items() if i not in can), officers=sorted(_mail.officers_without(pub, can)))
+    return jsonify(readers=sorted(n for n, i in _mail.readers(pub).items() if i not in can), officers=sorted(_mail.officers_without(pub, can)), teachers=_mailrelief.teachers_without(pub, can))
 
 
 @bp.post("/api/relief/email/test")
