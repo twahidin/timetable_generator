@@ -520,6 +520,25 @@ def a_draft_goes_in_and_undo_takes_it_back_whole():
     same(at(env, ex), {p["id"]: (p["date"], p["start"]) for p in s["papers"]}); U.back("p:1", env, ex); same({k: v for k, v in bare(env.load(ex)).items() if k != "drafted"}, {k: v for k, v in first.items() if k != "drafted"})
 
 @t
+def another_says_whether_there_is_none_or_only_no_time_for_it():
+    env, ex, do = by_hand(FIVE, starts=["08:00", "10:30"]); real, was = J.DRAFT, env.load(ex)
+    try:
+        for late, text in ((True, "Could not find another draft in time. This one stays."), (False, "There is no other draft that places as many papers.")):
+            J.DRAFT = lambda *a, late=late, **k: dict(times={}, out=[], given={}, placed=5, same=True, late=late, stopped=False)
+            J.start("p:1", env, ex, True); same(wait_done("p:1", ex), dict(state="done", text=text))
+    finally: J.DRAFT = real
+    same(env.load(ex), was)
+
+@t
+def the_page_names_extra_time_and_the_ai_never_hears_of_it():
+    env, ex, do = by_hand([a_paper("a", minutes=90), a_paper("b", "Sec 4", "Literature")], starts=["07:40"], end=MON, days={MON: {"levels": None, "whole": False, "from": "07:40", "to": "09:20"}})
+    one = min(P.who_sits(a_paper("a"), MODEL)); env.by_hand(ex, access=[dict(student=one, extra=50, own_room=False, reader=False, scribe=False, note="")]); talk = a_talk(env, ex)
+    assert view(env.load(ex))["waiting"]["a"]["why"].startswith("With a student's extra time")
+    do("move", dict(id="b", date=MON, start="07:40", was=[None, None])); T.tell("p:1", ex, env.history[-1]["text"]); J.start("p:1", env, ex, False); wait_done("p:1", ex)
+    heard = json.dumps([talk.notes] + [T._handle(talk, env, x, dict(paper="a"), [], {}) for x in ("read_exam", "read_checks", "offer_slots")], default=str)
+    assert "Mid-Year" in heard and "student's extra time" not in heard and one not in heard, heard
+
+@t
 def a_draft_that_meets_a_change_puts_nothing_in():
     env, ex, do = by_hand(FIVE, starts=["08:00", "10:30"])
     with slow() as sl:
