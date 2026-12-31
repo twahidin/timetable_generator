@@ -4,7 +4,10 @@
   "use strict";
   const Time = typeof module !== "undefined" && module.exports ? require("./schooltime.js") : SchoolTime;
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const say = s => esc(Time.text(s));                                    // a sentence, its times written the school's way
+  const D3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], M3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  /* a sentence of the server as the school writes it: its times 1.00, its dates Tue 6 Oct */
+  const words = s => Time.text(String(s == null ? "" : s).replace(/\b\d{4}-\d\d-\d\d\b/g, iso => { const d = new Date(iso + "T00:00:00Z"); return isNaN(d) ? iso : `${D3[d.getUTCDay()]} ${d.getUTCDate()} ${M3[d.getUTCMonth()]}`; }));
+  const say = s => esc(words(s));
   const WORD = { green: "Fits", amber: "Warning", red: "Clash" };
   const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -31,7 +34,7 @@
 
   function spotHTML(p, t, spots) {
     const s = (spots || []).find(x => x.date === t.date && x.start === t.start), word = s ? WORD[s.colour] || "" : "Put it here", why = s && s.why ? s.why : "";
-    const said = `${p.label}, ${t.nice}, ${Time.text(t.start)}: ${word}${why ? `. ${Time.text(why)}` : ""}`;
+    const said = `${p.label}, ${t.nice}, ${Time.text(t.start)}: ${word}${why ? `. ${words(why)}` : ""}`;
     return `<button type="button" class="spot ${s ? esc(s.colour) : "wait"}" data-spot="${esc(t.date)}|${esc(t.start)}" data-k="s ${esc(t.date)}|${esc(t.start)}" aria-label="${esc(said)}"><b>${word}</b>${why ? `<span>${say(why)}</span>` : ""}</button>`;
   }
 
@@ -56,8 +59,8 @@
   }
 
   /* the papers with neither a date nor a start, level by level */
-  function waitingHTML(view, picked) {
-    if (!view.papers.length) return `<div class="eb-tray"><h2>No papers yet</h2><p class="muted">Press Fill from the subjects to add one for every subject, or upload a list.</p></div>`;
+  function waitingHTML(view, picked, off) {
+    if (!view.papers.length) return `<div class="eb-tray"><h2>No papers yet</h2>${view.can.change ? `<div class="eb-row">${button("fill", "Fill from the subjects", ` class="primary"${off ? " disabled" : ""}`)}${link(view, "#papers", "Upload or paste a list")}</div><p class="muted">Fill adds one paper for every subject. Change their names and lengths in All details.</p>` : ""}</div>`;
     const left = view.papers.filter(p => !p.date), levels = [...new Set(left.map(p => p.level))];
     if (!left.length) return "";
     return `<div class="eb-tray"><h2>No time yet (${left.length})</h2>${levels.map(l => `<div class="eb-row">${left.filter(p => p.level === l).map(p => cardHTML(p, picked, "tray", waits(view, p.id))).join("")}</div>`).join("")}</div>`;
@@ -85,7 +88,7 @@
     const marks = w => [w.none ? "no such paper now" : "", w.broken ? "not kept now" : ""].filter(Boolean).map(t => ` <span class="chip">${t}</span>`).join("");
     return `<h2>Usual start times</h2><div class="eb-row">${view.starts.map(s => `<span class="chip">${esc(Time.text(s))}${x("startout", s, `Take out ${Time.text(s)}`)}</span>`).join("") || `<span class="muted">None yet: papers can only be placed at a start time.</span>`}</div>`
       + (ro ? "" : `<div class="eb-row"><input type="time" id="eb-newstart" aria-label="Another start time"${dis}>${button("startadd", "Add", dis)}</div>`)
-      + `<h2>Wishes</h2>${view.wishes.length + view.together.length ? `<ul class="eb-list">${view.wishes.map(w => `<li><span>${say(w.text)}${marks(w)}</span>${x("wishout", w.id, `Take out: ${Time.text(w.text)}`)}</li>`).join("")}${view.together.map(g => `<li><span>${say(g.text)}</span>${x("apart", g.name, `No longer together: ${g.text}`)}</li>`).join("")}</ul>` : `<p class="muted">What the times should keep to, such as Art early in the exam.</p>`}`
+      + `<h2>Wishes</h2>${view.wishes.length + view.together.length ? `<ul class="eb-list">${view.wishes.map(w => `<li><span>${say(w.text)}${marks(w)}</span>${x("wishout", w.id, `Take out: ${words(w.text)}`)}</li>`).join("")}${view.together.map(g => `<li><span>${say(g.text)}</span>${x("apart", g.name, `No longer together: ${g.text}`)}</li>`).join("")}</ul>` : `<p class="muted">What the times should keep to, such as Art early in the exam.</p>`}`
       + (ro ? "" : button("wishopen", "Add a wish", dis))
       + `<h2>Papers</h2>${ro ? "" : `<div class="eb-row">${button("fill", "Fill from the subjects", dis)}</div>`}<p class="muted">${[link(view, "#papers", "Change or upload the list of papers"), link(view, "#when", "Set the days")].filter(Boolean).join(" · ")}</p>`;
   }
@@ -142,6 +145,6 @@
       ${f.error ? `<p class="eb-say bad" role="alert">${say(f.error)}</p>` : ""}<div class="eb-row">${button("wishadd", "Add it", ` class="primary"${dis}`)}${button("wishclose", "Cancel")}</div></div>`;
   }
 
-  const api = { esc, WORD, KINDS, find, timed, targets, cardHTML, gridHTML, waitingHTML, checksHTML, barHTML, sideHTML, panelHTML, formHTML, whos, wishBody };
+  const api = { esc, words, WORD, KINDS, find, timed, targets, cardHTML, gridHTML, waitingHTML, checksHTML, barHTML, sideHTML, panelHTML, formHTML, whos, wishBody };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.ExamBoardCore = api;
 })(globalThis);

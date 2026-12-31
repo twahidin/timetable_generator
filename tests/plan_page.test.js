@@ -56,7 +56,7 @@ t("an exam's address opens its calendar with the chat beside it, and starts no t
   const p = await page({ search: `?exam=${EXAM}` }); assert(p.$('#board [data-p="p1"]')); assert(p.$("#box")); same(p.sent(), []); assert(/Still to do/.test(p.text("#todo")) && p.text("#todo").includes("No papers yet.")); assert(p.text("#board").includes("Mid-Year")); same(p.document.title, "Mid-Year · Exam planner"); assert(!p.$("#todo").open, "folded while there is a chat");
 });
 t("without an AI there is no chat, and Still to do is open", async () => {
-  const p = await page({ search: `?exam=${EXAM}`, with: { start: Object.assign({}, START, { enabled: false }) } }); assert(!p.$("#box") && !p.$("#chat")); assert(p.$("#todo").open && p.text("#todo").includes("Papers and times"));
+  const p = await page({ search: `?exam=${EXAM}`, with: { start: Object.assign({}, START, { enabled: false }) } }); assert(!p.$("#box") && !p.$("#chat")); assert(p.$("#todo").open && p.text("#todo").includes("Papers and times")); const h = p.$("#main").innerHTML; assert(h.indexOf('id="boardside"') < h.indexOf('id="todo"'), "the start times and wishes come first");
 });
 t("the first message opens the talk on that exam and says it", async () => {
   const p = await page({ search: `?exam=${EXAM}` }); p.talk = talkOf({ exam: ONIT, lines: [{ n: 1, kind: "me", text: "Move English" }], last: 1 }); await p.type("#box", "Move English"); await p.click("#send");

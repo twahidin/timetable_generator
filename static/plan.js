@@ -283,7 +283,7 @@
     const ai = !!(P.start && P.start.enabled);
     $("#main").innerHTML = `<div class="pl-cols"><section class="pl-board" id="board" aria-label="The calendar"></section>
       <div class="pl-side"><div id="picked"></div>${ai ? chatHtml(!(window.innerWidth <= 760)) : ""}
-      <details class="card" id="todo"${ai ? "" : " open"}><summary id="todo-sum">Still to do</summary><div id="todo-body"></div></details><div class="card" id="boardside"></div></div></div>`;
+      <div class="card" id="boardside"></div><details class="card" id="todo"${ai ? "" : " open"}><summary id="todo-sum">Still to do</summary><div id="todo-body"></div></details></div></div>`;
     if (ai) paintControls();
     ExamBoard.open($("#board"), id, { side: $("#boardside"), panel: $("#picked"), changed: byHand, viewed });
   }

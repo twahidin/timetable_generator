@@ -58,7 +58,7 @@
     if (!S || !S.view || (S.drag && S.drag.on)) return;                                // nothing is drawn under a card that is being dragged
     const v = S.view, at = document.activeElement, key = at && at.getAttribute && at.getAttribute("data-k");
     put("#eb-bar", C.barHTML(v, { busy: S.busy, working: working(), note: S.note, bad: S.bad }));
-    put("#eb-tray", C.waitingHTML(v, S.picked)); put("#eb-grid", C.gridHTML(v, S.picked, S.spots, !v.can.change || working())); put("#eb-checks", C.checksHTML(v));
+    put("#eb-tray", C.waitingHTML(v, S.picked, S.busy || working())); put("#eb-grid", C.gridHTML(v, S.picked, S.spots, !v.can.change || working())); put("#eb-checks", C.checksHTML(v));
     $("#eb-key").hidden = !v.papers.some(C.timed);
     const typed = $("#eb-newstart") ? $("#eb-newstart").value : ""; put("#eb-side", C.sideHTML(v, S.busy || working())); if (typed && $("#eb-newstart")) $("#eb-newstart").value = typed;
     if (S.form && $("#eb-kind")) readForm();                                           // what is ticked stays ticked when the form is drawn again
@@ -77,7 +77,7 @@
     const s = S, id = s.picked; if (!id || !s.view.can.change || working()) return;
     const n = ++s.asks, r = await ask(s, "GET", `spots/${encodeURIComponent(id)}`);
     if (s !== S || n !== s.asks || s.picked !== id) return;
-    if (r.ok) { s.spots = Array.isArray(r.j.spots) ? r.j.spots : []; paint(); }        // without them a place can still be chosen
+    if (r.ok) { s.spots = Array.isArray(r.j.spots) ? r.j.spots : []; paint(); tint(); }        // without them a place can still be chosen
   }
 
   /* ---------------------------------------------------------------- a change */
@@ -141,15 +141,27 @@
     const d = S && S.drag; if (!d || e.pointerId !== d.pointer) return;
     if (!d.on) {
       if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 8) return;
-      if (S.picked !== d.id) pick(d.id);
-      const p = C.find(S.view, d.id); d.on = true;
+      const p = C.find(S.view, d.id); d.on = true;                                      // from here nothing is drawn again: the rows keep their places under the pointer
+      if (S.picked !== d.id) { S.picked = d.id; S.spots = null; places(); }
+      tint();
       if (S.el.setPointerCapture) { try { S.el.setPointerCapture(d.pointer); } catch (x) { /* the pointer has gone */ } }
-      d.ghost = document.createElement("div"); d.ghost.className = "eb-ghost"; d.ghost.textContent = p.label; document.body.appendChild(d.ghost);
+      d.ghost = document.createElement("div"); d.ghost.className = "eb-ghost"; d.ghost.innerHTML = `<b>${C.esc(p.label)}</b>`; document.body.appendChild(d.ghost);
       document.body.classList.add("eb-dragging");
     }
     e.preventDefault(); d.ghost.style.left = `${e.clientX + 10}px`; d.ghost.style.top = `${e.clientY + 8}px`;
     const to = under(e), row = to && to.closest("tr"); if (d.over !== row) { if (d.over) d.over.classList.remove("over"); d.over = row; if (row) row.classList.add("over"); }
+    const at = to && to.dataset.start ? (S.spots || []).find(x => x.date === to.dataset.date && x.start === to.dataset.start) : null, says = at ? `${C.WORD[at.colour] || ""}${at.why ? `: ${C.words(at.why)}` : ""}` : "";
+    if (d.says !== says) { d.says = says; d.ghost.innerHTML = `<b>${C.esc(C.find(S.view, d.id).label)}</b>${says ? `<div class="${C.esc(at.colour)}">${C.esc(says)}</div>` : ""}`; }
     const h = window.innerHeight; if (e.clientY < 90) window.scrollBy(0, -14); else if (e.clientY > h - 50) window.scrollBy(0, 14);
+  }
+  /* while a card is dragged its places are coloured where they are, each with its word, and take no room */
+  function tint() {
+    if (!S.drag || !S.drag.on) return;
+    const p = C.find(S.view, S.drag.id), cells = new Map($$("#eb-grid td[data-start]").filter(c => c.dataset.level === p.level).map(c => [`${c.dataset.date}|${c.dataset.start}`, c]));
+    C.targets(S.view, p).forEach(t => {
+      const c = cells.get(`${t.date}|${t.start}`), s = (S.spots || []).find(x => x.date === t.date && x.start === t.start); if (!c || (p.date === t.date && p.start === t.start)) return;
+      c.classList.add("to"); if (s) { c.classList.add(s.colour); c.setAttribute("data-word", C.WORD[s.colour] || ""); }
+    });
   }
   function under(e) { const x = document.elementFromPoint(e.clientX, e.clientY); return x ? x.closest("td[data-date], #eb-tray") : null; }
   function up(e) {
@@ -167,6 +179,7 @@
   function drop() {
     const d = S && S.drag; if (!d) return;
     S.drag = null; if (d.ghost) d.ghost.remove(); if (d.over) d.over.classList.remove("over"); document.body.classList.remove("eb-dragging");
+    $$("#eb-grid td.to").forEach(c => { ["to", "green", "amber", "red"].forEach(x => c.classList.remove(x)); c.removeAttribute("data-word"); });
   }
 
   /* ---------------------------------------------------------------- the wish form */

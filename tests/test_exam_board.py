@@ -429,7 +429,7 @@ def a_card_is_red_in_an_error_and_amber_in_a_warning_or_a_broken_wish():
     s = an_exam([a_paper("a", who="level", date=MON, start="08:00"), a_paper("b", subject="Mathematics", who="level", date=MON, start="08:30"), a_paper("c", subject="Art", who="level", date=MON, start="09:40"),
                  a_paper("d", "Sec 4", who="level", date=FRI, start="08:00")], wishes=[wish("early", subject="English", level="Sec 4"), wish("early", subject="Art", id="w2", must=False)])
     c = cards(view(s)); same((c["a"]["colour"], c["b"]["colour"], c["c"]["colour"], c["d"]["colour"]), ("red", "red", "amber", "amber"))
-    assert "at the same time" in c["a"]["why"] and c["a"]["why"].endswith("and 1 more"), c["a"]["why"]              # three papers that day too
+    assert "at the same time" in c["a"]["why"] and c["a"]["why"].endswith(". And 1 more."), c["a"]["why"]              # three papers that day too
     same(c["d"]["why"], "Sec 4 English: early in the exam"); same([w["broken"] for w in view(s)["wishes"]], [True, False])
 
 @t

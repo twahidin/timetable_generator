@@ -75,6 +75,11 @@ def two_papers_a_day_are_few_and_large_papers_come_early():
     a = by(drafted(s)); same(a["large"][0], MON)
 
 @t
+def when_nothing_else_counts_a_paper_starts_as_early_as_its_day_allows():
+    a = drafted(exam(SIX[:5], starts=("08:00", "10:30", "13:00"))); same({p["start"] for p in a["papers"]}, {"08:00"}); same(len({p["date"] for p in a["papers"]}), 5)
+    a = by(drafted(exam(SIX[:2], starts=("08:00", "10:30", "13:00"), wishes=[wish("start", "English", must=False, rule="afternoon")]))); same((a["a"][1], a["b"][1]), ("13:00", "08:00"))
+
+@t
 def a_date_with_no_start_keeps_its_date_however_often():
     s = exam([dict(SIX[0], date=WED)] + SIX[1:]); one = drafted(s); a = one["papers"][0]
     same(a["date"], WED); assert a["start"] in ("08:00", "10:30") and "a" in one["suggested"]; same(one["given"], {"a": dict(date=WED, start=None)})

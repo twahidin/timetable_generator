@@ -62,7 +62,7 @@ def _colour(id, found, broken) -> tuple:
     said = red + amber
     if not said:
         return "", ""
-    return "red" if red else "amber", said[0] + (f" and {len(said) - 1} more" if len(said) > 1 else "")
+    return "red" if red else "amber", said[0] + (f" And {len(said) - 1} more." if len(said) > 1 else "")
 
 
 def _readable(f):

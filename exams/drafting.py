@@ -130,7 +130,7 @@ def _pairs_apart(board, items):
 def _solve(board, items, now, hint, halt, until, seed, moving, differ):
     """{item index: place} of the best draft found before `until`, or None. The order of what counts: papers placed, wishes
     if possible, papers left where they are (moving: this does not count, and at least `differ` of them must move), students
-    with two papers in a day; then, all that held, large papers early"""
+    with two papers in a day; then, all that held, large papers early, and last each start as early in its day as it can be"""
     from ortools.sat.python import cp_model
     m = cp_model.CpModel()
     x = {(i, c): m.NewBoolVar("") for i, it in enumerate(items) for c in it.places if board.why_not(it, c) is None}
@@ -203,7 +203,9 @@ def _solve(board, items, now, hint, halt, until, seed, moving, differ):
     m.ClearHints()
     for key, v in x.items():
         m.AddHint(v, int(best.get(key[0]) == key[1]))
-    m.Minimize(sum(max(1, _size(items[i]) // 100) * c[0] * v for (i, c), v in x.items()))
+    nth = {(i, c): sum(k == c[0] and at < c[1] for k, at in items[i].places) for i, c in x}      # how many starts of that day come before it
+    w_day = 1 + sum(max(nth[i, c] for c in mine[i]) for i in mine)
+    m.Minimize(sum((w_day * max(1, _size(items[i]) // 100) * c[0] + nth[i, c]) * v for (i, c), v in x.items()))
     return (_run(m, x, halt, until, seed) or got)
 
 

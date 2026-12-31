@@ -26,6 +26,7 @@ class El {
   classes() { return (this.attrs.class || "").split(/\s+/).filter(Boolean); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
+  removeAttribute(k) { delete this.attrs[k]; }
   flag(k, v) { if (v) this.attrs[k] = ""; else delete this.attrs[k]; }
   get id() { return this.attrs.id || ""; }
   get hidden() { return "hidden" in this.attrs; } set hidden(v) { this.flag("hidden", v); }

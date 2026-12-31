@@ -66,7 +66,7 @@ t("a paper with a date only is under its day, and one with neither is above the 
   const v = view({ waiting: { c: { why: "At all 2 starts its students have another paper.", help: "One more paper a day would make room." }, d: { why: "It does not fit.", help: "" } } }), w = C.waitingHTML(v), g = C.gridHTML(v, null, null);
   assert(w.includes("No time yet") && w.includes("data-p=\"c\"") && w.includes("One more paper a day would make room.") && !w.includes("data-p=\"d\"") && !w.includes("data-p=\"a\""));
   assert(/No start yet[^]*data-p="d"/.test(g) && g.includes("It does not fit.") && !g.includes("data-p=\"c\""));
-  assert(C.waitingHTML(view({ papers: [] })).includes("No papers yet")); same(C.waitingHTML(view({ papers: [paper({ date: MON, start: "08:00", end: "09:00" })] })), "");
+  const none = C.waitingHTML(view({ papers: [] })); assert(none.includes("No papers yet") && none.includes("data-eb=\"fill\"") && none.includes("/exams/e1#papers")); assert(!C.waitingHTML(view({ papers: [], can: { change: false, draft: false } })).includes("<button")); same(C.waitingHTML(view({ papers: [paper({ date: MON, start: "08:00", end: "09:00" })] })), "");
 });
 t("places are only on days the level sits, each with its word as well as its colour", () => {
   const v = view(); same(C.targets(v, v.papers[0]).map(x => x.date + x.start), [MON + "08:00", MON + "10:30"]); same(C.targets(v, v.papers[1]).length, 4); same(C.targets(v, paper({ makeup: true })).length, 4);
@@ -105,6 +105,13 @@ t("a card is dragged with a mouse, by finger only once chosen, and nothing moves
   await q.click("[data-p=\"b\"]"); await q.drag("b", q.at(TUE, "10:30", "Sec 4"), touch); same(q.posts().length, 1);
   const r = await board(); await r.fire(r.find("[data-p=\"b\"]"), "pointerdown"); r.under = r.at(TUE, "08:00", "Sec 4"); await r.fire(r.under, "pointermove", { clientX: 40 }); await r.fire(r.under, "keydown", { key: "Escape" }); await r.fire(r.under, "pointerup"); same(r.posts(), []);
 });
+t("while a card is dragged nothing on the calendar changes its size: its places are tinted, and the card in hand says what the place under it does", async () => {
+  const p = await board(), wait = later(), grid = () => p.$("#eb-grid").innerHTML.replace(/ (class|data-word)="[^"]*"/g, ""), was = grid(), to = p.at(MON, "08:00", "Sec 4"); p.answer = c => c.url.includes("/spots/") ? wait.answer : null;
+  await p.fire(p.find("[data-p=\"b\"]"), "pointerdown"); p.under = to; await p.fire(to, "pointermove", { clientX: 40 }); same(p.all("[data-spot]").length, 0); same(grid(), was); assert(p.at(TUE, "10:30", "Sec 4").classes().includes("to"));
+  wait.give(200, { spots: SPOTS }); await p.settle(); same(grid(), was); assert(to.classes().includes("red")); same([to.dataset.word, p.at(MON, "10:30", "Sec 4").classes().includes("to")], ["Clash", false]);
+  await p.fire(to, "pointermove", { clientX: 41 }); same(p.text(".eb-ghost"), "Sec 4 Art Clash: 60 students have English then"); await p.fire(to, "keydown", { key: "Escape" }); same([p.all(".to").length, p.all(".eb-ghost").length], [0, 0]);
+});
+t("a date in a sentence of the server is said as a day", () => { assert(C.cardHTML(paper({ colour: "red", why: "20 students on 2026-10-06." })).includes("on Tue 6 Oct.")); });
 t("the click that ends a drag chooses nothing", async () => {
   const p = await board(); await p.drag("b", p.at(TUE, "10:30", "Sec 4")); await p.click("[data-p=\"a\"]"); same(p.all(".on").length, 0); await p.tick(400); await p.click("[data-p=\"a\"]"); same(p.all(".on").length, 1);
 });
