@@ -377,7 +377,7 @@ def _send_again(w, v):
     if not _remindable(w, v, r, x, c): return who, NOBODY
     by_email = who not in w.reach and bool(w.mail.people.get(who))
     if who not in w.reach and not by_email: return who, NOT_ON
-    if by_email and w.mail.of(r, c, v["ckey"])["state"] == "no_address": return who, NO_ADDRESS
+    if by_email and w.mail.of(r, x, c, v["ckey"])["state"] == "no_address": return who, NO_ADDRESS
     if not _hours.teacher_open(w.now, w.settings, w.pub, x["date"]): return who, _quiet(w, x)
     said = tell.Said({**w.said.told, **w.mail.told}) if by_email else w.said
     item = tell.relief_item(w.pub, w.settings, {who: 0} if by_email else w.reach, said.told, r, x, c, v["ckey"], base=w.base)

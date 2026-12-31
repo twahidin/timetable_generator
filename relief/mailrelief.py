@@ -16,8 +16,10 @@ from accounts import people as _accounts
 from relief import absences as _absences
 from relief import cover as _cover
 from relief import fill as _fill
+from relief import hours as _hours
 from relief import links as _links
 from relief import mail as _mail
+from relief import outbox as _outbox
 from relief import report as _report
 from relief import settings as _settings
 from relief import tell as _tell
@@ -30,6 +32,8 @@ GIVE_UP = datetime.timedelta(minutes=20)       # shorter than an officer's: a le
 LONGEST = 45                                   # seconds of one run: the rest at the next, so the day's email is not held up
 KEEP = datetime.timedelta(days=30)             # how long after its lesson what was said of it is remembered
 WHY_YOU = "You are getting this email because you are not on Telegram. To get these there instead, link Telegram on My absences in the app."
+AWAY = datetime.timedelta(minutes=10)          # the bot not connected for less is as if it were: its people are not emailed for a moment's trouble
+_down = [None]                                 # since when it is not connected, as far as this process has seen
 _LOCK = threading.Lock()
 _log = logging.getLogger("relief.mail")
 
@@ -58,9 +62,20 @@ def _live(v, now):
 
 
 # ---- to whom
+def _on_telegram(pub) -> dict:
+    now = _fill._when(None)
+    if _links.connected(): _down[0] = None
+    else:
+        _down[0] = min(_down[0] or now, now)
+        if now - _down[0] >= AWAY: return {}
+    return _links.reachable(pub)
+
+
 def people(pub) -> dict:
-    """{name: hub id, or None} of everybody not switched off who is not on Telegram"""
-    data, on = _accounts.load(), _links.reachable(pub) if _links.connected() else {}
+    """{name: hub id, or None} of everybody not switched off who is not on Telegram; nobody while the accounts cannot be read"""
+    data = _links._accounts_now()
+    if data is None: return {}
+    on = _on_telegram(pub)
     return {p["name"]: _accounts.record(data, p["name"])["hub"] for p in _mail._staff(pub) if p["name"] not in on}
 
 
@@ -89,21 +104,38 @@ def _text(item, records, settings, base) -> str:
 
 
 # ---- sending
+def _first(key): return key.startswith("relief:") and not _tell._REPEAT.fullmatch(key)      # a relief's message, or a reminder of it
+
+
+def told(s=None) -> dict:
+    """what was emailed, as the outbox has it: with what may have been, its answer lost (tried still, or given up)"""
+    s = s or load()
+    return {**{k: dict(v, state="unsure") for k, v in s["trying"].items() if v.get("why") == "failed" and _first(k)},
+            **{k: dict(v, state="unsure") if v["state"] == "failed" and _first(k) else v for k, v in s["told"].items()}}
+
+
 def _due(pub, settings, s, base, to, now, links):
     """(the records, the messages there should be now, as tell.due makes them)"""
     telegram = {k: t for k, t in _tell._told().items() if t["state"] in _tell.SENT}
-    maybe = {k: dict(v, state="unsure") for k, v in s["trying"].items() if v.get("why") == "failed"}      # its answer may have been lost: they may have it
     waiting = {k: dict(v, state="queued") for k, v in s["asked"].items()}
     records, unread = _tell._records()
     def made(told): return [i for i in _tell.due(pub, settings, records, now, {n: 0 for n in to}, {**telegram, **waiting, **told}, _mail.load()["reliefs_since"], base=base, unread=unread, links=links)
                             if i["kind"] in KINDS and i["name"] in to]
-    items = made(s["told"])
-    if maybe:
+    items, maybe = made(s["told"]), told(s)
+    if maybe != s["told"]:                        # they may have one that is still tried, or was given up: what comes after it is said too
         have = {i["key"] for i in items}
-        items = [i for i in made({**maybe, **s["told"]}) if i["kind"] in ("gone", "moved") and i["key"] not in have] + items
+        more = [i for i in made(maybe) if i["kind"] != "relief" and i["key"] not in have and not (i["kind"] == "repeat" and _tell._REPEAT.fullmatch(i["key"])[1] in have)]
+        off = {k: dict(v, state="unsure") for k, v in s["trying"].items() if v.get("why") == "failed" and k.startswith("stopped:")}
+        if off: more += [i for i in made({**maybe, **off}) if i["kind"] == "again" and i["key"] not in have]
+        items = more + items
     for key, v in s["asked"].items():             # the team pressed Remind
-        got = _tell._holder(records, v["ref"])
-        item = got and got[2].get("relief") == v["name"] and v["name"] in to and _tell.relief_item(pub, settings, {v["name"]: 0}, {**telegram, **s["told"]}, *got, v["ref"]["ckey"], base=base)
+        if v["ref"].get("id") in unread: continue
+        try:
+            got = _tell._holder(records, v["ref"])
+            item = got and got[2].get("relief") == v["name"] and v["name"] in to and _tell.relief_item(pub, settings, {v["name"]: 0}, {**telegram, **s["told"]}, *got, v["ref"]["ckey"], base=base)
+        except Exception as e:
+            _log.error("a reminder could not be made (%s)", type(e).__name__)
+            item = None
         items.append(dict(item, key=key, ref=v["ref"]) if item else dict(key=key, name=v["name"], kind="", ref=v["ref"]))
     return records, items
 
@@ -149,7 +181,7 @@ def _one(pub, item, text, uid, tried, now):
     over = got == "failed" and now - (_mail._iso(first) or now) >= GIVE_UP
     def change(s):
         for k in ("told", "trying"): s[k] = {x: v for x, v in s[k].items() if _live(v, now)}
-        if got == "no_address": s["trying"][key] = note(why="no_address", began=None, next=(now + _mail.LINKED_LATE).isoformat()); s["asked"].pop(key, None)      # until they have one, while there is still something to say
+        if got == "no_address": s["trying"][key] = note(why="no_address", began=None, next=(now + _mail.LINKED_LATE).isoformat())      # until they have one, while there is still something to say
         elif got != "failed" or over:
             s["trying"].pop(key, None); s["asked"].pop(key, None)
             s["told"][key] = note(state=got)
@@ -165,23 +197,26 @@ def _one(pub, item, text, uid, tried, now):
 class View:
     """who is emailed and what they were sent, read once a request; nobody while the emails are off"""
     def __init__(self, pub):
+        self.pub, self.settings, self.now = pub, _settings.load(pub) if pub else {}, _fill._when(None)
         self.people = people(pub) if pub and _mail.load()["reliefs"] else {}
         self.kept = load() if self.people else dict(told={}, trying={}, asked={})
         self.told = {**self.kept["told"], **{k: dict(v, state="queued") for k, v in self.kept["asked"].items()}}
-        self.telegram = {k: t for k, t in _tell._told().items() if t["state"] in _tell.SENT} if self.people else {}
+        self.telegram = {k: t for k, t in _outbox.told_for("relief:").items() if t["state"] in _tell.SENT} if self.people else {}
         self.said = _tell.Said(self.told)
 
-    def of(self, r, c, ckey):
+    def of(self, r, x, c, ckey):
         """dict(state, at) of the last email of the relief approved now: "sent", "unsure", "failed", "queued" (a reminder about to go), "trying" (it
-        failed, and is asked again), "no_address", "no_link" (to the hub), "telegram" (told there, before they left it) or "waiting" (it goes within a minute or so); None when they are not emailed"""
+        failed, and is asked again), "no_address", "no_link" (to the hub), "telegram" (told there, before they left it) "later" (when the hours for it begin) or "waiting" (it goes within a minute or so); None when they are not emailed"""
         who = c.get("relief")
         if who not in self.people: return None
         if not self.people[who]: return dict(state="no_link", at=None)
-        key = _tell.key_of(self.told, r, c, ckey)
+        key = _tell.key_of({**self.telegram, **self.told}, r, c, ckey)
         got, t = self.said.of(key), self.kept["trying"].get(key)
-        if got: return got
+        if got and got["state"] == "queued":       # a reminder: what became of it so far
+            t = next((v for k, v in self.kept["trying"].items() if k in self.kept["asked"] and k.startswith(key + ":r")), None)
+        if got and not (got["state"] == "queued" and t): return got
         if not t and key in self.telegram: return dict(state="telegram", at=self.telegram[key]["at"])
-        return dict(state="no_address" if t["why"] == "no_address" else "trying", at=t["at"]) if t else dict(state="waiting", at=None)
+        return dict(state="no_address" if t["why"] == "no_address" else "trying", at=t["at"]) if t else dict(state="waiting" if _hours.teacher_open(self.now, self.settings, self.pub, x["date"]) else "later", at=None)
 
 
 def view(pub):
@@ -192,6 +227,11 @@ def view(pub):
 
 def remind(item) -> bool:
     """a reminder the team pressed, to go at the next run -> whether it was put there (not when it is there already)"""
+    if "n" not in item["ref"]:         # its first message, not there yet: the next run makes it, if it is still so, without waiting
+        def now(s):
+            if item["key"] in s["trying"]: s["trying"][item["key"]].pop("next", None)
+        _keep(now); _mail.wake()
+        return True
     new = []
     def change(s):
         if item["key"] not in s["asked"] and item["key"] not in s["told"]:

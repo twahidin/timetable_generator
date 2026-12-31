@@ -433,9 +433,12 @@ def _soon(**kw):
 
 
 def _tell_soon():
-    """ask relief.tell what there is to say on Telegram, after a save and its history entry (the absences lock is released
+    """ask relief.tell what there is to say on Telegram and by email, after a save and its history entry (the absences lock is released
     by then); asking never fails the save"""
-    try: _tell.soon()
+    try:
+        _tell.soon()
+        from relief import mail as _mail                  # it imports what imports this module
+        _mail.soon()
     except Exception as e: current_app.logger.error("relief: the messages could not be asked for (%s)", type(e).__name__)
 
 
@@ -1280,10 +1283,10 @@ def _told(said, r, c, row):
         return None
 
 
-def _mailed(mail, r, c, row):
+def _mailed(mail, r, x, c, row):
     """what the relief teacher of the row, not on Telegram, was sent by email (mailrelief.View.of), as _told"""
     if row["state"] not in APPROVED or row.get("out") != "sent": return None
-    try: return mail.of(r, c, row["ckey"])
+    try: return mail.of(r, x, c, row["ckey"])
     except Exception as e:
         current_app.logger.error("relief: what was emailed of a relief could not be worked out (%s)", type(e).__name__)
         return None
@@ -1378,7 +1381,7 @@ def today():
             for i, c in enumerate(_day_covers(x)):
                 row = _row(pub, settings, records, r, x, c, i, links, now)
                 who = c.get("relief")
-                rows.append(dict(row, told=_told(said, r, c, row) if team else None, mail=_mailed(mail, r, c, row), linked=isinstance(who, str) and who in reach, asked_after=_asked_after(r, date, hrs, cut)))
+                rows.append(dict(row, told=_told(said, r, c, row) if team else None, mail=_mailed(mail, r, x, c, row), linked=isinstance(who, str) and who in reach, asked_after=_asked_after(r, date, hrs, cut)))
     rows.sort(key=lambda v: (v["p"], v["absent"], v["ckey"]))
     counts = _counts(rows)
     hrs = dict(hrs, today_left=_today_left(pub, records, links, hrs, date, now))

@@ -161,7 +161,7 @@ ACK, CHANGE, SET_WORK, NOT_NEEDED, OPEN = "✅ Acknowledge", "↩ Request to cha
 NOT_TOLD = "{officer} is not on Telegram: please tell them yourself."                 # said to a teacher (the form, /relief) when their reporting officer is not on Telegram
 OPEN_AHEAD = "Open Planned Relief Assignments"
 OPEN_TODAY = "Open Today's Relief Assignments"   # the button to that tab (relief/report.py's too)
-TOLD = ("relief:", "gone:", "moved:", "stopped:", "again:", "ask:", "planned:", "remind:", "officer:", "covered:", "needed:", "clash:", "unlinked:", "work:",
+TOLD = ("relief:", "kept:", "gone:", "moved:", "stopped:", "again:", "ask:", "planned:", "remind:", "officer:", "covered:", "needed:", "clash:", "unlinked:", "work:",
         *(k + ":" for k in _headtell.KINDS), "hours:", "changed:", "notneeded:", "edited:", "late:", _awaytell.PREFIX, _awaytell.NEEDS_PREFIX)      # the keys due must know of
 SENT = ("sent", "unsure")                       # the states in which a person was told, or may have been
 WAITING = ("queued", "sending")                 # ... in which they will be by itself, or are now
@@ -1070,6 +1070,19 @@ def _hours_now(settings, today):
     return None
 
 
+def _due_there(pub, settings, records, now, reach, told, since, **more):
+    """due, for Telegram: with what was emailed before they linked it (relief/mailrelief.py) told too, so that they hear of what comes
+    after; but a relief to acknowledge comes once more, with its buttons, and nothing else of it"""
+    from relief import mailrelief as _mailrelief         # it needs this module
+    mailed = {k: v for k, v in _mailrelief.told().items() if v["name"] in reach and v["state"] in SENT and not _there(told, k)}
+    items = due(pub, settings, records, now, reach, told, since, **more)
+    if not mailed: return items
+    cover = lambda i: (i["ref"].get("who"), i["ref"].get("absent"), i["ref"].get("ckey"))
+    first = [i for i in items if i["kind"] == "relief" and i["key"] in mailed]
+    again = {cover(i) for i in first}
+    return [i for i in due(pub, settings, records, now, reach, {**mailed, **told}, since, **more) if i["kind"] not in ("again", "repeat", "relief") or cover(i) not in again] + first
+
+
 def _sweep(now):
     bot = _links.connected()                    # None without a token too
     pub = store.published() if bot else None
@@ -1086,10 +1099,10 @@ def _sweep(now):
                 school_hours=_hours_now(settings, now.date()), heads=_heads.Who(pub, settings, None), own=own, away=_away.all_records())
     records, unread = _records() if os.path.isdir(_absences.DIR) else ([], {})          # none yet
     for kind in sorted(set(unread.values())): _log.warning("an absence could not be read (%s)", kind)
-    items = due(pub, settings, records, now, reach, told, bot["at"], unread=unread, **more)
+    items = _due_there(pub, settings, records, now, reach, told, bot["at"], unread=unread, **more)
     if any(i["kind"] in ("gone", "moved") for i in items):
         with _absences._LOCK: records, unread = _records()
-        items = due(pub, settings, records, now, reach, told, bot["at"], unread=unread, **more)
+        items = _due_there(pub, settings, records, now, reach, told, bot["at"], unread=unread, **more)
     return _queue(items)
 
 

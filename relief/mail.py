@@ -355,6 +355,11 @@ def _loop(every):
 def wake(): _wake.set()
 
 
+def soon():
+    """after a save: what there is to email of a relief goes now, not at the next minute"""
+    if load()["reliefs"]: wake()
+
+
 def start(every=60):
     """the ticker, a daemon thread named relief-mail, started once (app.py, when RELIEF_JOBS=on)"""
     global _ticker

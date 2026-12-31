@@ -95,7 +95,7 @@
     if (viaMail(r) && r.mail.state !== "telegram") {
       const m = r.mail.state;
       return m === "sent" ? `Emailed ${clock(r.mail.at)}`.trim() : m === "unsure" ? `May not have been emailed${past() ? "" : ": tell them yourself"}` : m === "failed" ? `Could not be emailed${past() ? "" : ": tell them yourself"}`
-        : m === "trying" ? "Not emailed yet: trying again" : noMail(r) ? `Not on Telegram, no email address: they see it in Reliefs I'm covering` : past() ? "Not emailed" : "Being emailed…";
+        : m === "trying" ? "Not emailed yet: trying again" : noMail(r) ? `Not on Telegram, no email address: they see it in Reliefs I'm covering` : past() ? "Not emailed" : m === "later" ? "Not emailed yet" : "Being emailed…";
     }
     const s = r.told ? r.told.state : "", sent = s === "sent" ? `Sent ${clock(r.told.at)}`.trim() : "";
     if (!r.linked) return sent ? `${sent} · not on Telegram now` : "Not on Telegram: they see it in Reliefs I'm covering";

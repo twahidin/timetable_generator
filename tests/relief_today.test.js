@@ -794,7 +794,7 @@ t("management looks only: no step, no tool of the relief team, and whom each one
 });
 const MAIL = (state, more) => row(Object.assign({ linked: false, told: null, mail: { state, at: "2026-10-13T07:20:00+08:00" } }, more));
 t("who is not on Telegram and is emailed: what became of it, and Remind", async () => {
-  for (const telegram of [true, false]) for (const [state, says, remind, warn] of [["sent", "Emailed 07:20", 1, 0], ["queued", "Being emailed…", 1, 0], ["waiting", "Being emailed…", 1, 0], ["trying", "Not emailed yet: trying again", 1, 1], ["unsure", "May not have been emailed: tell them yourself", 1, 1],
+  for (const telegram of [true, false]) for (const [state, says, remind, warn] of [["sent", "Emailed 07:20", 1, 0], ["queued", "Being emailed…", 1, 0], ["waiting", "Being emailed…", 1, 0], ["later", "Not emailed yet", 1, 0], ["trying", "Not emailed yet: trying again", 1, 1], ["unsure", "May not have been emailed: tell them yourself", 1, 1],
     ["failed", "Could not be emailed: tell them yourself", 1, 1], ["no_address", `Not on Telegram, no email address: they see it in ${SEES}`, 0, 0], ["no_link", `Not on Telegram, no email address: they see it in ${SEES}`, 0, 0]]) {
     const p = await today(day([MAIL(state)], { email: true, telegram })), all = p.text("#pane-today");
     assert.ok(all.includes(says), `${state}: ${all}`); assert.strictEqual(!!p.$('[data-td="remind"]'), !!remind, state); assert.strictEqual(p.all(".td-state .td-warn").length, warn, state);
