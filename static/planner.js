@@ -405,7 +405,7 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
   }
   function askLink() {
     const had = S.d.special.link || "";
-    ask(`<label for="lv">Link to the programme</label><input type="url" id="lv" maxlength="1000" style="flex:1;min-width:220px" placeholder="Paste a Google Drive, OneDrive or other web link" value="${esc(had)}"><button type="button" class="primary" id="lgo">Save</button>${had ? `<button type="button" id="lno">Take it off</button>` : ""}<p class="muted" style="flex-basis:100%;margin:4px 0 0">Everyone who sees this special timetable sees the link once it is approved, students too. Check that the file is shared with them.</p>`, () => {
+    ask(`<label for="lv">Link to the programme</label><input type="url" id="lv" maxlength="1000" style="flex:1;min-width:220px" placeholder="Paste a Google Drive, OneDrive or other web link" value="${esc(had)}"><button type="button" class="primary" id="lgo">Save</button>${had ? `<button type="button" id="lno">Take it off</button>` : ""}<p class="muted" style="order:9;flex-basis:100%;margin:4px 0 0">Everyone who sees this special timetable sees the link once it is approved, students too. Check that the file is shared with them.</p>`, () => {
       const save = async link => {
         if (S.sheet) { $("#askMsg").textContent = "Put the sheet in or cancel it first."; return; }
         if (await flush() !== true) return;
