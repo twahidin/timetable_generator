@@ -4,6 +4,7 @@ from flask import jsonify
 
 from plan import board as _board
 from plan import draftjob as _job
+from plan import facts as _facts
 from plan import steps as _steps
 from plan import talk as _talk
 from plan import undo as _undo
@@ -29,8 +30,14 @@ def _exam(env, id):
 
 
 def _reply(owner, env, id, **more):
-    top = _undo.top(owner, id)
-    return jsonify(dict(_board.view(_exam(env, id), env.pub(), env.cal(), env.settings(), env.today()), undo=top["text"] if top else None, draft=_job.state(owner, id), **more))
+    """the calendar (plan/board.py), with what Undo would take back, the draft's job, and the lines of Still to do"""
+    top, s, pub, cal, xset = _undo.top(owner, id), _exam(env, id), env.pub(), env.cal(), env.settings()
+    shown = _board.view(s, pub, cal, xset, env.today())
+    try:
+        todo = _facts.checklist(s, pub, cal, xset, _facts.last_values(s, env.all_saved()))
+    except _facts.ODD:
+        todo = []
+    return jsonify(dict(shown, undo=top["text"] if top else None, draft=_job.state(owner, id), todo=todo, **more))
 
 
 @bp.post("/api/plan/exams")

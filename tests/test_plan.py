@@ -3283,8 +3283,8 @@ def plan_with_ai_is_off_without_an_ai_on_the_server():
         answered(c.open(url, method=method, json={}), 404, OFF_SENTENCE)
     same(answered(c.get("/api/plan/start"), 200)["enabled"], False)
     r = c.get("/plan"); same(r.status_code, 200)                     # the page still opens: it shows the sentence
-    assert "Plan with AI" not in c.get("/home").get_data(as_text=True), "no tile without an AI"
-    same(answered(c.get("/api/exams"), 200)["plan"], False)
+    assert "Exam planner" in c.get("/home").get_data(as_text=True), "the calendar needs no AI"
+    assert "plan" not in answered(c.get("/api/exams"), 200)
     same(T._talks, talks)
 
 @t
@@ -3345,7 +3345,6 @@ def the_start_lists_what_the_chat_may_change_for_whoever_may_change_exams():
                 s = XS.load(x["id"]); same(x, dict(id=s["id"], name=s["name"], status=XAP.label(s, A._exams_today())))
             stamps = [XS.load(x["id"])["saved_at"] for x in j["exams"]]
             same(stamps, sorted(stamps, reverse=True))                  # newest first
-            same(answered(c.get("/api/exams"), 200)["plan"], True)
         answered(w_person(BEN).get("/api/plan/start"), 401, AGAIN)    # a teacher without the Exams extra
         answered(A.app.test_client().get("/api/plan/start"), 401, AGAIN)
         answered(w_person(BEN).post("/api/plan/talks", json={}), 401, AGAIN)

@@ -596,6 +596,21 @@ profile on step 5 (click any avatar on the map), gives the teacher another one b
 teacher's row. The committee can do this for any teacher; a head of department only for a provisional teacher. The number is part of the saved setup only, so the workbook does not carry it and a setup opened
 from a workbook starts with the faces the names give.
 
+## The exam planner
+
+`/plan`, for whoever may change exams. An exam or a common test is a calendar: days down, start times within each day, a column
+for each level. Every paper is a card. Drag it, or press it and then press a place: each place says **Fits**, **Warning** or
+**Clash**, and why. A solid card is fixed; a dashed one is suggested.
+
+- **Draft the rest** gives every paper that has no fixed time a time, within the exam's rules and your wishes, and says why when
+  one does not fit. **Try another** gives a different one. It uses no AI (`exams/drafting.py`, OR-Tools). It does not look at
+  seats: Make does that.
+- **Usual start times** are the only times it uses. **Wishes** are "Art early in the exam", "not on Fridays" and so on, if
+  possible or must. Papers that **sit together** start together.
+- **Undo** takes back the last change, by hand or by the AI, for as long as you are signed in and the app is not restarted.
+- With an AI on the server (`plan/ai.py`), the chat **Plan with AI** is beside the calendar and changes the same exam.
+- **Make seats and duties** and **All details** open the exam's own page.
+
 ## Deploy on Railway
 
 Each school runs its own copy: one Railway service with its own volume and access codes.

@@ -3,19 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plan with AI</title>
+<title>Exam planner</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/topbar.css">
+<link rel="stylesheet" href="/static/exam-board.css">
 <style>
-.pl{max-width:1180px;margin:0 auto;padding:20px}
-.pl h1{margin:0 0 12px}
-.pl-cols{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr);gap:16px;align-items:start}
-.pl-cols>.card{margin:0}
-.pl-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
-.pl-head h2{margin:0}
-.pl-log{display:flex;flex-direction:column;gap:10px;margin:0 0 10px}
+.pl{max-width:1500px;margin:0 auto;padding:20px}
+.pl-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:16px;align-items:start}
+.pl-side .card{margin:0 0 12px;padding:14px}
+.pl-side [hidden],.pl #chat[hidden]{display:none}
+.pl-one{max-width:820px;margin:0 auto}
+.pl-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start;margin:0 0 16px}
+.pl-cards .card{margin:0}
+.pl-cards h2{margin:0 0 6px;font-size:17px}
+.fl{display:block;margin:0 0 10px;font-size:13px;color:var(--muted)}
+.fl input[type=text],.fl select,.fl input[type=date]{display:block;width:100%;margin-top:3px;color:var(--ink);font-size:14px}
+.pl-ticks{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:5px;color:var(--ink);font-size:14px}
+#chat>summary,#todo>summary{font-size:15px;font-weight:600;color:var(--ink);cursor:pointer}
+#chat[open]>summary,#todo[open]>summary{margin:0 0 10px}
+.pl-log{display:flex;flex-direction:column;gap:10px;margin:0 0 10px;max-height:46vh;overflow:auto}
 .ln{border-radius:12px;padding:9px 13px;max-width:88%}
 .ln .tx{white-space:pre-wrap;overflow-wrap:anywhere}
 .ln.me{align-self:flex-end;background:#e6efff}
@@ -48,24 +56,16 @@
 .pl-list li{padding:7px 0;border-bottom:1px solid var(--line)}
 .pl-list li:last-child{border-bottom:0}
 .pl-list .ckhead{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
-.pl-exam{margin:0 0 8px}
-.pl-exam a{font-weight:700;color:var(--navy)}
 .chip.ok{background:var(--ok-bg);color:var(--ok)}
 .chip.amber{background:#fff4d6;color:#7a5a00}
 .chip.waiting{background:#fff4d6;color:#7a5a00}
 .chip.approved{background:var(--ok-bg);color:var(--ok)}
 .chip.ended{color:var(--muted)}
 .chip.withdrawn{background:var(--warn-bg);color:var(--warn)}
-h2 .chip{font-size:12px;vertical-align:middle;font-weight:500}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.pl-fold{display:none}
-.pl-fold summary{font-size:14px;font-weight:600;color:var(--ink)}
-.pl-fold[open] summary{margin:0 0 8px}
 @media (max-width:760px){
   .pl{padding:12px}
   .pl-cols{grid-template-columns:minmax(0,1fr)}
-  .pl-side{display:none}
-  .pl-fold{display:block;padding:12px 14px;margin:0 0 12px}
   .ln{max-width:100%}
   .pl-type{flex-wrap:wrap}
   .pl-type button{flex:none}
@@ -75,13 +75,16 @@ h2 .chip{font-size:12px;vertical-align:middle;font-weight:500}
 <body>
 <header id="topbar" class="tb" data-area="exams" data-page="plan"></header>
 <div class="tb-row">
-  <div class="tb-head"><h1 class="tb-title">Plan with AI</h1><p class="tb-sub">Plan an exam or a common test by talking it through.</p></div>
+  <div class="tb-head"><h1 class="tb-title">Exam planner</h1><p class="tb-sub">Plan an exam or a common test on a calendar.</p></div>
   <nav id="tbswitch" class="tb-switch" hidden></nav>
 </div>
 <main class="pl" id="main">
   <div class="card"><p class="muted">Loading…</p></div>
 </main>
 <script src="/static/topbar.js"></script>
+<script src="/static/schooltime.js"></script>
+<script src="/static/exam-board-core.js"></script>
+<script src="/static/exam-board.js"></script>
 <script src="/static/plan.js"></script>
 </body>
 </html>

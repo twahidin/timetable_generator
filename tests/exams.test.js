@@ -756,16 +756,21 @@ t("opening the page with a hash draws that tab once; with no hash or an unknown 
   s = S(); assert.deepStrictEqual(openTab(s, "#approval"), ["render", "review false"]); assert.strictEqual(s.abMsg, "");
   s = S(); s.sched = null; assert.deepStrictEqual(openTab(s, "#papers"), [], "a page that did not open");
 });
-const planBits = new Function("esc", `${cut("planLine")}; return { planLine };`)(esc);
-t("Plan with AI on an exam's head only for a draft or withdrawn exam (the list's link is in the top bar)", () => {
-  const line = (plan, s, ev) => planBits.planLine(plan, Object.assign({ id: "ab12cd34" }, s), ev);
-  for (const st of [undefined, "draft", "withdrawn"]) assert(line(true, { status: st }, false).includes('<a href="/plan?exam=ab12cd34">Open in Plan with AI</a>'), String(st));
-  assert(line(true, { status: "draft", note: "Fix Sec 2" }, false).includes("Open in Plan with AI"), "sent back");
-  for (const st of ["waiting", "approved", "changes"]) assert.strictEqual(line(true, { status: st }, false), "", st);
-  assert.strictEqual(line(false, { status: "draft" }, false), "", "plan false");
-  assert.strictEqual(line(true, { status: "draft" }, true), "", "never on an event");
-  assert.strictEqual(planBits.planLine(true, { id: "ab12cd34", status: "withdrawn" }, false, "Ended"), "", "not on an exam that has ended");
-  assert(planBits.planLine(true, { id: "ab12cd34", status: "draft" }, false, "Sent back").includes("Open in Plan with AI"), "sent back, by its label");
+const planBits = new Function("esc", `${cut("onCalendar")}\n${cut("planLine")}; return { onCalendar, planLine };`)(esc);
+t("the exam planner's line is on an exam's head only for a draft or withdrawn exam, with or without an AI", () => {
+  const line = (s, ev) => planBits.planLine(Object.assign({ id: "ab12cd34" }, s), ev);
+  for (const st of [undefined, "draft", "withdrawn"]) assert(line({ status: st }, false).includes('<a href="/plan?exam=ab12cd34">Open in the exam planner</a>'), String(st));
+  assert(line({ status: "draft", note: "Fix Sec 2" }, false).includes("Open in the exam planner"), "sent back");
+  for (const st of ["waiting", "approved", "changes"]) assert.strictEqual(line({ status: st }, false), "", st);
+  assert.strictEqual(line({ status: "draft" }, true), "", "never on an event");
+  assert.strictEqual(planBits.planLine({ id: "ab12cd34", status: "withdrawn" }, false, "Ended"), "", "not on an exam that has ended");
+  assert(planBits.planLine({ id: "ab12cd34", status: "draft" }, false, "Sent back").includes("Open in the exam planner"), "sent back, by its label");
+});
+t("in the list a draft or withdrawn exam opens its calendar, every other one its own page", () => {
+  const card = new Function("esc", "KINDS", "fmtDate", "statusLines", "chipClass", `${cut("onCalendar")}\n${cut("examCard")}; return examCard;`)(esc, { exam: "Exam" }, x => x, () => "", () => "");
+  const href = o => /class="name" href="([^"]*)"/.exec(card(Object.assign({ id: "ab12", kind: "exam", name: "Mid-Year", start: "a", end: "b", papers: 1 }, o)))[1];
+  assert.strictEqual(href({ status: "draft", label: "Draft" }), "/plan?exam=ab12"); assert.strictEqual(href({ status: "withdrawn", label: "Withdrawn" }), "/plan?exam=ab12");
+  for (const [status, label] of [["waiting", "Waiting for approval"], ["approved", "Approved"], ["changes", "Approved, changes waiting"], ["draft", "Ended"]]) assert.strictEqual(href({ status, label }), "/exams/ab12", label);
 });
 
 // teacher-only periods: a mark, never a refusal
@@ -1020,15 +1025,15 @@ t("the title row: Exam duties for someone who cannot use exams, on the list and 
 t("the exams list has no New event button and folds the old events", () => {
   const html = { v: "" }, ev = (id, name, status) => ({ id, name, status, start: "2026-10-05", end: "2026-10-06", levels: ["Sec 3"], n_going: 0, in_charge: "Ms Test Maker" });
   const S = { list: { schedules: [], calendar_ok: true }, evl: { schedules: [ev("e1", "Learning Journey", "draft"), ev("e2", "Sports Day", "approved")], calendar_ok: true },
-    nf: { open: false }, ne: { open: false }, listNote: "", home: "/home" };
-  const draw = new Function("S", "$", "esc", "examCard", "eventCard", "newForm", "dutiesCard", "NO_CALENDAR", "oldEventsHTML", `${cut("drawList")}; return drawList;`);
+    ne: { open: false }, listNote: "", home: "/home" };
+  const draw = new Function("S", "$", "esc", "examCard", "eventCard", "dutiesCard", "NO_CALENDAR", "oldEventsHTML", `${cut("drawList")}; return drawList;`);
   const old = new Function("S", "esc", "eventCard", `${cut("oldEventsHTML")}; return oldEventsHTML;`);
   const esc = x => String(x);
   const eventCard = x => `<div class="evcard">${x.name}</div>`;
-  const run = S2 => { draw(S2, () => ({ set innerHTML(v) { html.v = v; } }), esc, () => "", eventCard, () => "", () => "", "no calendar", ev2 => old(S2, esc, eventCard)(ev2))(); return html.v; };
+  const run = S2 => { draw(S2, () => ({ set innerHTML(v) { html.v = v; } }), esc, () => "", eventCard, () => "", "no calendar", ev2 => old(S2, esc, eventCard)(ev2))(); return html.v; };
   const h = run(S);
   assert(!h.includes("New event") && !h.includes("evOpen"), h);
-  assert(h.includes("New exam or test"), "the exam button stays");
+  assert(/<a class="btnlink primary" href="\/plan">\+ New exam or test<\/a>/.test(h), "a new exam starts in the planner");
   const at = h.indexOf("<details");
   assert(at >= 0 && h.indexOf("Old events") > at && h.indexOf("Learning Journey") > at && h.indexOf("Sports Day") > at, h);
   assert(!/<details[^>]* open/.test(h), "folded");

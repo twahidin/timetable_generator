@@ -115,7 +115,7 @@ def t(f):
     return f
 
 TILE_KEYS = {"Committee page": "committee", "Timetables": "timetable", "Relief": "relief", "Student codes": "codes", "Reset a password": "reset",
-             "Exam timetable": "exams", "My exam and event duties": "exams", "Special timetable": "specials", "Timetable options": "options", "Plan with AI": "plan", "Admin": "admin", "History": "history"}
+             "Exam timetable": "exams", "My exam and event duties": "exams", "Special timetable": "specials", "Timetable options": "options", "Exam planner": "plan", "Admin": "admin", "History": "history"}
 MORE_KEYS = ["codes", "reset", "options"]
 
 def answer(kind):
@@ -188,7 +188,7 @@ def answer_for_each_kind():
     a = answer("admin by password")
     assert keys(a["tabs"]) == ["home", "committee", "timetable", "relief", "exams", "specials", "admin", "history"] and keys(a["more"]) == ["codes", "options"], a
     assert [i["label"] for i in a["tabs"]] == ["Home", "Timetable Committee", "Timetable", "Relief", "Exam Timetable", "Special Timetable", "Admin", "History"], a["tabs"]
-    assert keys(a["subs"]["relief"]) == ["relief", "rsettings"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a["subs"]
+    assert keys(a["subs"]["relief"]) == ["relief", "rsettings"] and keys(a["subs"]["exams"]) == ["exams", "plan", "esettings"], a["subs"]
     me = a["me"]
     assert me["name"] == ADA and me["initials"] == "AK" and me["password"] is True and me["via"] == "Signed in with your password", me
     assert me["line"] == A._group_label(P.find(ADA, store.published(), P.load())) and a["badge"] is None and a["home"] == "/home", me
@@ -197,7 +197,7 @@ def answer_for_each_kind():
     a = answer("teacher whose exams ended yesterday")
     assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam duties"] and a["subs"]["exams"] == [], a
     a = answer("teacher on exams until tomorrow")
-    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam Timetable"] and keys(a["subs"]["exams"]) == ["exams", "esettings"], a
+    assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam Timetable"] and keys(a["subs"]["exams"]) == ["exams", "plan", "esettings"], a
     a = answer("teacher on events until tomorrow")
     assert [i["label"] for i in a["tabs"] if i["key"] == "exams"] == ["Exam duties"] and a["subs"]["exams"] == [], a
     for kind in KINDS:
@@ -235,7 +235,7 @@ def the_exams_switch():
     try:
         for ai in (False, True):
             with_plan(ai)
-            want = [("exams", "Exam timetable", "/exams")] + ([("plan", "Plan with AI", "/plan")] if ai else []) + [("esettings", "Exam settings", "/exams/settings")]
+            want = [("exams", "Exam timetable", "/exams"), ("plan", "Exam planner", "/plan")] + [("esettings", "Exam settings", "/exams/settings")]
             for kind in ("admin by password", "shared committee", "teacher on exams until tomorrow"): assert subs(kind) == want, (ai, kind, subs(kind))
     finally: A.plan_ai.enabled = real
 
@@ -245,6 +245,7 @@ def each_page_says_what_it_is():
     for path, title in (("/exams", "Exam timetable"), ("/specials", "Special timetable")):
         r = c.get(path); h = r.get_data(as_text=True); r.close()
         assert f"<title>{title}</title>" in h and f'id="title">{title}</h1>' in h and "Exams and special timetables" not in h, (path, h[:900])
+    r = c.get("/plan"); h = r.get_data(as_text=True); r.close(); assert "<title>Exam planner</title>" in h and 'class="tb-title">Exam planner</h1>' in h, h[:900]
 
 @t
 def initials():

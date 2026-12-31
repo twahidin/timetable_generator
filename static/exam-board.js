@@ -1,5 +1,5 @@
 "use strict";
-/* The exam planner's calendar on a page: window.ExamBoard = {open(el, examId, {side, panel, changed}), reload(), close()}. Its HTML and sums
+/* The exam planner's calendar on a page: window.ExamBoard = {open(el, examId, {side, panel, changed(), viewed(view)}), reload(), close()}. Its HTML and sums
    are in exam-board-core.js; its data and rules on the server (plan/board.py). One change is sent at a time: it is drawn at once,
    and put back with the server's sentence when it is refused. */
 (function () {
@@ -24,7 +24,7 @@
   function open(el, id, opts) {
     close();
     const o = opts || {};
-    S = { el, id, side: o.side, panel: o.panel, changed: o.changed || (() => {}), view: null, picked: null, spots: null, busy: false, note: "", bad: false, form: null, drag: null, hush: 0, reads: 0, asks: 0, timer: null, fails: 0, html: new Map() };
+    S = { el, id, side: o.side, panel: o.panel, changed: o.changed || (() => {}), viewed: o.viewed || (() => {}), again: false, view: null, picked: null, spots: null, busy: false, note: "", bad: false, form: null, drag: null, hush: 0, reads: 0, asks: 0, timer: null, fails: 0, html: new Map() };
     el.innerHTML = `<div class="eb"><div id="eb-bar"><p class="muted">Loading…</p></div><div id="eb-tray"></div><div id="eb-grid"></div><p class="muted eb-key" id="eb-key" hidden>Solid: fixed, it stays there. Dashed: suggested, Draft the rest may move it.</p><div id="eb-checks"></div></div>`;
     if (S.side) S.side.innerHTML = `<div id="eb-side"></div><div id="eb-form"></div>`;
     return reload();
@@ -35,9 +35,10 @@
   }
   async function reload() {
     const s = S; if (!s) return;
+    if (s.busy) { s.again = true; return; }                                             // read once the change on its way is done
     const n = ++s.reads, r = await ask(s, "GET", "board");
     if (s !== S || n !== s.reads) return;           // closed, or something newer was read or changed meanwhile
-    if (!r.ok) { if (s.view) say(r.j.error || WRONG, true); else s.el.innerHTML = `<p class="eb-say bad" role="alert">${C.esc(r.j.error || WRONG)}</p><p><a href="/plan">Back to the exam planner</a></p>`; return; }
+    if (!r.ok) { if (s.view) say(r.j.error || WRONG, true); else s.el.innerHTML = `<p class="eb-say bad" role="alert">${C.esc(r.j.error || WRONG)}</p><p><a href="/plan">Back to the exam planner</a></p>`; if (!s.view) s.viewed(null); return; }
     take(r.j);
   }
   /* a whole view of the server's */
@@ -45,7 +46,7 @@
     S.reads++; S.view = view;
     if (S.picked && !C.find(view, S.picked)) S.picked = null;
     if (view.draft.state === "working") { if (!S.timer) wait(1000); } else { clearTimeout(S.timer); S.timer = null; }
-    paint(); places();
+    paint(); places(); S.viewed(view);
   }
 
   const working = () => S.view.draft.state === "working";
@@ -87,10 +88,10 @@
     s.busy = true; s.reads++; s.note = ""; s.bad = false; if (draw) { s.view = draw(copy(was)); s.picked = null; } paint();
     const r = await ask(s, "POST", action, body);
     if (s !== S) return r.ok;
-    s.busy = false;
+    s.busy = false; const again = s.again; s.again = false;
     if (!r.ok) {
       s.view = was; s.picked = picked; say(r.j.error || WRONG, true);
-      if (r.j.error === LOOK_AGAIN) await reload();
+      if (again || r.j.error === LOOK_AGAIN) await reload();
       return false;
     }
     s.note = r.j.said || ""; take(r.j); s.changed(); return true;

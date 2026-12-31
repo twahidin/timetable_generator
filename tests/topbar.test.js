@@ -11,7 +11,7 @@ const LEAD = {
          I("relief", "Relief", "/relief"), I("exams", "Exams", "/exams"), I("admin", "Admin", "/admin"), I("history", "History", "/history")],
   more: [I("codes", "Student codes", "/student-codes"), I("reset", "Reset a password", "/staff-reset")],
   subs: { relief: [{ key: "relief", label: "Relief", href: "/relief" }, { key: "rsettings", label: "Relief settings", href: "/relief/settings" }],
-          exams: [{ key: "exams", label: "Exams and events", href: "/exams" }, { key: "plan", label: "Plan with AI", href: "/plan" },
+          exams: [{ key: "exams", label: "Exams and events", href: "/exams" }, { key: "plan", label: "Exam planner", href: "/plan" },
                   { key: "esettings", label: "Exam settings", href: "/exams/settings" }] },
   me: { name: "Ada Koh", initials: "AK", line: "SH · Timetable committee, Admin", via: "Signed in with your password", password: true },
   badge: null, waiting: { exams: 2 } };

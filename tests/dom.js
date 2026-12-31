@@ -36,6 +36,10 @@ class El {
   get value() { return this.typed !== undefined ? this.typed : this.tag === "textarea" ? this.textContent : this.attrs.value || ""; } set value(v) { this.typed = String(v); }
   set title(v) { this.attrs.title = v; } set href(v) { this.attrs.href = v; }
   get parentElement() { return this.parent; }
+  get children() { return this.kids.filter(k => k instanceof El); }
+  get firstElementChild() { return this.children[0] || null; } get lastElementChild() { return this.children[this.children.length - 1] || null; }
+  insertBefore(el, at) { el.remove(); if (!at) return this.appendChild(el); at.beside(el, 0); return el; }
+  replaceWith(el) { this.beside(el, 0); this.remove(); }
   add(kid) { if (kid instanceof El) kid.parent = this; this.kids.push(kid); }
   appendChild(el) { el.remove(); this.add(el); return el; }
   before(el) { this.beside(el, 0); }

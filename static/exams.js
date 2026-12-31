@@ -16,7 +16,7 @@
     base: "/api/exams", tabs: null, evl: null, me0: null, ev: { dept: "", pick: "", tc: "", tcs: [] },
     pd: "", pfo: "", pc: { open: false, picks: [] },   /* the Programme tab: the day shown, the row whose For is open, the Copy this day list */
     tab: "when", timer: null, chain: Promise.resolve(), dirty: false, blocked: false, rev: 0, saving: false, msg: "", bad: false,
-    nf: null, mk: null, duties: null, accCls: "", note: "", listNote: "", deleting: false,
+    mk: null, duties: null, accCls: "", note: "", listNote: "", deleting: false,
     busy: false, sit: "", room: "", mvCls: "", mvStu: "", duty: null, who: null, whoTok: 0, open: {},
     me: { can_approve: false }, label: "", rv: null, rvErr: "", rvTok: 0, abMsg: "", sbNote: "", aw: { duty: null, away: "", who: "", data: null, err: "", say: "", tok: 0 },
     ic: { open: false, who: "", msg: "" }   /* the timetable committee's change of an event's teacher in charge, with a line of its own */
@@ -96,8 +96,6 @@
   }
 
   /* ================================================================ the list */
-  function blankForm() { return { kind: "exam", name: "", levels: [], classes: [], start: "", end: "", open: false }; }
-
   /* the chip's class from the server's label: draft, waiting, approved, ended or withdrawn */
   function chipClass(s) {
     const l = s.label || "";
@@ -129,7 +127,7 @@
 
   function examCard(s) {
     return `<div class="card scard"><div><span class="chip ${s.kind === "test" ? "test-kind" : "ex-kind"}">${esc(KINDS[s.kind] || s.kind)}</span>
-      <a class="name" href="/exams/${esc(s.id)}">${esc(s.name)}</a><br>
+      <a class="name" href="${onCalendar(s, s.label) ? `/plan?exam=${encodeURIComponent(s.id)}` : `/exams/${esc(s.id)}`}">${esc(s.name)}</a><br>
       <span class="muted small">${esc(fmtDate(s.start))} to ${esc(fmtDate(s.end))}${(s.levels || []).length ? " · " + esc(s.levels.join(", ")) : ""} · ${s.papers} ${s.papers === 1 ? "paper" : "papers"}</span>${statusLines(s)}</div>
       <div><span class="chip ${chipClass(s)}">${esc(s.label || "Draft")}</span></div></div>`;
   }
@@ -151,21 +149,22 @@
   }
 
   function drawList() {
-    const L = S.list, E = S.evl, nf = S.nf, use = !!L;
+    const L = S.list, E = S.evl, use = !!L;
     const rows = L ? L.schedules.slice().sort((x, y) => String(y.saved_at || "9").localeCompare(String(x.saved_at || "9"))).map(examCard).join("") : "";
     const old = oldEventsHTML(E.schedules.slice().sort((x, y) => String(y.saved_at || "9").localeCompare(String(x.saved_at || "9"))));
     const cal = !L || L.calendar_ok ? "" : `<p class="notice">${esc(NO_CALENDAR)} <a href="/relief/settings">Relief settings</a></p>`;
     $("#main").innerHTML = `<div class="head"><h1>${use ? "Exams and tests" : "Your events"}</h1>
-      <div class="row">${use ? `<button type="button" class="primary" data-act="newOpen" ${L.calendar_ok && !nf.open ? "" : "disabled"}>+ New exam or test</button>` : ""}</div></div>
-      ${S.listNote ? `<p class="msg ok" role="status">${esc(S.listNote)}</p>` : ""}${S.listErr ? `<p class="msg bad" role="status">${esc(S.listErr)}</p>` : ""}${cal}${nf.open ? newForm() : ""}${dutiesCard()}
+      <div class="row">${use ? `<a class="btnlink primary" href="/plan">+ New exam or test</a>` : ""}</div></div>
+      ${S.listNote ? `<p class="msg ok" role="status">${esc(S.listNote)}</p>` : ""}${S.listErr ? `<p class="msg bad" role="status">${esc(S.listErr)}</p>` : ""}${cal}${dutiesCard()}
       ${rows || (use || old ? "" : `<div class="card"><p class="muted">You are not in charge of an event yet.</p></div>`)}${use && !rows ? `<div class="card"><p class="muted">No exams or tests yet.</p></div>` : ""}${old}${use ? "" : `<p><a href="${esc(S.home || "/home")}">Back to Home</a></p>`}`;
   }
 
-  /* Plan with AI: a line in an exam's
-     head while the chat may change that exam (a draft, sent back included, or withdrawn, and not Ended); never on an event */
-  function planLine(plan, s, ev, label) {
-    if (plan !== true || ev || !s || label === "Ended" || !["draft", "withdrawn"].includes(s.status || "draft")) return "";
-    return `<div class="line"><a href="/plan?exam=${encodeURIComponent(s.id)}">Open in Plan with AI</a></div>`;
+  /* an exam or a test that may still change is worked on in the exam planner: a draft (sent back included) or withdrawn, and not Ended */
+  function onCalendar(s, label) { return !!s && label !== "Ended" && ["draft", "withdrawn"].includes(s.status || "draft"); }
+
+  /* the line in such an exam's head; never on an event */
+  function planLine(s, ev, label) {
+    return ev || !onCalendar(s, label) ? "" : `<div class="line"><a href="/plan?exam=${encodeURIComponent(s.id)}">Open in the exam planner</a></div>`;
   }
 
   /* Delete a draft old event from the list, once the person says yes; the server refuses one on the main site */
@@ -181,37 +180,6 @@
     S.listErr = "";
     try { sessionStorage.setItem("examsListNote", `Deleted "${s.name}".`); } catch (e) { /* no storage: the list does not say so */ }
     startList();
-  }
-
-  function newForm() {
-    const nf = S.nf, L = S.list;
-    const lv = L.levels.map(l => `<label class="tick"><input type="checkbox" data-nf="level" data-v="${esc(l)}" ${nf.levels.includes(l) ? "checked" : ""}> ${esc(l)}</label>`).join("");
-    const cl = L.classes.map(([c, l]) => `<label class="tick" title="${esc(l)}"><input type="checkbox" data-nf="class" data-v="${esc(c)}" ${nf.classes.includes(c) ? "checked" : ""}> ${esc(c)}</label>`).join("");
-    return `<div class="card form"><h2>New exam or test</h2>
-      <div class="line"><b>What is it</b><select data-nf="kind" aria-label="Exam or common test">${opt("exam", nf.kind, "Exam")}${opt("test", nf.kind, "Common test")}</select></div>
-      <div class="line"><b>Name</b><input type="text" data-nf="name" value="${esc(nf.name)}" maxlength="120" placeholder="e.g. Sec 3 End-of-Year Exam" aria-label="Name"></div>
-      <div class="line"><b>Who</b><span class="chiprow">${lv || `<span class="muted small">The published timetable has no levels.</span>`}</span></div>
-      <div class="line"><b></b><details class="pickc" ${nf.classes.length ? "open" : ""}><summary>Or pick classes</summary><div class="classes">${cl}</div></details></div>
-      <div class="line"><b>Dates</b><input type="date" data-nf="start" value="${esc(nf.start)}" aria-label="First day"> to <input type="date" data-nf="end" value="${esc(nf.end)}" aria-label="Last day"></div>
-      <div class="row"><button type="button" class="primary" data-act="newSave">Make it</button><button type="button" data-act="newCancel">Cancel</button><span class="msg bad" id="nfMsg" role="status"></span></div></div>`;
-  }
-
-  async function newSave() {
-    const nf = S.nf, msg = $("#nfMsg"), btn = $('[data-act="newSave"]');
-    const say = t => { if (msg) msg.textContent = t; };
-    say(""); if (btn) btn.disabled = true;
-    const ofClasses = uniq(S.list.classes.filter(([c]) => nf.classes.includes(c)).map(([, l]) => l));
-    const r = await api("POST", "/api/exams", { kind: nf.kind, name: nf.name, levels: nf.levels.length ? nf.levels : ofClasses, start: nf.start, end: nf.end });
-    if (!r.ok) { if (btn) btn.disabled = false; if (r.status !== 403) say(r.j.error || "That did not work. Try again."); return; }
-    if (nf.classes.length) {   /* the server makes a schedule from levels; the classes go in with one more save */
-      const s = r.j;
-      const r2 = await api("PUT", "/api/exams/" + s.id, Object.assign({}, s, { levels: nf.levels, classes: nf.classes }));
-      if (r2.status === 401 || r2.status === 403) return;
-      if (!r2.ok) {
-        try { sessionStorage.setItem("examsNote", "The exam was made, but its classes were not saved: " + (r2.j.error || "Check the exam and try again.")); } catch (e) { /* no storage: the editor opens without the sentence */ }
-      }
-    }
-    location.href = "/exams/" + r.j.id;
   }
 
   /* ---------------------------------------------------------------- my exam duties */
@@ -270,7 +238,7 @@
     const ev = await api("GET", "/api/events");
     if (ev.status === 401 || ev.status === 403) return;
     if (!ev.ok) { fail(ev.j.error || "Something went wrong.", me.j.can_use ? "" : S.home); return; }
-    S.evl = ev.j; S.nf = blankForm(); S.list = null;
+    S.evl = ev.j; S.list = null;
     if (me.j.can_use) {
       const r = await api("GET", "/api/exams");
       if (r.status === 401 || r.status === 403) return;
@@ -369,7 +337,7 @@
     const s = S.sched;
     if (isEv()) S.tabs = EV_TABS.filter(t => !t.prog || isProg());   /* the Programme tab is there only while the event is a programme */
     $("#main").innerHTML = `<div class="head"><div><h1>${esc(s.name)} <span class="chip ${chipClass({ label: S.label })}" id="statchip">${esc(S.label)}</span></h1>
-      <div class="muted small"><a href="/exams">${isEv() ? "All exams and events" : "All exams"}</a> · ${esc(KINDS[s.kind] || s.kind)} · ${esc(fmtDate(s.start, true))} to ${esc(fmtDate(s.end, true))}${isEv() ? `<span id="icname">${icName()}</span>` : ""}</div>${isEv() ? `<div id="icline">${icLine()}</div>` : ""}${planLine(S.plan, s, isEv(), S.label)}<div id="repub">${repubLine()}</div></div>
+      <div class="muted small"><a href="/exams">${isEv() ? "All exams and events" : "All exams"}</a> · ${esc(KINDS[s.kind] || s.kind)} · ${esc(fmtDate(s.start, true))} to ${esc(fmtDate(s.end, true))}${isEv() ? `<span id="icname">${icName()}</span>` : ""}</div>${isEv() ? `<div id="icline">${icLine()}</div>` : ""}${planLine(s, isEv(), S.label)}<div id="repub">${repubLine()}</div></div>
       <div class="savebar" id="saveline">${saveInner()}</div></div>
       ${onSite() ? `<p class="notice">On the main site. Changes you make here wait for the timetable committee: send them from the Approval tab.</p>` : ""}
       <div class="xtabs" role="tablist">${S.tabs.map(t => `<button type="button" role="tab" class="${t.key === S.tab ? "on" : ""}" aria-selected="${t.key === S.tab}" data-act="tab" data-a="${t.key}">${esc(t.name)}</button>`).join("")}</div>
@@ -1739,7 +1707,6 @@
     if (S.id && el.dataset.aw) { S.aw[el.dataset.aw] = el.value; return; }
     if (S.id && el.dataset.sb) { S.sbNote = el.value; return; }
     if (S.id && el.dataset.acc === "cls") { S.accCls = el.value; paint(); return; }
-    if (!S.id && el.dataset.nf) { onNewField(el); return; }
     if (S.id && el.dataset.ev) { S.ev[el.dataset.ev] = el.value; if (el.dataset.ev === "tc") paint(); return; }
     if (S.id && el.dataset.ic) { S.ic.who = el.value; const go = document.querySelector('[data-act="icGo"]'); if (go) go.disabled = S.busy || !S.ic.who; return; }
     if (!S.id || !S.sched) return;
@@ -1783,14 +1750,6 @@
     if (el.tagName === "SELECT" || ty === "checkbox" || ty === "date" || /^pg(Room|Lead)Add$/.test(el.dataset.k || "")) onField(e);
   }
 
-  function onNewField(el) {
-    const nf = S.nf, k = el.dataset.nf, v = el.value;
-    if (k === "level" || k === "class") {
-      const key = k === "level" ? "levels" : "classes";
-      nf[key] = el.checked ? uniq(nf[key].concat([el.dataset.v])) : nf[key].filter(x => x !== el.dataset.v);
-    } else nf[k] = v;
-  }
-
   function onFile(el) {
     const f = el.files && el.files[0]; if (!f || !S.id) return;
     const form = new FormData(); form.append("file", f);
@@ -1810,10 +1769,7 @@
     const act = b.dataset.act, a = b.dataset.a, s = S.sched;
     if (act === "reload") { location.reload(); return; }
     if (!S.id) {
-      if (act === "newOpen") { S.nf.open = true; drawList(); const n = $('[data-nf="name"]'); if (n) n.focus(); }
-      else if (act === "newCancel") { S.nf = blankForm(); drawList(); }
-      else if (act === "newSave") newSave();
-      else if (act === "evDelete") evDelete(a);
+      if (act === "evDelete") evDelete(a);
       return;
     }
     if (!s) return;
@@ -1894,7 +1850,7 @@
     const [r, v, l, me] = await Promise.all([api("GET", `${S.base}/${id}`), api("GET", `${S.base}/${id}/view`), api("GET", ev ? "/api/events" : "/api/exams"), api("GET", "/api/exams/me")]);
     for (const x of [r, v, l, me]) if (x.status === 401 || x.status === 403) { dropNote(); return; }
     for (const x of [r, v, l, me]) if (!x.ok) { dropNote(); fail(x.j.error || "Something went wrong."); return; }
-    S.me = me.j; S.label = ((l.j.schedules || []).find(x => x.id === id) || {}).label || "Draft"; S.plan = l.j.plan === true;
+    S.me = me.j; S.label = ((l.j.schedules || []).find(x => x.id === id) || {}).label || "Draft";
     S.sched = r.j; S.known = copyOf(r.j); S.view = v.j; S.levels = l.j.levels || []; S.classes = l.j.classes || [];
     document.title = r.j.name + (ev ? " · Events" : " · Exams");
     ownHead(me.j);
@@ -1905,7 +1861,7 @@
     } catch (e) { /* no storage */ }
   }
 
-  /* the tab a link names in its hash (/exams/<id>#papers, from Plan with AI's checklist): the page's own tab keys only; an
+  /* the tab a link names in its hash (/exams/<id>#papers, from the exam planner's list): the page's own tab keys only; an
      unknown hash is ignored. Opened as a click on that tab would, once the schedule is drawn */
   function tabFromHash(hash, tabs) {
     const k = String(hash || "").replace(/^#/, "");

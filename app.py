@@ -691,7 +691,7 @@ TILES = (("Committee page", "Set up, check and publish the timetable", "/", ("se
          ("Exam timetable", "Exams and tests: dates, papers, rooms and invigilators", "/exams", ("exams", "committee")),
          ("Special timetable", "Different lessons for some classes on some dates", "/specials", ("timetable",)),
          ("Timetable options", "Look at and compare timetables that are not published", "/options", ("options",)),
-         ("Plan with AI", "Plan an exam or a common test by talking it through", "/plan", ("exams", "committee")),
+         ("Exam planner", "Plan an exam or a common test on a calendar", "/plan", ("exams", "committee")),
          ("Admin", "Staff, students and sign-in settings", "/admin", ("admin",)),
          ("History", "Who changed what, and when", "/history", ("history", "history.dept", "history.own")))
 OWN_HISTORY = "Your own changes"
@@ -713,7 +713,6 @@ def _tiles(p):
     out = []
     for title, line, link, need_ in TILES:
         if link == "/exams" and not _route_exists("/exams"): continue
-        if link == "/plan" and not plan_ai.enabled(): continue        # no AI on the server: no tile, for anyone
         if mine & set(need_):
             until = p["extras"].get("exams") if link == "/exams" else p["extras"].get("events") if link == "/specials" and "events" in mine else None
             if link == "/relief" and "relief" not in mine and "absence.own" in mine: line = OWN_ABSENCES
@@ -777,7 +776,7 @@ def home():
 
 # ------------------------------------------------------------------------------------------------ the top bar
 # One answer for the bar every page shows: what this session may open, worked out from TILES and _tiles(p) (the Home
-# tiles), so the bar and Home never disagree. Plan with AI is not a tab: it is in the Exam Timetable switch.
+# tiles), so the bar and Home never disagree. The Exam planner is not a tab: it is in the Exam Timetable switch.
 _BAR_LABEL = {"/": "Timetable Committee", "/timetable": "Timetable", "/relief": "Relief", "/student-codes": "Student codes", "/staff-reset": "Reset a password",
               "/exams": "Exam Timetable", "/specials": "Special Timetable", "/options": "Timetable options", "/admin": "Admin", "/history": "History"}
 _BAR_GREYED = {title: link for title, _, link, _ in TILES if title in GREYED}    # a greyed tile's link is the sign-in page: found by title
@@ -796,7 +795,7 @@ def _bar_item(link, grey=False, label=None):
     return dict(key=_BAR_KEY[link], label=label or _BAR_LABEL[link], href="/login/password" if grey else link, grey=TO_PASSWORD if grey else None)
 
 def _bar_items():
-    """every tab and More item the session may open, in the Home tiles' order (Plan with AI is a page of Exams, not an item)"""
+    """every tab and More item the session may open, in the Home tiles' order (the Exam planner is a page of Exams, not an item)"""
     if via() == "personal": return [dict(key="timetable", label="Your timetable", href="/me", grey=None)]
     p, out = who(), []
     if p is not None:
@@ -820,7 +819,7 @@ def _bar_subs():
     exams, writes = [], has("exams") or has("committee")
     if writes: exams.append(dict(key="exams", label="Exam timetable", href="/exams"))
     if writes:
-        if plan_ai.enabled(): exams.append(dict(key="plan", label="Plan with AI", href="/plan"))
+        exams.append(dict(key="plan", label="Exam planner", href="/plan"))
         exams.append(dict(key="esettings", label="Exam settings", href="/exams/settings"))
     return dict(relief=relief, exams=exams)
 
@@ -4349,7 +4348,7 @@ def exams_list():
     if err: return err
     m = pub["model"]
     return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), exams_make.published_at(pub), kinds=("exam", "test")), pub), levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
-                   calendar_ok=bool(_exam_cal(pub).get("terms")), plan=plan_ai.enabled())   # plan: the page shows its Plan with AI button
+                   calendar_ok=bool(_exam_cal(pub).get("terms")))
 
 @app.post("/api/exams")
 @need("exams", "committee")

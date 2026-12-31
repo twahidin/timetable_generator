@@ -560,7 +560,7 @@ def an_exam_is_made_and_filled_by_hand_with_no_ai():
     try:
         c = committee(); start = ok(c.get("/api/plan/start")); same((start["enabled"], start["levels"], start["classes"][0]), (False, MODEL["levels"], dict(name=MODEL["classes"][0]["name"], level=MODEL["classes"][0]["level"])))
         ex = new_one(c); same([e["id"] for e in ok(c.get("/api/plan/start"))["exams"]], [ex]); url = f"/api/plan/exams/{ex}"
-        v = ok(c.get(url + "/board")); same((v["papers"], v["undo"], v["draft"]), ([], None, dict(state="none", text="")))
+        v = ok(c.get(url + "/board")); same((v["papers"], v["undo"], v["draft"]), ([], None, dict(state="none", text=""))); todo = {x["key"]: x for x in v["todo"]}; same((todo["papers"]["state"], todo["papers"]["link"]), ("todo", f"/exams/{ex}#papers"))
         v = ok(c.post(url + "/fill", json={})); n = len(v["papers"]); assert n and v["undo"] == f"Added {n} papers from the subjects"
         v = ok(c.post(url + "/starts", json=dict(starts=["08:00", "10:30"]))); assert v["can"]["draft"]; p = v["papers"][0]
         spots = ok(c.get(f"{url}/spots/{p['id']}"))["spots"]; assert {x["colour"] for x in spots} == {"green"}
