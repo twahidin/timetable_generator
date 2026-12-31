@@ -5,7 +5,8 @@ cancels; the relief team and management see All Relief Requests. Registered from
 Every route answers 401 {"error": "Please sign in again."} without a person signed in by name who has the relief right
 (app.py's need("relief"), as every other route of the app), 409 with NO_PUB when nothing is published, 403 {"error":
 sentence} without the narrower right (relief.plan, relief.view, relief.team) and 400 {"error": sentence} on a refusal.
-The absence reason reaches only the absent teacher, whoever planned it, relief.plan and relief.team: every route that
+The absence reason reaches only the absent teacher, whoever entered it, their reporting officer and relief.team, and the remarks
+those too (heads.Who.may_read, asked in _out and for the download); relief.plan opens the rest of a record: every route that
 answers a record or one of its files asks _record first, and the lists are the caller's own, the caller's planned ones,
 or (relief.view) everything. The remarks are for the relief team: a record sent to someone who is only its absent
 teacher (not its sender, not relief.plan, not relief.team) leaves them out (_out).
@@ -259,7 +260,8 @@ def _out(r, pub, me, cal=None, links=None):
     lesson, past or to come, else "", and "" in a cancelled record; links: one per request, built here when None), each with
     its covers ([{ckey, p, n, start, end, state, relief, planned}], by p: the lesson itself, or its parts); the remarks left
     out for someone who is only its absent teacher, and gone (the lessons that left a backup, with their picks and reasons)
-    for everyone. The absent teacher who may not open every absence (not relief.plan, not
+    for everyone. The reason and the remarks are left out, and private is True, for whoever may not read them (heads.Who.may_read).
+    The absent teacher who may not open every absence (not relief.plan, not
     relief.team) sees a relief teacher's name only once the relief is sent out (cover.named; relief and relief_by None before, and
     while that teacher asks to change), with told in its cover until it is acknowledged: whether it has reached that teacher; and no
     pick, request to change or history, on the lesson and on each part (Decision 4). Everyone else sees the relief as it is, and
@@ -277,11 +279,31 @@ def _out(r, pub, me, cal=None, links=None):
         current_app.logger.exception("relief: the exams and events could not be read")
         v["lessons"] = [dict(x, stopped="") for x in v["lessons"]]
     if me == r.get("teacher") and me != r.get("by") and not _sees_all(): v.pop("remarks", None)
+    if not _rights(pub, me).may_read(r):
+        for k in ("reason", "reason_text", "remarks"): v.pop(k, None)
+        v["private"] = True
+        _no_typed_why(v)
     hide = me == r.get("teacher") and not _sees_all()
     now = _fill._when(_absences._now())
     reached = _reached(pub, now) if hide else None
     v["lessons"] = [dict(_lesson_out(r, x, pub, hide, me, reached), over=_lesson_over(pub, x, now)) for x in v["lessons"]]
     return v
+
+
+def _no_typed_why(v):
+    """in the record about to be sent (v, nothing of the saved one changed): what a person typed as the why of a cancel, a change
+    or a lesson not needed, which may say why somebody is away, left out; what the app says of itself stays"""
+    def bare(d): return {k: y for k, y in d.items() if k != "why"} if isinstance(d, dict) and d.get("by") != "app" else d
+    def cover(c): return dict(c, history=[bare(h) if isinstance(h, dict) and h.get("what") == "dropped" else h for h in c["history"]]) if isinstance(c.get("history"), list) else c
+    if v.get("cancelled"): v["cancelled"] = bare(v["cancelled"])
+    if isinstance(v.get("changes"), list): v["changes"] = [bare(c) for c in v["changes"]]
+    out = []
+    for x in v["lessons"]:
+        x = cover(x)
+        if isinstance(x.get("parts"), list): x["parts"] = [cover(c) for c in x["parts"]]
+        if x.get("not_needed") and not x["not_needed"].get("self_study"): x["not_needed"] = bare(x["not_needed"])
+        out.append(x)
+    v["lessons"] = out
 
 
 def _lesson_over(pub, x, now):
@@ -1021,11 +1043,11 @@ def _relief_cell(r, x, c, links=None):
     return WAITING_TEAM if s == "waiting" else NOT_CHOSEN
 
 
-def planned_rows(pub, start, end):
+def planned_rows(pub, start, end, read=None):
     """the lessons needing relief (and those left as self-study, SELF_STUDY) in every absence not cancelled, planned or asked, dated start..end, one dict a cover (each
     part of a split lesson its own), in (date, period, absent) order: date, absent, group, periods, time, relief (the name
-    only once the relief team has approved it, _relief_cell), remarks, by. Never the reason. The planned relief download
-    and the hub's read (app.hub_relief) are both this"""
+    only once the relief team has approved it, _relief_cell), remarks ("" but for a record that read, a callable, says may be read), by. Never the reason. The
+    planned relief download and the hub's read (app.hub_relief) are both this"""
     rows = []
     for r in _absences.all_records():
         if r.get("cancelled"): continue
@@ -1040,7 +1062,7 @@ def planned_rows(pub, start, end):
     for d, p, teacher, x, c, r in rows:
         a, b = _times(pub, x, c)
         out.append(dict(date=d.isoformat(), absent=teacher, group=_class_group(x), periods=_periods_text(c), time=f"{a}–{b}" if a and b else "",
-                        relief=_relief_cell(r, x, c, links), remarks=r.get("remarks") or "", by=r.get("by") or ""))
+                        relief=_relief_cell(r, x, c, links), remarks=(r.get("remarks") or "") if read and read(r) else "", by=r.get("by") or ""))
     return out
 
 
@@ -1102,7 +1124,8 @@ def person_lessons(pub, name, start, end):
 def planned_csv():
     """the lessons needing relief in every absence not cancelled, planned or asked, dated start..end (today when left out),
     so a day's sheet is complete, one row a cover (each part of a split lesson its own); Relief teacher: the name only once
-    the relief team has approved it (_relief_cell); Set by = whoever sent it; never the reason"""
+    the relief team has approved it (_relief_cell); Set by = whoever sent it; Remarks: only of those whose reason the person
+    asking may read; never the reason"""
     pub, me, err = _gate("relief.plan", PLAN_ONLY)
     if err: return err
     try:
@@ -1113,7 +1136,7 @@ def planned_csv():
     except ValueError as e: return _refusal(e)
     buf = io.StringIO(); w = csv.writer(buf)
     w.writerow(COLUMNS)
-    for v in planned_rows(pub, start, end):
+    for v in planned_rows(pub, start, end, _rights(pub, me).may_read):
         w.writerow([_cell(x) for x in (v["date"], v["absent"], v["group"], v["periods"], v["time"], v["relief"], v["remarks"], v["by"])])
     name = f"planned relief {start.isoformat()}" + (f" to {end.isoformat()}" if end != start else "") + ".csv"
     return Response("﻿" + buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
@@ -1195,7 +1218,7 @@ def _row(pub, settings, records, r, x, c, i, links=None, now=None, light=False):
         if row["stale"]: row["warn"] = _cover.not_free(c, c["relief"], _cover.NOT_FREE if s == "waiting" else STALE)
         if new: row["change"]["stale"] = _cover.stale(pub, settings, records, r, x, c, into="change", links=links)
         return row
-    try: got = _free.free_then(pub, settings, records, dict(x, key=ckey, p=p, n=n), r["teacher"], links=links)
+    try: got = _free.free_then(pub, settings, records, dict(x, key=ckey, p=p, n=n), r["teacher"], links=links, keep=c.get("relief") if s in APPROVED else None)
     except ValueError: return row                # no longer a school day in the calendar: nothing to say
     free = {q["name"]: q for g in got["groups"] for q in g["people"]}
     if s == "open":

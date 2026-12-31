@@ -55,6 +55,8 @@ def away_on_relief_or_on_duty_is_not_available_with_no_reason():
     people = day(draft(), [rec])
     assert people["Mr Ben Ong"]["off"] == [2, 3, 8] and people["Ms Chloe Tan"]["off"] == [8] and "Private" not in json.dumps(people)
     assert day(draft(), [dict(rec, cancelled=True)])["Mr Ben Ong"]["off"] == []
+    st = dict(ST, left_out=[dict(who="Ms Chloe Tan", start=D5, end=D5, note="Private")], limits=dict(never=["Mr Ben Ong"]))
+    assert day(draft(), settings=st) == day(draft()), "left out of relief, or never on it: about giving relief alone"
     links = Links(PUB, CAL, [fake.approved_exam(PUB)])
     assert any(set(me["off"]) - set(range(6)) for me in day(draft(), links=links).values()), "an invigilator"
 

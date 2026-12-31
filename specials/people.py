@@ -13,7 +13,7 @@ def day_people(pub, settings, records, links, sp, others, cal, iso, staff) -> di
     people.people) on the date: levels, whose classes they teach; main, their main lessons, and other, their special lessons of others
     (the other special timetables laid), both as they run with sp left out; off, the periods relief's own check keeps them from
     (away, on duty, giving relief, blocked out, outside their hours), never why. The planned absences sp itself made in relief are
-    not counted, nor is the "never give relief" list"""
+    not counted, nor are the "never give relief" list and being left out of relief for some dates: those are about relief alone"""
     main = getattr(pub, "main", pub)
     model = main["model"]
     laid = lay_on(main, others, cal, iso) if others else main

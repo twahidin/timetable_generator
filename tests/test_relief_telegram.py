@@ -2268,11 +2268,11 @@ def what_runs_after_a_tick_and_a_run_asked_for():
 
 @t
 def the_sweep_is_hooked_only_with_the_jobs_on():
-    code = "import app; from relief import fill, tell; print([f is tell.sweep for f in fill.AFTER])"
+    code = "import app; from relief import cleared, fill, tell; print([f is tell.sweep for f in fill.AFTER], [f is cleared.expire for f in fill.AFTER])"
     def go(jobs):
         env = dict(os.environ, DATA_DIR=tempfile.mkdtemp(), RELIEF_JOBS=jobs, TELEGRAM_BOT_TOKEN="")
         return subprocess.Popen([sys.executable, "-c", code], env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    for p, want in zip([go("on"), go(""), go("off")], ["[True]", "[]", "[]"]):
+    for p, want in zip([go("on"), go(""), go("off")], ["[False, True] [True, False]", "[] []", "[] []"]):
         out, err = p.communicate(timeout=120); assert p.returncode == 0 and out.strip().splitlines()[-1] == want, (want, out[-200:], err[-300:])
 
 @contextlib.contextmanager
@@ -10161,5 +10161,21 @@ def one_to_a_head_that_could_not_be_sent_is_in_relief_settings():
     with school(TEAM, HUGO):
         at("09:00", day=13); unsent_rows((f"headeve:2026-10-12:{HUGO}", HUGO, "headeve", "failed", "2026-10-12T18:00:00+08:00"))
         assert [x["what"] for x in call(TEAM, "get", ADMIN)["unsent"]["items"]] == ["Evening reminder to the heads"]
+
+@t
+def someone_left_out_since_is_no_clash():
+    with school(SAM, TEAM):
+        i = absent(by=HUGO); give(i, K5, SAM); swept()
+        old = store.read_json(RS.PATH, {}); store.write_json(RS.PATH, dict(old, left_out=[dict(who=SAM, start="2026-10-12", end="2026-10-30", note="")]))
+        try: swept(); assert told_of("clash") == [] and covered(i, K5)[2]["relief"] == SAM
+        finally: store.write_json(RS.PATH, old)
+
+@t
+def a_cleared_request_tells_nobody_and_put_back_tells_nobody_again():
+    from relief import cleared as CL
+    with school(SAM, TEAM, HUGO):
+        i = absent(by=HUGO); give(i, K5, SAM); swept(); assert told_of("relief"); n = len(told_of("relief"))
+        CL.clear([dict(id=v["id"], mark=v["mark"]) for v in CL.rows() if v["id"] == i], TEAM); assert swept() == 0 and told_of("gone") == [] and told_of("cancelled") == []
+        CL.put_back(i); assert swept() == 0 and len(told_of("relief")) == n and covered(i, K5)[2]["relief"] == SAM
 
 print(f"{COUNT} relief telegram tests passed")

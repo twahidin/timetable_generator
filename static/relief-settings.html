@@ -56,6 +56,9 @@
 .cal td.b input{width:auto;margin:0}
 .cal td.empty{color:var(--muted);padding:8px}
 .add{margin-top:8px}
+#outPast{margin-top:8px}
+#outPast .cal,#outStays,#clearReq .line,#clearReq [data-cl=more]{margin-top:8px}
+#clHeld li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)}
 #publish{scroll-margin-top:84px}
 #publish p{margin:0 0 6px}
 #publish .row{margin-top:8px}
@@ -93,6 +96,7 @@ div.codes{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 <main class="rs">
   <div id="main"><div class="card"><p class="muted">Loading…</p></div></div>
   <section id="telegram" aria-label="Telegram" hidden></section>
+  <section id="clearReq" aria-label="Clear test requests" hidden></section>
 </main>
 <script src="/static/topbar.js"></script>
 <script src="/static/draft.js"></script>
@@ -101,5 +105,6 @@ div.codes{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 <script src="/static/publish-box.js"></script>
 <script src="/static/sgcalendar.js"></script>
 <script src="/static/relief-settings.js"></script>
+<script src="/static/relief-clear.js"></script>
 </body>
 </html>

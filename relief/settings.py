@@ -69,7 +69,7 @@ def defaults(pub) -> dict:
                 limits=dict(fat_per_day=3, other_per_day=None, never=[]),
                 times=dict(remind_at="15:00", report_every=15, weekly_day="Fri", weekly_at="15:00",
                            morning_at="06:30", send_from="06:45", cut_off="14:00", work_eve="18:00", work_day="07:00", pick_from="19:00", head_first=3, head_second=1, head_at="07:30", head_eve="18:00"),
-                ask_change=False, whatsapp=WHATSAPP, heads={}, heads_at={},
+                ask_change=False, whatsapp=WHATSAPP, heads={}, heads_at={}, left_out=[],
                 calendar=dict(terms=[], holidays=[]), saved_at=None, saved_by=None)
 
 
@@ -83,8 +83,9 @@ def _merged(pub, saved) -> dict:
     return d
 
 
-SINCE = ("ask_change", "whatsapp", "heads")  # heads: {department: the one or two who assign its relief}; heads_at: when each department's last changed
+SINCE = ("ask_change", "whatsapp", "heads", "left_out")  # heads: {department: the one or two who assign its relief}; heads_at: when each department's last changed
                   # a page open since before these were settings does not send them: save keeps what is saved
+NO_ONE_OUT = "Choose who to leave out of relief."
 KEPT = ("management", "team", "extra_staff")      # the old lists: stored untouched, never read
 KEPT_TIMES = ("fill_at",)                         # old times: kept in the file by save, never read
 
@@ -107,9 +108,22 @@ def load(pub) -> dict:
             elif n not in missing: missing.append(n)
         return out
     d["limits"]["never"] = keep(d["limits"].get("never") or [])
+    lines = [x for x in (d["left_out"] if isinstance(d["left_out"], list) else []) if _is_line(x)]
+    d["left_out"] = [dict(who=x["who"], start=x["start"], end=x["end"], note=x["note"] if isinstance(x.get("note"), str) else "") for x in lines if keep([x["who"]])]
     d["missing"] = missing
     d["in_hours"] = _inschool.confirmed()
     return d
+
+
+def _is_line(x) -> bool:
+    """a line of left_out as saved: who, and a first and last day"""
+    return isinstance(x, dict) and all(isinstance(x.get(k), str) for k in ("who", "start", "end")) and bool(_date(x.get("start")) and _date(x.get("end")))
+
+
+def out_until(settings, name, iso) -> str:
+    """name is left out of relief on iso (a lesson's date, not the day of asking): the last day of the line it falls in (the latest,
+    of several), as ISO; else "". The lead, 31 December 2026: relief already approved to them stays (cover.holds)"""
+    return max((x["end"] for x in settings.get("left_out") or [] if _is_line(x) and x["who"] == name and x["start"] <= iso <= x["end"]), default="")
 
 
 def _can_head(staff):
@@ -144,14 +158,17 @@ def _check_heads(v, able):
 
 
 def rename_heads(moves) -> bool:
-    """a head whose name changed at a publish (moves: {old: new}) stays the head -> whether anything changed"""
+    """whoever's name changed at a publish (moves: {old: new}) stays a head, on the never list and left out -> whether anything changed"""
     with _LOCK:
         saved = store.read_json(PATH, None)
-        heads = saved.get("heads") if isinstance(saved, dict) else None
-        if not isinstance(heads, dict): return False
-        new = {k: [moves.get(n, n) if isinstance(n, str) else n for n in v] if isinstance(v, list) else v for k, v in heads.items()}
-        if new == heads: return False
-        store.write_json(PATH, dict(saved, heads=new))
+        if not isinstance(saved, dict): return False
+        def names(v): return [moves.get(n, n) if isinstance(n, str) else n for n in v] if isinstance(v, list) else v
+        new, heads, limits, out = dict(saved), saved.get("heads"), saved.get("limits"), saved.get("left_out")
+        if isinstance(heads, dict): new["heads"] = {k: names(v) for k, v in heads.items()}
+        if isinstance(limits, dict) and "never" in limits: new["limits"] = dict(limits, never=names(limits["never"]))
+        if isinstance(out, list): new["left_out"] = [dict(x, who=moves.get(x["who"], x["who"])) if isinstance(x, dict) and isinstance(x.get("who"), str) else x for x in out]
+        if new == saved: return False
+        store.write_json(PATH, new)
         return True
 
 
@@ -201,6 +218,17 @@ def _check(new, pub):
         n = _text(n)
         if n not in known: raise ValueError(f"{n} is not on the published timetable or the staff list.")
         if n not in never: never.append(n)
+    left_out = []
+    for x in _of(new, "left_out", list, []):
+        if not isinstance(x, dict): raise ValueError(UNREAD)
+        who, note = _text(x.get("who")), _text(x.get("note"))
+        if not who: raise ValueError(NO_ONE_OUT)
+        if who not in known: raise ValueError(f"{who} is not on the published timetable or the staff list.")
+        a, b = _date(x.get("start")), _date(x.get("end"))
+        if not a or not b: raise ValueError(f"Give the first and last day {who} is left out of relief.")
+        if b < a: raise ValueError(f"The last day {who} is left out is before the first.")
+        if len(note) > 100: raise ValueError("Keep a note under 100 characters.")
+        left_out.append(dict(who=who, start=a.isoformat(), end=b.isoformat(), note=note))
     role = _text(new.get("fat_role"))
     if role and role not in role_names(pub): raise ValueError(f"There is no role {role} on step 4.")
     rules = [_text(r) for r in _of(new, "rules", list, base["rules"])]
@@ -249,7 +277,7 @@ def _check(new, pub):
         holidays.append(dict(start=a.isoformat(), end=b.isoformat(), name=name))
     return dict(fat_role=role, rules=rules,
                 limits=dict(fat_per_day=lim["fat_per_day"], other_per_day=lim["other_per_day"], never=never),
-                times={k: times[k] for k in base["times"]}, ask_change=ask, whatsapp=whatsapp, heads=heads,
+                times={k: times[k] for k in base["times"]}, ask_change=ask, whatsapp=whatsapp, heads=heads, left_out=left_out,
                 calendar=dict(terms=clean_terms, holidays=holidays))
 
 

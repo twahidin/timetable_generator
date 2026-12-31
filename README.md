@@ -160,12 +160,13 @@ exam or event schedule, so change the duty instead.
 
 Relief also knows what approved exams and events do to a date (stage 3 of exams and events): a lesson whose every period stops for an exam or event shows as "Not happening" and needs no relief while it is stopped (if the exam is withdrawn, an absence sent meanwhile asks for its relief again); someone on an exam duty or going to an event is not offered as free then (a fold under the list says who and why) and cannot be chosen; their duty minutes count in "week so far"; and an absence may be sent even when every lesson stops, because the duty must be replaced and the exams committee sees who is away. The forms list the teacher's duties on each date. An absence sent before the exam or event was approved shows such a lesson as "Not happening", and it cannot be given a relief teacher. The relief team's pages know the same: such a lesson is not picked for, approved or counted (Today's Relief Assignments and Reliefs I'm covering say "Not happening", and a relief given before stands again if the exam is withdrawn); nobody on an exam duty or at an event is picked, and an approved relief who is given a duty then is flagged; Today's Relief Assignments says which duty the teacher of a backup is on; and Term Relief Report's "Week so far" and the numbers the AI is given count exam and event duties and leave out lessons that stop.
 
-The reason for an absence is seen only by the absent teacher, whoever planned it, management and the relief team; on
+The reason for an absence, and its remarks, and whatever is typed as the why of a cancel or a change, are seen only by the absent teacher (not the remarks), whoever entered it, their reporting officer and the relief team; other school leaders, HODs and SHs see who is away, when and which lessons, not why; on
 Telegram the reporting officer is told its kind alone (the one chosen from the list; for Others, "Other", never what was typed). The list is the school's own,
 kept in `relief/absences.py` and `static/relief-form.js` (the two are the same). Each
 relief save is one line in the **History**, never with the reason. Relief reads the teachers from the published timetable, so publish first. **Relief settings**
 (the committee page's header link, or the Relief home for the relief team) hold the Flexi Adjunct Teachers' role, the
-relief rules in words, the limits the app checks, the times and the school calendar (terms, which week each term
+relief rules in words, the limits the app checks, who is left out of relief from one day to another (**+ Leave someone out**, under "Never give relief to": nobody, the AI included, can give
+them relief on those dates, it ends by itself, and relief approved to them already stays and is listed there), the times and the school calendar (terms, which week each term
 starts as, holidays; **Add MOE's 2027 terms** and **Add MOE's 2027 holidays** fill in the dates kept in `static/sgcalendar.js`, where each new year is added
 by hand from MOE's and MOM's releases, and nothing is saved until Save); they connect the Telegram bot, list who is linked and who is not, and show the relief team the messages
 that could not be sent, or may not have been, since Monday (not reliefs, reports or all clears); they show management, the
@@ -173,6 +174,9 @@ relief team and the other staff who teach no lessons, which are set
 on the admin page (roles, the **Relief team** tick, and the staff added there). The committee downloads the
 personal teacher codes there as a list (CSV) or as slips to print. Like the personal student codes, they are made from
 each name and `SECRET_KEY`, and are off without it.
+**Clear test requests**, on the same page, takes relief requests that were only tests out of the app: whoever may save the settings ticks them,
+types CLEAR, and they go with their relief, files and Telegram messages; nobody is messaged. A request changed since the list was opened is left.
+They are kept 30 days with **Put back**, then deleted for good. Requests that come from an exam or event are not offered. The History says who cleared how many.
 
 **My views.** On the published timetable, a head of department or subject head who signs in by name has a **My views** tab:
 up to 4 saved views, each a row for every chosen teacher or class over the Odd and Even weeks on one page. A view starts from

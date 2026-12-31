@@ -1,6 +1,12 @@
 # Relief: SMC sees and assigns early, dated exclusions, EAS absences, and the daily email
 
 > **Narrowed, once approved,** by `2026-12-30-relief-ro-and-two-heads-design.md`: who may assign, and who may submit for somebody else.
+>
+> **Changed by the lead on 31 December 2026:**
+> - Only the person's RO and the relief team read an absence's reason ("RO and Relief Team"). So the daily email of piece 4, which
+>   goes to all of SMC, carries no reason, and in piece 3 SMC sees neither the reason nor the remarks.
+> - An RO may be someone who is not a school leader, HOD or SH ("Yes they an RO too"). Piece 3 lets anyone who is set as a person's
+>   RO submit for that person, and open those people's requests, whatever their own group.
 
 Date: 30 December 2026. Status: **approved by the lead on 30 December 2026** ("Approve, SHs in").
 
