@@ -3,8 +3,8 @@ const assert = require("assert");
 const { open, run } = require("./dom.js");
 const MAYA = "Ms Maya Lee", SAM = "Mr Sam Tan", API = "/api/relief/email";
 const ok = data => ({ status: 200, data }), IS = { on: false, at: "08:00", ros: false, saved_by: null, saved_at: null, result: null, set_up: true, readers: 9 };
-async function opened(is, answer = () => null) {
-  const p = open("relief-settings.html", { server: c => answer(c) || (is.status ? is : ok(Object.assign({}, IS, is))) });
+async function opened(is, answer = () => null, more = {}) {
+  const p = open("relief-settings.html", { ...more, server: c => answer(c) || (is.status ? is : ok(Object.assign({}, IS, is))) });
   p.run("relief-mail.js"); await p.settle(); p.card = () => p.text("#emails"); p.sent = () => p.calls.filter(c => c.method && c.method !== "GET").map(c => [c.method, c.url, c.body]);
   p.set = async (id, on) => { p.$(id).checked = on; await p.change(id); };
   return p;
@@ -36,6 +36,20 @@ t("a test, and who has no address", async () => {
   assert.ok(p.card().includes("Leaders, HODs and SHs the hub has no address for: Mr Sam Tan.") && p.card().includes("Reporting officers not on Telegram: the hub has an address for everybody."), p.card());
 });
 t("an officer who could not be emailed is named", async () => { const p = await opened({ ro_failed: [{ name: SAM, day: "2026-10-12" }] }); assert.ok(p.card().includes("could not be emailed about an absence: Mr Sam Tan (Mon 12 Oct). Please tell them yourself."), p.card()); });
+const TODAY = "Staff absences · Tue 13 Oct · 1 away\n\nTEACHERS (1)\nMr Sam Tan · whole day", report = c => c.url === API + "/today" ? ok({ day: "2026-10-13", text: TODAY }) : null;
+t("today's report is copied, and shown", async () => {
+  const copied = [], p = await opened({}, report, { more: { navigator: { clipboard: { writeText: async v => { copied.push(v); } } } } }); assert.ok(!p.$("#emText"));
+  await p.click("#emToday"); assert.deepStrictEqual(copied, [TODAY]); assert.strictEqual(p.$("#emText").value, TODAY); assert.strictEqual(p.text("#emMsg"), "Copied. Check it, then paste it in your email or message."); assert.deepStrictEqual(p.sent(), [["POST", API + "/today", {}]]);
+  await p.set("#emOn", true); assert.strictEqual(p.$("#emText").value, TODAY, "it stays"); await p.click("#emHide"); assert.ok(!p.$("#emText"));
+});
+t("one that cannot be copied is there to copy by hand", async () => {
+  const p = await opened({}, report, { more: { navigator: { clipboard: { writeText: async () => { throw new Error("no"); } } } } }); await p.click("#emToday");
+  assert.strictEqual(p.$("#emText").value, TODAY); assert.strictEqual(p.text("#emMsg"), "It could not be copied here. Select the text below and copy it."); assert.ok(p.$("#emMsg.bad"));
+});
+t("no report: why, and no old one left", async () => {
+  let bad = false; const p = await opened({}, c => c.url === API + "/today" && bad ? { status: 500, data: { error: "The report could not be made." } } : report(c), { more: { navigator: { clipboard: { writeText: async () => {} } } } });
+  await p.click("#emToday"); bad = true; await p.click("#emToday"); assert.strictEqual(p.text("#emMsg"), "The report could not be made."); assert.ok(!p.$("#emText"));
+});
 t("no hub is said", async () => { const p = await opened({ set_up: false }); assert.ok(p.card().includes("not connected to the hub")); });
 
 run(all);

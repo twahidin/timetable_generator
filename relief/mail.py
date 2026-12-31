@@ -42,6 +42,7 @@ WHEN = "Choose a time from 06:00 to 11:55."
 WRONG = "The settings could not be read. Reload the page and try again."
 NOT_MADE = "The report could not be made. Tell whoever looks after the app."
 OVER = "The time for it ran out."
+NO_TIMETABLE = "No timetable is published yet, so there is no report."
 KIND = "mailfail"
 LINKED_LATE = datetime.timedelta(hours=1)      # an officer with no address: how often the hub is asked again
 SUBJECT = "Staff absence"
@@ -182,6 +183,15 @@ def _report_of(pub, s, iso) -> dict:
     here = lambda L: [r for r in L if r["teacher"] not in off]
     got = _dayreport.make(pub, settings, _fill._links(pub, settings.get("calendar") or {}), here(records), here(aways), iso, last=s["last"], base=s["base"], unread=unread)
     return dict(got, school=_hours.school(settings, pub, iso))
+
+
+def today(pub, base="") -> dict:
+    """dict(day, text): today's report, its subject the first line, for a person to send themselves. Nothing is sent, and nothing noted. While the
+    day's email is off there is no last email to speak of"""
+    if not pub: raise ValueError(NO_TIMETABLE)
+    iso, s = _fill._when(None).date().isoformat(), load()
+    got = _report_of(pub, dict(s, last=s["last"] if s["on"] else None, base=base or s["base"]), iso)
+    return dict(day=iso, text=f"{got['subject']}\n\n{got['text']}")
 
 
 def _end(pub, run, now, why):

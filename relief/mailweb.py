@@ -1,7 +1,7 @@
 """The routes of the emails (relief/mail.py has the rules), for a card on Relief settings. Registered from app.py after init(me=..., note=...),
 as relief/clearweb.py is. Whoever saves Relief settings may (relief.save), signed in by their own name: the History says who switched what, and the
 test goes to whoever presses it and nobody else. No address is ever here: the hub has them, and answers for whom it has one."""
-import datetime
+import datetime, logging
 
 from flask import Blueprint, jsonify, request
 
@@ -15,6 +15,7 @@ from relief import web as _web
 
 bp = Blueprint("relief_mailweb", __name__)
 BY_NAME = "Sign in with your own name to change the emails."
+_log = logging.getLogger(__name__)
 _me = _note = None
 
 
@@ -65,3 +66,17 @@ def email_test():
     if not p: return {"error": BY_NAME}, 403
     try: return jsonify(said=_mail.test(store.published(), p["name"], _tgweb._base() or ""))
     except ValueError as e: return {"error": str(e)}, 400
+
+
+@bp.post("/api/relief/email/today")
+@_web.need("relief.save")
+def email_today():
+    """today's report as text, to copy and send by hand: the same words as the day's email. The History says who took it"""
+    if not _me(): return {"error": BY_NAME}, 403
+    try: got = _mail.today(store.published(), _tgweb._base() or "")
+    except ValueError as e: return {"error": str(e)}, 400
+    except Exception as e:
+        _log.error("the day's report could not be made (%s)", type(e).__name__)
+        return {"error": _mail.NOT_MADE}, 500
+    _note("emails", "Today's absence report copied")
+    return jsonify(got)
