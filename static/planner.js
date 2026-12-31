@@ -120,7 +120,7 @@
   const keyed = b => Object.assign({ key: nextKey++ }, b);
   const cols = () => C.units(S.ctx.levels, S.open);
 
-  async function load(keep) {
+  async function load() {
     const r = await api("GET", `/api/specials/${S.id}/plan${S.day ? `?date=${S.day}` : ""}`);
     if (!r.ok) { fail(r.status === 404 ? "That special timetable is not there any more." : wrong(r)); return false; }
     const d = S.d = r.j;
@@ -130,7 +130,7 @@
     if (!S.dates.includes(S.day)) S.day = S.dates[0] || "";
     const open = S.dates.flatMap(iso => Object.values(d.days[iso].place).flatMap(q => q));
     S.first = open.length ? Math.max(0, Math.min(...open) - 1) : 0; S.last = open.length ? Math.max(...open) + 1 : S.np;
-    if (!keep) { S.undo = []; S.sel = null; }
+    S.undo = []; S.sel = null;      // an older day put back over what was just read would take out what someone else saved
     if (!S.dates.length) { fail("None of its dates is a school day. Change its dates on the class by class page."); return false; }
     draw(); return true;
   }
@@ -153,7 +153,7 @@
     return ok;
   }
   /* one save: these days whole. The server's numbers go on the blocks (and on undo's copies), so a day put back is the same day */
-  async function post(dates, fresh) {
+  async function post(dates, fresh, sheet) {
     dates.forEach(d => S.dirty.delete(d));
     const out = Object.fromEntries(dates.map(d => [d, C.clone(day(d).blocks).map(b => Object.assign(b, { name: b.name.trim() || NEW }))]));
     const r = await api("POST", `/api/specials/${S.id}/blocks`, { rev: S.rev, fresh, days: Object.fromEntries(dates.map(d => [d, out[d].map(C.sent)])) });
@@ -163,10 +163,12 @@
       const mark = b => { if (b.key in ids) b.id = ids[b.key]; };
       S.dates.forEach(d => day(d).blocks.forEach(mark)); S.undo.forEach(u => Object.values(u).forEach(bs => bs.forEach(mark)));
       dates.forEach(d => { S.saved[d] = out[d]; });
+      Object.entries(r.j.empty || {}).forEach(([d, e]) => { day(d).empty = e; });
       headline(); says(); return true;
     }
+    if (sheet) return r;
     if (r.status === 0 || r.status >= 500) { dates.forEach(d => S.dirty.add(d)); S.failed = true; return "again"; }
-    if (r.status === 409) { await load(true); toast(r.j.error || CHANGED); return false; }
+    if (r.status === 409) { await load(); toast(r.j.error || CHANGED); return false; }
     dates.forEach(d => { S.dirty.delete(d); day(d).blocks = C.clone(S.saved[d]); }); S.sel = null; draw(); toast(`Not saved: ${wrong(r)}`); return false;
   }
   function undo() {
@@ -191,11 +193,12 @@
           <a href="${classes}">Class by class</a><a href="${classes}">Change its name, dates or classes</a><a href="/specials">All special timetables</a></div></details><input type="file" id="xf" accept=".xlsx" hidden>
           <button type="button" class="primary" id="send"></button>`}</div>
       ${d.approver && waiting ? `<div class="say hm"><b>Waiting for approval.</b> <a href="${classes}">See what it changes and approve it</a></div>` : ""}${!ro && waiting && d.nobody_approves ? `<div class="say hm">Nobody can approve it yet: no one has Events committee ticked on the Admin page today. Ask an admin.</div>` : ""}
+${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d.checked.length ? `<div class="say hm"><b>${esc(d.checked[0])}</b><ul>${d.checked.slice(1).map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
       <div id="ask"></div><div id="sheet"></div>
-      <div class="line" style="margin-top:10px">${S.dates.map(x => `<button type="button" class="chip ${x === S.day ? "on" : ""}" data-day="${x}" aria-pressed="${x === S.day}">${esc(fmt(x))}</button>`).join("")}</div>
+      <div class="line" style="margin-top:10px">${S.dates.map(x => `<button type="button" class="chip ${x === S.day ? "on" : ""}" data-day="${x}" aria-pressed="${x === S.day}"${S.sheet && !S.sheet.dates.includes(x) ? ` disabled title="Not on the sheet. Put it in or cancel first."` : ""}>${esc(fmt(x))}</button>`).join("")}</div>
       <div id="say"></div>
       <div class="plan${ro ? " ro" : ""}">${ro ? "" : `<div class="pal"><h3>Drag onto the day</h3>${TILES.map((t, i) => `<button type="button" class="tile k-${t[1] === "hall" ? "place" : t[1]}" data-tile="${i}">${t[0]}${t[2] ? `<small>${t[2]}</small>` : ""}</button>`).join("")}<p class="muted">Or drag on an empty space to draw a block.</p></div>`}
-        <div class="wrap"><div class="sheet"><div></div><div class="heads"></div><div class="times"></div><div class="area"></div></div><p class="muted" style="margin:8px 4px 0">Blank space means normal lessons carry on, and those teachers stay busy. Stripes are the usual recess and lunch.</p><div id="told"></div></div>
+        <div class="wrap"><div class="sheet"><div></div><div class="heads"></div><div class="times"></div><div class="area"></div></div><p class="muted" style="margin:8px 4px 0">Blank space means normal lessons carry on, and those teachers stay busy. Stripes are the usual recess and lunch. Where it says "nothing then", the normal lesson is taken out and nothing is in its place.</p><div id="told"></div></div>
         <div class="side"></div></div>`;
     $$("[data-day]").forEach(b => { b.onclick = () => { S.day = b.dataset.day; S.sel = null; draw(); people(); if (!S.told[S.day]) told(); }; });
     if (!ro) {
@@ -217,10 +220,11 @@
     const rows = Array.from({ length: S.last - S.first }, (_, i) => S.first + i);
     $(".times").innerHTML = rows.map(p => `<div>${esc(T[p][0])}</div>`).join(""); A.style.height = `${rows.length * ROW}px`;
     let h = "";
+    const none = (x, p) => x.classes.filter(c => (D.empty[c] || []).includes(p) && !D.blocks.some(b => b.classes.includes(c) && b.p <= p && p < b.p + b.n));      // its main lesson was taken out and nothing is there
     const word = { F: "assembly", R: "usual recess", U: "usual lunch" };
     u.forEach((x, i) => rows.forEach(p => {
-      const code = D.codes[x.classes[0]] || "", ch = code[p] || ".", can = x.classes.some(c => (D.place[c] || []).includes(p)), brk = "RU".includes(ch);
-      h += `<div class="cell ${can ? brk ? "br" : "" : "as"}" style="left:${i * W}%;width:${W}%;top:${at(p)}px">${word[ch] && (p === S.first || code[p - 1] !== ch) ? word[ch] : ""}</div>`;
+      const code = D.codes[x.classes[0]] || "", ch = code[p] || ".", can = x.classes.some(c => (D.place[c] || []).includes(p)), brk = "RU".includes(ch), gone = none(x, p);
+      h += `<div class="cell ${can ? gone.length ? "none" : brk ? "br" : "" : "as"}" style="left:${i * W}%;width:${W}%;top:${at(p)}px">${gone.length ? none(x, p - 1).join() !== gone.join() || p === S.first ? `nothing then${gone.length < x.classes.length ? `: ${esc(gone.join(", "))}` : ""}` : "" : word[ch] && (p === S.first || code[p - 1] !== ch) ? word[ch] : ""}</div>`;
     }));
     const by = u.map(x => C.lanes(list, x));
     list.forEach(b => C.pieces(b, u, by).forEach((s, k, ss) => {
@@ -250,7 +254,7 @@
     const s = $("#send"); if (s) s.title = out.length || server.length ? "Sort out the red items first" : "";
     const un = $("#un"); if (un) un.disabled = !S.undo.length;
   }
-  function show(iso, key) { S.day = iso; S.sel = key; draw(); const e = $(`[data-b="${key}"]`); if (e && e.scrollIntoView) e.scrollIntoView({ block: "center" }); people(); }
+  function show(iso, key) { if (S.sheet && !S.sheet.dates.includes(iso)) return toast("That day is not on the sheet. Put the sheet in or cancel first."); S.day = iso; S.sel = key; draw(); const e = $(`[data-b="${key}"]`); if (e && e.scrollIntoView) e.scrollIntoView({ block: "center" }); people(); }
   function choose(key) { if (S.sel !== key) { S.find = ""; S.more = S.rooms = false; } S.sel = key; S.shut = false; paint(); panel(); }
   function change(f) { remember(); f(); touched(); paint(); panel(); }
   function remove(key) { change(() => { day().blocks = blocks().filter(b => b.key !== key); S.sel = null; }); toast("Deleted. Undo puts it back."); }
@@ -403,7 +407,7 @@
   }
   async function useTemplate(id) {
     const r = await api("POST", `/api/specials/${S.id}/template`, { template: id, date: S.day }); if (!r.ok) return toast(wrong(r));
-    const dates = Object.keys(r.j.days).filter(d => S.d.days[d]); if (!dates.length) return;
+    const dates = Object.keys(r.j.days).filter(d => S.d.days[d]); if (!dates.length) return toast(r.j.gone.join(" ") || "Nothing on it fits these days.");
     remember(); dates.forEach(d => { day(d).blocks = r.j.days[d].map(keyed); }); S.sel = null; draw(); touched(...dates);
     if (r.j.gone.length) toast(`Not everything fitted: ${r.j.gone.join(" ")}`);
   }
@@ -411,8 +415,8 @@
     if (S.sheet) return;
     if (S.dates.some(d => found(d).out.length)) return toast("Sort out the red items first.");
     if (await flush() !== true) return toast("Your last change is not saved yet. Try again in a moment.");
-    const r = await api("POST", `/api/specials/${S.id}/send`, { rev: S.rev }); if (!r.ok) { if (r.status === 409) await load(true); return toast(wrong(r)); }
-    await load(true); toast("Sent to the Events committee. Nothing changes on the timetable until they approve it.");
+    const r = await api("POST", `/api/specials/${S.id}/send`, { rev: S.rev }); if (!r.ok) { if (r.status === 409) await load(); return toast(wrong(r)); }
+    await load(); toast("Sent to the Events committee. Nothing changes on the timetable until they approve it.");
   }
 
   async function fillFrom(file, tab) {
@@ -423,19 +427,34 @@
   }
   /* the sheet shown on the days, not saved: what needs a look above it, then Put these in */
   function preview(x) {
-    const ours = S.d.special.classes, out = Object.keys(x.days).filter(d => !S.d.days[d]), others = x.classes.filter(c => !ours.includes(c)), dates = Object.keys(x.days).filter(d => S.d.days[d]);
-    const was = C.clone(Object.fromEntries(S.dates.map(d => [d, day(d).blocks]))), keys = {};
-    dates.forEach(d => { const bs = keys[d] = x.days[d].map(keyed); day(d).blocks = C.compose(day(d).blocks, bs.filter(b => b.classes.every(c => ours.includes(c))), x.classes); });
-    const gone = dates.reduce((n, d) => n + was[d].filter(b => b.classes.some(c => x.classes.includes(c))).length, 0);
-    S.sheet = { was, dates, classes: x.classes, left: x.left, gone, no: out.map(fmt).concat(others), looks: x.looks.filter(l => dates.includes(l.date)).map(l => Object.assign({}, l, { key: l.block === null ? null : keys[l.date][l.block].key })), open: {} };
-    S.undo = []; S.sel = null; if (dates.length) S.day = dates[0]; draw();
+    const keys = Object.fromEntries(Object.entries(x.days).map(([d, bs]) => [d, bs.map(keyed)]));
+    lay({ classes: x.classes, left: x.left, looks: x.looks.map(l => Object.assign({}, l, { key: l.block === null ? null : keys[l.date][l.block].key })), open: {} }, keys);
+  }
+  /* X's activities (made: date -> blocks) over the days as they are now */
+  function lay(X, made) {
+    const ours = S.d.special.classes, all = Object.keys(made), dates = X.dates = all.filter(d => S.d.days[d]);
+    X.was = C.clone(Object.fromEntries(S.dates.map(d => [d, day(d).blocks])));
+    X.gone = dates.reduce((n, d) => n + X.was[d].filter(b => b.classes.some(c => X.classes.includes(c))).length, 0);
+    X.no = all.filter(d => !S.d.days[d]).map(fmt).concat(X.classes.filter(c => !ours.includes(c)));
+    X.looks = X.looks.filter(l => dates.includes(l.date));
+    dates.forEach(d => { day(d).blocks = C.compose(day(d).blocks, made[d].filter(b => b.classes.every(c => ours.includes(c))), X.classes); });
+    S.sheet = X; S.undo = []; S.sel = null; if (dates.length && !dates.includes(S.day)) S.day = dates[0]; draw();
+  }
+  /* the sheet and every answer given on it stay until the server has them */
+  async function putIn(X) {
+    $("#xgo").disabled = true; const r = await post(X.dates, X.classes, true);
+    if (r === true) { S.sheet = null; await load(); toast("Put in and saved. Send it for approval when it is ready."); told(); return; }
+    if (r.status !== 409) { draw(); return toast(r.status === 0 || r.status >= 500 ? "Could not reach the server. Nothing was saved: try again." : `Nothing was saved: ${wrong(r)}`); }
+    const made = Object.fromEntries(X.dates.map(d => [d, day(d).blocks.filter(b => b.classes.some(c => X.classes.includes(c)))]));      // someone saved meanwhile: the sheet again, over what is there now
+    S.sheet = null; if (!await load()) return;
+    lay(X, made); toast("Someone else changed it meanwhile. Your sheet is on top of their changes now: check it, then put it in.");
   }
   function sheetBox() {
     const box = $("#sheet"), X = S.sheet; if (!box) return; if (!X) { box.innerHTML = ""; return; }
     const many = X.looks.filter(l => l.kind === "noplace"), homes = X.looks.filter(l => l.kind === "home"), rest = X.looks.filter(l => l.kind === "end").concat(X.looks.filter(l => !["noplace", "home", "end"].includes(l.kind))), must = X.looks.filter(l => l.kind === "end").length;
     const btn = (i, v, t) => `<button type="button" data-look="${i} ${esc(v)}">${esc(t)}</button>`;
     const answers = (l, i) => l.kind === "place" ? l.choices.map(c => btn(i, `+${c}`, c)).join("") + btn(i, "ok", "No room") : l.kind === "mixed" ? btn(i, "own", "Own classrooms") + l.places.map(c => btn(i, `+${c}`, c)).join("")
-      : l.kind === "home" ? btn(i, "ok", "Yes") + btn(i, "normal", "Normal lessons carry on") : l.kind === "end" ? btn(i, "home", "They go home") + btn(i, "ok", "Normal lessons carry on") : l.kind === "gap" ? btn(i, "ok", "Yes") + btn(i, "free", "Nothing then") : btn(i, "ok", "OK");
+      : l.kind === "home" ? btn(i, "ok", "Yes") + btn(i, "normal", "Normal lessons carry on") : l.kind === "end" ? btn(i, "home", "They go home") + btn(i, "ok", "Normal lessons carry on") : l.kind === "gap" ? btn(i, "ok", "Yes") + btn(i, "free", "Nothing then") : l.kind === "rest" ? btn(i, "brk", "It is a break") + btn(i, "ok", "It is an activity") : btn(i, "ok", "OK");
     const li = l => { const i = X.looks.indexOf(l); return `<li>${esc(fmt(l.date))}: ${esc(l.text)}${l.key ? `<button type="button" data-show="${l.date} ${l.key}">Show</button>` : ""}${answers(l, i)}</li>`; };
     const fold = (k, xs, t) => xs.length ? `<details data-fold="${k}"${X.open[k] ? " open" : ""}><summary>${t}</summary><ul>${xs.map(li).join("")}</ul><button type="button" data-okall="${k}">OK to all of these</button></details>` : "";
     box.innerHTML = `<div class="say xl"><div class="line"><b>Read from your sheet. Nothing is saved yet.</b><span class="grow"></span><button type="button" class="wide" id="xall">Class Parents are with their classes for everything</button><button type="button" class="wide" id="xno">Cancel</button><button type="button" class="primary" id="xgo"${must || X.no.length || !X.dates.length ? " disabled" : ""}>Put these in</button></div>
@@ -449,13 +468,14 @@
     $$("[data-look]", box).forEach(b => { b.onclick = () => { const m = b.dataset.look, i = m.indexOf(" "); look(X.looks[+m.slice(0, i)], m.slice(i + 1)); }; });
     $("#xall").onclick = () => { remember(); X.dates.forEach(iso => day(iso).blocks.forEach(b => { if (C.act(b) && b.classes.some(c => X.classes.includes(c))) b.cps = true; })); draw(); };
     $("#xno").onclick = () => { S.dates.forEach(iso => { day(iso).blocks = X.was[iso]; }); S.sheet = null; S.undo = []; S.sel = null; draw(); };
-    $("#xgo").onclick = async () => { $("#xgo").disabled = true; S.sheet = null; const ok = await post(X.dates, X.classes); if (ok === true) { await load(); toast("Put in and saved. Send it for approval when it is ready."); told(); } else { S.dirty.clear(); S.failed = false; if (S.d && ok === "again") { S.sheet = X; draw(); toast("Could not reach the server. Nothing was saved: try again."); } } };
+    $("#xgo").onclick = () => putIn(X);
   }
   function look(l, v) {
     const X = S.sheet, D = day(l.date), b = D.blocks.find(x => x.key === l.key);
     remember();
     if (b && v[0] === "+") { const p = v.slice(1); b.own = false; b.places = b.places.includes(p) ? b.places : b.places.concat(p); }
     else if (b && v === "own") Object.assign(b, { own: true, places: [], cps: true });
+    else if (b && v === "brk") Object.assign(b, { kind: "break", own: false, places: [], cps: false, teachers: [] });
     else if (b && v === "normal") D.blocks = D.blocks.filter(x => x !== b);
     else if (v === "home") D.blocks.push(block({ name: "Go home", kind: "home", p: l.p, n: S.np - l.p, classes: l.classes }));
     else if (v === "free") D.blocks.push(block({ name: "Nothing then", kind: "free", p: l.p, n: l.n, classes: l.classes }));
@@ -464,7 +484,7 @@
   }
 
   addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && S.d && may() && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); } });
-  addEventListener("beforeunload", e => { if (S.dirty.size || S.saving) { flush(); e.preventDefault(); e.returnValue = ""; } });
+  addEventListener("beforeunload", e => { if (S.dirty.size || S.saving || S.sheet) { flush(); e.preventDefault(); e.returnValue = ""; } });
   const one = /^\/specials\/([0-9a-f]{12})\/?$/.exec(location.pathname);
   if (one) { S.id = one[1]; S.day = new URLSearchParams(location.search).get("date") || ""; load().then(ok => { if (ok) { people(); told(); } }); } else startNew();
 })();

@@ -107,4 +107,12 @@ def the_planner_loads_all_its_dates():
     assert any("3A has two special lessons at once" in c for c in d["clashes"])
     assert other.get(url).status_code == 404 and committee.get(url).get_json()["days"][D5]["people"] is None
 
+@t
+def no_day_is_dropped_or_emptied_unsaid():
+    tpl = next(x for x in T.READY if x["id"] == "orientation")
+    s = draft(); got = T.fill(tpl, s, M, CAL, [D5])
+    assert got["gone"][:2] == ["Day 2 of the template was not used: no date is left for it.", "Day 3 of the template was not used: no date is left for it."], got["gone"]
+    got = T.fill(dict(tpl, days=[[]]), s, M, CAL, [D5])
+    assert got == dict(days={}, gone=["Mon 5 Oct stays as it was: nothing of the template goes on it."]), got
+
 print(f"{COUNT} template tests passed")

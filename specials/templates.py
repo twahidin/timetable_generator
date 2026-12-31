@@ -7,7 +7,7 @@ import secrets
 import threading
 
 import store
-from exams.days import bounds, hhmm
+from exams.days import bounds, hhmm, nice
 from specials import rules
 from specials.blocks import blocks_of
 from specials.files import _now
@@ -161,6 +161,8 @@ def fill(t, sp, model, cal, isos) -> dict:
     staff = {x["name"] for x in model.get("teachers") or []}
     bnds, out, gone = bounds(model), {}, []
     say = lambda b, text: gone.append("%s: %s" % (b["name"], text))
+    for k, day in enumerate(t["days"][len(isos):], len(isos) + 1):
+        gone.append("Day %d of the template was not used: no date is left for it." % k)
     for day, iso in zip(t["days"], isos):
         sc, blocks = rules.space(sp, model, cal, iso, place=True), []
         for b in day:
@@ -194,5 +196,8 @@ def fill(t, sp, model, cal, isos) -> dict:
             p, n = (qs[0], len(bnds) - qs[0] if b["kind"] == rules.HOME else qs[-1] - qs[0] + 1)
             blocks.append(dict(id=None, p=p, n=n, name=b["name"], kind=b["kind"], own=b["own"], places=[x for x in b["places"] if x in rooms], cps=b["cps"],
                                teachers=[x for x in b["teachers"] if x in staff], classes=classes, group=b.get("group") or rules.ENTIRE))
-        out[iso] = blocks
+        if blocks:
+            out[iso] = blocks
+        else:       # never an empty day in place of what is there
+            gone.append("%s stays as it was: nothing of the template goes on it." % nice(iso))
     return dict(days=out, gone=list(dict.fromkeys(gone)))

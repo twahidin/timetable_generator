@@ -399,6 +399,11 @@ def put_lesson(sp, model, cal, lesson, frees=None) -> int:
     if old:
         if old.get("rooms") and old["room"] == row["room"]:
             row["rooms"] = list(old["rooms"])
+        if not kind and old["classes"] == classes:      # what the planner knows of it stays, where this did not change it
+            if old.get("own") and old["room"] == row["room"]:
+                row["own"] = True
+            if old.get("cps") and old["teachers"] == teachers:
+                row.update({k: old[k] for k in ("cps", "named") if old.get(k)})
         number = lambda x: x["block"] if x.get("block") is not None else x["id"]
         if any(x is not old and number(x) == number(old) for x in sp["lessons"]):
             row["block"] = _take_id(sp)       # changed on its own: no longer one with the rest of its activity

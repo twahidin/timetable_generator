@@ -5243,6 +5243,7 @@ def specials_plan(id):
                          codes={c: special_rules.day_codes(m, c, d) or "" for c in sp["classes"]}, place={c: sorted(q) for c, q in sc.items()})
     ours = set(sp["classes"])
     return jsonify(special={k: sp.get(k) for k in ("id", "name", "who", "in_charge", "first", "last", "start", "status", "classes")}, rev=sp.get("rev"),
+                   note=sp.get("note") or "", checked=(sp.get("checked") or {}).get("lines") or [],
                    label=special_rules.label(sp, _exams_today().isoformat()), days=days, clashes=special_rules.refusals(sp, m, cal, _special_others(sp)),
                    unsent=sp.get("status") != "waiting" and special_rules.fp(sp) != special_rules.fp(sp.get("approved") or {}),
                    parents=special_blocks.parents_of(m), homes=special_blocks.homes_of(m), rooms=[[r["name"], r.get("kind") or ""] for r in m.get("rooms") or []], room_parts=m.get("room_parts") or {},
@@ -5349,7 +5350,7 @@ def _sp_blocks(pub, sp, name, now, b):
     people = _special_people(pub, sp, sorted(d for d in b["days"] if d in sp["days"]))
     free = special_people.free_for(copy.deepcopy(sp), people, special_blocks.parents_of(pub["model"]), fresh)
     numbers = special_blocks.set_days(sp, pub["model"], _exam_cal(pub), b["days"], fresh, free)
-    return dict(numbers=numbers, clashes=special_rules.refusals(sp, pub["model"], _exam_cal(pub), _special_others(sp)))
+    return dict(numbers=numbers, empty={d: special_people.empties(sp).get(d) or {} for d in b["days"]}, clashes=special_rules.refusals(sp, pub["model"], _exam_cal(pub), _special_others(sp)))
 
 @app.post("/api/specials/<id>/blocks")
 @need("committee", "timetable")

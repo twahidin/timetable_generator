@@ -16,7 +16,7 @@ from specials import rules
 from specials.blocks import homes_of, parents_of
 from ttgen.spec import single_rooms
 
-SIZE_MOST, UNPACKED_MOST, ROWS_MOST, COLS_MOST = 8 * 1024 * 1024, 120 * 1024 * 1024, 2000, 100
+SIZE_MOST, UNPACKED_MOST, ROWS_MOST, COLS_MOST, UNREAD_MOST, UNDER_MOST = 8 * 1024 * 1024, 120 * 1024 * 1024, 2000, 100, 12, 3
 NOT_EXCEL = "That is not an Excel file (.xlsx) this page can read."
 TOO_BIG = "That file is too big to read here: keep it under 8 MB."
 NO_TABLE = "No timetable was found in it: a table needs a heading row with Time and the levels, a date above it, and times down the side."
@@ -24,10 +24,11 @@ NO_TAB = "That tab is not in the file any more. Upload it again."
 
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-_CLOCK = r"(\d{1,2})[:.]?(\d{2})\s*(am|pm)?"
+_CLOCK = r"(\d{1,2})(?:[:.]?(\d{2}))?\s*(am|pm|noon|nn)?"
 _TIME = re.compile(r"^\s*" + _CLOCK + r"\s*(?:-|–|—|to)\s*" + _CLOCK + r"\s*(?:h|hrs)?\s*$", re.I)
 _OWN = re.compile(r"\b(?:cce|own|home)\s*-?\s*class(?:es|rooms?)?\b|\bhome\s*-?\s*rooms?\b", re.I)
-_BREAK = re.compile(r"^\s*(recess|lunch)\b", re.I)
+_REST = re.compile(r"^\s*(?:recess|lunch)\b", re.I)
+_BREAK = re.compile(r"^\s*(?:recess|lunch)(?:\s*[&/]\s*(?:recess|lunch))?(?:\s*-?\s*(?:break|time))?\s*\d?\s*(?:\(.*)?$", re.I)      # "Lunch & Learn" is no break
 
 
 def _key(x) -> str:
@@ -46,11 +47,14 @@ def _span(v):
         return None
     out = []
     for h, mm, half in (m.group(1, 2, 3), m.group(4, 5, 6)):
-        h, mm = int(h), int(mm)
+        half = (half or "").lower()
+        if mm is None and half not in ("noon", "nn"):      # "6-8pm" is a note, "12 noon" a time
+            return None
+        h, mm = int(h), int(mm or 0)
         if h > 23 or mm > 59:
             return None
         if half:
-            h = h % 12 + (12 if half.lower() == "pm" else 0)
+            h = h % 12 + (0 if half == "am" else 12)
         elif h < 7:
             h += 12
         out.append(h * 60 + mm)
@@ -88,7 +92,8 @@ def _day(v, years):
 
 
 def _columns(head, model) -> tuple:
-    """(the classes a heading covers, its words) or (None, its words) when it is no level or class of the timetable; ((), "") for no heading of ours"""
+    """(the classes a heading covers, its words) or (None, its words) when it is a level the timetable does not have, (False, its words) when it is
+    something else; ((), "") for a blank or the Time heading"""
     s = re.sub(r"\s+", " ", _text(head))
     if not s or _key(s) == "time":
         return (), ""
@@ -101,7 +106,7 @@ def _columns(head, model) -> tuple:
         return by_level[_key(s)], s
     m = re.match(r"^([A-Za-z]+)\.?\s*(\d(?:\s*(?:/|,|&|and|-|–)\s*(?:[A-Za-z]+\s*)?\d)*)$", s)
     if not m:
-        return (), ""
+        return False, s
     word = m.group(1).casefold()
     names = [k for k in by_level if re.match(r"^" + re.escape(word[:3]), k)]
     got = [c for k in names for c in by_level[k] if re.sub(r"\D", "", k) in re.findall(r"\d", m.group(2))]
@@ -120,32 +125,39 @@ def _black(cell) -> bool:
 
 
 def _tables(ws, model, years) -> list:
-    """[dict(date, said, columns=[(column, classes or None, heading)], rows=[(row, start, end)])] from the tab's heading rows, top down"""
+    """[dict(date, said, columns=[(column, classes, heading)], rows=[(row, start, end)], unread=[(row, why, its words)])] from the tab's
+    heading rows, top down. A table runs to the next heading row: a row in it whose time cannot be read is in unread, never the end of it"""
     last_r, last_c = min(ws.max_row or 0, ROWS_MOST), min(ws.max_column or 0, COLS_MOST)
-    out, at = [], 1
-    while at <= last_r:
-        row = [ws.cell(at, c).value for c in range(1, last_c + 1)]
+    words = lambda r, c: re.sub(r"\s+", " ", _text(ws.cell(r, c).value))
+    dated = lambda r: next(((d, s) for d, s in (_day(ws.cell(r, c).value, years) for c in range(1, last_c + 1)) if d), None)
+    heads = []
+    for r in range(1, last_r + 1):
+        row = [ws.cell(r, c).value for c in range(1, last_c + 1)]
         time_at = next((i for i, v in enumerate(row) if _key(v) == "time"), None)
         columns = [(i + 1, *_columns(v, model)) for i, v in enumerate(row)] if time_at is not None else []
-        columns = [c for c in columns if c[1] is None or c[1]]
-        if not columns:
-            at += 1
-            continue
-        rows, r = [], at + 1
-        while r <= last_r:
-            span = _span(ws.cell(r, time_at + 1).value)
-            if span is None:
-                break
-            rows.append((r, *span))
-            r += 1
-        day = said = None
-        for up in range(at - 1, max(at - 4, 0), -1):
-            day, said = next(((d, s) for d, s in (_day(ws.cell(up, c).value, years) for c in range(1, last_c + 1)) if d), (None, None))
-            if day:
-                break
-        if rows:
-            out.append(dict(date=day, said=said, columns=columns, rows=rows, at=at))
-        at = max(r, at + 1)
+        if any(c[1] or c[1] is None for c in columns):
+            heads.append((r, time_at + 1, [c for c in columns if c[2]]))
+    out = []
+    for k, (at, time_at, columns) in enumerate(heads):
+        end = heads[k + 1][0] if k + 1 < len(heads) else last_r + 1
+        rows, unread, over = [], [], ""
+        for r in range(at + 1, end):
+            span, said = _span(ws.cell(r, time_at).value), words(r, time_at)
+            if span is None and dated(r):
+                if r >= end - 3 and k + 1 < len(heads):      # the next table's date
+                    break
+                over = over or "it is under another date"
+            elif span and rows and span[0] < rows[-1][1]:
+                over = over or "its time is before the one above it"
+            if span and not over:
+                rows.append((r, *span))
+                continue
+            text = "; ".join(x for x in (words(r, c) for c, classes, _ in columns if classes) if x)
+            if text or (said and not span):
+                unread.append((r, over or ("its time, %s, could not be read" % said[:40] if said else "it has no time"), text[:120]))
+        day, said = next((x for x in (dated(up) for up in range(at - 1, max(at - 4, 0), -1)) if x), (None, None))
+        if rows or unread:
+            out.append(dict(date=day, said=said, columns=columns, rows=rows, unread=unread, at=at))
     return out
 
 
@@ -262,6 +274,17 @@ def _one_day(ws, table, model, cal, bnds, out, used):
     if iso in out["days"]:
         left.append("%s has a second table (%s): nothing on it was taken." % (day, where))
         return
+    under = [x for x in table["unread"] if table["rows"] and x[0] > table["rows"][-1][0]]      # a long note under the table: one line
+    under = under if len(under) > UNDER_MOST else []
+    unread = [x for x in table["unread"] if x not in under]
+    for r, why, text in unread[:UNREAD_MOST]:
+        left.append("%s, row %d was not read: %s%s." % (day, r, why, " (%s)" % text if text else ""))
+    if len(unread) > UNREAD_MOST:
+        left.append("%s: %d more rows were not read." % (day, len(unread) - UNREAD_MOST))
+    if under:
+        left.append("%s: what is under the timetable, rows %d to %d, was not read (%s ...)." % (day, under[0][0], under[-1][0], "; ".join(x[2] or x[1] for x in under[:3])))
+    if not table["rows"]:
+        return
     blocks = out["days"][iso] = []
     look = lambda kind, text, block=None, **k: looks.append(dict(kind=kind, date=iso, text=text, block=block, **k))
     merged = {}
@@ -274,6 +297,9 @@ def _one_day(ws, table, model, cal, bnds, out, used):
     for col, classes, head in table["columns"]:
         if classes is None:
             left.append("%s: the timetable has no %s, so its column was not taken." % (day, head))
+        elif classes is False:
+            if any(_text(ws.cell(r, col).value) for r in rows):
+                left.append("%s: %s is not a level or class of the timetable, so its column was not taken." % (day, head))
         else:
             columns.append((col, classes, head))
             used.update(classes)
@@ -284,15 +310,16 @@ def _one_day(ws, table, model, cal, bnds, out, used):
         taken = {}       # row -> True: an activity, "black": blacked out
         for r in rows:
             m = merged.get((r, col))
-            if m is not None and (m.min_row, m.min_col) != (r, col):
+            if m is not None and (m.min_row, min(c for c in cols if c >= m.min_col)) != (r, col):      # its first column of ours reads it
                 if m.min_row in span_of and _text(ws.cell(m.min_row, m.min_col).value):
                     taken[r] = True
                 elif _black(ws.cell(m.min_row, m.min_col)):
                     taken[r] = "black"
                 continue
-            text = _text(ws.cell(r, col).value)
+            cell = ws.cell(r, col) if m is None else ws.cell(m.min_row, m.min_col)
+            text = _text(cell.value)
             if not text:
-                if _black(ws.cell(r, col)):
+                if _black(cell):
                     taken[r] = "black"
                 continue
             taken[r] = True
@@ -351,6 +378,8 @@ def _one_day(ws, table, model, cal, bnds, out, used):
             if not places and not own:
                 look("noplace", "%s: the sheet gives no place." % name, i)
             in_text = [c["name"] for c in model["classes"] if re.search(r"(?<![A-Za-z0-9])" + re.escape(c["name"]) + r"(?![A-Za-z0-9])", text)]
+            if _REST.match(name):
+                look("rest", "%s: put in as an activity, not as a break." % name, i)
             if in_text:
                 look("classes", "%s: the text names %s. It was put in for all of %s." % (name, ", ".join(in_text), who), i)
         _ends(taken, rows, span_of, classes, head, day, bnds, slots, blocks, look)

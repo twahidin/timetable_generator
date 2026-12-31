@@ -158,4 +158,12 @@ def the_sheet_route_reads_and_saves_nothing():
     assert up(maker, b.getvalue(), tab="Gone").status_code == 400 and up(committee, b.getvalue()).status_code == 403
     assert [s["id"] for s in SF.all_saved()] == was
 
+@t
+def a_new_name_on_the_class_page_keeps_what_the_planner_knows():
+    s = draft(); put(s, block("Own", own=True, cps=True, classes=["3A"]), block("Talk", p=3, places=["Hall"], cps=True, teachers=["Mr Ben Ong"]))
+    for x in list(s["lessons"]): R.put_lesson(s, M, CAL, dict({k: x[k] for k in ("id", "date", "p", "n", "classes", "teachers", "room", "group")}, name="New " + x["name"]))
+    assert [(b["name"], b["own"], b["cps"], b["teachers"]) for b in sent(s)] == [("New Own", True, True, []), ("New Talk", False, True, ["Mr Ben Ong"])], sent(s)
+    x = s["lessons"][0]; R.put_lesson(s, M, CAL, dict({k: x[k] for k in ("id", "date", "p", "n", "classes", "name", "group")}, teachers=["Mr Ben Ong"], room="LT1"))
+    assert [(b["own"], b["cps"], b["places"], b["teachers"]) for b in sent(s)][0] == (False, False, ["LT1"], ["Mr Ben Ong"]), sent(s)
+
 print(f"{COUNT} activity tests passed")

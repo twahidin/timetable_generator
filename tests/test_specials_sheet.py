@@ -41,7 +41,7 @@ def sheet(days, title="Programme", wb=None, heads=("Time", "Sec 3", "Time", "Sec
                 else: x.value = v
             if n > 1 and v is not BLACK: ws.merge_cells(start_row=at + 2 + r, end_row=at + 1 + r + n, start_column=c, end_column=c)
         at += rows + 3
-    ws.cell(at, 2, "6-8pm"); ws.cell(at, 3, "a note"); ws.cell(5, 18, "a note beside")
+    ws.cell(5, 18, "a note beside")
     return wb
 
 def data(wb):
@@ -93,6 +93,36 @@ def what_is_left_out_is_said():
                            "Tue 6 Oct is a Tuesday, and the sheet calls it Monday: check the date."], got["left"]
     got = read({(S3, 0, 2): "Long talk [Hall]", (S4, 1, 1): "Talk [Hall]"}, heads=("Time", "Sec 3", "Time", "Sec 7"))
     assert got["left"] == ["Mon 5 Oct: the timetable has no Sec 7, so its column was not taken."] and [(b["p"], b["n"]) for b in got["days"][MON]] == [(1, 1)], got
+
+@t
+def a_row_it_cannot_read_never_ends_the_table():
+    wb = sheet([("5 OCT MONDAY 2026", {(S3, 1, 1): "One [Hall]", (S3, 2, 1): "Two [Hall]", (S3, 4, 1): "Three [Hall]", (S3, 5, 1): "Four [Hall]", (S4, 13, 1): "Noon [Hall]"}), ("6 OCT TUESDAY 2026", {(S3, 1, 1): "Next [LT1]"})])
+    ws = wb.active
+    ws.cell(6, 2).value = "0820 - 08400"; ws.cell(7, 2).value = None; ws.cell(16, 2).value = "12 noon - 12.20"
+    got = S.read(data(wb), M, CAL, BN)
+    assert [b["name"] for b in got["days"][MON]] == ["One", "Three", "Four", "Noon"] and [b["name"] for b in got["days"][TUE]] == ["Next"], got["days"]
+    assert got["left"] == ["Mon 5 Oct, row 6 was not read: its time, 0820 - 08400, could not be read (Two [Hall])."], got["left"]
+    ws.cell(20, 2).value = "0800 - 0820"; ws.cell(20, 3).value = "Again"; ws.cell(8, 2).value = None
+    got = S.read(data(wb), M, CAL, BN)
+    assert got["left"][1:] == ["Mon 5 Oct, row 8 was not read: it has no time (Three [Hall]).", "Mon 5 Oct, row 20 was not read: its time is before the one above it (Again)."], got["left"]
+    wb = sheet([("5 OCT MONDAY 2026", {(S3, 1, 1): "One [Hall]"})])
+    for r in range(21, 26): wb.active.cell(r, 3).value = "Evening %d" % r
+    got = S.read(data(wb), M, CAL, BN)
+    assert got["left"] == ["Mon 5 Oct: what is under the timetable, rows 21 to 25, was not read (Evening 21; Evening 22; Evening 23 ...)."], got["left"]
+
+@t
+def nothing_vanishes_unsaid():
+    got = read({(S3, 1, 1): "Talk [Hall]", (S4, 1, 1): "Quiz [LT1]"}, heads=("Time", "Sec 3", "Time", "Sec 4 (Express)"))
+    assert got["left"] == ["Mon 5 Oct: Sec 4 (Express) is not a level or class of the timetable, so its column was not taken."] and got["classes"] == ["3A", "3B"], got["left"]
+    wb = sheet([("5 OCT MONDAY 2026", {(S3, 1, 1): "Camp [Hall]"})], heads=("Time", "Sec 9", "Time", "Sec 4")); wb.active.merge_cells("C5:E6")
+    got = S.read(data(wb), M, CAL, BN)
+    assert [(b["p"], b["n"], b["name"], b["classes"]) for b in got["days"][MON]] == [(1, 2, "Camp", ["4A"])], got["days"]
+
+@t
+def only_a_recess_or_lunch_is_a_break():
+    for name, brk in (("Recess", 1), ("LUNCH BREAK", 1), ("Lunch (Canteen)", 1), ("Recess / Lunch", 1), ("Recess 2", 1), ("Lunch & Learn", 0), ("Lunch-time briefing", 0)):
+        got = read({(S3, 1, 1): name + " [Hall]"}); b = got["days"][MON][0]
+        assert (b["kind"], b["places"]) == (("break", []) if brk else ("", ["Hall"])) and len(looks(got, "rest")) == 1 - brk, (name, b)
 
 @t
 def headings_and_dates_in_other_words():
