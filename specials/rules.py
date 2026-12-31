@@ -6,6 +6,7 @@ import copy
 import datetime
 import hashlib
 import json
+import re
 import secrets
 
 from exams.days import nice
@@ -36,6 +37,7 @@ NO_NAME_LESSON = "Give the lesson a name."
 NO_LESSON = "There is no such lesson."
 NO_IN_CHARGE = "Pick the teacher in charge."
 ENTIRE = "Entire Class"
+HOME_NAME = "Dismissal"
 BREAK, HOME, FREE = "break", "home", "free"   # a row's kind when it is not a lesson: Recess or Lunch, the class goes home, nothing then
 LOOSE = (HOME, FREE)      # they take what lesson time there is in their periods
 JOIN = " / "              # several places as one text
@@ -551,12 +553,24 @@ def refusals(sp, model, cal, others) -> list:
 
 
 # ------------------------------------------------------------------------------------------------ the copy laid on top
+LINK_MOST, LINK_WRONG = 1000, "A link starts with https:// or http://, with no spaces in it."
 PUBLIC = ("name", "who", "classes", "first", "last", "days", "start", "changed", "lessons")
 
 
 def public(sp) -> dict:
     """what is approved and laid on top: a deep copy of PUBLIC (not in_charge: handing over needs no new approval)"""
-    return {k: copy.deepcopy(sp.get(k)) for k in PUBLIC}
+    out = {k: copy.deepcopy(sp.get(k)) for k in PUBLIC}
+    return dict(out, link=sp["link"]) if sp.get("link") else out      # only when there is one: the others' fingerprints stay as they were
+
+
+def set_link(sp, link, by, now) -> None:
+    """the programme's link, shown with the timetable once approved ("" takes it off)"""
+    link = _text(link, LINK_MOST).strip()
+    if link and (not re.fullmatch(r"https?://[^\s<>\"\x00-\x1f]+", link, re.I)):
+        raise ValueError(LINK_WRONG)
+    if link != (sp.get("link") or ""):
+        sp["link"] = link
+        log(sp, by, "programme link " + ("set" if link else "taken off"), "", now)
 
 
 def fp(sp) -> str:

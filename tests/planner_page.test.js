@@ -56,10 +56,18 @@ t("a sheet takes the place of its classes' activities only", () => {
   const got = C.compose([B({ name: "Both", classes: ["3A", "4A"] }), B({ name: "Mine" })], [B({ name: "New" })], ["3A", "3B"]);
   assert.deepStrictEqual(got.map(b => [b.name, b.classes.join()]), [["Both", "4A"], ["New", "3A"]]);
 });
+t("where normal lessons start again after an activity", () => {
+  const d = day([B({ p: 2, n: 2 }), B({ p: 8, kind: "home", n: 4 })]), at = (D, cs) => Array.from({ length: 12 }, (_, p) => p).filter(p => C.resumes(D, cs, p)), lesson = p => (d.place["3A"] || []).includes(p) && !"RU".includes(d.codes["3A"][p]);
+  const first = [4, 5, 6, 7].find(lesson);
+  assert.deepStrictEqual(at(d, ["3A"]), first === undefined ? [] : [first], "once, after the activity; never after dismissal, nor before the first activity");
+  assert.deepStrictEqual(at(day([]), ["3A"]), [], "a day with nothing on it");
+  assert.deepStrictEqual(at(Object.assign({}, d, { empty: { "3A": [first] } }), ["3A"]), [], "not where the lesson was taken out");
+  assert.deepStrictEqual(at(d, ["3A", "3B"]), [], "not while only some of the column's classes had something");
+});
 t("what is sent has no key of the page's, and text is escaped", () => { assert.deepStrictEqual(Object.keys(C.sent(B({}))), ["id", "p", "n", "name", "kind", "own", "places", "cps", "teachers", "classes", "group"]); assert.strictEqual(C.esc(`<b>"O'N"`), "&lt;b&gt;&quot;O&#39;N&quot;"); });
 t("every address the page asks is one the server has", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "static", "planner.js"), "utf8"), app = fs.readFileSync(path.join(__dirname, "..", "app.py"), "utf8");
-  for (const tail of ["/plan", "/blocks", "/template", "/send"]) assert(src.includes(`${tail}`) && app.includes(`"/api/specials/<id>${tail}"`), tail);
+  for (const tail of ["/plan", "/blocks", "/template", "/send", "/link"]) assert(src.includes(`${tail}`) && app.includes(`"/api/specials/<id>${tail}"`), tail);
   for (const whole of ["/api/special-templates", "/api/specials/sheet", "/api/specials/school-days"]) assert(src.includes(whole) && app.includes(`"${whole}"`), whole);
 });
 console.log(`${n} planner tests passed`);

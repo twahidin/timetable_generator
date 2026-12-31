@@ -6,7 +6,7 @@
   const C = PlannerCore, esc = C.esc, ROW = 30;
   const $ = (s, el) => (el || document).querySelector(s), $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
   const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const TILES = [["Class time", "own", "Own classrooms · Class Parents", 3], ["Hall talk", "hall", "Hall", 2], ["Workshop", "other", "Pick a place", 4], ["Recess", "break", "", 2], ["Lunch", "break", "", 2], ["Go home", "home", "No lessons after this", 0]];
+  const TILES = [["Class time", "own", "Own classrooms · Class Parents", 3], ["Hall talk", "hall", "Hall", 2], ["Workshop", "other", "Pick a place", 4], ["Recess", "break", "", 2], ["Lunch", "break", "", 2], ["Dismissal", "home", "No lessons after this", 0]];
   const CHANGED = "It was changed somewhere else, so this page was loaded again. Check your last change.";
   const NEW = "New activity";
   const fmt = iso => { const d = new Date(iso + "T00:00:00Z"); return `${WEEK[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
@@ -194,15 +194,16 @@
           <button type="button" class="primary" id="send"></button>`}</div>
       ${d.approver && waiting ? `<div class="say hm"><b>Waiting for approval.</b> <a href="${classes}">See what it changes and approve it</a></div>` : ""}${!ro && waiting && d.nobody_approves ? `<div class="say hm">Nobody can approve it yet: no one has Events committee ticked on the Admin page today. Ask an admin.</div>` : ""}
 ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d.checked.length ? `<div class="say hm"><b>${esc(d.checked[0])}</b><ul>${d.checked.slice(1).map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
+      <div class="line prog">${d.special.link ? `<a href="${esc(d.special.link)}" target="_blank" rel="noopener noreferrer">See the programme</a>${ro ? "" : `<button type="button" id="lk"${S.sheet ? " disabled" : ""}>Change the link</button>`}` : ro ? "" : `<button type="button" id="lk"${S.sheet ? " disabled" : ""}>Attach the programme</button>`}</div>
       <div id="ask"></div><div id="sheet"></div>
       <div class="line" style="margin-top:10px">${S.dates.map(x => `<button type="button" class="chip ${x === S.day ? "on" : ""}" data-day="${x}" aria-pressed="${x === S.day}"${S.sheet && !S.sheet.dates.includes(x) ? ` disabled title="Not on the sheet. Put it in or cancel first."` : ""}>${esc(fmt(x))}</button>`).join("")}</div>
       <div id="say"></div>
       <div class="plan${ro ? " ro" : ""}">${ro ? "" : `<div class="pal"><h3>Drag onto the day</h3>${TILES.map((t, i) => `<button type="button" class="tile k-${t[1] === "hall" ? "place" : t[1]}" data-tile="${i}">${t[0]}${t[2] ? `<small>${t[2]}</small>` : ""}</button>`).join("")}<p class="muted">Or drag on an empty space to draw a block.</p></div>`}
-        <div class="wrap"><div class="sheet"><div></div><div class="heads"></div><div class="times"></div><div class="area"></div></div><p class="muted" style="margin:8px 4px 0">Blank space means normal lessons carry on, and those teachers stay busy. Stripes are the usual recess and lunch. Where it says "nothing then", the normal lesson is taken out and nothing is in its place.</p><div id="told"></div></div>
+        <div class="wrap"><div class="sheet"><div></div><div class="heads"></div><div class="times"></div><div class="area"></div></div><p class="muted" style="margin:8px 4px 0">Blank space means normal lessons as usual, and those teachers stay busy. Stripes are the usual recess and lunch. Where it says "nothing then", the normal lesson is taken out and nothing is in its place.</p><div id="told"></div></div>
         <div class="side"></div></div>`;
     $$("[data-day]").forEach(b => { b.onclick = () => { S.day = b.dataset.day; S.sel = null; draw(); people(); if (!S.told[S.day]) told(); }; });
     if (!ro) {
-      $("#un").onclick = undo; $("#send").onclick = send; $("#copy").onclick = copyNext; $("#usetpl").onclick = askTemplate; $("#tpl").onclick = askSave;
+      $("#un").onclick = undo; $("#send").onclick = send; $("#copy").onclick = copyNext; $("#usetpl").onclick = askTemplate; $("#tpl").onclick = askSave; $("#lk").onclick = askLink;
       $("#xl").onclick = () => { $("#xf").value = ""; $("#xf").click(); }; $("#xf").onchange = e => { if (e.target.files[0]) fillFrom(e.target.files[0]); };
       $$(".menu button").forEach(b => b.addEventListener("click", () => { $(".menu").open = false; }));
       $$("[data-tile]").forEach(b => { b.onpointerdown = e => tileDown(e, +b.dataset.tile, b); b.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); arm(+b.dataset.tile); } }; });
@@ -223,8 +224,8 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     const none = (x, p) => x.classes.filter(c => (D.empty[c] || []).includes(p) && !D.blocks.some(b => b.classes.includes(c) && b.p <= p && p < b.p + b.n));      // its main lesson was taken out and nothing is there
     const word = { F: "assembly", R: "usual recess", U: "usual lunch" };
     u.forEach((x, i) => rows.forEach(p => {
-      const code = D.codes[x.classes[0]] || "", ch = code[p] || ".", can = x.classes.some(c => (D.place[c] || []).includes(p)), brk = "RU".includes(ch), gone = none(x, p);
-      h += `<div class="cell ${can ? gone.length ? "none" : brk ? "br" : "" : "as"}" style="left:${i * W}%;width:${W}%;top:${at(p)}px">${gone.length ? none(x, p - 1).join() !== gone.join() || p === S.first ? `nothing then${gone.length < x.classes.length ? `: ${esc(gone.join(", "))}` : ""}` : "" : word[ch] && (p === S.first || code[p - 1] !== ch) ? word[ch] : ""}</div>`;
+      const code = D.codes[x.classes[0]] || "", ch = code[p] || ".", can = x.classes.some(c => (D.place[c] || []).includes(p)), brk = "RU".includes(ch), gone = none(x, p), again = !gone.length && C.resumes(D, x.classes, p);
+      h += `<div class="cell ${can ? gone.length ? "none" : brk ? "br" : again ? "re" : "" : "as"}" style="left:${i * W}%;width:${W}%;top:${at(p)}px">${gone.length ? none(x, p - 1).join() !== gone.join() || p === S.first ? `nothing then${gone.length < x.classes.length ? `: ${esc(gone.join(", "))}` : ""}` : "" : again ? "Normal lessons resume" : word[ch] && (p === S.first || code[p - 1] !== ch) ? word[ch] : ""}</div>`;
     }));
     const by = u.map(x => C.lanes(list, x));
     list.forEach(b => C.pieces(b, u, by).forEach((s, k, ss) => {
@@ -243,7 +244,7 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     const box = $("#say"); if (!box || S.held) return;      // nothing above the day may move it while something is dragged
     const got = S.dates.map(iso => [iso, found(iso)]), out = got.flatMap(([iso, r]) => r.out.map(x => [iso, x])), notes = got.flatMap(([iso, r]) => r.notes.map(x => [iso, x]));
     const li = ([iso, x]) => `<li>${esc(x.text)}${x.key ? `<button type="button" data-show="${iso} ${x.key}">Show</button>` : ""}</li>`, list = (xs, k) => xs.slice(0, k).map(li).join("") + (xs.length > k ? `<li>and ${xs.length - k} more</li>` : "");
-    const server = !out.length && !S.dirty.size && !S.sheet ? S.clashes : [], told = (S.told[S.day] || []).filter(t => !/ (home at|no recess or lunch)/.test(t));
+    const server = !out.length && !S.dirty.size && !S.sheet ? S.clashes : [], told = (S.told[S.day] || []).filter(t => !/(^Dismissal at| no recess or lunch)/.test(t));
     /* one line, always as high as it was: the first of each, and the rest under it once opened */
     const bar = (k, cls, title, xs, lis) => `<details class="say ${cls}" data-bar="${k}"${S.bars[k] ? " open" : ""}><summary><b>${title}</b><span>${esc(xs[0])}</span></summary><ul>${lis}</ul></details>`;
     box.innerHTML = (out.length ? bar("no", "no", `${out.length} to sort out before sending`, out.map(x => x[1].text), list(out, 12)) : server.length ? bar("no", "no", `${server.length} to sort out before sending`, server, server.slice(0, 12).map(t => `<li>${esc(t)}</li>`).join("")) : `<div class="say ok">No clashes.</div>`)
@@ -276,7 +277,7 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
   function panel(focus) {
     const s = $(".side"), b = chosen(), D = day(), T = S.d.times; s.classList.toggle("open", !!b && !S.shut);
     if (!b) { s.innerHTML = `<h3>Nothing selected</h3><p class="muted">Click a block to ${may() ? "change its name, place or teachers. Drag it to move it. Drag its bottom edge to make it longer, or its right edge to add levels" : "see who is with it and where"}.</p>`; return; }
-    const act = C.act(b), title = { home: "Go home", break: "Break", free: "Nothing then" }[b.kind] || "Activity", tm = `${C.start(T, b.p)} to ${C.end(T, b.p, b.n)}`;
+    const act = C.act(b), title = { home: "Dismissal", break: "Break", free: "Nothing then" }[b.kind] || "Activity", tm = `${C.start(T, b.p)} to ${C.end(T, b.p, b.n)}`;
     if (!may()) { s.innerHTML = `<button type="button" class="closeside" id="cl">Done</button><h3>${esc(b.name)}</h3><p>${tm}<br>${esc(b.classes.join(", "))}</p>${act ? `<p>${esc(b.own ? "Own classrooms" : b.places.join(", ") || "No place given")}</p><p>${esc(b.rows ? [...new Set(b.rows.flatMap(r => r.teachers))].join(", ") : "")}</p>` : ""}`; $("#cl").onclick = () => choose(null); return; }
     const on = x => x ? "on" : "", usable = p => b.classes.every(c => (D.place[c] || []).includes(p));
     s.innerHTML = `<button type="button" class="closeside" id="cl">Done</button><h3>${title}</h3>
@@ -402,6 +403,18 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
       $("#tn").focus(); $("#tgo").onclick = async () => { const name = $("#tn").value; if (await flush() !== true) return; const r = await api("POST", "/api/special-templates", { special: S.id, name }); if (!r.ok) { $("#askMsg").textContent = wrong(r); return; } ask(""); toast("Saved. It is on the New special timetable page, ready for any date."); };
     });
   }
+  function askLink() {
+    const had = S.d.special.link || "";
+    ask(`<label for="lv">Link to the programme</label><input type="url" id="lv" maxlength="1000" style="flex:1;min-width:220px" placeholder="Paste a Google Drive, OneDrive or other web link" value="${esc(had)}"><button type="button" class="primary" id="lgo">Save</button>${had ? `<button type="button" id="lno">Take it off</button>` : ""}<p class="muted" style="flex-basis:100%;margin:4px 0 0">Everyone who sees this special timetable sees the link once it is approved, students too. Check that the file is shared with them.</p>`, () => {
+      const save = async link => {
+        if (S.sheet) { $("#askMsg").textContent = "Put the sheet in or cancel it first."; return; }
+        if (await flush() !== true) return;
+        const r = await api("POST", `/api/specials/${S.id}/link`, { rev: S.rev, link }); if (!r.ok) { if (r.status === 409) { await load(); return toast(wrong(r)); } $("#askMsg").textContent = wrong(r); return; }
+        if (await load()) toast(link.trim() ? "Link saved." : "Link taken off.");
+      };
+      $("#lv").focus(); $("#lv").onkeydown = e => { if (e.key === "Enter") save($("#lv").value); }; $("#lgo").onclick = () => $("#lv").value.trim() ? save($("#lv").value) : ($("#askMsg").textContent = "Paste a link first."); if (had) $("#lno").onclick = () => save("");
+    });
+  }
   async function askTemplate() {
     const r = await api("GET", "/api/special-templates"); if (!r.ok) return toast(wrong(r));
     ask(`<label for="ts">Use</label><select id="ts">${r.j.templates.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select><span>from ${esc(fmt(S.day))}, in place of what is there</span><button type="button" class="primary" id="tuse">Use it</button>`, () => { $("#tuse").onclick = () => { const id = $("#ts").value; ask(""); useTemplate(id); }; });
@@ -455,14 +468,14 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     const many = X.looks.filter(l => l.kind === "noplace"), homes = X.looks.filter(l => l.kind === "home"), rest = X.looks.filter(l => l.kind === "end").concat(X.looks.filter(l => !["noplace", "home", "end"].includes(l.kind))), must = X.looks.filter(l => l.kind === "end").length;
     const btn = (i, v, t) => `<button type="button" data-look="${i} ${esc(v)}">${esc(t)}</button>`;
     const answers = (l, i) => l.kind === "place" ? l.choices.map(c => btn(i, `+${c}`, c)).join("") + btn(i, "ok", "No room") : l.kind === "mixed" ? btn(i, "own", "Own classrooms") + l.places.map(c => btn(i, `+${c}`, c)).join("")
-      : l.kind === "home" ? btn(i, "ok", "Yes") + btn(i, "normal", "Normal lessons carry on") : l.kind === "end" ? btn(i, "home", "They go home") + btn(i, "ok", "Normal lessons carry on") : l.kind === "gap" ? btn(i, "ok", "Yes") + btn(i, "free", "Nothing then") : l.kind === "rest" ? btn(i, "brk", "It is a break") + btn(i, "ok", "It is an activity") : btn(i, "ok", "OK");
+      : l.kind === "home" ? btn(i, "ok", "Yes") + btn(i, "normal", "Normal lessons resume") : l.kind === "end" ? btn(i, "home", "Dismissal") + btn(i, "ok", "Normal lessons resume") : l.kind === "gap" ? btn(i, "ok", "Yes") + btn(i, "free", "Nothing then") : l.kind === "rest" ? btn(i, "brk", "It is a break") + btn(i, "ok", "It is an activity") : btn(i, "ok", "OK");
     const li = l => { const i = X.looks.indexOf(l); return `<li>${esc(fmt(l.date))}: ${esc(l.text)}${l.key ? `<button type="button" data-show="${l.date} ${l.key}">Show</button>` : ""}${answers(l, i)}</li>`; };
     const fold = (k, xs, t) => xs.length ? `<details data-fold="${k}"${X.open[k] ? " open" : ""}><summary>${t}</summary><ul>${xs.map(li).join("")}</ul><button type="button" data-okall="${k}">OK to all of these</button></details>` : "";
     box.innerHTML = `<div class="say xl"><div class="line"><b>Read from your sheet. Nothing is saved yet.</b><span class="grow"></span><button type="button" class="wide" id="xall">Class Parents are with their classes for everything</button><button type="button" class="wide" id="xno">Cancel</button><button type="button" class="primary" id="xgo"${must || X.no.length || !X.dates.length ? " disabled" : ""}>Put these in</button></div>
       <p class="muted">${X.gone ? `${X.gone} ${X.gone === 1 ? "activity" : "activities"} already on these days for these classes will be replaced. ` : ""}A teacher on no activity shows as free, so relief may pick them.</p>
       ${X.no.length ? `<p class="msg bad">This special timetable does not cover ${esc(C.and(X.no))}. Cancel, then add them with More, Change its name, dates or classes.</p>` : ""}${must ? `<p class="msg bad">${must} ${must === 1 ? "level needs" : "levels need"} an answer first: what happens after its last activity.</p>` : ""}
       ${X.left.length ? `<b>Left out</b><ul>${X.left.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p>Everything on the sheet was read.</p>`}
-      ${rest.length ? `<b>Check these</b><ul>${rest.map(li).join("")}</ul>` : ""}${fold("homes", homes, `Go home, from the black cells: ${homes.length === 1 ? "1 time" : `${homes.length} times`} to check`)}${fold("many", many, `${many.length} ${many.length === 1 ? "activity has" : "activities have"} no place on the sheet`)}</div>`;
+      ${rest.length ? `<b>Check these</b><ul>${rest.map(li).join("")}</ul>` : ""}${fold("homes", homes, `Dismissal, from the black cells: ${homes.length === 1 ? "1 time" : `${homes.length} times`} to check`)}${fold("many", many, `${many.length} ${many.length === 1 ? "activity has" : "activities have"} no place on the sheet`)}</div>`;
     $$("[data-fold]", box).forEach(d => { d.ontoggle = () => { X.open[d.dataset.fold] = d.open; }; });
     $$("[data-okall]", box).forEach(b => { b.onclick = () => { const kind = b.dataset.okall === "homes" ? "home" : "noplace"; X.looks = X.looks.filter(l => l.kind !== kind); sheetBox(); }; });
     $$("[data-show]", box).forEach(b => { b.onclick = () => { const [iso, k] = b.dataset.show.split(" "); show(iso, +k); }; });
@@ -478,7 +491,7 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     else if (b && v === "own") Object.assign(b, { own: true, places: [], cps: true });
     else if (b && v === "brk") Object.assign(b, { kind: "break", own: false, places: [], cps: false, teachers: [] });
     else if (b && v === "normal") D.blocks = D.blocks.filter(x => x !== b);
-    else if (v === "home") D.blocks.push(block({ name: "Go home", kind: "home", p: l.p, n: S.np - l.p, classes: l.classes }));
+    else if (v === "home") D.blocks.push(block({ name: "Dismissal", kind: "home", p: l.p, n: S.np - l.p, classes: l.classes }));
     else if (v === "free") D.blocks.push(block({ name: "Nothing then", kind: "free", p: l.p, n: l.n, classes: l.classes }));
     if (!(l.kind === "place" && v[0] === "+")) X.looks = X.looks.filter(x => x !== l);      // several rooms may be picked for one
     draw();

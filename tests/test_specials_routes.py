@@ -12,7 +12,7 @@ import app as A, history as H, store  # noqa: E402
 from accounts import passwords as PW, people as P, rights as RT  # noqa: E402
 from exams import schedules as SC  # noqa: E402
 from relief import absences as AB, lessons as LS, settings as RS  # noqa: E402
-from specials import files as SF  # noqa: E402
+from specials import files as SF, rules as SR  # noqa: E402
 from specials_fixture import school, CAL, MAKER, APPROVER, OTHER  # noqa: E402
 EXAM_ONLY = "Mr Test Examonly"   # the Exam committee tick and not the Events committee tick: the exam pages and no special timetable's approving
 
@@ -719,6 +719,39 @@ def the_get_says_when_an_approved_one_has_changes_not_sent():
     assert get()["unsent"] is True, "a main lesson put back: a change of cells alone"
     send(maker, s)
     assert get()["unsent"] is False and get()["special"]["status"] == "changes", "sent: changes waiting"
+
+
+@t
+def the_programme_link():
+    fresh()
+    s = lesson(maker, make()); u = f"/api/specials/{s['id']}"
+    link = lambda c, x, rev=None: c.post(u + "/link", json=dict(rev=cur(s) if rev is None else rev, link=x))
+    before = SR.fp(SF.load(s["id"]))
+    assert link(maker, "").status_code == 200 and SR.fp(SF.load(s["id"])) == before and "link" not in SR.public(SF.load(s["id"])), "none: the fingerprint of before"
+    for bad in ("javascript:alert(1)", "data:text/html,x", "www.example.com", "https://a b", 'https://a"onclick=x', "https://a<b", "ftp://a.b/c", "https://"):
+        r = link(maker, bad); assert r.status_code == 400 and r.get_json()["error"] == SR.LINK_WRONG, (bad, r.get_json())
+    assert link(maker, 3).status_code == link(maker, "https://" + "a" * 1000).status_code == 400
+    assert link(other, "https://example.com/x").status_code == 404 and link(committee, "https://example.com/x").status_code == 403, "whoever may change it"
+    assert link(maker, "https://example.com/x", cur(s) - 1).status_code == 409
+    ok = "https://example.com/programme?a=1&b=2"
+    assert link(maker, " %s " % ok).get_json()["special"]["link"] == ok and maker.get(u + "/plan").get_json()["special"]["link"] == ok
+    send(maker, s)
+    assert link(maker, "https://example.com/other").status_code == 200
+    r = approver.post(u + "/approve", json=dict(rev=cur(s))); assert r.status_code == 400, "a link changed since it was sent is not approved unseen"
+    link(maker, ok); send(maker, s) if SF.load(s["id"])["status"] != "waiting" else None
+    r = approver.post(u + "/approve", json=dict(rev=cur(s))); assert r.status_code == 200, r.get_json()
+    assert SF.load(s["id"])["approved"]["link"] == ok
+    assert link(maker, "https://example.com/new").status_code == 200
+    assert maker.get(u + "/plan").get_json()["unsent"] is True and SF.load(s["id"])["approved"]["link"] == ok, "the approved link stays until the new one is approved"
+
+@t
+def dismissal_is_said_whatever_was_saved():
+    fresh()
+    s = make(); d = dict(id=None, p=6, n=20, name="Go home", kind="home", classes=["3A"])
+    r = maker.post(f"/api/specials/{s['id']}/blocks", json=dict(rev=s["rev"], days={D5: [d]})); assert r.status_code == 200, r.get_json()
+    rec = SF.load(s["id"]); assert [x["name"] for x in rec["lessons"]] == ["Dismissal"]
+    rec["lessons"][0]["name"] = "Go home"; SF.save(rec, MAKER)      # one saved before
+    assert [b["name"] for b in maker.get(f"/api/specials/{s['id']}/plan").get_json()["days"][D5]["blocks"]] == ["Dismissal"]
 
 
 print(f"ok: {COUNT} tests")

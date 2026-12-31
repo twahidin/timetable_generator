@@ -34,7 +34,7 @@ def every_kind_goes_there_and_back():
     got = sent(s)
     assert [b["id"] for b in got] == ids and len(set(ids)) == 6
     for b, g in zip(bs, got):
-        want = dict(b, id=g["id"], group=R.ENTIRE, name=b["name"] or {"free": "Nothing then", "home": "Go home"}[b["kind"]], n=b["n"] or M["NP"] - 14)
+        want = dict(b, id=g["id"], group=R.ENTIRE, name=b["name"] or {"free": "Nothing then", "home": "Dismissal"}[b["kind"]], n=b["n"] or M["NP"] - 14)
         assert g == want, (g, want)
     rows = B.blocks_of(s, D5)[0]["rows"]
     assert rows == [dict(classes=["3A"], teachers=["Ms Aisha Rahman"], room="3-01"), dict(classes=["3B"], teachers=["Ms Chloe Tan"], room="3-02")], rows

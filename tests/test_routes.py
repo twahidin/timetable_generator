@@ -424,6 +424,7 @@ GUARDS = {
     "specials_day": ('committee', 'timetable'),
     "specials_get": ('committee', 'timetable'),
     "specials_in_charge": ('committee', 'timetable'),
+    "specials_link": ('committee', 'timetable'),
     "specials_lesson_delete": ('committee', 'timetable'),
     "specials_lessons_add": ('committee', 'timetable'),
     "specials_list": ('committee', 'timetable'),
@@ -538,7 +539,7 @@ EVENTS_ENDPOINTS = ("events_one_page", "events_list", "events_create", "events_g
 # every special timetables API route (specials stage 1): the timetable committee and anyone signed in by name; inside, the teacher in
 # charge and the exams right change one, the committee right reads every one, anyone else gets a 404; approving, sending back,
 # withdrawing and handing over need the exams right and a password or Google sign-in (inside the route, before the record is read)
-SPECIALS_ENDPOINTS = ("specials_approve", "specials_blocks", "specials_plan", "specials_sheet", "specials_template", "specials_cells", "specials_copy_day", "specials_create", "specials_delete", "specials_day", "specials_get", "specials_in_charge", "specials_lesson_delete", "specials_lessons_add", "specials_list", "specials_put", "specials_school_days", "specials_send", "specials_send_back", "specials_withdraw")
+SPECIALS_ENDPOINTS = ("specials_approve", "specials_link", "specials_blocks", "specials_plan", "specials_sheet", "specials_template", "specials_cells", "specials_copy_day", "specials_create", "specials_delete", "specials_day", "specials_get", "specials_in_charge", "specials_lesson_delete", "specials_lessons_add", "specials_list", "specials_put", "specials_school_days", "specials_send", "specials_send_back", "specials_withdraw")
 
 # Plan with AI (plan/web.py): the page and every /api/plan route, for whoever may change exams (the same right again inside, at
 # every step of a talk: the real Env's may())
