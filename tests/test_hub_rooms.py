@@ -58,8 +58,15 @@ def event(status="approved", start=ISO, end=ISO, venues=("Field",)):
     e["going"], e["venues"] = [BEN], list(venues)
     return save(e, status)
 
-def taken(p, copies=(), start=MON, end=MON, cal=CAL):
+WHOSE = ("classes", "subject", "wet")
+def bare(rows): return [{k: v for k, v in r.items() if k not in WHOSE} for r in rows]
+
+def full(p, copies=(), start=MON, end=MON, cal=CAL):
     return HR.holds(p, cal, list(copies), start, end)["taken"]
+
+def taken(*a, **k):
+    """the rooms, dates and times alone"""
+    return bare(full(*a, **k))
 
 def row(room, start, end, what="lesson", d=ISO):
     return dict(date=d, room=room, start=start, end=end, what=what)
@@ -157,15 +164,29 @@ def nothing_published_gives_only_the_terms():
     assert len(HR.stamp(None, CAL, [])) == 16
 
 @t
-def the_answer_names_rooms_and_never_a_class_subject_teacher_or_student():
+def a_lesson_says_its_classes_and_subject_and_a_room_it_takes_only_when_wet():
+    got = full(pub(lesson(0, "Field", rain="Hall", classes=("3A", "3B"))))
+    whose = dict(classes=["3A", "3B"], subject=SECRET)
+    assert got == [dict(row("Field", "07:40", "08:20"), wet=False, **whose), dict(row("Hall", "07:40", "08:20"), wet=True, **whose)], got
+
+@t
+def two_classes_back_to_back_or_together_in_a_room_are_two_rows():
+    got = full(pub(lesson(0, "3-01", p=0, n=1), lesson(1, "3-01", p=1, n=1, classes=("3B",)), lesson(2, "3-01", p=2, n=1, classes=("3B",))))
+    assert [(r["classes"], r["start"], r["end"]) for r in got] == [(["3A"], "07:40", "08:00"), (["3B"], "08:00", "08:40")], got
+    got = full(pub(lesson(0, "3-01"), lesson(1, "3-01", classes=("3B",))))
+    assert [(r["classes"], r["start"], r["end"]) for r in got] == [(["3A"], "07:40", "08:20"), (["3B"], "07:40", "08:20")], got
+
+@t
+def the_answer_names_no_teacher_student_exam_event_or_duty():
     duty = dict(_id="d1", name=DUTY, all=False, depts=[], teachers=[AISHA], week="Both", days=["Mon"], times=["07:00", "07:30"], place="MR1")
     p = pub(lesson(0, "3-01", rain="Hall"), lesson(1, "4-01", p=6, classes=["4A"], level="Sec 4"), periods=[duty])
     exam(room="LT1"); event()
     got = HR.holds(p, CAL, SC.on_site(), MON, MON)
     assert "Field" in got["venues"] and "3-01" in got["venues"] and {"lesson", "duty", "exam", "event"} == {r["what"] for r in got["taken"]}
-    assert all(set(r) == {"date", "room", "start", "end", "what"} for r in got["taken"])
+    for r in got["taken"]:
+        assert set(r) == {"date", "room", "start", "end", "what"} | (set(WHOSE) if r["what"] == "lesson" else set()), r
     text = json.dumps(got)
-    for name in ("3A", "4A", "Sec 3", "Sec 4", SECRET, AISHA, BEN, "Grace", "Student", EXAM, EVENT, DUTY):
+    for name in ("Sec 3", "Sec 4", AISHA, BEN, "Grace", "Student", EXAM, EVENT, DUTY):
         assert name not in text, name
 
 @t
@@ -278,7 +299,7 @@ def the_hub_reads_rooms_with_its_key_and_nobody_signed_in():
         got = r.get_json()
         assert r.status_code == 200 and strikes() == 0 and r.headers["Cache-Control"] == "private, no-store"
         assert set(got) == {"start", "end", "stamp", "venues", "terms", "taken", "unsure"}, got
-        assert got["start"] == got["end"] == ISO and got["taken"] == [row("3-01", "07:40", "08:20")], got
+        assert got["start"] == got["end"] == ISO and bare(got["taken"]) == [row("3-01", "07:40", "08:20")], got
         assert got["stamp"] == HR.stamp(laid, CAL, SC.on_site()) and got["terms"] == HR.holds(None, CAL, [], MON, MON)["terms"]
         assert hub(f"?start={ISO}&end={(MON + timedelta(days=61)).isoformat()}", published=laid).status_code == 200
         for bad in (f"start={ISO}&end=2027-01-03", f"start={ISO}&end={(MON + timedelta(days=62)).isoformat()}", "start=nope", "start=04/01/2027", "end=13/10/2026"):
