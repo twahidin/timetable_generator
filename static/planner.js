@@ -114,7 +114,7 @@
 
   /* ================================================================ the planner */
   const S = { id: "", d: null, rev: 0, day: "", dates: [], ctx: null, np: 0, first: 0, last: 0, sel: null, open: {}, undo: [], armed: null, drag: null, find: "", more: false, rooms: false, sheet: null,
-    bars: {}, held: false, shut: false, dirty: new Set(), saving: false, timer: 0, failed: false, clashes: [], told: {}, saved: {}, seen: {} };
+    bars: {}, held: false, shut: false, dirty: new Set(), saving: false, timer: 0, failed: false, clashes: [], told: {}, saved: {}, seen: {}, loads: 0 };
   let nextKey = 1;
   const day = iso => S.d.days[iso || S.day], blocks = () => day().blocks, chosen = () => blocks().find(b => b.key === S.sel) || null, may = () => S.d.can_change;
   const keyed = b => Object.assign({ key: nextKey++ }, b);
@@ -123,7 +123,7 @@
   async function load() {
     const r = await api("GET", `/api/specials/${S.id}/plan${S.day ? `?date=${S.day}` : ""}`);
     if (!r.ok) { fail(r.status === 404 ? "That special timetable is not there any more." : wrong(r)); return false; }
-    const d = S.d = r.j;
+    const d = S.d = r.j; S.loads++;
     S.dates = Object.keys(d.days).sort(); S.rev = d.rev; S.np = d.times.length; S.clashes = d.clashes; S.dirty.clear(); S.failed = false; S.seen = {}; S.told = {};
     S.ctx = { parents: d.parents, homes: d.homes, parts: d.room_parts, times: d.times, levels: d.levels };
     S.dates.forEach(iso => { d.days[iso].blocks = d.days[iso].blocks.map(keyed); S.saved[iso] = C.clone(d.days[iso].blocks); });
@@ -341,7 +341,8 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
   /* ---------------------------------------------------------------- the pointer: a mouse, a pen or a finger */
   function spot(e) { const r = $(".area").getBoundingClientRect(), u = cols(); return { i: Math.max(0, Math.min(u.length - 1, Math.floor((e.clientX - r.left) / r.width * u.length))), p: Math.max(S.first, Math.min(S.last - 1, S.first + Math.floor((e.clientY - r.top) / ROW))), inside: e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom }; }
   function track(move, up) {
-    S.held = true; const stop = (e, gone) => { S.held = false; removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", cancel); up(e, gone); }, end = e => stop(e, false), cancel = e => stop(e, true);
+    const loads = S.loads;      // the days were read again while it was held: what is held is no longer on them, so it ends as a drag called off
+    S.held = true; const stop = (e, gone) => { S.held = false; removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", cancel); up(e, gone || S.loads !== loads); }, end = e => stop(e, false), cancel = e => stop(e, true);
     addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", cancel);
   }
   const block = o => Object.assign({ key: nextKey++, id: null, p: 0, n: 1, name: NEW, kind: "", own: false, places: [], cps: false, teachers: [], classes: [], group: C.ENTIRE }, o);

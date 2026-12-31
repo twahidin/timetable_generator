@@ -125,7 +125,7 @@ def _black(cell) -> bool:
 
 
 def _tables(ws, model, years) -> list:
-    """[dict(date, said, columns=[(column, classes, heading)], rows=[(row, start, end)], unread=[(row, why, its words)])] from the tab's
+    """[dict(date, said, columns=[(column, classes, heading)], rows=[(row, start, end)], unread=[(row, why, its words, it has a time)])] from the tab's
     heading rows, top down. A table runs to the next heading row: a row in it whose time cannot be read is in unread, never the end of it"""
     last_r, last_c = min(ws.max_row or 0, ROWS_MOST), min(ws.max_column or 0, COLS_MOST)
     words = lambda r, c: re.sub(r"\s+", " ", _text(ws.cell(r, c).value))
@@ -140,21 +140,35 @@ def _tables(ws, model, years) -> list:
     out = []
     for k, (at, time_at, columns) in enumerate(heads):
         end = heads[k + 1][0] if k + 1 < len(heads) else last_r + 1
-        rows, unread, over = [], [], ""
+        rows, unread, over, back, date_at = [], [], "", 0, 0      # over: why nothing after here is this day's
+        text = lambda r: "; ".join(x for x in (words(r, c) for c, classes, _ in columns if classes) if x)[:120]
         for r in range(at + 1, end):
             span, said = _span(ws.cell(r, time_at).value), words(r, time_at)
-            if span is None and dated(r):
-                if r >= end - 3 and k + 1 < len(heads):      # the next table's date
-                    break
-                over = over or "it is under another date"
-            elif span and rows and span[0] < rows[-1][1]:
-                over = over or "its time is before the one above it"
-            if span and not over:
+            why = ""
+            if span is None:
+                if dated(r):
+                    if r >= end - 3 and k + 1 < len(heads):      # the next table's date
+                        break
+                    date_at = r
+                why = over or ("its time, %s, could not be read" % said[:40] if said else "it has no time")
+            elif not over and rows and span[0] < rows[-1][1]:
+                back += 1
+                if date_at > rows[-1][0]:
+                    over = "it is under another date"
+                elif back == 1 and (len(rows) == 1 or span[0] >= rows[-2][2]):      # this one follows the row before the last: the last is the odd one
+                    odd = rows.pop()[0]
+                    unread.append((odd, "its time does not fit between the rows around it", text(odd), True))
+                    back = 0
+                elif back > 1:
+                    over = "its time is before the rows above it"
+                why = over or ("its time is before the one above it" if back else "")
+            else:
+                why, back = over, 0
+            if not why:
                 rows.append((r, *span))
-                continue
-            text = "; ".join(x for x in (words(r, c) for c, classes, _ in columns if classes) if x)
-            if text or (said and not span):
-                unread.append((r, over or ("its time, %s, could not be read" % said[:40] if said else "it has no time"), text[:120]))
+            elif text(r) or (said and not span):
+                unread.append((r, why, text(r), bool(span)))
+        unread.sort()
         day, said = next((x for x in (dated(up) for up in range(at - 1, max(at - 4, 0), -1)) if x), (None, None))
         if rows or unread:
             out.append(dict(date=day, said=said, columns=columns, rows=rows, unread=unread, at=at))
@@ -274,10 +288,10 @@ def _one_day(ws, table, model, cal, bnds, out, used):
     if iso in out["days"]:
         left.append("%s has a second table (%s): nothing on it was taken." % (day, where))
         return
-    under = [x for x in table["unread"] if table["rows"] and x[0] > table["rows"][-1][0]]      # a long note under the table: one line
+    under = [x for x in table["unread"] if table["rows"] and x[0] > table["rows"][-1][0] and not x[3]]      # a long note under the table: one line
     under = under if len(under) > UNDER_MOST else []
     unread = [x for x in table["unread"] if x not in under]
-    for r, why, text in unread[:UNREAD_MOST]:
+    for r, why, text, _ in unread[:UNREAD_MOST]:
         left.append("%s, row %d was not read: %s%s." % (day, r, why, " (%s)" % text if text else ""))
     if len(unread) > UNREAD_MOST:
         left.append("%s: %d more rows were not read." % (day, len(unread) - UNREAD_MOST))

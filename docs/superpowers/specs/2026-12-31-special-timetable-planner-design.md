@@ -241,3 +241,10 @@ reader fills the existing draft by script, with the lead's word, and the page fo
 - Owners listed on another tab are not read.
 - Blacked-out cells mean students go home.
 - Every special timetable still needs the Events committee's approval, however small.
+
+## Built differently from the above
+
+- Answers given on what a sheet needs checked are kept until it is put in (a refused or failed save keeps them too), not from one upload to the next.
+- Clashes and things worth a look are one line each above the day, opened with a click, so the day never moves under a drag.
+- On a phone a tap chooses a block and only the chosen block can be dragged; any other swipe scrolls the page.
+- What is written under the last timed row of a sheet is not read: it is named in "Left out".

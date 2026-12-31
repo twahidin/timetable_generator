@@ -111,6 +111,23 @@ def a_row_it_cannot_read_never_ends_the_table():
     assert got["left"] == ["Mon 5 Oct: what is under the timetable, rows 21 to 25, was not read (Evening 21; Evening 22; Evening 23 ...)."], got["left"]
 
 @t
+def one_wrong_time_costs_its_own_row_only():
+    cells = {(S3, i, 1): "Item %d [Hall]" % i for i in range(1, 9)}
+    names = lambda got: [b["name"] for b in got["days"][MON]]
+    without = lambda *k: ["Item %d" % i for i in range(1, 9) if i not in k]
+    for typed, said in (("1000 - 1020", "its time does not fit between the rows around it"), ("0740 - 0800", "its time is before the one above it")):
+        wb = sheet([("5 OCT MONDAY 2026", cells)]); wb.active.cell(8, 2).value = typed      # the 08:40 row's time
+        got = S.read(data(wb), M, CAL, BN)
+        assert names(got) == without(4) and got["left"] == ["Mon 5 Oct, row 8 was not read: %s (Item 4 [Hall])." % said], (names(got), got["left"])
+    wb = sheet([("5 OCT MONDAY 2026", cells)]); ws = wb.active; ws.cell(8, 2).value = None; ws.cell(8, 3).value = "Briefing for 12 Jan camp"
+    got = S.read(data(wb), M, CAL, BN)
+    assert names(got) == without(4) and got["left"] == ["Mon 5 Oct, row 8 was not read: it has no time (Briefing for 12 Jan camp)."], got["left"]
+    for r in range(8): ws.cell(22 + r, 2).value = f"{hm(480 + 20 * r)} - {hm(500 + 20 * r)}"; ws.cell(22 + r, 3).value = "Other"      # another day with no heading of its own: never this day's
+    ws.cell(21, 2).value = "6 Oct 2026"
+    got = S.read(data(wb), M, CAL, BN)
+    assert names(got) == without(4) and len(got["left"]) == 10 and got["left"][-1] == "Mon 5 Oct, row 29 was not read: it is under another date (Other).", got["left"]
+
+@t
 def nothing_vanishes_unsaid():
     got = read({(S3, 1, 1): "Talk [Hall]", (S4, 1, 1): "Quiz [LT1]"}, heads=("Time", "Sec 3", "Time", "Sec 4 (Express)"))
     assert got["left"] == ["Mon 5 Oct: Sec 4 (Express) is not a level or class of the timetable, so its column was not taken."] and got["classes"] == ["3A", "3B"], got["left"]

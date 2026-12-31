@@ -2650,6 +2650,10 @@ def venues_taken_flag_running_lessons():
     assert EV.flags(_PUB, F.CAL, _ev(venues=["LT1&2", "Hall"])) == [
         "Mon 5 Oct 08:40–09:00: Literature with 4A uses LT1 then.", "Mon 5 Oct 09:00–09:40: PE with 4A uses Hall in wet weather then."]
     assert EV.flags(_PUB, F.CAL, _ev()) == []
+    lit = lambda l: l["subject"] == "Literature"      # a special lesson in several places holds each of them
+    joined = dict(_PUB, model=copy.deepcopy(_PUB["model"])); next(l for l in joined["model"]["lessons"] if lit(l))["room"] = "Lab 3-08 / LT2"
+    assert len(EV.flags(joined, F.CAL, _ev(venues=["LT2"]))) == 1 and "uses LT2" in EV.flags(joined, F.CAL, _ev(venues=["LT2"]))[0], EV.flags(joined, F.CAL, _ev(venues=["LT2"]))
+    assert EV.freed(joined, F.CAL, _ev())[0]["rooms"] == ["3-01", "3-02"], EV.freed(joined, F.CAL, _ev())
     cut = _ev(days={"2026-10-05": dict(whole=False, **{"from": "07:40", "to": "08:00"})})
     assert EV.cuts(_PUB, F.CAL, cut) == ["On Mon 5 Oct the event time ends in the middle of 2 lessons."]
     assert EV.on_dates(_PUB, F.CAL, _ev(start="2026-10-12", end="2026-10-12", days={})) == []
