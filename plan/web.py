@@ -1,9 +1,9 @@
-"""Plan with AI on the server: the page and its JSON routes. Registered from app.py after init(need=..., env=..., owner=...);
+"""The exam planner on the server: its page and the JSON routes of the chat, Plan with AI (the calendar's are plan/boardweb.py's). Registered from app.py after init(need=..., env=..., owner=...);
 nothing here imports app (decision P5) and no rule of the chat is here: those are plan/talk.py's and plan/steps.py's.
 
 Every route needs the exams rights (app.py's need("exams", "committee"), as the exam pages), and the person's rights are
-checked again at every step of a talk by the Env's may(). Without an AI on the server (ai.enabled() false) every /api/plan
-route answers 404 OFF; GET /plan still gives the page, which says so.
+checked again at every step of a talk by the Env's may(). Without an AI on the server (ai.enabled() false) every
+route of a talk answers 404 OFF; the page, /api/plan/start and the calendar's routes work all the same.
 
 Answers: a refusal is 400 {"error": sentence}; a talk that is unknown, closed or someone else's 410 {"error": talk.LOST}; a
 body that is not a JSON object, or a wrong type in it, 400 WRONG; a fault 500 FAULT, logged as its type and frames only.
@@ -19,10 +19,12 @@ from werkzeug.formparser import parse_form_data
 
 from exams import approval as _approval
 from plan import ai as _ai
+from plan import draftjob as _draftjob
 from plan import facts as _facts
 from plan import listread as _listread
 from plan import steps as _steps
 from plan import talk as _talk
+from plan import undo as _undo
 from plan.steps import Refused
 
 bp = Blueprint("plan_web", __name__)
@@ -41,8 +43,8 @@ _need = _env = _owner = None
 
 
 def init(need, env, owner):
-    """need(*rights): app.py's route guard; env() -> the Env of this request (app.py's AppEnv of a snapshot of who is asking,
-    which never reads the request again); owner(create) -> the owner of this session's talks ("p:..." or "s:..."; create:
+    """need(*rights): app.py's route guard; env(hand=False) -> the Env of this request (app.py's AppEnv of a snapshot of who
+    is asking, which never reads the request again; hand: for a change by hand); owner(create) -> the owner of this session's talks ("p:..." or "s:..."; create:
     the shared code's session is given its own id when it has none), or None"""
     global _need, _env, _owner
     _need, _env, _owner = need, env, owner
@@ -64,7 +66,7 @@ def guarded(f):
 
 
 def api(f):
-    """an /api/plan route: guarded, and 404 OFF without an AI on the server"""
+    """a route of the chat: guarded, and 404 OFF without an AI on the server"""
     @wraps(f)
     def inner(*a, **k):
         if not _ai.enabled():
@@ -156,15 +158,17 @@ def page():
 
 
 @bp.get("/api/plan/start")
-@api
+@guarded
 def start():
-    """what the page shows before a talk: what is missing, and the exams and common tests the chat may change now, newest first"""
+    """what the page opens with: whether there is an AI, what is missing, the exams and common tests that may change now, newest
+    first, and the levels and classes for a new one"""
     env = _env()
     pub, today = env.pub(), env.today()
     rows = [s for s in env.all_saved() if isinstance(s, dict) and s.get("kind") in ("exam", "test") and isinstance(s.get("id"), str)
             and _steps.editable(s, today) == ""]
     rows.sort(key=lambda s: s.get("saved_at") or s.get("created_at") or "", reverse=True)
-    return jsonify(enabled=True, missing=_facts.missing(pub, env.cal(), env.settings()),
+    model = (pub or {}).get("model") or {}
+    return jsonify(enabled=_ai.enabled(), levels=list(model.get("levels") or []), classes=[dict(name=c["name"], level=c["level"]) for c in model.get("classes") or []], missing=_facts.missing(pub, env.cal(), env.settings()),
                    exams=[dict(id=s["id"], name=s.get("name"), status=_approval.label(s, today)) for s in rows])
 
 
@@ -271,8 +275,10 @@ def close(id):
 
 
 def signed_out(owners):
-    """the talks of these owners are gone (the session signed out)"""
+    """the talks of these owners are gone, and what their Undo could take back (the session signed out)"""
     for o in owners:
         if o:
             _talk.drop_owner(o)
+            _undo.drop_owner(o)
+            _draftjob.drop_owner(o)
 

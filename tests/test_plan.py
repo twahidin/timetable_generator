@@ -1511,34 +1511,7 @@ from plan.steps import Refused, run, undo  # noqa: E402
 
 OPEN = "Only the exams committee and the timetable committee can open exams."
 
-class Talk:
-    def __init__(self, exam=None):
-        self.exam, self.words, self.offered, self.last_rev = exam, [], {}, None
-
-class FakeEnv:
-    """the Env of the tests: schedules kept by the real exams.schedules on the test's DATA_DIR; the rules of create, change
-    and remove are plan.steps' own, as the app's Env uses them"""
-    def __init__(self, pub=None, name="Ms Ivy Teo", today=_dt.date(2026, 9, 1)):
-        self.name, self._pub, self._today, self.right, self.history = name, pub or F.sample_pub(), today, True, []
-    def pub(self): return self._pub
-    def cal(self): return CAL
-    def settings(self): return XSET.defaults()
-    def people(self): return getattr(self, "staff", [])        # a test sets env.staff for its made-up teachers
-    def all_saved(self): return XS.all_saved()
-    def today(self): return self._today
-    def may(self):
-        if not self.right: raise Refused(OPEN)
-    def load(self, id): return XS.load(id)
-    def create(self, kind, name, levels, classes, start, end, words):
-        return ST.do_create(self, kind, name, levels, classes, start, end, words, self.history.append)
-    def change(self, id, fn, words): return ST.do_change(self, id, fn, words, self.history.append)
-    def remove(self, id, rev, words): return ST.do_remove(self, id, rev, words, self.history.append)
-    def by_hand(self, id, who="Mr Page Person", edit=None, **fields):
-        """the exam page saves in between"""
-        with XS.editing():
-            s = XS.load(id); s.update(fields)
-            if edit: edit(s)
-            return XS.save(s, self._pub, CAL, who)
+from plan_env import FakeEnv, Talk  # noqa: E402
 
 def no_schedules():
     shutil.rmtree(XS.DIR, ignore_errors=True)
@@ -3247,7 +3220,7 @@ OFF_SENTENCE = {"error": "Plan with AI is not set up on this server."}
 AGAIN = {"error": "Please sign in again."}
 LOST_ANSWER = {"error": T.LOST}
 WRONG_ANSWER = {"error": "Check what was sent and try again."}
-W_ROUTES = (("GET", "/api/plan/start"), ("POST", "/api/plan/talks"), ("GET", "/api/plan/talks/x"), ("POST", "/api/plan/talks/x/say"),
+W_ROUTES = (("POST", "/api/plan/talks"), ("GET", "/api/plan/talks/x"), ("POST", "/api/plan/talks/x/say"),
             ("POST", "/api/plan/talks/x/list"), ("POST", "/api/plan/talks/x/list/y"), ("POST", "/api/plan/talks/x/undo"),
             ("POST", "/api/plan/talks/x/stop"), ("DELETE", "/api/plan/talks/x"))
 
@@ -3308,9 +3281,10 @@ def plan_with_ai_is_off_without_an_ai_on_the_server():
     c = w_person(UNA)
     for method, url in W_ROUTES:
         answered(c.open(url, method=method, json={}), 404, OFF_SENTENCE)
+    same(answered(c.get("/api/plan/start"), 200)["enabled"], False)
     r = c.get("/plan"); same(r.status_code, 200)                     # the page still opens: it shows the sentence
-    assert "Plan with AI" not in c.get("/home").get_data(as_text=True), "no tile without an AI"
-    same(answered(c.get("/api/exams"), 200)["plan"], False)
+    assert "Exam planner" in c.get("/home").get_data(as_text=True), "the calendar needs no AI"
+    assert "plan" not in answered(c.get("/api/exams"), 200)
     same(T._talks, talks)
 
 @t
@@ -3364,14 +3338,13 @@ def the_start_lists_what_the_chat_may_change_for_whoever_may_change_exams():
     with ai_on():
         for c in (w_person(UNA), w_committee(), w_person(DEV, "password")):
             j = answered(c.get("/api/plan/start"), 200)
-            same(set(j), {"enabled", "missing", "exams"}); same(j["enabled"], True)
+            same(set(j), {"enabled", "missing", "exams", "levels", "classes"}); same(j["enabled"], True)
             same(j["missing"], facts.missing(W_PUB, CAL, XSET.load(W_PUB)))
             same(sorted(x["id"] for x in j["exams"]), sorted([a["id"], b["id"]]))       # never the waiting exam, never an event
             for x in j["exams"]:
                 s = XS.load(x["id"]); same(x, dict(id=s["id"], name=s["name"], status=XAP.label(s, A._exams_today())))
             stamps = [XS.load(x["id"])["saved_at"] for x in j["exams"]]
             same(stamps, sorted(stamps, reverse=True))                  # newest first
-            same(answered(c.get("/api/exams"), 200)["plan"], True)
         answered(w_person(BEN).get("/api/plan/start"), 401, AGAIN)    # a teacher without the Exams extra
         answered(A.app.test_client().get("/api/plan/start"), 401, AGAIN)
         answered(w_person(BEN).post("/api/plan/talks", json={}), 401, AGAIN)
@@ -3415,7 +3388,7 @@ def a_talk_over_http_starts_an_exam_takes_it_back_and_every_step_is_in_the_histo
         answered(c.get("/api/history?who=Una"), 200)
         st = answered(c.post(f"/api/plan/talks/{id}/stop"), 200); same(st["working"], False)
         answered(c.delete(f"/api/plan/talks/{id}"), 200, {"ok": True})
-        for method, url in W_ROUTES[2:]:
+        for method, url in W_ROUTES[1:]:
             answered(c.open(url.replace("/x", "/" + id, 1), method=method, json={}), 410, LOST_ANSWER)
     same(len(call.replies), 0)
 
@@ -3445,7 +3418,7 @@ def a_talk_is_its_owner_s_alone_and_signing_out_drops_it():
         id = answered(una.post("/api/plan/talks", json={}), 200)["id"]
         assert all(UNA not in t_.owner and "Una" not in t_.owner for t_ in T._talks.values()), "the owner is never the name"
         for c in (dev, com):
-            for method, url in W_ROUTES[2:]:
+            for method, url in W_ROUTES[1:]:
                 answered(c.open(url.replace("/x", "/" + id, 1), method=method, json={}), 410, LOST_ANSWER)
         answered(una.get(f"/api/plan/talks/{id}"), 200)
         mine = answered(w_person(UNA).get(f"/api/plan/talks/{id}"), 200)    # the same person in another browser

@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Exam planner mockup (made-up data)</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--ink:#1d2433;--muted:#5d6678;--line:#e3e7ee;--accent:#2563eb;--warn:#b42318;--ok:#067647}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 Inter,system-ui,-apple-system,Arial,sans-serif;background:var(--bg);color:var(--ink);padding:20px}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px}.mu{color:var(--muted);font-size:12.5px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+button{font:inherit;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:7px 12px}.pri{background:var(--accent);color:#fff;border-color:var(--accent)}
+.start{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 0 34px}.c{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px}.c.on{border:2px dashed var(--accent)}.c b{display:block;font-size:15px;margin-bottom:4px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;margin-top:12px;align-items:start}
+.tray{padding:10px 12px;margin-bottom:10px}.cal{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);table-layout:fixed}
+.cal th{background:#f0f3f8;color:var(--muted);font-size:12px;text-align:left;padding:7px 8px}.cal td{border:1px solid var(--line);padding:4px;vertical-align:top;height:50px}.cal td.d{width:78px;font-weight:600}.cal td.t{width:62px;color:var(--muted);font-size:12.5px}
+.cal tr.day td{border-top:2px solid #c9d0dc}.p{border-radius:7px;padding:5px 8px;font-size:12.5px;border:1px solid #9db9ea;background:#e6efff}.p b{display:block}.p.s{border-style:dashed;border-color:#8a94a6;background:#fff}
+.p.bad{background:#fdecec;border-color:#e2857b}.ok{background:#e7f6ee;outline:2px solid #67b88f;outline-offset:-3px}.no{background:#fdecec;color:var(--warn);font-size:11.5px}.drag{box-shadow:0 8px 18px #0003;transform:rotate(-1.5deg);display:inline-block;background:#fff}
+.ln{border-radius:12px;padding:8px 12px;margin:0 0 8px}.ai{background:#eef2f7}.me{background:#e6efff;margin-left:40px}.did{background:#e7f6ee;color:var(--ok);font-size:13px}.q{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.q button{padding:4px 10px;font-size:13px}
+.w{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:6px 0;font-size:13px}.box{border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--muted);margin-top:8px}
+</style></head><body>
+<h2>Screen 1: starting</h2><h1>Plan an exam</h1>
+<div class="start"><div class="c on"><b>Start from a document</b><span class="mu">Drop a PDF, Word or Excel file here, or paste the text. A rough draft is fine.</span></div><div class="c"><b>Answer a few questions</b><span class="mu">The AI asks what the exam needs, one question at a time.</span></div><div class="c"><b>Fill it in myself</b><span class="mu">No AI. Set the days and drag the papers on.</span></div></div>
+<h2>Screen 2: the draft, while a paper is being dragged</h2>
+<div class="row"><h1>Mid-Year Examination</h1><span class="mu">Draft · Sec 3 and Sec 4 · 3 to 7 May</span><span class="sp"></span><button>Undo</button><button>Draft the rest</button><button class="pri">Make seats and duties</button></div>
+<div class="cols"><div><div class="c tray"><b style="display:inline;font-size:14px">No time yet (1)</b> &nbsp;<span class="p s">Sec 3 Art · 2 h</span> <span class="mu">&nbsp;No time fits: it must be on Friday, and Sec 3 has no exam that day.</span></div>
+<table class="cal"><tr><th style="width:78px">Day</th><th style="width:62px">Start</th><th>Sec 3</th><th>Sec 4</th></tr>
+<tr class="day"><td class="d" rowspan="2">Mon<br>3 May</td><td class="t">8.00</td><td><div class="p"><b>English Paper 1</b>8.00 to 9.50</div></td><td><div class="p"><b>English Paper 1</b>8.00 to 9.50</div></td></tr>
+<tr><td class="t">10.30</td><td class="ok"><span class="p s drag"><b>Geography</b>1 h 45 min</span></td><td><div class="p s"><b>Chemistry</b>10.30 to 12.15 · suggested</div></td></tr>
+<tr class="day"><td class="d" rowspan="2">Tue<br>4 May</td><td class="t">8.00</td><td><div class="p"><b>Mathematics Paper 1</b>8.00 to 10.00</div></td><td><div class="p s"><b>Mathematics Paper 1</b>8.00 to 10.00 · suggested</div></td></tr>
+<tr><td class="t">10.30</td><td class="no">12 students have History then<div class="p s"><b>History</b>suggested</div></td><td><div class="p"><b>Physics</b>10.30 to 12.15</div></td></tr>
+<tr class="day"><td class="d" rowspan="2">Wed<br>5 May</td><td class="t">8.00</td><td><div class="p s"><b>Physics</b>8.00 to 9.45 · suggested</div></td><td><div class="p s"><b>Geography</b>8.00 to 9.45 · suggested</div></td></tr>
+<tr><td class="t">10.30</td><td class="ok"></td><td></td></tr></table>
+<p class="mu">Solid: fixed, the app never moves it. Dashed: suggested, "Draft the rest" may move it. Green: it fits there. Amber: it works, with a warning. Red: a clash.</p></div>
+<div class="c"><h2>Plan with AI</h2>
+<div class="ln ai">The document has dates for 5 of the 11 papers. Are those settled, or may they move?<div class="q"><button>Settled</button><button>They may move</button></div></div><div class="ln me">Settled</div>
+<div class="ln me">Finish Maths early, no Physics on Friday, and Art has to be on Friday</div><div class="ln did">✓ Added 3 wishes · Take it back</div><div class="ln ai">Shall I draft the other 6 papers now?<div class="q"><button>Draft the rest</button><button>Not yet</button></div></div><div class="ln me">Draft the rest</div><div class="ln did">✓ Gave 5 papers a time, 1 left · Take it back</div>
+<div class="ln ai">Art has to be on Friday, but Sec 3 has no exam that day. Shall I add Friday for Sec 3, or let Art go on another day?<div class="q"><button>Add Friday</button><button>Another day</button></div></div>
+<h2 style="margin-top:14px">Wishes</h2><div class="w"><span>Mathematics early in the exam, if possible</span><span>✕</span></div><div class="w"><span>Physics: not on Fri 7 May</span><span>✕</span></div><div class="w"><span>Sec 3 Art: only on Fri 7 May</span><span>✕</span></div><div class="w"><b>Still to do (2)</b><span>▸</span></div><div class="box">Type here, or drop a file</div></div></div>
+</body></html>

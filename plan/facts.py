@@ -214,7 +214,9 @@ def _plural(n, one, many) -> str:
 
 def _times_text(t) -> str:
     t = t if isinstance(t, dict) else {}
-    return f"Report {t.get('report') or 'not set'}, {_plural(t.get('min_break', 20), 'minute', 'minutes')} between papers, {t.get('max_papers', 2)} a day at most."
+    st = [x for x in t["starts"] if isinstance(x, str)] if isinstance(t.get("starts"), list) else []
+    starts = f" Papers start at {st[0] if len(st) == 1 else ', '.join(st[:-1]) + ' and ' + st[-1]}." if st else ""
+    return f"Report {t.get('report') or 'not set'}, {_plural(t.get('min_break', 20), 'minute', 'minutes')} between papers, {t.get('max_papers', 2)} a day at most.{starts}"
 
 
 def _choices_text(seating, supervision, scripts) -> str:
@@ -267,7 +269,7 @@ def checklist(sched, pub, cal, xset, last) -> list:
     t = _dict(draft, "times")
     if not sched:
         state, text = "todo", "Not set."
-    elif t == OWN_TIMES and last and last.get("times") != t:
+    elif {k: v for k, v in t.items() if k != "starts"} == OWN_TIMES and last and last.get("times") != t:
         state, text = "last", "As last time: " + _times_text(last["times"])
     else:
         state, text = "done", _times_text(t)

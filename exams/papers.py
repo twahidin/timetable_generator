@@ -132,6 +132,26 @@ def paper_list_xlsx(sched) -> bytes:
     return b.getvalue()
 
 
+def keep_suggested(was, rows) -> dict:
+    """what stays of an exam's marks when its paper list is replaced by an uploaded one, whose papers get new ids: dict(suggested,
+    given). A paper is the same when its level, subject and name are, each once in both lists, and only suggested still when
+    the list has its time as it was"""
+    key = lambda p: tuple(" ".join(str(p.get(k) or "").split()).casefold() for k in ("level", "subject", "paper"))
+    at = lambda p: (p.get("date") or None, _days.hhmm(_days.minutes(p["start"])) if p.get("start") else None)
+    old, new = {}, {}
+    for ps, by in (([p for p in was.get("papers") or [] if p.get("who") != "students"], old), (rows, new)):
+        for p in ps:
+            by.setdefault(key(p), []).append(p)
+    marks, given, out = set(was.get("suggested") or []), was.get("given") or {}, dict(suggested=[], given={})
+    for k, ps in new.items():
+        one = old.get(k) or []
+        if len(ps) == len(one) == 1 and one[0]["id"] in marks and at(one[0]) == at(ps[0]):
+            out["suggested"].append(ps[0]["id"])
+            if one[0]["id"] in given:
+                out["given"][ps[0]["id"]] = given[one[0]["id"]]
+    return out
+
+
 def ends(paper, sid, access_by_sid) -> int:
     """minute the student finishes: start plus minutes plus the student's extra time, rounded up"""
     a = (access_by_sid or {}).get(sid) or {}
@@ -145,12 +165,25 @@ def _students(n, one, many):
 
 
 def check(sched, model, cal, rules=None) -> dict:
-    """errors and warnings on the paper times; rules: the exams settings' rules (arrive, stay), the defaults when None"""
+    """errors and warnings on the paper times, as texts; rules: the exams settings' rules (arrive, stay), the defaults when None"""
+    out = dict(errors=[], warnings=[])
+    for f in findings(sched, model, cal, rules):
+        out[f["kind"] + "s"].append(f["text"])
+    return out
+
+
+def findings(sched, model, cal, rules=None, sits=None, cuts=True) -> list:
+    """every line of the check with the papers it is about: [dict(kind "error" or "warning", text, papers [ids])], errors in
+    their order among the warnings in theirs. sits: {paper id: set of student ids} when the caller has it already. cuts: with
+    the lines about lessons cut in the middle, which name no paper"""
     if rules is None:
         from exams import settings as _settings
         rules = _settings.defaults()["rules"]
     arrive, stay = rules.get("arrive") or 0, rules.get("stay") or 0
-    errors, warnings = [], []
+    out = []
+
+    def say(kind, text, *ps):
+        out.append(dict(kind=kind, text=text, papers=[p.get("id") for p in ps]))
     dts = {d["date"]: d for d in _days.dates(sched, cal, model)}
     bnds = _days.bounds(model)
     day0, day1 = (bnds[0][0], bnds[-1][1]) if bnds else (0, 24 * 60)
@@ -164,26 +197,26 @@ def check(sched, model, cal, rules=None) -> dict:
             day = datetime.date.fromisoformat(p["date"])
             st = _days.minutes(p["start"])
         except (KeyError, TypeError, ValueError):
-            errors.append(f"{lb} needs a date and a start time.")
+            say("error", f"{lb} needs a date and a start time.", p)
             continue
         if school_day(cal, model["days"], day) is None:
-            errors.append(f"{lb} is on {p['date']}, which is not a school day.")
+            say("error", f"{lb} is on {p['date']}, which is not a school day.", p)
             continue
         if p.get("who") in ("level", "groups"):
             e = dts.get(p["date"])
             if e is None or p.get("level") not in e["levels"]:
-                errors.append(f"{lb} is on {p['date']}, which is not one of {p.get('level')}'s exam days.")
+                say("error", f"{lb} is on {p['date']}, which is not one of {p.get('level')}'s exam days.", p)
                 continue
             if st < e["start"] or st + p["minutes"] > e["end"]:
-                errors.append(f"{lb} runs outside {p.get('level')}'s exam time on {p['date']} "
-                              f"({_days.hhmm(e['start'])}–{_days.hhmm(e['end'])}).")
+                say("error", f"{lb} runs outside {p.get('level')}'s exam time on {p['date']} "
+                             f"({_days.hhmm(e['start'])}–{_days.hhmm(e['end'])}).", p)
             else:
                 if e["start"] > day0 and st - e["start"] < arrive:
-                    warnings.append(f"{lb} starts at {_days.hhmm(st)}, less than {arrive} minutes after the exam time begins: "
-                                    f"rooms of lessons just before may be busy.")
+                    say("warning", f"{lb} starts at {_days.hhmm(st)}, less than {arrive} minutes after the exam time begins: "
+                                   f"rooms of lessons just before may be busy.", p)
                 if e["end"] < day1 and e["end"] - (st + p["minutes"]) < stay:
-                    warnings.append(f"{lb} ends at {_days.hhmm(st + p['minutes'])}, less than {stay} minutes before the exam time "
-                                    f"ends: rooms of lessons just after may be busy.")
+                    say("warning", f"{lb} ends at {_days.hhmm(st + p['minutes'])}, less than {stay} minutes before the exam time "
+                                   f"ends: rooms of lessons just after may be busy.", p)
                 if e["end"] < day1:
                     edges.append((p, e["end"]))
         ok.append(p)
@@ -194,13 +227,14 @@ def check(sched, model, cal, rules=None) -> dict:
     for name, ps in groups.items():
         for q in ps[1:]:
             if (q["date"], q["start"]) != (ps[0]["date"], ps[0]["start"]):
-                errors.append(f"{label(ps[0])} and {label(q)} share “{name}” but start at different times.")
-    sits = {id(p): set(who_sits(p, model)) for p in ok}
+                say("error", f"{label(ps[0])} and {label(q)} share “{name}” but start at different times.", ps[0], q)
+    given = sits or {}
+    sits = {id(p): set(given[p["id"]] if p.get("id") in given else who_sits(p, model)) for p in ok}
     for p, end in edges:
         late = sum(1 for sid in sits[id(p)] if sid in access and ends(p, sid, access) > end)
         if late:
-            warnings.append(f"{_students(late, 'with extra time finishes', 'with extra time finish')} {label(p)} after the exam time "
-                            f"ends on {p['date']}.")
+            say("warning", f"{_students(late, 'with extra time finishes', 'with extra time finish')} {label(p)} after the exam time "
+                           f"ends on {p['date']}.", p)
     for date in sorted({p["date"] for p in ok}):
         ps = sorted((p for p in ok if p["date"] == date), key=lambda p: _days.minutes(p["start"]))
         count = {}
@@ -212,8 +246,8 @@ def check(sched, model, cal, rules=None) -> dict:
             if k > max_papers:
                 by_k.setdefault(k, []).append(sid)
         for k in sorted(by_k):
-            n = len(by_k[k])
-            warnings.append(f"{_students(n, 'has', 'have')} {k} papers on {date}.")
+            n, them = len(by_k[k]), set(by_k[k])
+            say("warning", f"{_students(n, 'has', 'have')} {k} papers on {date}.", *(p for p in ps if sits[id(p)] & them))
         for i, a in enumerate(ps):
             for b in ps[i + 1:]:
                 sa, sb = _days.minutes(a["start"]), _days.minutes(b["start"])
@@ -225,16 +259,18 @@ def check(sched, model, cal, rules=None) -> dict:
                     elif 0 <= sb - ea < min_break:
                         close += 1
                 if clash:
-                    errors.append(f"{_students(clash, 'has', 'have')} {label(a)} and {label(b)} "
-                                  f"at the same time on {date}.")
+                    say("error", f"{_students(clash, 'has', 'have')} {label(a)} and {label(b)} "
+                                 f"at the same time on {date}.", a, b)
                 if close:
-                    warnings.append(f"{_students(close, 'has', 'have')} less than {min_break} minutes "
-                                    f"between {label(a)} and {label(b)} on {date}.")
+                    say("warning", f"{_students(close, 'has', 'have')} less than {min_break} minutes "
+                                   f"between {label(a)} and {label(b)} on {date}.", a, b)
+    if not cuts:
+        return out
     pub = dict(model=model)
     for date, e in dts.items():
         if e["day"] is None:
             continue
         n = _days.edge_cuts(_days.day_view(pub, cal, sched, date))
         if n:
-            warnings.append(f"On {date} the exam time ends in the middle of {n} {'lesson' if n == 1 else 'lessons'}.")
-    return dict(errors=errors, warnings=warnings)
+            say("warning", f"On {date} the exam time ends in the middle of {n} {'lesson' if n == 1 else 'lessons'}.")
+    return out

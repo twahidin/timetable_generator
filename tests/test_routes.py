@@ -322,6 +322,20 @@ GUARDS = {
     "plan_web.undo": ('exams', 'committee'),
     "plan_web.stop": ('exams', 'committee'),
     "plan_web.close": ('exams', 'committee'),
+    # the exam planner's calendar (plan/boardweb.py), with or without an AI
+    "plan_web.exam_new": ('exams', 'committee'),
+    "plan_web.exam_board": ('exams', 'committee'),
+    "plan_web.exam_spots": ('exams', 'committee'),
+    "plan_web.exam_move": ('exams', 'committee'),
+    "plan_web.exam_agree": ('exams', 'committee'),
+    "plan_web.exam_together": ('exams', 'committee'),
+    "plan_web.exam_wishes": ('exams', 'committee'),
+    "plan_web.exam_starts": ('exams', 'committee'),
+    "plan_web.exam_fill": ('exams', 'committee'),
+    "plan_web.exam_undo": ('exams', 'committee'),
+    "plan_web.exam_draft": ('exams', 'committee'),
+    "plan_web.exam_draft_state": ('exams', 'committee'),
+    "plan_web.exam_draft_stop": ('exams', 'committee'),
     "pdf_custom": ('timetable',),
     "pdf_me": ('own',),
     "pdf_one": ('timetable',),
@@ -547,7 +561,9 @@ SPECIALS_ENDPOINTS = ("specials_approve", "specials_link", "specials_blocks", "s
 # Plan with AI (plan/web.py): the page and every /api/plan route, for whoever may change exams (the same right again inside, at
 # every step of a talk: the real Env's may())
 PLAN_ENDPOINTS = ("plan_web.page", "plan_web.start", "plan_web.talks", "plan_web.talk", "plan_web.say", "plan_web.paste",
-                  "plan_web.confirm", "plan_web.undo", "plan_web.stop", "plan_web.close")
+                  "plan_web.confirm", "plan_web.undo", "plan_web.stop", "plan_web.close", "plan_web.exam_new", "plan_web.exam_board", "plan_web.exam_spots",
+                  "plan_web.exam_move", "plan_web.exam_agree", "plan_web.exam_together", "plan_web.exam_wishes",
+                  "plan_web.exam_starts", "plan_web.exam_fill", "plan_web.exam_undo", "plan_web.exam_draft", "plan_web.exam_draft_state", "plan_web.exam_draft_stop")
 
 # every admin API route: the Admin extra (a committee member signed in with their password); the first admin: the committee; the
 # admin page: an admin, or the committee (sent to the first admin while there is none, else told it is an admin's)
@@ -573,7 +589,7 @@ def the_guards_are_the_brief_s_table():
         except ValueError: pass
         else: raise AssertionError(f"need{bad} was accepted")
     assert not hasattr(A, "role") and not hasattr(A, "_legacy")
-    exams = {r.endpoint for r in A.app.url_map.iter_rules() if "/exams" in r.rule or r.rule == "/api/day"}
+    exams = {r.endpoint for r in A.app.url_map.iter_rules() if "/exams" in r.rule and not r.rule.startswith("/api/plan/") or r.rule == "/api/day"}
     every = set(EXAMS_ENDPOINTS) | set(EXAMS_DUTIES_PAGE) | {e for e, _ in EXAMS_SITE}
     assert exams == every, sorted(exams ^ every)
     events = {r.endpoint for r in A.app.url_map.iter_rules() if "/events" in r.rule}
@@ -634,7 +650,7 @@ def home_shows_exactly_the_tiles_of_the_table():
     assert "Your own changes" in page and "Who changed what, and when" not in page
     assert f"Hello, {TINA}" in page and "Signed in with your code" not in page and "Sign out" not in page and 'id="topbar"' in page   # that line moved into the bar
     shown, greyed, page = tiles(client(person(ADA, "password")))
-    assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Timetable options", "/options"), ("Admin", "/admin"), ("History", "/history")], shown
+    assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Timetable options", "/options"), ("Exam planner", "/plan"), ("Admin", "/admin"), ("History", "/history")], shown
     assert greyed == [] and "Signed in with your password" not in page and "Change password" not in page
     assert "Who changed what, and when" in page and "Your own changes" not in page
     assert "Until" not in page.split("<b>Exam timetable</b>")[1].split("</a>")[0], "the committee's tile has no end date"
@@ -652,12 +668,12 @@ def home_shows_exactly_the_tiles_of_the_table():
     # Exams and events: the exams pages are on the app now; the tile only while they are
     assert any(r.rule == "/exams" for r in A.app.url_map.iter_rules())
     shown, _, page = tiles(client(person(ELI, "code")))
-    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("History", "/history")], shown
+    assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Exam planner", "/plan"), ("History", "/history")], shown
     d = datetime.date.fromisoformat(TOMORROW); assert f"Until {d.day} {d.strftime('%b %Y')}" in page
     real = A._route_exists
     A._route_exists = lambda path: path != "/exams" and real(path)
     try:
-        shown, _, _ = tiles(client(person(ELI, "code"))); assert [x for x, _ in shown] == ["Timetables", "Relief", "Student codes", "Special timetable", "History"], shown
+        shown, _, _ = tiles(client(person(ELI, "code"))); assert [x for x, _ in shown] == ["Timetables", "Relief", "Student codes", "Special timetable", "Exam planner", "History"], shown
         shown, _, _ = tiles(client(person(TINA, "code"))); assert [x for x, _ in shown] == ["Timetables", "Relief", "Student codes", "Special timetable", "History"], shown
     finally: A._route_exists = real
 
@@ -847,27 +863,24 @@ def heads_change_only_their_own_departments_and_are_named_in_the_history():
     e = H.read(kinds=["setup-replaced"], limit=1)[0]; assert (e["who"], e["text"][:8]) == (CORA, "Restored"), e
 
 from plan import ai as PAI  # noqa: E402
-PLAN_TILE = ("Plan with AI", "/plan")
+PLAN_TILE = ("Exam planner", "/plan")
 
 @t
-def the_plan_with_ai_tile_is_there_only_with_an_ai_and_the_exams_rights():
-    assert not PAI.enabled()                                          # no AI on this server: no tile for anyone
-    for keys in (person(ELI, "code"), person(ADA, "password"), person(TINA, "code")):
-        shown, greyed, page = tiles(client(keys))
-        assert PLAN_TILE not in shown and "Plan with AI" not in page, (keys, shown)
+def the_exam_planner_tile_is_there_with_the_exams_rights_with_or_without_an_ai():
     real = PAI.enabled
-    PAI.enabled = lambda: True
     try:
-        shown, greyed, page = tiles(client(person(ELI, "code")))     # the Exam committee tick until tomorrow
-        assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), PLAN_TILE, ("History", "/history")], shown
-        assert "Plan an exam or a common test by talking it through" in page and greyed == []
-        shown, greyed, _ = tiles(client(person(ADA, "password")))    # the timetable committee
-        assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Timetable options", "/options"), PLAN_TILE,
-                         ("Admin", "/admin"), ("History", "/history")] and greyed == [], shown
-        for keys in (person(TINA, "code"), person(MAX, "code"), person(ADA, "code"), person(HAL, "password")):   # no exams right: no tile, never greyed
-            shown, greyed, page = tiles(client(keys))
-            assert PLAN_TILE not in shown and "Plan with AI" not in page and all(l != "/plan" for _, l in greyed), (keys, shown, greyed)
-            assert ("My exam and event duties", "/exams") in shown, "their own duties tile stays as it was"
+        for ai in (False, True):
+            PAI.enabled = lambda: ai
+            shown, greyed, page = tiles(client(person(ELI, "code")))     # the Exam committee tick until tomorrow
+            assert shown == [("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), PLAN_TILE, ("History", "/history")], shown
+            assert "Plan an exam or a common test on a calendar" in page and greyed == []
+            shown, greyed, _ = tiles(client(person(ADA, "password")))    # the timetable committee
+            assert shown == [("Committee page", "/"), ("Timetables", "/timetable"), ("Relief", "/relief"), ("Student codes", "/student-codes"), ("Exam timetable", "/exams"), ("Special timetable", "/specials"), ("Timetable options", "/options"), PLAN_TILE,
+                             ("Admin", "/admin"), ("History", "/history")] and greyed == [], shown
+            for keys in (person(TINA, "code"), person(MAX, "code"), person(ADA, "code"), person(HAL, "password")):   # no exams right: no tile, never greyed
+                shown, greyed, page = tiles(client(keys))
+                assert PLAN_TILE not in shown and "Exam planner" not in page and all(l != "/plan" for _, l in greyed), (keys, shown, greyed)
+                assert ("My exam and event duties", "/exams") in shown, "their own duties tile stays as it was"
     finally: PAI.enabled = real
 
 @t

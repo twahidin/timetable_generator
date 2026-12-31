@@ -1,4 +1,4 @@
-// Plain-assert tests for static/plan.js (the Plan with AI page): run with `node tests/plan.test.js`.
+// Plain-assert tests for the small parts of static/plan.js (the Exam planner page; the page itself: plan_page.test.js): run with `node tests/plan.test.js`.
 // The page is one closure, so each pure helper is cut out of the file by its braces and run on its own. Made-up names only.
 const assert = require("assert");
 const fs = require("fs");
@@ -128,14 +128,14 @@ t("linkHtml: a link that leaves the page opens in a new tab; anything else is pl
   assert.strictEqual(linkHtml("", "Open"), ""); assert.strictEqual(linkHtml(null, "Open"), "");
 });
 
-t("the start: a new talk on the exam the address names, else the remembered talk, else the start screen", () => {
-  assert.deepStrictEqual(bootChoice("?exam=ab12cd34", "T1"), { how: "exam", exam: "ab12cd34" }, "the address wins over the remembered talk");
-  assert.deepStrictEqual(bootChoice("?exam=ab12cd34", null), { how: "exam", exam: "ab12cd34" });
-  assert.deepStrictEqual(bootChoice("", "T1"), { how: "reopen", id: "T1" });
-  assert.deepStrictEqual(bootChoice("?exam=", "T1"), { how: "reopen", id: "T1" });
-  assert.deepStrictEqual(bootChoice("", null), { how: "start" });
-  assert.deepStrictEqual(bootChoice("", ""), { how: "start" });
-  assert.deepStrictEqual(bootChoice(undefined, undefined), { how: "start" });
+t("the start: the calendar of the exam the address names with this tab's talk on it, else a talk with no exam yet, else the start screen", () => {
+  const kept = (id, exam) => JSON.stringify({ id, exam });
+  assert.deepStrictEqual(bootChoice("?exam=ab12", kept("T1", "ab12")), { how: "exam", exam: "ab12", talk: "T1" });
+  assert.deepStrictEqual(bootChoice("?exam=ab12", kept("T1", "other")), { how: "exam", exam: "ab12", talk: null }, "a talk about another exam stays closed");
+  assert.deepStrictEqual(bootChoice("?exam=ab12", null), { how: "exam", exam: "ab12", talk: null });
+  assert.deepStrictEqual(bootChoice("", kept("T1", null)), { how: "reopen", id: "T1" });
+  assert.deepStrictEqual(bootChoice("", kept("T1", "ab12")), { how: "start" });
+  for (const odd of [null, "", "T1", "{", "[]", "3", "null", '{"id":3}']) assert.deepStrictEqual(bootChoice("", odd), { how: "start" }, String(odd));
 });
 
 t("a done step has See it to the exam page in a new tab, from the exam's own link only", () => {
@@ -166,11 +166,11 @@ t("the size text", () => {
   assert.strictEqual(sizeText(5 * 1024 * 1024), "5.0 MB");
 });
 
-t("the phone summary counts the lines that are done", () => {
+t("the summary of Still to do counts the lines that are not done", () => {
   const items = ["done", "done", "check", "done", "todo", "last", "last", "done", "last", "form"].map(state => ({ state }));
-  assert.strictEqual(summaryText(items), "Filled in so far: 4 of 10");
-  assert.strictEqual(summaryText([]), "Filled in so far");
-  assert.strictEqual(summaryText(null), "Filled in so far");
+  assert.strictEqual(summaryText(items), "Still to do: 6 of 10");
+  assert.strictEqual(summaryText([]), "Still to do");
+  assert.strictEqual(summaryText(null), "Still to do");
 });
 
 t("lines are kept in order by n; a later copy of a line replaces it; a whole read replaces them all", () => {
@@ -187,8 +187,8 @@ t("the counter shows how many characters of 2,000", () => {
 
 t("the fixed sentences are on the page, and no em dash in any of its words", () => {
   for (const s of ["Teachers go as codes. A name the app does not know is sent as typed.", "Plan with AI is not set up on this server.",
-    "Nothing yet: say what you want to plan.", "The page lost touch with the app. Reload to carry on.", "Give an Excel or Word file, or paste the list.",
-    "Start a new talk? The exam stays as it is.", "What would you like to plan?", ">Plan an exam<", ">Plan a common test<", "Carry on: ",
+    "The page lost touch with the app. Reload to carry on.", "Give an Excel or Word file, or paste the list.",
+    "Start a new talk? The exam stays as it is.", ">Answer a few questions<", ">Fill it in myself<", ">Carry on<", ">Plan an exam<", ">Plan a common test<",
     ">Paste a list<", ">Add a file<", ">Read the list<", ">Back<", ">New talk<", ">Stop<", ">Send<", 'role="log"', 'aria-live="polite"', 'role="status"', 'role="alert"'])
     assert(SRC.includes(s), s);
   const html = fs.readFileSync(path.join(__dirname, "..", "static", "plan.html"), "utf8");
@@ -224,9 +224,9 @@ async function life() {
   const P = { start: null, id: "T1", lines: [], view: view({ last: 0 }), last: 0, tok: 0, timer: null, fails: 0, needFull: false, sending: false, alert: "", file: "", touch: false };
   const box = { value: "Plan Sec 3", disabled: false };
   const no = () => {};
-  const f = new Function("P", "$", "fetch", "location", "WRONG", "NO_SERVER", "paint", "paintControls", "focusBox", "setAlert", "paintCount", "drawOff", "lost", "openTalk", "setTimeout", "clearTimeout",
+  const f = new Function("P", "$", "fetch", "location", "WRONG", "NO_SERVER", "paint", "paintControls", "focusBox", "setAlert", "paintCount", "drawOff", "lost", "openTalk", "begin", "follow", "setTimeout", "clearTimeout",
     `${LIFE.map(x => (SRC.slice(SRC.indexOf(`function ${x}(`) - 6, SRC.indexOf(`function ${x}(`)) === "async " ? "async " : "") + cut(x)).join("\n")}\nreturn { send, schedule };`)(
-    P, sel => sel === "#box" ? box : null, fetch, { href: "/plan" }, "Wrong.", "No server.", no, no, no, no, no, no, no, no, setT, clearT);
+    P, sel => sel === "#box" ? box : null, fetch, { href: "/plan" }, "Wrong.", "No server.", no, no, no, no, no, no, no, no, no, no, setT, clearT);
   f.send(); f.send();                                       /* a second Send while the first is on its way */
   await settle();
   assert.deepStrictEqual(calls.map(c => c.slice(1)), [["POST", "/api/plan/talks/T1/say"]], "one POST only");
@@ -238,20 +238,4 @@ async function life() {
   assert.deepStrictEqual([P.lines.map(l => l.n), P.last, P.view.working, P.needFull], [[1, 2], 2, false, false]);
 }
 
-/* a talk opened on an exam (Carry on, or /plan?exam=<id> from "Open in Plan with AI") leaves the address as /plan, so a reload
-   reopens that talk and does not start another; a browser that refuses replaceState changes nothing else */
-async function openOnExam() {
-  for (const refuses of [false, true]) {
-    const did = [];
-    const history = { replaceState: (...a) => { did.push(["replace", ...a]); if (refuses) throw new Error("no"); } };
-    const api = async (m, url, body) => { did.push(["api", m, url, JSON.stringify(body)]); return { ok: true, status: 200, j: { id: "T9", view: { lines: [] } } }; };
-    const f = new Function("api", "history", "startBusy", "ended", "drawStart", "setAlert", "showTalk", "$", "paintCount", "send", "focusBox", "WRONG",
-      `return async ${cut("openTalk")}`)(api, history, () => {}, () => {}, () => {}, () => {}, id => did.push(["show", id]), () => null, () => {},
-      async () => {}, () => did.push(["focus"]), "Wrong.");
-    await f("ab12", "");
-    assert.deepStrictEqual(did, [["api", "POST", "/api/plan/talks", JSON.stringify({ exam: "ab12" })], ["show", "T9"], ["replace", null, "", "/plan"], ["focus"]],
-      "the address is /plan once the talk is open");
-  }
-}
-
-life().then(openOnExam).then(() => { n += 2; console.log(`${n} plan page tests passed`); }).catch(e => { console.error(e); process.exit(1); });
+life().then(() => { n += 1; console.log(`${n} plan page tests passed`); }).catch(e => { console.error(e); process.exit(1); });

@@ -58,6 +58,39 @@ def sample_pub() -> dict:
     return dict(meta=dict(school="Sample School"), codes={}, views={}, model=model)
 
 
+def big_pub(levels=5, per_level=240, seed=3):
+    """(pub, sched): a made-up school the size of a real one, with option subjects taken by group, and an exam of about 75 papers
+    with no time over three weeks: two part days, one student in twenty with extra time, one paper a level that sits together"""
+    import random
+    rnd, pub = random.Random(seed), sample_pub()
+    m = pub["model"]
+    core = ("English", "Mathematics", "Mother Tongue", "Humanities")
+    options = ("Physics", "Chemistry", "Biology", "Geography", "History", "Art", "Literature", "Computing")
+    m.update(levels=["Sec %d" % (i + 1) for i in range(levels)], classes=[], students=[], lessons=[])
+    papers = []
+    for i, lv in enumerate(m["levels"]):
+        names = ["%d%s" % (i + 1, "ABCDEFGH"[c]) for c in range(per_level // 40)]
+        m["classes"] += [dict(name=n, level=lv, size=40, home="", parents=[]) for n in names]
+        for k in range(per_level):
+            sid = "%d-%03d" % (i + 1, k)
+            m["students"].append(dict(id=sid, name="Student " + sid, cls=names[k % len(names)], level=lv, groups=["%d%s" % (i + 1, o) for o in rnd.sample(options, 4)]))
+        for sb in core:
+            m["lessons"].append(_lesson(len(m["lessons"]), 0, 0, 1, lv, names, sb, "Entire Class", [], ""))
+        for sb in options:
+            m["lessons"].append(_lesson(len(m["lessons"]), 0, 1, 1, lv, names, sb, "%d%s" % (i + 1, sb), [], ""))
+        for sb in core + options:
+            two = sb in ("English", "Mathematics") or (i > 2 and sb in ("Physics", "Chemistry"))
+            papers += [dict(id="p%d" % (len(papers) + n), level=lv, subject=sb, paper="Paper %d" % (n + 1), minutes=rnd.choice((50, 60, 75, 90, 105, 120)), date=None, start=None,
+                            who="groups", students=[], together="Art" if sb == "Art" else "") for n in range(2 if two else 1)]
+    ids = [x["id"] for x in m["students"]]
+    access = [dict(student=i, extra=25, own_room=False, reader=False, scribe=False, note="") for i in rnd.sample(ids, len(ids) // 20)]
+    from exams import schedules
+    sched = schedules.new("exam", "Big Mid-Year", list(m["levels"]), "2026-09-28", "2026-10-14", "Ms Grace Yeo", pub=pub)
+    sched.update(papers=papers, access=access, days={"2026-09-30": {"levels": None, "whole": False, "from": "07:40", "to": "11:40"}, "2026-10-07": {"levels": None, "whole": False, "from": "10:00", "to": "15:00"}})
+    sched["times"]["starts"] = ["08:00", "10:30"]
+    return pub, sched
+
+
 def approved_exam(pub=None, access=None, rooms=("3-01", "3-02", "4-01", "Hall")) -> dict:
     """a made and approved Sec 3 exam on 2026-10-05 (English at 07:50, Pure Chemistry at 10:00; invigilators from TEACHERS), as
     the exams store holds it (approval.as_schedule(...) gives the copy the main site uses): the tests' one shared fixture"""

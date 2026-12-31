@@ -22,7 +22,7 @@ from relief import calendar as relief_calendar
 from relief import links as relief_links
 import exams.relief_links as exams_relief_links
 from specials import blocks as special_blocks, files as special_files, people as special_people, sheet as special_sheet, templates as special_templates, review as special_review, rules as special_rules
-from plan import ai as plan_ai, steps as plan_steps, web as plan_web
+from plan import ai as plan_ai, boardweb as _plan_board, steps as plan_steps, web as plan_web  # noqa: F401   (boardweb puts its routes on plan_web.bp)
 from ttgen import choices
 import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
 
@@ -691,7 +691,7 @@ TILES = (("Committee page", "Set up, check and publish the timetable", "/", ("se
          ("Exam timetable", "Exams and tests: dates, papers, rooms and invigilators", "/exams", ("exams", "committee")),
          ("Special timetable", "Different lessons for some classes on some dates", "/specials", ("timetable",)),
          ("Timetable options", "Look at and compare timetables that are not published", "/options", ("options",)),
-         ("Plan with AI", "Plan an exam or a common test by talking it through", "/plan", ("exams", "committee")),
+         ("Exam planner", "Plan an exam or a common test on a calendar", "/plan", ("exams", "committee")),
          ("Admin", "Staff, students and sign-in settings", "/admin", ("admin",)),
          ("History", "Who changed what, and when", "/history", ("history", "history.dept", "history.own")))
 OWN_HISTORY = "Your own changes"
@@ -713,7 +713,6 @@ def _tiles(p):
     out = []
     for title, line, link, need_ in TILES:
         if link == "/exams" and not _route_exists("/exams"): continue
-        if link == "/plan" and not plan_ai.enabled(): continue        # no AI on the server: no tile, for anyone
         if mine & set(need_):
             until = p["extras"].get("exams") if link == "/exams" else p["extras"].get("events") if link == "/specials" and "events" in mine else None
             if link == "/relief" and "relief" not in mine and "absence.own" in mine: line = OWN_ABSENCES
@@ -777,7 +776,7 @@ def home():
 
 # ------------------------------------------------------------------------------------------------ the top bar
 # One answer for the bar every page shows: what this session may open, worked out from TILES and _tiles(p) (the Home
-# tiles), so the bar and Home never disagree. Plan with AI is not a tab: it is in the Exam Timetable switch.
+# tiles), so the bar and Home never disagree. The Exam planner is not a tab: it is in the Exam Timetable switch.
 _BAR_LABEL = {"/": "Timetable Committee", "/timetable": "Timetable", "/relief": "Relief", "/student-codes": "Student codes", "/staff-reset": "Reset a password",
               "/exams": "Exam Timetable", "/specials": "Special Timetable", "/options": "Timetable options", "/admin": "Admin", "/history": "History"}
 _BAR_GREYED = {title: link for title, _, link, _ in TILES if title in GREYED}    # a greyed tile's link is the sign-in page: found by title
@@ -796,7 +795,7 @@ def _bar_item(link, grey=False, label=None):
     return dict(key=_BAR_KEY[link], label=label or _BAR_LABEL[link], href="/login/password" if grey else link, grey=TO_PASSWORD if grey else None)
 
 def _bar_items():
-    """every tab and More item the session may open, in the Home tiles' order (Plan with AI is a page of Exams, not an item)"""
+    """every tab and More item the session may open, in the Home tiles' order (the Exam planner is a page of Exams, not an item)"""
     if via() == "personal": return [dict(key="timetable", label="Your timetable", href="/me", grey=None)]
     p, out = who(), []
     if p is not None:
@@ -820,7 +819,7 @@ def _bar_subs():
     exams, writes = [], has("exams") or has("committee")
     if writes: exams.append(dict(key="exams", label="Exam timetable", href="/exams"))
     if writes:
-        if plan_ai.enabled(): exams.append(dict(key="plan", label="Plan with AI", href="/plan"))
+        exams.append(dict(key="plan", label="Exam planner", href="/plan"))
         exams.append(dict(key="esettings", label="Exam settings", href="/exams/settings"))
     return dict(relief=relief, exams=exams)
 
@@ -4004,7 +4003,8 @@ def admin_first():
 # ------------------------------------------------------------------------------------------------ Plan with AI (plan/)
 # The chat has exactly the rights of the person typing: its Env is built in the request from a snapshot of who is asking and
 # then never reads the request again (an answer runs on a thread of its own, with no request), re-reading the records at
-# every step. Its saves are the exam pages' own (plan.steps' rules), recorded as "<name>, with Plan with AI".
+# every step. Its saves are the exam pages' own (plan.steps' rules), recorded as "<name>, with Plan with AI"; a change by hand on
+# the planner's calendar goes the same way and is recorded as "<name>".
 def _plan_snapshot():
     """who is asking, as the chat's Env keeps it: the person's name (None for the shared committee code), how they signed
     in, their record's sign-in number, the password session's end, the shared code, the saved-by name and by()"""
@@ -4016,8 +4016,9 @@ def _plan_snapshot():
 class AppEnv:
     """plan.steps' Env for the app (plan/steps.py's Env protocol). No method touches the request, the session, g, who(),
     has(), rights(), via() or by(): each works on a plain thread"""
-    def __init__(self, snap):
-        self._snap, self.name = dict(snap), snap["saved_by"]
+    def __init__(self, snap, hand=False):
+        """hand: the changes are the person's own on the calendar: the history names them alone"""
+        self._snap, self.name, self.hand = dict(snap), snap["saved_by"], hand
 
     def may(self):
         """the person may change exams now, from the records read again (as _check and accounts/rights.py work it out on every
@@ -4078,7 +4079,7 @@ def _plan_owners_of_session():
     name, sid = session.get("who"), session.get("plan_sid")
     return [_plan_person(name) if isinstance(name, str) and name else None, "s:" + sid if isinstance(sid, str) and sid else None]
 
-plan_web.init(need=need, env=lambda: AppEnv(_plan_snapshot()), owner=_plan_owner)
+plan_web.init(need=need, env=lambda hand=False: AppEnv(_plan_snapshot(), hand), owner=_plan_owner)
 app.register_blueprint(plan_web.bp)
 
 # ------------------------------------------------------------------------------------------------ staff: exams and events
@@ -4347,7 +4348,7 @@ def exams_list():
     if err: return err
     m = pub["model"]
     return jsonify(schedules=_with_away(exams_schedules.listing(_exams_today(), exams_make.published_at(pub), kinds=("exam", "test")), pub), levels=m.get("levels") or [], classes=[[c["name"], c["level"]] for c in m.get("classes") or []],
-                   calendar_ok=bool(_exam_cal(pub).get("terms")), plan=plan_ai.enabled())   # plan: the page shows its Plan with AI button
+                   calendar_ok=bool(_exam_cal(pub).get("terms")))
 
 @app.post("/api/exams")
 @need("exams", "committee")
@@ -4397,6 +4398,13 @@ def _drop_moved_suggestions(old, new):
     now = {p.get("id"): at(p) for p in new.get("papers") or [] if isinstance(p, dict)}
     new["suggested"] = [i for i in sug if not (isinstance(i, str) and i in was and i in now and was[i] != now[i])]
 
+def _keep_planned(old, new):
+    """what the exam planner keeps with an exam stays when the page that saves does not know of it (one from before)"""
+    for k in ("wishes", "given", "drafted"):
+        if k in old and k not in new: new[k] = old[k]
+    was, now = old.get("times"), new.get("times")
+    if isinstance(was, dict) and isinstance(now, dict) and "starts" in was and "starts" not in now: now["starts"] = was["starts"]
+
 @app.put("/api/exams/<id>")
 @need("exams", "committee")
 def exams_put(id):
@@ -4411,6 +4419,7 @@ def exams_put(id):
         new["log"] = old.get("log") or []
         if new.get("kind") not in exams_schedules.KINDS: return {"error": exams_schedules.WRONG}, 400   # an exam never becomes an event
         _drop_moved_suggestions(old, new)
+        _keep_planned(old, new)
         saved, bad = _save_exam(new, pub, who, "edit", "changed")
     return bad or jsonify(saved)
 
@@ -4463,6 +4472,9 @@ def exams_papers_upload(id):
         if err: return err
         was = dict(s)
         s["papers"] = [p for p in s.get("papers") or [] if p.get("who") == "students"] + rows
+        kept = exams_papers.keep_suggested(was, rows)            # a corrected list does not fix the times that were only suggested
+        s["suggested"] = list(s.get("suggested") or []) + kept["suggested"]
+        if kept["given"]: s["given"] = dict(s.get("given") or {}, **kept["given"])
         _drop_moved_suggestions(was, s)
         saved, bad = _save_exam(s, pub, who, "papers", "paper list uploaded")
     return bad or jsonify(saved)

@@ -421,6 +421,59 @@ def edge_cut_is_warned():
     assert P.check(s, m, F.CAL)["warnings"] == ["On 2026-10-05 the exam time ends in the middle of 1 lesson."]
     assert P.check(s, _M, F.CAL)["warnings"] == []
 
+def _finding_papers():
+    """Sec 3, 5 Oct: English 60 min 08:00 (a), Mathematics 60 min 08:00 (b), Pure Chemistry 60 min 09:10 (c), each for the whole level"""
+    return [dict(_paper(subject=sb, who="level", date="2026-10-05", start=st), id=i) for i, sb, st in (("a", "English", "08:00"), ("b", "Mathematics", "08:00"), ("c", "Pure Chemistry", "09:10"))]
+
+@t
+def findings_name_the_papers_of_each_line():
+    s = _new(); s.update(papers=_finding_papers(), start="2026-10-05", end="2026-10-06", days={}, access=[])
+    got = P.findings(s, _M, F.CAL)
+    clash = next(f for f in got if "at the same time" in f["text"])
+    assert clash["kind"] == "error" and set(clash["papers"]) == {"a", "b"}, clash
+    three = next(f for f in got if "have 3 papers" in f["text"])
+    assert three["kind"] == "warning" and set(three["papers"]) == {"a", "b", "c"}, three
+    close = [set(f["papers"]) for f in got if "less than 20 minutes" in f["text"]]
+    assert close == [{"a", "c"}, {"b", "c"}], close
+    s["papers"] = [dict(s["papers"][0], date=None, start=None)]
+    assert [(f["kind"], f["papers"]) for f in P.findings(s, _M, F.CAL) if "needs a date" in f["text"]] == [("error", ["a"])]
+
+@t
+def a_line_about_too_many_papers_names_only_the_papers_of_those_students():
+    ps = _finding_papers()
+    ps[1].update(start="11:00"); ps[2].update(start="13:00")
+    ps.append(dict(_paper(level="Sec 4", subject="English", who="level", date="2026-10-05", start="08:00"), id="z"))
+    s = _new(); s.update(levels=["Sec 3", "Sec 4"], papers=ps, start="2026-10-05", end="2026-10-06", days={}, access=[])
+    three = next(f for f in P.findings(s, _M, F.CAL) if "have 3 papers" in f["text"])
+    assert sorted(three["papers"]) == ["a", "b", "c"], three
+
+@t
+def check_is_the_findings_in_the_order_it_always_had():
+    """over 200 random exams, against the check as it was"""
+    import random
+    from old_paper_check import old_check
+    rnd, seen = random.Random(7), 0
+    subjects = [("Sec 3", x) for x in ("English", "Mathematics", "Pure Chemistry", "Combined Science")] + [("Sec 4", x) for x in ("Mathematics", "English", "Literature")]
+    ids = [x["id"] for x in _M["students"]]
+    m = copy.deepcopy(_M); m["lessons"][0]["n"] = 8
+    for _ in range(200):
+        s = _new(); s.update(levels=["Sec 3", "Sec 4"], start="2026-10-08", end="2026-10-13")
+        s["days"] = {"2026-10-09": dict(levels=rnd.choice([None, ["Sec 3"]]), whole=False, **{"from": rnd.choice(["07:40", "09:40"]), "to": rnd.choice(["12:00", "16:20"])})} if rnd.random() < .6 else {}
+        s["access"] = [dict(student=x, extra=25, own_room=False, reader=False, scribe=False, note="") for x in rnd.sample(ids, 6)]
+        s["papers"] = []
+        for i in range(rnd.randint(2, 9)):
+            lv, sb = rnd.choice(subjects); who = rnd.choice(["groups", "groups", "level", "students"])
+            s["papers"].append(dict(_paper(level=lv, subject=sb, minutes=rnd.choice([30, 60, 90]), who=who, students=rnd.sample(ids, 5) if who == "students" else [], together=rnd.choice(["", "", "T"]),
+                                           date=rnd.choice(["2026-10-08", "2026-10-09", "2026-10-10", "2026-10-13", "2026-10-15", None]), start=rnd.choice(["07:40", "08:00", "09:10", "10:30", "15:50", None])), id="p%d" % i))
+        now, old = P.check(s, m, F.CAL), old_check(s, m, F.CAL)
+        assert now == old, (now, old)
+        seen += len(old["errors"]) + len(old["warnings"])
+        got = P.findings(s, m, F.CAL)
+        assert P.findings(s, m, F.CAL, sits={p["id"]: set(P.who_sits(p, m)) for p in s["papers"]}) == got
+        assert P.findings(s, m, F.CAL, cuts=False) == [f for f in got if "in the middle of" not in f["text"]]
+        assert all(set(f["papers"]) <= {p["id"] for p in s["papers"]} and (f["papers"] or "in the middle of" in f["text"]) for f in got)
+    assert seen > 500, "the random exams must say something: %d" % seen
+
 def _xset(rooms=None):
     x = ES.defaults()
     full = {"3-01": (40, 6, 7, False, False), "3-02": (40, 6, 7, False, False), "4-01": (40, 6, 7, False, False),
@@ -3591,7 +3644,7 @@ def an_older_schedule_without_the_key_behaves_as_empty():
         assert r.get_json().get("suggested") == []
 
 @t
-def an_upload_keeps_a_make_up_papers_mark_and_drops_the_rest():
+def an_upload_keeps_the_marks_of_papers_whose_time_is_as_it_was():
     import io
     _reset(); _cal(); _rooms_saved()
     with published(_PUB):
@@ -3602,8 +3655,8 @@ def an_upload_keeps_a_make_up_papers_mark_and_drops_the_rest():
         x = c.get(f"/api/exams/{id}/papers.xlsx"); assert x.status_code == 200
         r2 = c.post(f"/api/exams/{id}/papers.xlsx", data=dict(file=(io.BytesIO(x.data), "p.xlsx"))); assert r2.status_code == 200, r2.data
         got = r2.get_json(); assert "pm" in [p["id"] for p in got["papers"]], got["papers"]
-        assert got["suggested"] == ["pm"], got["suggested"]
-        assert SC.load(id)["suggested"] == ["pm"]
+        new = [p["id"] for p in got["papers"] if p["who"] != "students"]; assert len(new) == 2 and got["suggested"] == ["pm"] + new, got["suggested"]
+        assert SC.load(id)["suggested"] == ["pm"] + new
 
 @t
 def a_start_given_as_7_50_is_the_stored_07_50():
