@@ -4251,6 +4251,12 @@ def specials_page():
     if who() is None and not has("committee"): return redirect("/")      # their own page, as /exams does for a code that is nobody's
     return app.send_static_file("specials.html")
 
+@app.get("/specials/new")
+@need("committee", "timetable")
+def specials_new_page():
+    """the planner's start page: a blank day, a template or an Excel sheet; for anyone signed in by name"""
+    return app.send_static_file("planner.html") if who() is not None else redirect("/specials")
+
 @app.get("/specials/<id>")
 @need("committee", "timetable")
 def specials_one_page(id):
@@ -4259,7 +4265,7 @@ def specials_one_page(id):
     if who() is None and not has("committee"): return redirect("/")      # a shared code is nobody's: its own page, as /specials does
     pub, name, every, sp, err = _special_open(id)
     if err: return "That special timetable is not there.", 404
-    return app.send_static_file("specials.html")
+    return app.send_static_file("specials.html" if request.args.get("view") == "classes" else "planner.html")     # the planner, unless the class by class page is asked for
 
 @app.get("/exams/settings")
 @need("exams", "committee")
@@ -5239,7 +5245,7 @@ def specials_plan(id):
     return jsonify(special={k: sp.get(k) for k in ("id", "name", "who", "in_charge", "first", "last", "start", "status", "classes")}, rev=sp.get("rev"),
                    label=special_rules.label(sp, _exams_today().isoformat()), days=days, clashes=special_rules.refusals(sp, m, cal, _special_others(sp)),
                    unsent=sp.get("status") != "waiting" and special_rules.fp(sp) != special_rules.fp(sp.get("approved") or {}),
-                   parents=special_blocks.parents_of(m), homes=special_blocks.homes_of(m), rooms=[r["name"] for r in m.get("rooms") or []], room_parts=m.get("room_parts") or {},
+                   parents=special_blocks.parents_of(m), homes=special_blocks.homes_of(m), rooms=[[r["name"], r.get("kind") or ""] for r in m.get("rooms") or []], room_parts=m.get("room_parts") or {},
                    levels=[[lv, [c["name"] for c in m["classes"] if c["level"] == lv and c["name"] in ours]] for lv in m.get("levels") or [] if any(c["level"] == lv and c["name"] in ours for c in m["classes"])],
                    times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(m)], **st)
 
