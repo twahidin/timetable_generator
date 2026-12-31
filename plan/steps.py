@@ -64,6 +64,7 @@ PART_DAY = "Give the start and the end of part of a day."
 WHOLE_DAY_TIMES = "A whole day takes no start or end. Say it is part of a day, or leave the times out."
 NO_ACTION = "The app cannot make that change here."
 NOT_AS_SEEN = "That paper was changed since you looked. Look again."
+NO_PAPER = "There is no paper with that id in this exam."
 NO_MATCH = "No paper in this exam matches that."
 ALL_THERE = "Every subject has a paper already."
 TWO = "Choose at least two papers."
@@ -330,7 +331,7 @@ def _find(s, id):
     if got is None:
         if isinstance(id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}", id):
             raise Refused(f"There is no paper {id} in this exam.")
-        raise Refused("There is no paper with that id in this exam.")
+        raise Refused(NO_PAPER)
     return got
 
 

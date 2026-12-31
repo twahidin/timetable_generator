@@ -322,6 +322,20 @@ GUARDS = {
     "plan_web.undo": ('exams', 'committee'),
     "plan_web.stop": ('exams', 'committee'),
     "plan_web.close": ('exams', 'committee'),
+    # the exam planner's calendar (plan/boardweb.py), with or without an AI
+    "plan_web.exam_new": ('exams', 'committee'),
+    "plan_web.exam_board": ('exams', 'committee'),
+    "plan_web.exam_spots": ('exams', 'committee'),
+    "plan_web.exam_move": ('exams', 'committee'),
+    "plan_web.exam_agree": ('exams', 'committee'),
+    "plan_web.exam_together": ('exams', 'committee'),
+    "plan_web.exam_wishes": ('exams', 'committee'),
+    "plan_web.exam_starts": ('exams', 'committee'),
+    "plan_web.exam_fill": ('exams', 'committee'),
+    "plan_web.exam_undo": ('exams', 'committee'),
+    "plan_web.exam_draft": ('exams', 'committee'),
+    "plan_web.exam_draft_state": ('exams', 'committee'),
+    "plan_web.exam_draft_stop": ('exams', 'committee'),
     "pdf_custom": ('timetable',),
     "pdf_me": ('own',),
     "pdf_one": ('timetable',),
@@ -547,7 +561,9 @@ SPECIALS_ENDPOINTS = ("specials_approve", "specials_link", "specials_blocks", "s
 # Plan with AI (plan/web.py): the page and every /api/plan route, for whoever may change exams (the same right again inside, at
 # every step of a talk: the real Env's may())
 PLAN_ENDPOINTS = ("plan_web.page", "plan_web.start", "plan_web.talks", "plan_web.talk", "plan_web.say", "plan_web.paste",
-                  "plan_web.confirm", "plan_web.undo", "plan_web.stop", "plan_web.close")
+                  "plan_web.confirm", "plan_web.undo", "plan_web.stop", "plan_web.close", "plan_web.exam_new", "plan_web.exam_board", "plan_web.exam_spots",
+                  "plan_web.exam_move", "plan_web.exam_agree", "plan_web.exam_together", "plan_web.exam_wishes",
+                  "plan_web.exam_starts", "plan_web.exam_fill", "plan_web.exam_undo", "plan_web.exam_draft", "plan_web.exam_draft_state", "plan_web.exam_draft_stop")
 
 # every admin API route: the Admin extra (a committee member signed in with their password); the first admin: the committee; the
 # admin page: an admin, or the committee (sent to the first admin while there is none, else told it is an admin's)
@@ -573,7 +589,7 @@ def the_guards_are_the_brief_s_table():
         except ValueError: pass
         else: raise AssertionError(f"need{bad} was accepted")
     assert not hasattr(A, "role") and not hasattr(A, "_legacy")
-    exams = {r.endpoint for r in A.app.url_map.iter_rules() if "/exams" in r.rule or r.rule == "/api/day"}
+    exams = {r.endpoint for r in A.app.url_map.iter_rules() if "/exams" in r.rule and not r.rule.startswith("/api/plan/") or r.rule == "/api/day"}
     every = set(EXAMS_ENDPOINTS) | set(EXAMS_DUTIES_PAGE) | {e for e, _ in EXAMS_SITE}
     assert exams == every, sorted(exams ^ every)
     events = {r.endpoint for r in A.app.url_map.iter_rules() if "/events" in r.rule}

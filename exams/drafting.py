@@ -54,7 +54,9 @@ def put(sched, got) -> None:
         elif p["id"] in got["out"]:
             was = given.get(p["id"]) or {}
             p.update(date=was.get("date"), start=was.get("start"))
-    sched["suggested"], sched["given"] = marks, dict(given, **copy.deepcopy(got["given"]))
+    sched["suggested"] = marks
+    if given or got["given"]:
+        sched["given"] = dict(given, **copy.deepcopy(got["given"]))
     _schedules.clean_suggested(sched)
 
 

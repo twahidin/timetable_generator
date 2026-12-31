@@ -22,7 +22,7 @@ from relief import calendar as relief_calendar
 from relief import links as relief_links
 import exams.relief_links as exams_relief_links
 from specials import blocks as special_blocks, files as special_files, people as special_people, sheet as special_sheet, templates as special_templates, review as special_review, rules as special_rules
-from plan import ai as plan_ai, steps as plan_steps, web as plan_web
+from plan import ai as plan_ai, boardweb as _plan_board, steps as plan_steps, web as plan_web  # noqa: F401   (boardweb puts its routes on plan_web.bp)
 from ttgen import choices
 import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
 
@@ -4080,7 +4080,7 @@ def _plan_owners_of_session():
     name, sid = session.get("who"), session.get("plan_sid")
     return [_plan_person(name) if isinstance(name, str) and name else None, "s:" + sid if isinstance(sid, str) and sid else None]
 
-plan_web.init(need=need, env=lambda: AppEnv(_plan_snapshot()), owner=_plan_owner)
+plan_web.init(need=need, env=lambda hand=False: AppEnv(_plan_snapshot(), hand), owner=_plan_owner)
 app.register_blueprint(plan_web.bp)
 
 # ------------------------------------------------------------------------------------------------ staff: exams and events

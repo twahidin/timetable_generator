@@ -109,7 +109,7 @@ class Board:
             dates |= {item.at[0]}
             starts |= {item.at[1]}
         if len(dates) > 1 or len(starts) > 1:
-            item.never = "The papers it sits with are at different times."
+            item.never = "It was given another date or time than a paper it sits with." if item.at else "The papers it sits with were given different dates or times."
             return item
         for k, d in enumerate(self.days):
             if all(p["level"] in d["levels"] for p in item.papers) and (not dates or d["date"] in dates):

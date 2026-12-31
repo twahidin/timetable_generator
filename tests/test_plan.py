@@ -3220,7 +3220,7 @@ OFF_SENTENCE = {"error": "Plan with AI is not set up on this server."}
 AGAIN = {"error": "Please sign in again."}
 LOST_ANSWER = {"error": T.LOST}
 WRONG_ANSWER = {"error": "Check what was sent and try again."}
-W_ROUTES = (("GET", "/api/plan/start"), ("POST", "/api/plan/talks"), ("GET", "/api/plan/talks/x"), ("POST", "/api/plan/talks/x/say"),
+W_ROUTES = (("POST", "/api/plan/talks"), ("GET", "/api/plan/talks/x"), ("POST", "/api/plan/talks/x/say"),
             ("POST", "/api/plan/talks/x/list"), ("POST", "/api/plan/talks/x/list/y"), ("POST", "/api/plan/talks/x/undo"),
             ("POST", "/api/plan/talks/x/stop"), ("DELETE", "/api/plan/talks/x"))
 
@@ -3281,6 +3281,7 @@ def plan_with_ai_is_off_without_an_ai_on_the_server():
     c = w_person(UNA)
     for method, url in W_ROUTES:
         answered(c.open(url, method=method, json={}), 404, OFF_SENTENCE)
+    same(answered(c.get("/api/plan/start"), 200)["enabled"], False)
     r = c.get("/plan"); same(r.status_code, 200)                     # the page still opens: it shows the sentence
     assert "Plan with AI" not in c.get("/home").get_data(as_text=True), "no tile without an AI"
     same(answered(c.get("/api/exams"), 200)["plan"], False)
@@ -3337,7 +3338,7 @@ def the_start_lists_what_the_chat_may_change_for_whoever_may_change_exams():
     with ai_on():
         for c in (w_person(UNA), w_committee(), w_person(DEV, "password")):
             j = answered(c.get("/api/plan/start"), 200)
-            same(set(j), {"enabled", "missing", "exams"}); same(j["enabled"], True)
+            same(set(j), {"enabled", "missing", "exams", "levels", "classes"}); same(j["enabled"], True)
             same(j["missing"], facts.missing(W_PUB, CAL, XSET.load(W_PUB)))
             same(sorted(x["id"] for x in j["exams"]), sorted([a["id"], b["id"]]))       # never the waiting exam, never an event
             for x in j["exams"]:
@@ -3388,7 +3389,7 @@ def a_talk_over_http_starts_an_exam_takes_it_back_and_every_step_is_in_the_histo
         answered(c.get("/api/history?who=Una"), 200)
         st = answered(c.post(f"/api/plan/talks/{id}/stop"), 200); same(st["working"], False)
         answered(c.delete(f"/api/plan/talks/{id}"), 200, {"ok": True})
-        for method, url in W_ROUTES[2:]:
+        for method, url in W_ROUTES[1:]:
             answered(c.open(url.replace("/x", "/" + id, 1), method=method, json={}), 410, LOST_ANSWER)
     same(len(call.replies), 0)
 
@@ -3418,7 +3419,7 @@ def a_talk_is_its_owner_s_alone_and_signing_out_drops_it():
         id = answered(una.post("/api/plan/talks", json={}), 200)["id"]
         assert all(UNA not in t_.owner and "Una" not in t_.owner for t_ in T._talks.values()), "the owner is never the name"
         for c in (dev, com):
-            for method, url in W_ROUTES[2:]:
+            for method, url in W_ROUTES[1:]:
                 answered(c.open(url.replace("/x", "/" + id, 1), method=method, json={}), 410, LOST_ANSWER)
         answered(una.get(f"/api/plan/talks/{id}"), 200)
         mine = answered(w_person(UNA).get(f"/api/plan/talks/{id}"), 200)    # the same person in another browser

@@ -401,4 +401,210 @@ def the_talk_is_told_what_was_done_by_hand():
     for i in range(30): T.tell("p:1", ex, "Moved %d" % i)
     assert len(talk.notes) <= 6 and "Read the exam again" in talk.notes[-1], talk.notes
 
+# ---------------------------------------------------------------- the calendar as data
+from plan import ai as AI, board as B, boardweb as BW, draftjob as J, web as PW  # noqa: E402
+from exams import drafting as DR  # noqa: E402
+TODAY = _dt.date(2026, 9, 1)
+def view(s, pub=PUB): return B.view(s, pub, CAL, XS_, TODAY)
+def cards(v): return {p["id"]: p for p in v["papers"]}
+
+@t
+def the_calendar_says_where_everything_is():
+    s = an_exam([a_paper("a", who="level", date=MON, start="08:00"), a_paper("b", "Sec 4", "Art", who="level", date=MON, start="09:15", together="Art"), a_paper("c", subject="Art", who="level", date=WED, together="Art"),
+                 a_paper("d", subject="Latin"), a_paper("m", who="students", students=["3A-01", "3A-02"], date="2026-10-13", start="11:00")], starts=["08:00", "10:30"], suggested=["a"],
+                days={TUE: {"levels": ["Sec 4"], "whole": False, "from": "10:00", "to": "12:00"}}, wishes=[wish("early", subject="English"), wish("before", id="w2", subject="Drama", date=TUE, must=False)])
+    v = view(s); c = cards(v); day = {d["date"]: d for d in v["days"]}
+    same((v["exam"]["id"], v["exam"]["status"], v["exam"]["link"], v["levels"], v["starts"]), (s["id"], "Draft", "/exams/" + s["id"], ["Sec 3", "Sec 4"], ["08:00", "10:30"]))
+    same(day[MON]["starts"], ["08:00", "09:15", "10:30"]); same((day[TUE]["levels"], day[TUE]["starts"], day[TUE]["window"], day[TUE]["whole"]), (["Sec 4"], ["10:30"], ["10:00", "12:00"], False))
+    same((day["2026-10-13"]["starts"], day["2026-10-13"]["levels"], day["2026-10-13"]["outside"], day["2026-10-13"]["nice"]), (["11:00"], [], True, "Tue 13 Oct")); assert "2026-10-12" not in day
+    same((c["a"]["suggested"], c["a"]["end"], c["a"]["count"], c["a"]["label"], c["b"]["suggested"], c["m"]["makeup"], c["m"]["count"], c["a"]["makeup"]), (True, "09:00", len(P.who_sits(s["papers"][0], MODEL)), "Sec 3 English", False, True, 2, False))
+    same(v["waiting"], {"c": dict(why="It was given another date or time than a paper it sits with.", help=""), "d": dict(why="Nobody sits this in the published timetable. Check who sits it.", help="")})
+    same([(w["id"], w["text"], w["must"], w["none"]) for w in v["wishes"]], [("w1", "English: early in the exam", True, False), ("w2", "Drama: before Tue 6 Oct, if possible", False, True)])
+    same(v["together"], [dict(name="Art", text="Sec 4 Art and Sec 3 Art sit together")])
+    same(v["can"], dict(change=True, draft=True, why_change="", why_draft=""))
+    assert not [x for x in v["checks"]["errors"] if "needs a date" in x], "those are under No time yet"
+
+@t
+def a_card_is_red_in_an_error_and_amber_in_a_warning_or_a_broken_wish():
+    s = an_exam([a_paper("a", who="level", date=MON, start="08:00"), a_paper("b", subject="Mathematics", who="level", date=MON, start="08:30"), a_paper("c", subject="Art", who="level", date=MON, start="09:40"),
+                 a_paper("d", "Sec 4", who="level", date=FRI, start="08:00")], wishes=[wish("early", subject="English", level="Sec 4"), wish("early", subject="Art", id="w2", must=False)])
+    c = cards(view(s)); same((c["a"]["colour"], c["b"]["colour"], c["c"]["colour"], c["d"]["colour"]), ("red", "red", "amber", "amber"))
+    assert "at the same time" in c["a"]["why"] and c["a"]["why"].endswith("and 1 more"), c["a"]["why"]              # three papers that day too
+    same(c["d"]["why"], "Sec 4 English: early in the exam"); same([w["broken"] for w in view(s)["wishes"]], [True, False])
+
+@t
+def the_places_are_what_the_whole_check_would_say():
+    s = an_exam([a_paper("a", who="level", date=MON, start="08:00"), a_paper("b", subject="Mathematics", who="level")], starts=["08:00", "09:10", "10:30"])
+    got = {(x["date"], x["start"]): x for x in B.spots(s, PUB, CAL, XS_, "b")}
+    same(len(got), 15); assert got[MON, "08:00"]["colour"] == "red" and "at the same time" in got[MON, "08:00"]["why"]
+    assert got[MON, "09:10"]["colour"] == "amber" and "less than 20 minutes" in got[MON, "09:10"]["why"]; same((got[MON, "10:30"]["colour"], got[MON, "10:30"]["why"]), ("green", ""))
+    raises(Refused, lambda: B.spots(s, PUB, CAL, XS_, "zz"))
+    s["papers"].append(a_paper("c", "Sec 4", "Art", who="level", together="x")); s["papers"][1]["together"] = "x"; s["days"] = {TUE: {"levels": ["Sec 3"], "whole": True}}
+    got = {(x["date"], x["start"]): x for x in B.spots(s, PUB, CAL, XS_, "b")}; same(got[TUE, "10:30"]["colour"], "red"); assert "Sec 4 Art" in got[TUE, "10:30"]["why"]     # the one it sits with has no exam that day
+
+@t
+def every_place_of_random_exams_is_what_the_card_would_be_there():
+    rnd, seen, rank = random.Random(5), Counter(), dict(green=0, amber=1, red=2); rank[""] = 0
+    ids = [x["id"] for x in MODEL["students"]]
+    for _ in range(60):
+        ps = [a_paper("p%d" % i, rnd.choice(("Sec 3", "Sec 4")), rnd.choice(("English", "Mathematics", "Art")), str(i), rnd.choice((45, 60, 100)), *rnd.choice([(None, None), (MON, "08:00"), (MON, "09:30"), (TUE, "10:30"), (WED, "08:00")]),
+                      who=rnd.choice(("level", "level", "students")), students=rnd.sample(ids, 4), together=rnd.choice(("", "", "T"))) for i in range(rnd.randint(2, 7))]
+        for p in ps:
+            if p["who"] == "level": p["students"] = []
+        s = an_exam(ps, starts=["08:00", "10:30"], end=WED, days={TUE: {"levels": rnd.choice((None, ["Sec 3"])), "whole": False, "from": "09:40", "to": "12:20"}},
+                    wishes=[wish("apart", subject="English", other=who("", "Mathematics"), days=rnd.randint(0, 1)), wish("start", id="w2", level="Sec 4", rule="morning"), wish("before", id="w3", subject="Art", date=WED, must=False)])
+        s["access"] = [dict(student=i, extra=25, own_room=False, reader=False, scribe=False, note="") for i in rnd.sample(ids, 8)]
+        id = rnd.choice(ps)["id"]
+        for x in B.spots(s, PUB, CAL, XS_, id):
+            m = copy.deepcopy(s); ST.BUILD["move"](None, ST.Hand("x"), dict(id=id, date=x["date"], start=x["start"], was=next([p["date"], p["start"]] for p in ps if p["id"] == id)), "")(m)
+            c = cards(view(m)); tog = next(p["together"] for p in ps if p["id"] == id)
+            worst = max([c[id]] + [q for q in c.values() if tog and q["together"] == tog], key=lambda q: rank[q["colour"]])      # the first of the worst: the card itself when it is one
+            same((x["colour"], x["why"]), (worst["colour"] or "green", worst["why"])); seen[x["colour"]] += 1
+    assert min(seen[k] for k in ("green", "amber", "red")) > 10, seen
+
+@t
+def a_big_exam_opens_and_lights_up_quickly():
+    pub, s = F.big_pub(); a = time.time(); v = view(s, pub); b = time.time(); assert b - a < 1, b - a; same(len(v["papers"]), len(s["papers"]))
+    for i, p in enumerate(s["papers"]): p.update(date=v["days"][i % 5]["date"], start=("08:00", "10:30")[i % 2])
+    a = time.time(); view(s, pub); b = time.time(); B.spots(s, pub, CAL, XS_, "p1"); c = time.time(); assert b - a < 1 and c - b < 1, (b - a, c - b)
+
+@t
+def an_exam_that_may_not_change_is_read_only_and_drafting_says_what_is_missing():
+    s = an_exam([a_paper("a")], starts=["08:00"], status="waiting"); same(view(s)["can"], dict(change=False, draft=False, why_change=ST.WAITING, why_draft=ST.WAITING))
+    can = lambda s, pub=PUB: (view(s, pub)["can"]["draft"], view(s, pub)["can"]["why_draft"])
+    same(can(an_exam([a_paper("a")])), (False, "Set the usual start times first.")); same(can(an_exam([])), (False, "Add the papers first."))
+    same(can(an_exam([a_paper("a", date=MON, start="08:00")])), (False, "Every paper has a time."))
+    none = copy.deepcopy(PUB); none["model"]["students"] = []; ok, why_ = can(an_exam([a_paper("a")], starts=["08:00"]), none); assert not ok and why_.startswith("The published timetable has no students yet.")
+    raises(Refused, lambda: B.view(an_exam([]), None, CAL, XS_, TODAY), facts.NO_PUB); raises(Refused, lambda: B.view(an_exam([]), PUB, {}, XS_, TODAY), XS.NO_CALENDAR)
+
+# ---------------------------------------------------------------- the draft as a job
+FIVE = [a_paper(i, "Sec 3", sb, who="level") for i, sb in zip("abcde", ("English", "Mathematics", "Art", "History", "Drama"))]
+def wait_done(owner, ex, n=20):
+    end = time.time() + n
+    while J.state(owner, ex)["state"] == "working":
+        assert time.time() < end, "the draft did not end"; time.sleep(.02)
+    return J.state(owner, ex)
+class slow:
+    """drafting.draft, held until go is set (or it is stopped)"""
+    def __enter__(self):
+        self.go, self.real = threading.Event(), J.DRAFT
+        def draft(sched, *a, halt=None, **k):
+            while not self.go.wait(.01):
+                if halt.stopped(): return dict(times={}, out=[], given={}, placed=0, same=False, stopped=True)
+            return self.real(sched, *a, halt=halt, **k)
+        J.DRAFT = draft; return self
+    def __exit__(self, *a): self.go.set(); J.DRAFT = self.real
+
+@t
+def a_draft_goes_in_and_undo_takes_it_back_whole():
+    env, ex, do = by_hand(FIVE + [a_paper("x", subject="Latin")], starts=["08:00", "10:30"]); talk = a_talk(env, ex); first = bare(env.load(ex))
+    same(J.state("p:1", ex), dict(state="none", text="")); J.start("p:1", env, ex, False)
+    same(wait_done("p:1", ex), dict(state="done", text="Gave 5 papers a time. 1 has none yet.")); s = env.load(ex); same(sorted(s["suggested"]), list("abcde"))
+    same(env.history[-1]["text"], "Mid-Year: Drafted the times: 5 papers given a time"); same(env.history[-1]["by"], "Ms Ivy Teo"); assert "Drafted the times" in talk.notes[-1]
+    J.start("p:1", env, ex, False); same(wait_done("p:1", ex)["text"], "Nothing changed since the last draft. Try another gives a different one."); same(env.load(ex), s)
+    J.start("p:1", env, ex, True); same(wait_done("p:1", ex)["state"], "done"); assert at(env, ex) != {p["id"]: (p["date"], p["start"]) for p in s["papers"]}; U.back("p:1", env, ex)
+    same(at(env, ex), {p["id"]: (p["date"], p["start"]) for p in s["papers"]}); U.back("p:1", env, ex); same({k: v for k, v in bare(env.load(ex)).items() if k != "drafted"}, {k: v for k, v in first.items() if k != "drafted"})
+
+@t
+def a_draft_that_meets_a_change_puts_nothing_in():
+    env, ex, do = by_hand(FIVE, starts=["08:00", "10:30"])
+    with slow() as sl:
+        J.start("p:1", env, ex, False); same(J.state("p:1", ex)["state"], "working"); same(J.state("p:2", ex)["state"], "none")
+        env.by_hand(ex, edit=lambda s: s["papers"][0].update(date=WED, start="08:00")); was = env.load(ex); sl.go.set()
+        same(wait_done("p:1", ex), dict(state="failed", text="The exam was changed while the draft was being worked out, so nothing was put in. Press Draft the rest again."))
+    same(env.load(ex), was); same(U.top("p:1", ex), None)
+
+@t
+def one_draft_at_a_time_and_stop_ends_it():
+    env, ex, do = by_hand(FIVE, starts=["08:00", "10:30"]); was = env.load(ex)
+    with slow():
+        J.start("p:1", env, ex, False)
+        for o in ("p:1", "p:2"): raises(Refused, lambda: J.start(o, env, ex, False), "Another draft is being worked out. Try again in a moment.")
+        J.stop("p:2", ex); same(J.state("p:1", ex)["state"], "working"); J.stop("p:1", ex)
+        same(wait_done("p:1", ex), dict(state="failed", text="Stopped. Nothing was changed.")); same(env.load(ex), was)
+        J.start("p:1", env, ex, False); J.drop_owner("p:1"); same(J.state("p:1", ex)["state"], "none")          # signed out
+    end = time.time() + 5
+    while J.busy() and time.time() < end: time.sleep(.02)
+    assert not J.busy(); same(env.load(ex), was)
+
+@t
+def a_draft_that_fails_says_so_and_the_next_one_can_run():
+    env, ex, do = by_hand(FIVE, starts=["08:00", "10:30"]); was, real = env.load(ex), J.DRAFT; import logging
+    logging.disable(logging.CRITICAL)
+    try:
+        for bad in (DR.Failed("Student Name"), KeyError("Student Name")):
+            def boom(*a, **k): raise bad
+            J.DRAFT = boom; J.start("p:1", env, ex, False); same(wait_done("p:1", ex), dict(state="failed", text="Drafting did not work, and nothing was changed. Place the papers by hand, or try again."))
+    finally: J.DRAFT = real; logging.disable(logging.NOTSET)
+    same(env.load(ex), was)
+    env.right = False; raises(Refused, lambda: J.start("p:1", env, ex, False)); env.right = True
+    env.by_hand(ex, status="waiting"); raises(Refused, lambda: J.start("p:1", env, ex, False), ST.WAITING); env.by_hand(ex, status="draft")
+    env.by_hand(ex, edit=lambda s: s["times"].update(starts=[])); raises(Refused, lambda: J.start("p:1", env, ex, False), "Set the usual start times first.")
+
+# ---------------------------------------------------------------- the routes
+def teacher():
+    c = A.app.test_client()
+    with c.session_transaction() as s: s.update(role="teacher")
+    return c
+def ok(r, status=200): assert r.status_code == status, (r.status_code, r.get_data(as_text=True)[:300]); return r.get_json()
+NEW = dict(kind="exam", name="Mid-Year", levels=["Sec 3", "Sec 4"], classes=[], start="2027-02-01", end="2027-02-05")
+POSTS = ("move", "agree", "together", "wishes", "starts", "fill", "undo", "draft", "draft/stop")
+def new_one(c):
+    shutil.rmtree(XS.DIR, ignore_errors=True); real = A._exams_today; A._exams_today = lambda: _dt.date(2026, 9, 1)
+    try: return ok(c.post("/api/plan/exams", json=dict(NEW, start=MON, end=FRI)))["exam"]
+    finally: A._exams_today = real
+
+@t
+def an_exam_is_made_and_filled_by_hand_with_no_ai():
+    real = A._exams_today; A._exams_today = lambda: _dt.date(2026, 9, 1); assert not AI.enabled()
+    try:
+        c = committee(); start = ok(c.get("/api/plan/start")); same((start["enabled"], start["levels"], start["classes"][0]), (False, MODEL["levels"], dict(name=MODEL["classes"][0]["name"], level=MODEL["classes"][0]["level"])))
+        ex = new_one(c); same([e["id"] for e in ok(c.get("/api/plan/start"))["exams"]], [ex]); url = f"/api/plan/exams/{ex}"
+        v = ok(c.get(url + "/board")); same((v["papers"], v["undo"], v["draft"]), ([], None, dict(state="none", text="")))
+        v = ok(c.post(url + "/fill", json={})); n = len(v["papers"]); assert n and v["undo"] == f"Added {n} papers from the subjects"
+        v = ok(c.post(url + "/starts", json=dict(starts=["08:00", "10:30"]))); assert v["can"]["draft"]; p = v["papers"][0]
+        spots = ok(c.get(f"{url}/spots/{p['id']}"))["spots"]; assert {x["colour"] for x in spots} == {"green"}
+        v = ok(c.post(url + "/move", json=dict(id=p["id"], date=MON, start="08:00", was=[None, None]))); same(cards(v)[p["id"]]["date"], MON)
+        same(ok(c.post(url + "/draft", json=dict(another=False)))["state"], "working"); end = time.time() + 30
+        while (d := ok(c.get(url + "/draft")))["state"] == "working": assert time.time() < end; time.sleep(.05)
+        assert d["state"] == "done" and d["text"].startswith("Gave "), d
+        v = ok(c.get(url + "/board")); same(v["draft"]["state"], "done"); assert cards(v)[p["id"]]["date"] == MON and not cards(v)[p["id"]]["suggested"] and any(x["suggested"] for x in v["papers"])
+        i = next(x["id"] for x in v["papers"] if x["suggested"]); v = ok(c.post(url + "/agree", json=dict(ids=[i]))); assert not cards(v)[i]["suggested"]
+        v = ok(c.post(url + "/undo", json={})); assert v["said"].startswith("Taken back: Agreed") and cards(v)[i]["suggested"]
+        same([e["as"] for e in HI.read(kinds=["exams"], limit=50) if e.get("exam") == ex and "with Plan with AI" in str(e.get("as"))], [])
+        c.get("/logout"); same(ok(committee().get(url + "/board"))["undo"], None)
+    finally: A._exams_today = real
+
+@t
+def the_routes_need_the_exam_right():
+    ex = new_one(committee()); url = f"/api/plan/exams/{ex}"
+    for c, want in ((teacher(), 401), (A.app.test_client(), 401)):
+        for r in [c.post("/api/plan/exams", json=NEW), c.get(url + "/board"), c.get(url + "/spots/a"), c.get(url + "/draft")] + [c.post(f"{url}/{x}", json={}) for x in POSTS]: same(r.status_code, want)
+
+@t
+def an_exam_on_the_main_site_is_read_only():
+    real = A._exams_today; A._exams_today = lambda: _dt.date(2026, 9, 1)
+    try:
+        c = committee(); ex = new_one(c); url = f"/api/plan/exams/{ex}"; ok(c.post(url + "/fill", json={})); s = XS.load(ex)
+        s["status"] = "waiting"; XS.save(s, PUB, CAL, "Ms Ivy Teo"); was = XS.load(ex); v = ok(c.get(url + "/board")); same((v["can"]["change"], v["can"]["why_change"]), (False, ST.WAITING)); id = v["papers"][0]["id"]
+        for x, body in dict(move=dict(id=id, date=MON, start="08:00", was=[None, None]), agree=dict(ids=[id]), together=dict(ids=[id, v["papers"][1]["id"]]), wishes=dict(add=[wish("early", level="Sec 3")]), starts=dict(starts=["08:00"]), fill={}, undo={}, draft=dict(another=False)).items():
+            assert ok(c.post(f"{url}/{x}", json=body), 400)["error"] in (ST.WAITING, ST.SENT), x
+        same(XS.load(ex), was)
+    finally: A._exams_today = real
+
+@t
+def odd_bodies_get_a_sentence():
+    real = A._exams_today; A._exams_today = lambda: _dt.date(2026, 9, 1)
+    try:
+        c = committee(); ex = new_one(c); url = f"/api/plan/exams/{ex}"; ok(c.post(url + "/fill", json={})); id = XS.load(ex)["papers"][0]["id"]; was = XS.load(ex)
+        for x in POSTS[:6] + ("draft",):
+            for kw in (dict(data="not json"), dict(json=[1]), dict(json=None), dict(json={"x": 1})): assert ok(c.post(f"{url}/{x}", **kw), 400)["error"], (x, kw)
+        for x, body in (("move", dict(id=id, date=5, start=None, was=[None, None])), ("move", dict(id="zz", date=None, start=None, was=[None, None])), ("move", dict(id={}, date=MON, start="08:00", was=[None, None])), ("agree", dict(ids=[[]])), ("agree", dict(ids="a")),
+                        ("wishes", dict(add=[dict(kind="early", must=True, who=who(subject="x" * 10000))])), ("wishes", dict(add=[5])), ("wishes", dict(add={}, remove=5)), ("starts", dict(starts=[5])), ("starts", dict(starts=["08:00"] * 500)), ("together", dict(ids=[id, 5])), ("draft", dict(another="yes"))):
+            assert ok(c.post(f"{url}/{x}", json=body), 400)["error"], (x, body)
+        for b in ({}, [], dict(NEW, name=5), dict(NEW, levels="Sec 3"), dict(NEW, levels=["Sec 9"]), dict(NEW, start="soon"), dict(NEW, kind="event")): assert ok(c.post("/api/plan/exams", json=b), 400)["error"], b
+        for u in ("/api/plan/exams/nope/board", "/api/plan/exams/nope/spots/a", url + "/spots/zz"): assert ok(c.get(u), 400)["error"], u
+        same(XS.load(ex), was)
+    finally: A._exams_today = real
+
 print(f"{COUNT} exam board tests passed")

@@ -10,10 +10,10 @@ from relief.calendar import school_day
 NOBODY = "Nobody sits this in the published timetable. Check who sits it."
 
 
-def reasons(sched, pub, cal, xset) -> dict:
+def reasons(sched, pub, cal, xset, sits=None) -> dict:
     """{paper id: dict(why, help)} of the papers with no full time that fit nowhere as the exam stands, and of those nobody
     sits. help: the one change that would make room, or "" """
-    board = Board(sched, pub, cal, xset)
+    board = Board(sched, pub, cal, xset, sits=sits)
     left = [p for p in sched["papers"] if p.get("who") != "students" and not timed(p)]
     out = {p["id"]: dict(why=NOBODY, help="") for p in left if not board.sits[p["id"]]} if pub["model"].get("students") else {}
     if not board.starts or not pub["model"].get("students"):
