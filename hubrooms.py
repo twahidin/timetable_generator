@@ -3,8 +3,9 @@ for booking, and which dates it cannot vouch for. Pure: writes no file and logs 
 
 A room is held by a lesson that runs (its room and its wet-weather rooms; one an approved exam or event stops runs for none
 of its periods there), a teacher-only period whose place is one of the timetable's rooms, an approved exam's duty rooms and
-an approved event's venues. A room of a combined venue and the venue hold each other. The answer names rooms, dates and times
-only: never a class, subject, teacher, student, exam or event. A teacher-only period's place is typed freely and can name a
+an approved event's venues. A room of a combined venue and the venue hold each other. The answer names rooms, dates and times,
+and of a lesson its classes and subject, which the hub shows staff on its rooms page: never a teacher, student, exam, event or
+duty. A teacher-only period's place is typed freely and can name a
 person ("Mr Tan's office"), so one that is not a room of the timetable is never sent, and holds nothing.
 """
 import datetime
@@ -39,15 +40,23 @@ def _rooms(names, parts):
 
 
 def _merged(rows):
-    """[(date, room, start, end, what)] with overlapping or touching spans of one (date, room, what) made one, sorted by (date, room, start)"""
+    """[(date, room, start, end, what, whose)] with overlapping or touching spans of one (date, room, what, whose) made one, sorted
+    by (date, room, start). whose: a lesson's (classes, subject, wet), () for anything else, so two classes back to back are two rows"""
     out = []
-    for r in sorted(rows, key=lambda r: (r[0], r[1], r[4], r[2], r[3])):
+    for r in sorted(rows, key=lambda r: (r[0], r[1], r[4], r[5], r[2], r[3])):
         last = out[-1] if out else None
-        if last and last[0] == r[0] and last[1] == r[1] and last[4] == r[4] and r[2] <= last[3]:
-            out[-1] = (last[0], last[1], last[2], max(last[3], r[3]), last[4])
+        if last and last[:2] == r[:2] and last[4:] == r[4:] and r[2] <= last[3]:
+            out[-1] = (last[0], last[1], last[2], max(last[3], r[3]), *last[4:])
         else:
             out.append(r)
-    return sorted(out, key=lambda r: (r[0], r[1], r[2], r[3], r[4]))
+    return sorted(out)
+
+
+def _row(date, room, start, end, what, whose) -> dict:
+    out = dict(date=date, room=room, start=_days.hhmm(start), end=_days.hhmm(end), what=what)
+    if whose:
+        out.update(classes=list(whose[0]), subject=whose[1], wet=whose[2])
+    return out
 
 
 def _known(m) -> dict:
@@ -72,7 +81,8 @@ def _venues(main) -> list:
 
 def holds(pub, cal, copies, start: datetime.date, end: datetime.date) -> dict:
     """for start..end: venues (every place the main timetable can hold: _venues), terms (name, start, end, open), taken (one dict a held span: date, room,
-    start and end "HH:MM", what: lesson, duty, exam or event) and unsure (the ISO school dates whose special timetable could not
+    start and end "HH:MM", what: lesson, duty, exam or event; a lesson's also classes, subject and wet, True for a room it takes
+    only on a wet day) and unsure (the ISO school dates whose special timetable could not
     be laid, so nothing is said of them). copies: the approved copies of the exams and events (schedules.on_site()); pub None:
     nothing published, so the terms alone"""
     out = dict(venues=[], terms=_terms(cal), taken=[], unsure=[])
@@ -94,21 +104,23 @@ def holds(pub, cal, copies, start: datetime.date, end: datetime.date) -> dict:
         joined = m.get("joined") or {}      # a special lesson in several places holds each of them, never their joined text
         parts = {k: v for k, v in (m.get("room_parts") or {}).items() if k not in joined}
         for r in _days.merged_view(pub, cal, copies, iso)["lessons"]:
-            names = _rooms(joined.get(r["room"], [r["room"]]) + _split_list(r["rain"]), parts)
-            rows += [(iso, n, a, b, "lesson") for a, b in r["running"] for n in names]
+            dry = _rooms(joined.get(r["room"], [r["room"]]), parts)
+            wet = [n for n in _rooms(_split_list(r["rain"]), parts) if n not in dry]
+            classes, subject = tuple(r["classes"] or ()), str(r["subject"] or "")
+            rows += [(iso, n, a, b, "lesson", (classes, subject, n in wet)) for a, b in r["running"] for n in dry + wet]
         if id(m) not in staff:
             setup = m.get("setup") if isinstance(m.get("setup"), dict) else {}
             known = _known(m)      # a place that is one of the rooms, under the room's own name; any other place is left out
             staff[id(m)] = [(it, known[key(it["place"])]) for it in staff_items(setup) if key(it["place"]) in known]
         for it, room in staff[id(m)]:
             if m["days"].index(day) in staff_day_indexes(m["days"], it):
-                rows += [(iso, n, it["minutes"][0], it["minutes"][1], "duty") for n in _rooms([room], parts)]
+                rows += [(iso, n, it["minutes"][0], it["minutes"][1], "duty", ()) for n in _rooms([room], parts)]
         if id(m) not in busy:     # read against this date's own timetable: a whole day ends where its day ends
             busy[id(m)] = _schedules.busies(copies, m)
         for b in busy[id(m)]:
             if b["date"] == iso and b.get("room"):
-                rows += [(iso, n, b["start"], b["end"], "event" if b.get("kind") == _schedules.EVENT else "exam") for n in _rooms([b["room"]], parts)]
-    out["taken"] = [dict(date=dt, room=n, start=_days.hhmm(a), end=_days.hhmm(b), what=w) for dt, n, a, b, w in _merged(rows)]
+                rows += [(iso, n, b["start"], b["end"], "event" if b.get("kind") == _schedules.EVENT else "exam", ()) for n in _rooms([b["room"]], parts)]
+    out["taken"] = [_row(*r) for r in _merged(rows)]
     return out
 
 

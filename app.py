@@ -570,7 +570,7 @@ HUB_ROOM_DAYS = 62
 def hub_rooms():
     """the hub's room booking reads which rooms the timetable holds on start..end (?start=&end=YYYY-MM-DD; today when left
     out; at most 62 days), which terms are open for booking and which dates it cannot vouch for: hubrooms.holds, with
-    hubrooms.stamp. Rooms, dates and times only. With nothing published, the school calendar's terms and nothing taken.
+    hubrooms.stamp. Rooms, dates and times, and a lesson's classes and subject. With nothing published, the school calendar's terms and nothing taken.
     A schedule file that cannot be read: 503 with no rows (the hub reads any answer but 200 as "could not check").
     The hub's key as for /api/hub/relief"""
     addr = request.remote_addr or "?"
