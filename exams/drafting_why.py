@@ -73,10 +73,12 @@ def _why(board, item, no) -> str:
     kinds = Counter(k for k, _ in no)
     if set(kinds) == {"time"}:
         return "It does not fit the exam time of any day it can be on."
+    if set(kinds) <= {"time", "extra"}:
+        return "With a student's extra time, it does not fit the exam time of any day it can be on."
     if set(kinds) == {"wish"}:
         return f"The wish “{_wishes.text(no[0][1])}” leaves no place for it."
     said = dict(clash="{} have another paper", many="{} would have %d papers that day" % (board.most + 1), wish="a wish is against it",
-                time="it does not fit the exam time", **{"break": "{} would have less than %d minutes between papers" % board.min_break})
+                time="it does not fit the exam time", extra="a student's extra time does not fit the exam time", **{"break": "{} would have less than %d minutes between papers" % board.min_break})
     parts = []
     for n, (k, c) in enumerate(kinds.most_common()):
         text = said[k].format("they" if any("students" in x for x in parts) else "its students")

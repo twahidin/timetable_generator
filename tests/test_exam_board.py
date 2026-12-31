@@ -257,19 +257,28 @@ def bare(s): return {k: v for k, v in s.items() if k not in ("rev", "saved_at", 
 def a_paper_moved_by_hand_is_fixed_and_takes_its_partners_along():
     env, ex, do = by_hand([a_paper("a", date=MON, start="08:00", together="Art"), a_paper("b", "Sec 4", date=MON, start="08:00", together="Art"), a_paper("c")],
                           suggested=["a", "b"], given={"a": dict(date=MON, start=None)})
-    step = do("move", dict(id="a", date=TUE, start="10:30", was=[MON, "08:00"]))
+    step = do("move", dict(id="a", date=TUE, start="10:30", was=[MON, "08:00"], others={"b": [MON, "08:00"]}))
     s = env.load(ex); same(at(env, ex), dict(a=(TUE, "10:30"), b=(TUE, "10:30"), c=(None, None)))
     same((s["suggested"], s["given"]), ([], {}))
     same(env.history[-1]["by"], "Ms Ivy Teo"); assert env.history[-1]["text"].startswith("Mid-Year: Sec 3 English moved from 08:00 on Mon 5 Oct to 10:30 on Tue 6 Oct"), env.history[-1]
     raises(Refused, lambda: do("move", dict(id="a", date=None, start=None, was=[MON, "08:00"])), "That paper was changed since you looked. Look again.")
-    raises(Refused, lambda: do("move", dict(id="a", date="2026-10-12", start="08:00", was=[TUE, "10:30"])), "Mon 12 Oct is not a date of this exam.")
+    raises(Refused, lambda: do("move", dict(id="a", date="2026-10-12", start="08:00", was=[TUE, "10:30"], others={"b": [TUE, "10:30"]})), "Mon 12 Oct is not a date of this exam.")
     raises(Refused, lambda: do("move", dict(id="zz", date=MON, start="08:00", was=[None, None])))
     for odd in (dict(id="a", date=MON, start="08:00"), dict(id="a", date=MON, start="8 am", was=[TUE, "10:30"]), dict(id="a", date=MON, start="08:00", was="x"), dict(id=["a"], date=MON, start=None, was=[None, None])):
         raises(Refused, lambda: do("move", odd))
     do("move", dict(id="c", date=WED, start=None, was=[None, None])); same(at(env, ex)["c"], (WED, None))
-    do("move", dict(id="a", date=None, start=None, was=[TUE, "10:30"])); same(at(env, ex), dict(a=(None, None), b=(None, None), c=(WED, None)))
+    do("move", dict(id="a", date=None, start=None, was=[TUE, "10:30"], others={"b": [TUE, "10:30"]})); same(at(env, ex), dict(a=(None, None), b=(None, None), c=(WED, None)))
     U.back("p:1", env, ex); U.back("p:1", env, ex); U.back("p:1", env, ex)
     s = env.load(ex); same((at(env, ex)["a"], s["suggested"], s["given"]), ((MON, "08:00"), ["a", "b"], {"a": dict(date=MON, start=None)}))
+
+@t
+def a_move_is_refused_when_a_paper_it_takes_along_is_not_as_seen():
+    env, ex, do = by_hand([a_paper("a", date=MON, start="08:00", together="Art"), a_paper("b", "Sec 4", date=MON, start="08:00", together="Art")])
+    move = lambda **k: do("move", dict(dict(id="a", date=TUE, start="10:30", was=[MON, "08:00"]), **k))
+    env.by_hand(ex, edit=lambda s: s["papers"][1].update(date=WED))
+    for others in ({"b": [MON, "08:00"]}, {}, {"b": [WED, "08:00"], "zz": [None, None]}): raises(Refused, lambda: move(others=others), "That paper was changed since you looked. Look again.")
+    raises(Refused, lambda: move(), "That paper was changed since you looked. Look again."); raises(Refused, lambda: move(others=5)); raises(Refused, lambda: move(others={"b": 5}))
+    same(at(env, ex), dict(a=(MON, "08:00"), b=(WED, "08:00"))); move(others={"b": [WED, "08:00"]}); same(at(env, ex), dict(a=(TUE, "10:30"), b=(TUE, "10:30")))
 
 @t
 def a_make_up_can_be_moved_to_a_day_outside_the_exam():
@@ -279,10 +288,12 @@ def a_make_up_can_be_moved_to_a_day_outside_the_exam():
 @t
 def agreeing_makes_a_suggested_time_the_persons():
     env, ex, do = by_hand([a_paper("a", date=MON, start="08:00"), a_paper("b", date=TUE, start="08:00")], suggested=["a", "b"], given={"a": dict(date=MON, start=None)})
-    same(do("agree", dict(ids=["a"]))["text"], "Agreed 08:00 on Mon 5 Oct for Sec 3 English")
+    raises(Refused, lambda: do("agree", dict(ids=["a"], was=[[TUE, "08:00"]])), "That paper was changed since you looked. Look again."); same(env.load(ex)["suggested"], ["a", "b"])
+    for odd in (dict(ids=["a"]), dict(ids=["a"], was=[]), dict(ids=["a"], was=5), dict(ids=["a"], was=[5])): raises(Refused, lambda: do("agree", odd))
+    same(do("agree", dict(ids=["a"], was=[[MON, "08:00"]]))["text"], "Agreed 08:00 on Mon 5 Oct for Sec 3 English")
     s = env.load(ex); same((s["suggested"], s["given"]), (["b"], {}))
-    raises(Refused, lambda: do("agree", dict(ids=["a"])), "That is how it is already.")
-    raises(Refused, lambda: do("agree", dict(ids=["zz"]))); raises(Refused, lambda: do("agree", dict(ids=[])))
+    raises(Refused, lambda: do("agree", dict(ids=["a"], was=[[MON, "08:00"]])), "That is how it is already.")
+    raises(Refused, lambda: do("agree", dict(ids=["zz"], was=[[None, None]]))); raises(Refused, lambda: do("agree", dict(ids=[], was=[])))
 
 @t
 def papers_can_be_made_to_sit_together_and_apart_again():
@@ -313,11 +324,13 @@ def wishes_go_in_by_the_papers_they_name():
 @t
 def start_times_and_papers_from_the_subjects_go_in_by_hand():
     env, ex, do = by_hand()
-    same(do("starts", dict(starts=["10:30", "8:00"]))["text"], "Set the usual start times: 08:00 and 10:30"); same(env.load(ex)["times"]["starts"], ["08:00", "10:30"])
-    raises(Refused, lambda: do("starts", dict(starts=["soon"])), "Give a time such as 08:00."); raises(Refused, lambda: do("starts", dict(starts="08:00")))
+    same(do("starts", dict(starts=["10:30", "8:00"], was=[]))["text"], "Set the usual start times: 08:00 and 10:30"); same(env.load(ex)["times"]["starts"], ["08:00", "10:30"])
+    raises(Refused, lambda: do("starts", dict(starts=["08:00", "13:00"], was=["08:00"])), "The start times were changed since you looked. Look again.")   # a page from before 10:30 was added
+    raises(Refused, lambda: do("starts", dict(starts=["08:00"]))); same(env.load(ex)["times"]["starts"], ["08:00", "10:30"])
+    raises(Refused, lambda: do("starts", dict(starts=["soon"], was=["08:00", "10:30"])), "Give a time such as 08:00."); raises(Refused, lambda: do("starts", dict(starts="08:00", was=["08:00", "10:30"])))
     n = len(P.fill_from_subjects(env.load(ex), MODEL)); same(do("fill", {})["text"], f"Added {n} papers from the subjects"); same(len(env.load(ex)["papers"]), n)
     raises(Refused, lambda: do("fill", {}), "Every subject has a paper already.")
-    do("starts", dict(starts=[])); same(env.load(ex)["times"].get("starts"), [])
+    do("starts", dict(starts=[], was=["8:00", "10:30"])); same(env.load(ex)["times"].get("starts"), [])
     for _ in range(3): U.back("p:1", env, ex)
     s = env.load(ex); same((s["papers"], "starts" in s["times"]), ([], False))
 
@@ -456,7 +469,8 @@ def every_place_of_random_exams_is_what_the_card_would_be_there():
         s["access"] = [dict(student=i, extra=25, own_room=False, reader=False, scribe=False, note="") for i in rnd.sample(ids, 8)]
         id = rnd.choice(ps)["id"]
         for x in B.spots(s, PUB, CAL, XS_, id):
-            m = copy.deepcopy(s); ST.BUILD["move"](None, ST.Hand("x"), dict(id=id, date=x["date"], start=x["start"], was=next([p["date"], p["start"]] for p in ps if p["id"] == id)), "")(m)
+            m = copy.deepcopy(s); ST.BUILD["move"](None, ST.Hand("x"), dict(id=id, date=x["date"], start=x["start"], was=next([p["date"], p["start"]] for p in ps if p["id"] == id),
+                                                           others={p["id"]: [p["date"], p["start"]] for p in ps if p["id"] != id and p["together"] and p["together"] == next(q["together"] for q in ps if q["id"] == id)}), "")(m)
             c = cards(view(m)); tog = next(p["together"] for p in ps if p["id"] == id)
             worst = max([c[id]] + [q for q in c.values() if tog and q["together"] == tog], key=lambda q: rank[q["colour"]])      # the first of the worst: the card itself when it is one
             same((x["colour"], x["why"]), (worst["colour"] or "green", worst["why"])); seen[x["colour"]] += 1
@@ -555,6 +569,18 @@ def new_one(c):
     finally: A._exams_today = real
 
 @t
+def a_corrected_paper_list_keeps_what_is_only_suggested():
+    real = A._exams_today; A._exams_today = lambda: _dt.date(2026, 9, 1)
+    try:
+        c = committee(); ex = new_one(c); s = XS.load(ex)
+        s["papers"] = [a_paper("a", paper="Paper 1", date=MON, start="08:00"), a_paper("b", "Sec 4", "Art", date=TUE, start="08:00"), a_paper("c", subject="Mathematics", date=WED, start="08:00"), a_paper("d", "Sec 4", "Drama", date=WED, start="08:00"), a_paper("e", "Sec 4", "Drama", date=WED, start="08:00")]
+        s.update(suggested=["a", "b", "d", "e"], given={"a": dict(date=MON, start=None)}); XS.save(s, PUB, CAL, "Ms Ivy Teo")
+        up = copy.deepcopy(XS.load(ex)); up["papers"][0]["minutes"] = 90; up["papers"][1]["start"] = "10:30"
+        ok(c.post(f"/api/exams/{ex}/papers.xlsx", data=dict(file=(io.BytesIO(P.paper_list_xlsx(up)), "p.xlsx")))); now = XS.load(ex); id = {(p["level"], p["subject"]): p["id"] for p in now["papers"]}
+        same((now["suggested"], now["given"]), ([id["Sec 3", "English"]], {id["Sec 3", "English"]: dict(date=MON, start=None)}))   # Art was given another time in the list; two Drama papers cannot be told apart
+    finally: A._exams_today = real
+
+@t
 def an_exam_is_made_and_filled_by_hand_with_no_ai():
     real = A._exams_today; A._exams_today = lambda: _dt.date(2026, 9, 1); assert not AI.enabled()
     try:
@@ -562,14 +588,14 @@ def an_exam_is_made_and_filled_by_hand_with_no_ai():
         ex = new_one(c); same([e["id"] for e in ok(c.get("/api/plan/start"))["exams"]], [ex]); url = f"/api/plan/exams/{ex}"
         v = ok(c.get(url + "/board")); same((v["papers"], v["undo"], v["draft"]), ([], None, dict(state="none", text=""))); todo = {x["key"]: x for x in v["todo"]}; same((todo["papers"]["state"], todo["papers"]["link"]), ("todo", f"/exams/{ex}#papers"))
         v = ok(c.post(url + "/fill", json={})); n = len(v["papers"]); assert n and v["undo"] == f"Added {n} papers from the subjects"
-        v = ok(c.post(url + "/starts", json=dict(starts=["08:00", "10:30"]))); assert v["can"]["draft"]; p = v["papers"][0]
+        v = ok(c.post(url + "/starts", json=dict(starts=["08:00", "10:30"], was=v["starts"]))); assert v["can"]["draft"]; p = v["papers"][0]
         spots = ok(c.get(f"{url}/spots/{p['id']}"))["spots"]; assert {x["colour"] for x in spots} == {"green"}
         v = ok(c.post(url + "/move", json=dict(id=p["id"], date=MON, start="08:00", was=[None, None]))); same(cards(v)[p["id"]]["date"], MON)
         same(ok(c.post(url + "/draft", json=dict(another=False)))["state"], "working"); end = time.time() + 30
         while (d := ok(c.get(url + "/draft")))["state"] == "working": assert time.time() < end; time.sleep(.05)
         assert d["state"] == "done" and d["text"].startswith("Gave "), d
         v = ok(c.get(url + "/board")); same(v["draft"]["state"], "done"); assert cards(v)[p["id"]]["date"] == MON and not cards(v)[p["id"]]["suggested"] and any(x["suggested"] for x in v["papers"])
-        i = next(x["id"] for x in v["papers"] if x["suggested"]); v = ok(c.post(url + "/agree", json=dict(ids=[i]))); assert not cards(v)[i]["suggested"]
+        i, seen = next((x["id"], [x["date"], x["start"]]) for x in v["papers"] if x["suggested"]); v = ok(c.post(url + "/agree", json=dict(ids=[i], was=[seen]))); assert not cards(v)[i]["suggested"]
         v = ok(c.post(url + "/undo", json={})); assert v["said"].startswith("Taken back: Agreed") and cards(v)[i]["suggested"]
         same([e["as"] for e in HI.read(kinds=["exams"], limit=50) if e.get("exam") == ex and "with Plan with AI" in str(e.get("as"))], [])
         c.get("/logout"); same(ok(committee().get(url + "/board"))["undo"], None)
@@ -587,7 +613,7 @@ def an_exam_on_the_main_site_is_read_only():
     try:
         c = committee(); ex = new_one(c); url = f"/api/plan/exams/{ex}"; ok(c.post(url + "/fill", json={})); s = XS.load(ex)
         s["status"] = "waiting"; XS.save(s, PUB, CAL, "Ms Ivy Teo"); was = XS.load(ex); v = ok(c.get(url + "/board")); same((v["can"]["change"], v["can"]["why_change"]), (False, ST.WAITING)); id = v["papers"][0]["id"]
-        for x, body in dict(move=dict(id=id, date=MON, start="08:00", was=[None, None]), agree=dict(ids=[id]), together=dict(ids=[id, v["papers"][1]["id"]]), wishes=dict(add=[wish("early", level="Sec 3")]), starts=dict(starts=["08:00"]), fill={}, undo={}, draft=dict(another=False)).items():
+        for x, body in dict(move=dict(id=id, date=MON, start="08:00", was=[None, None]), agree=dict(ids=[id], was=[[None, None]]), together=dict(ids=[id, v["papers"][1]["id"]]), wishes=dict(add=[wish("early", level="Sec 3")]), starts=dict(starts=["08:00"], was=[]), fill={}, undo={}, draft=dict(another=False)).items():
             assert ok(c.post(f"{url}/{x}", json=body), 400)["error"] in (ST.WAITING, ST.SENT), x
         same(XS.load(ex), was)
     finally: A._exams_today = real

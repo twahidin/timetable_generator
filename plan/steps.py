@@ -64,6 +64,7 @@ PART_DAY = "Give the start and the end of part of a day."
 WHOLE_DAY_TIMES = "A whole day takes no start or end. Say it is part of a day, or leave the times out."
 NO_ACTION = "The app cannot make that change here."
 NOT_AS_SEEN = "That paper was changed since you looked. Look again."
+STARTS_NOT_AS_SEEN = "The start times were changed since you looked. Look again."
 NO_PAPER = "There is no paper with that id in this exam."
 NO_MATCH = "No paper in this exam matches that."
 ALL_THERE = "Every subject has a paper already."
@@ -633,19 +634,33 @@ def _ids_of(v, least=1) -> list:
     return list(v)
 
 
-def _move_of(env, st, a, said):
-    _keys(a, ("id", "date", "start", "was"), ("id", "date", "start", "was"))
-    id, date, start, was = a["id"], _date(a["date"], True), _time(a["start"], True), a["was"]
-    if not isinstance(was, list) or len(was) != 2:
+def _seen(v) -> tuple:
+    """[date or null, start or null], as the page showed a paper"""
+    if not isinstance(v, list) or len(v) != 2:
         raise Refused(WRONG)
-    was = (_date(was[0], True), _time(was[1], True))
+    return _date(v[0], True), _time(v[1], True)
+
+
+def _as_seen(p, seen) -> bool:
+    return (p.get("date") or None, p.get("start") or None) == seen
+
+
+def _move_of(env, st, a, said):
+    """others: the papers that move along, each with the time the page showed: {id: [date, start]}"""
+    _keys(a, ("id", "date", "start", "was", "others"), ("id", "date", "start", "was"))
+    id, date, start, was, others = a["id"], _date(a["date"], True), _time(a["start"], True), _seen(a["was"]), a.get("others", {})
+    if not isinstance(others, dict):
+        raise Refused(WRONG)
+    others = {k: _seen(v) for k, v in others.items()}
 
     def fn(s):
         p = _find(s, id)
-        if (p.get("date") or None, p.get("start") or None) != was:
+        if not _as_seen(p, was):
             raise Refused(NOT_AS_SEEN)
         name = str(p.get("together") or "").strip()              # as the check reads it
         moved = [q for q in s["papers"] if q is p or (name and str(q.get("together") or "").strip() == name)]
+        if {q["id"] for q in moved if q is not p} != set(others) or not all(_as_seen(q, others[q["id"]]) for q in moved if q is not p):
+            raise Refused(NOT_AS_SEEN)
         if date and not (s["start"] <= date <= s["end"]) and any(q.get("who") != "students" for q in moved):
             raise Refused(f"{_days.nice(date)} is not a date of this exam.")
         for q in moved:
@@ -655,12 +670,17 @@ def _move_of(env, st, a, said):
 
 
 def _agree_of(env, st, a, said):
-    _keys(a, ("ids",), ("ids",))
+    """was: the time the page showed of each of ids: nobody agrees to a time they have not seen"""
+    _keys(a, ("ids", "was"), ("ids", "was"))
     ids = _ids_of(a["ids"])
+    if not isinstance(a["was"], list) or len(a["was"]) != len(ids):
+        raise Refused(WRONG)
+    was = [_seen(v) for v in a["was"]]
 
     def fn(s):
-        for i in ids:
-            _find(s, i)
+        for i, seen in zip(ids, was):
+            if not _as_seen(_find(s, i), seen):
+                raise Refused(NOT_AS_SEEN)
             _unmark(s, i)
     return fn
 
@@ -717,9 +737,15 @@ def _wishes_of(env, st, a, said):
 
 
 def _starts_of(env, st, a, said):
-    _keys(a, ("starts",), ("starts",))
-    v = _items(a["starts"], empty_ok=True)
-    return lambda s: s.__setitem__("times", dict(s.get("times") or {}, starts=list(v)))
+    """was: the list the page showed, so that one person's change does not wipe another's"""
+    _keys(a, ("starts", "was"), ("starts", "was"))
+    v, was = _items(a["starts"], empty_ok=True), {_time(t) for t in _items(a["was"], empty_ok=True)}
+
+    def fn(s):
+        if {_days.hhmm(_days.minutes(t)) for t in (s.get("times") or {}).get("starts") or []} != was:
+            raise Refused(STARTS_NOT_AS_SEEN)
+        s["times"] = dict(s.get("times") or {}, starts=list(v))
+    return fn
 
 
 def _fill_of(env, st, a, said):

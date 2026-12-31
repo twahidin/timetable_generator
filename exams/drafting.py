@@ -24,6 +24,9 @@ NO_PAPERS = "Add the papers first."
 NO_STARTS = "Set the usual start times first."
 
 
+LATE = "late"                       # the solver ran out of time with no answer, which proves nothing
+
+
 class Failed(Exception):
     """the draft would add a line to the check: it is thrown away"""
 
@@ -89,17 +92,16 @@ def need(sched, pub) -> str:
 
 
 # ---------------------------------------------------------------- the solver
-def _greedy(board, items, now, rnd=None) -> dict:
+def _greedy(board, items, now, rnd=None, loose=()) -> dict:
     """a first draft without the solver: what stands stays where it can, the rest at the first place that takes it, largest first.
-    rnd: any place that takes it, and another than now where there is one. The board is left with it"""
+    rnd: those in loose do not stay but go to any place that takes them, another than now where there is one. The board is left with it"""
     got, order = {}, sorted(range(len(items)), key=lambda i: -_size(items[i]))
     if rnd:
         rnd.shuffle(order)
-    else:
-        for i in order:
-            if now[i] in items[i].places and board.why_not(items[i], now[i]) is None:
-                got[i] = now[i]
-                board.place(items[i], now[i])
+    for i in order:
+        if i not in loose and now[i] in items[i].places and board.why_not(items[i], now[i]) is None:
+            got[i] = now[i]
+            board.place(items[i], now[i])
     for i in order:
         if i in got or items[i].never:
             continue
@@ -108,6 +110,18 @@ def _greedy(board, items, now, rnd=None) -> dict:
             got[i] = next((c for c in fits if c != now[i]), fits[0]) if rnd else fits[0]
             board.place(items[i], got[i])
     return got
+
+
+def _other(board, items, now, rnd, least, differ) -> dict:
+    """a start for another draft: as many papers moved as still leaves at least `least` with a time and moves at least `differ`,
+    so that the solver begins with a whole draft and never ends with less; {} when no try gave one. board(): a fresh Board"""
+    have = [i for i, c in enumerate(now) if c]
+    for share in (1, .8, .6, .4, .3, .25):
+        loose = set(rnd.sample(have, min(len(have), max(differ, int(len(have) * share)))))
+        got = _greedy(board(), items, now, rnd, loose)
+        if sum(len(items[i].papers) for i in got) >= least and sum(got.get(i) != now[i] for i in have) >= differ:
+            return got
+    return {}
 
 
 def _size(item) -> int:
@@ -127,8 +141,9 @@ def _pairs_apart(board, items):
                     yield w, i, j
 
 
-def _solve(board, items, now, hint, halt, until, seed, moving, differ):
-    """{item index: place} of the best draft found before `until`, or None. The order of what counts: papers placed, wishes
+def _solve(board, items, now, hint, halt, until, seed, moving, differ, least):
+    """(the solver, {item index: place}) of the best draft found before `until` with at least `least` papers placed, None when there
+    is none, or LATE. The order of what counts: papers placed, wishes
     if possible, papers left where they are (moving: this does not count, and at least `differ` of them must move), students
     with two papers in a day; then, all that held, large papers early, and last each start as early in its day as it can be"""
     from ortools.sat.python import cp_model
@@ -183,6 +198,10 @@ def _solve(board, items, now, hint, halt, until, seed, moving, differ):
     placed = sum(len(items[i].papers) * v for (i, c), v in x.items())
     stays = [i for i in mine if now[i] in mine[i]]
     kept = sum(len(items[i].papers) * x[i, now[i]] for i in stays)
+    if least:
+        if isinstance(placed, int):                             # nothing fits anywhere
+            return None
+        m.Add(placed >= least)
     if moving and stays:
         m.Add(sum(x[i, now[i]] for i in stays) <= len(stays) - differ)
     w_kept = 1 + len(sat) * len(board.days)
@@ -192,7 +211,7 @@ def _solve(board, items, now, hint, halt, until, seed, moving, differ):
     for (i, c), v in x.items():
         m.AddHint(v, int(hint.get(i) == c))
     got = _run(m, x, halt, time.monotonic() + (until - time.monotonic()) * .75, seed)
-    if got is None or halt.stopped():
+    if got in (None, LATE) or halt.stopped():
         return got
     val = lambda terms: sum(terms) if terms else 0
     sol, best = got
@@ -206,11 +225,12 @@ def _solve(board, items, now, hint, halt, until, seed, moving, differ):
     nth = {(i, c): sum(k == c[0] and at < c[1] for k, at in items[i].places) for i, c in x}      # how many starts of that day come before it
     w_day = 1 + sum(max(nth[i, c] for c in mine[i]) for i in mine)
     m.Minimize(sum((w_day * max(1, _size(items[i]) // 100) * c[0] + nth[i, c]) * v for (i, c), v in x.items()))
-    return (_run(m, x, halt, until, seed) or got)
+    best = _run(m, x, halt, until, seed)
+    return got if best in (None, LATE) else best
 
 
 def _run(m, x, halt, until, seed):
-    """solve until the time or a stop: (the solver, {item: place}), or None when it found nothing"""
+    """solve until the time or a stop: (the solver, {item: place}), None when there is none, or LATE when none was found in time"""
     from ortools.sat.python import cp_model
     s = cp_model.CpSolver()
     s.parameters.num_workers, s.parameters.random_seed = 1, seed
@@ -224,21 +244,23 @@ def _run(m, x, halt, until, seed):
     th = threading.Thread(target=watch, daemon=True)
     th.start()
     try:
-        ok = s.Solve(m) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+        said = s.Solve(m)
     finally:
         done.set()
         th.join()
-    return (s, {i: c for (i, c), v in x.items() if s.Value(v)}) if ok else None
+    if said in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return s, {i: c for (i, c), v in x.items() if s.Value(v)}
+    return None if said == cp_model.INFEASIBLE else LATE
 
 
 # ---------------------------------------------------------------- a draft
 def draft(sched, pub, cal, xset, another=False, halt=None, seconds=12.0) -> dict:
     """times for the papers that have none, moving suggested ones when that helps: dict(times {id: (date, start)}, out [ids whose
     suggested time goes], given {id: dict(date, start)}: the part the person set, placed: papers of the draft with a time, same:
-    nothing to change, stopped). another: a different draft, no worse in papers placed. Raises Failed when the check would say
+    nothing to change, late: only because the time ran out, stopped). another: a different draft, no worse in papers placed. Raises Failed when the check would say
     anything it does not say of the fixed papers alone"""
     halt, until = halt or Halt(), time.monotonic() + seconds
-    nothing = lambda **kw: dict(dict(times={}, out=[], given={}, placed=0, same=False, stopped=False), **kw)
+    nothing = lambda **kw: dict(dict(times={}, out=[], given={}, placed=0, same=False, late=False, stopped=False), **kw)
     if not another and sched.get("drafted") and sched["drafted"] == mark(sched, pub, cal, xset):
         return nothing(same=True)
     base = Board(sched, pub, cal, xset)
@@ -256,13 +278,13 @@ def draft(sched, pub, cal, xset, another=False, halt=None, seconds=12.0) -> dict
     seed = 1 + int((sched.get("drafted") or "0")[:7], 16) if another else 1
     count = lambda got: sum(len(items[i].papers) for i in got)
     stays = sum(1 for c in now if c)
-    got = None
+    got, late = None, False
     for differ in dict.fromkeys((max(1, stays // 4), 1)) if another else (0,):
-        hint = _greedy(board(), items, now, random.Random(seed) if another else None)
-        found = _solve(board(), items, now, hint, halt, until if differ < 2 else time.monotonic() + (until - time.monotonic()) * .7, seed, another, differ) if items else None
+        hint = _other(board, items, now, random.Random(seed), was, differ) if another else _greedy(board(), items, now)
+        found = _solve(board(), items, now, hint, halt, until if differ < 2 else time.monotonic() + (until - time.monotonic()) * .7, seed, another, differ, was if another else 0) if items else None
         if halt.stopped():
             return nothing(stopped=True)
-        got = found[1] if found else (hint if not another else {})
+        got, late = (hint, found == LATE) if found in (None, LATE) else (found[1], False)
         if not another or count(got) >= was:
             break
     full = board()                                              # whatever is out and still fits somewhere goes in
@@ -275,7 +297,7 @@ def draft(sched, pub, cal, xset, another=False, halt=None, seconds=12.0) -> dict
                 got[i] = fit
                 full.place(it, fit)
     if another and count(got) < was:
-        return nothing(same=True, placed=was)
+        return nothing(same=True, late=late, placed=was)
     out = nothing(placed=count(got))
     for i, it in enumerate(items):
         for p in it.papers:
@@ -288,7 +310,7 @@ def draft(sched, pub, cal, xset, another=False, halt=None, seconds=12.0) -> dict
                 out["out"].append(p["id"])
     _checked(sched, applied(sched, out), free, pub, cal, xset, base.sits)
     if not out["out"] and all((p["date"], p["start"]) == out["times"].get(p["id"], (p["date"], p["start"])) for p in sched["papers"]):
-        return nothing(same=True, placed=out["placed"])
+        return nothing(same=True, late=late, placed=out["placed"])
     return out
 
 

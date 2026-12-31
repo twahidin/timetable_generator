@@ -179,6 +179,27 @@ def another_never_loses_a_paper_to_be_different():
     a = drafted(exam(SIX[:1], end=MON, starts=("08:00",))); got = D.draft(a, pub, CAL, XS, another=True); assert got["same"] and not got["times"] and not got["out"]
 
 @t
+def another_finds_a_different_draft_of_a_big_school_each_time():
+    big, s = F.big_pub(); a = D.applied(s, D.draft(s, big, CAL, XS, seconds=5)); was = by(a)
+    for k in (23762, 39600, 5):                                      # the first two once ended with nothing
+        got = D.draft(dict(a, drafted="%07x" % k), big, CAL, XS, another=True, seconds=5); assert not got["same"] and got["placed"] == len(was), (k, got["same"], got["placed"])
+        assert sum(got["times"].get(i, v) != v for i, v in was.items()) >= len(was) // 4, k
+
+@t
+def another_says_when_it_only_ran_out_of_time():
+    a = exam([dict(SIX[0], date=MON, start="08:00"), dict(SIX[1], date=MON, start="10:30")], end=MON, suggested=["a", "b"]); real = D._run, D._other; D._run, D._other = (lambda *x: D.LATE), (lambda *x: {})
+    try: got = D.draft(a, pub, CAL, XS, another=True); same((got["same"], got["late"], got["times"]), (True, True, {}))
+    finally: D._run, D._other = real
+    one = drafted(exam(SIX[:1], end=MON, starts=("08:00",))); got = D.draft(one, pub, CAL, XS, another=True); same((got["same"], got["late"]), (True, False))   # there really is no other
+
+@t
+def extra_time_is_named_when_it_is_why_a_paper_does_not_fit():
+    s = exam([paper("a", minutes=90)], end=MON, starts=("07:40",)); s["days"] = {MON: {"levels": None, "whole": False, "from": "07:40", "to": "09:20"}}
+    room = dict(XS, rules=dict(XS["rules"], arrive=0, stay=0)); same(D.reasons(s, pub, CAL, room), {})
+    s["access"] = [dict(student="3A-01", extra=25, own_room=False, reader=False, scribe=False, note="")]
+    same(D.reasons(s, pub, CAL, room)["a"]["why"], "With a student's extra time, it does not fit the exam time of any day it can be on.")
+
+@t
 def stop_ends_it_at_once():
     big, s = F.big_pub(); h, end = D.Halt(), []
     def go(): end.append((D.draft(s, big, CAL, XS, halt=h, seconds=20), time.time()))

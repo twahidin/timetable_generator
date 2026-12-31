@@ -33,6 +33,31 @@ independent review of the whole branch at the end.
 - "Fill from the subjects" is also in the empty No time yet box, and the chosen card's panel stays in view.
 - A date inside a sentence reads "Tue 6 Oct", not "2026-10-06".
 
+## Fixed after the review
+
+One reviewer read the whole branch: nothing critical, five things to fix, ten small ones. Fixed, each with a test that failed first:
+
+- "Try another" often ended with nothing on a big school and said that there was no other draft. It now begins from a whole
+  draft with some papers moved, and says "in time" when only the time ran out.
+- Start times, Agreed and a move now say what the page showed, for every paper that moves along, and are refused when someone
+  else changed it meanwhile.
+- After any refusal, or an answer that got lost, the calendar is read again.
+- A half-filled wish stays for the papers it was chosen for when papers are added.
+- When only a student's extra time keeps a paper out, the page says so.
+- Uploading a corrected paper list no longer fixes every suggested time. An older test (`test_exams.py`) held the opposite, which
+  no design had asked for; it now holds the new rule.
+
+Left for later:
+
+- A timetable published in the seconds while a draft is worked out is not noticed until the next look at the calendar.
+- A second draft once moved 69 of 74 papers where about six had to; not seen again in some twenty tries.
+- After a card is placed with the keyboard, the focus does not go to the card.
+- A restart of the app during a draft ends it without a word.
+- A time typed in the chosen card's panel is lost when the calendar is read again.
+- A draft of an exam that is already running may use a day that has passed.
+- A make-up dated before the exam is headed "after the exam".
+- A month-long exam with six start times and twenty wishes takes about two seconds to show a card's places.
+
 ## Timed on a Mac that was busy with other work
 
 A made-up school of 1,200 students, 74 papers with no time, three weeks:

@@ -4,7 +4,7 @@
    and put back with the server's sentence when it is refused. */
 (function () {
   const C = ExamBoardCore, NO_SERVER = "Could not reach the server. Check the connection and try again.", WRONG = "That did not work. Try again.";
-  const LOOK_AGAIN = "That paper was changed since you looked. Look again.", SEATS = "The app did not look at seats: you will know after Make.", SAVING = "The last change is still being saved.";
+  const SEATS = "The app did not look at seats: you will know after Make.", SAVING = "The last change is still being saved.";
   let S = null;                                     // the open calendar, or null
   const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s)), copy = x => JSON.parse(JSON.stringify(x));
 
@@ -88,10 +88,9 @@
     s.busy = true; s.reads++; s.note = ""; s.bad = false; if (draw) { s.view = draw(copy(was)); s.picked = null; } paint();
     const r = await ask(s, "POST", action, body);
     if (s !== S) return r.ok;
-    s.busy = false; const again = s.again; s.again = false;
-    if (!r.ok) {
-      s.view = was; s.picked = picked; say(r.j.error || WRONG, true);
-      if (again || r.j.error === LOOK_AGAIN) await reload();
+    s.busy = false; s.again = false;
+    if (!r.ok) {                                                                       // refused, or its answer was lost: what the exam is now is read, and the sentence stays
+      s.view = was; s.picked = picked; say(r.j.error || WRONG, true); await reload();
       return false;
     }
     s.note = r.j.said || ""; take(r.j); s.changed(); return true;
@@ -100,8 +99,10 @@
     const p = C.find(S.view, id); if (!p) return false;
     date = date || null; start = start || null;
     if (p.date === date && p.start === start && !p.suggested) return pick(null);
+    const others = S.view.papers.filter(q => q.id !== id && p.together && q.together === p.together), body = { id, date, start, was: [p.date, p.start] };
+    if (others.length) body.others = Object.fromEntries(others.map(q => [q.id, [q.date, q.start]]));
     const spot = (S.picked === id && S.spots || []).find(x => x.date === date && x.start === start);
-    return change("move", { id, date, start, was: [p.date, p.start] }, v => {
+    return change("move", body, v => {
       v.papers.forEach(q => { if (q.id === id || (p.together && q.together === p.together)) Object.assign(q, { date, start, end: start ? ending(start, q.minutes) : null, suggested: false, colour: "", why: "" }); });
       if (spot && spot.colour !== "green") Object.assign(C.find(v, id), { colour: spot.colour, why: spot.why });
       return v;
@@ -116,7 +117,7 @@
     const r = await ask(s, "POST", "draft", { another });
     if (s !== S) return;
     s.busy = false;
-    if (!r.ok) { say(r.j.error || WRONG, true); return; }
+    if (!r.ok) { say(r.j.error || WRONG, true); await reload(); return; }
     s.view.draft = { state: "working", text: "" }; s.fails = 0; paint(); wait(1000);
   }
   function wait(ms) { const s = S; clearTimeout(s.timer); s.timer = setTimeout(() => look(s), ms); }
@@ -185,13 +186,13 @@
   /* ---------------------------------------------------------------- the wish form */
   function readForm() {
     const f = S.form, v = id => $(id) ? $(id).value : "", on = name => $$(`[name="${name}"]`).filter(x => x.checked).map(x => x.getAttribute("value"));
-    f.kind = v("#eb-kind") || f.kind; if ($("#eb-who")) f.who = Number(v("#eb-who") || 0); if ($("#eb-other")) f.other = Number(v("#eb-other") || 0); if ($("#eb-must")) f.must = v("#eb-must") === "1";
+    f.kind = v("#eb-kind") || f.kind; if ($("#eb-who")) f.who = v("#eb-who"); if ($("#eb-other")) f.other = v("#eb-other"); if ($("#eb-must")) f.must = v("#eb-must") === "1";
     if ($("#eb-wdate")) f.date = v("#eb-wdate"); if ($("#eb-time")) f.time = v("#eb-time"); if ($("#eb-days")) f.days = Number(v("#eb-days"));
     if ($("[name=\"eb-wd\"]")) { f.weekdays = on("eb-wd").map(Number); f.dates = on("eb-dt"); } if ($("[name=\"eb-tg\"]")) f.ids = on("eb-tg");
     return f;
   }
   async function addWish() {
-    const f = readForm(), first = S.view.days.find(d => d.school && !d.outside), b = C.wishBody(Object.assign({ who: 0, other: 0, must: false, dates: [], weekdays: [], ids: [], days: 1, time: "", date: first ? first.date : "" }, f), S.view);
+    const f = readForm(), first = S.view.days.find(d => d.school && !d.outside), b = C.wishBody(Object.assign({ must: false, dates: [], weekdays: [], ids: [], days: 1, time: "", date: first ? first.date : "" }, f), S.view);
     if (b.error) { f.error = b.error; paint(); return; }
     const s = S; if (await change(b.path, b.body)) { if (s === S) { s.form = null; paint(); } } else if (s === S && s.note !== SAVING) { f.error = s.note; s.note = ""; paint(); }
   }
@@ -207,9 +208,9 @@
     const a = b.dataset.a, v = S.view, id = S.picked;
     ({
       undo: () => change("undo", {}), draft: () => draft(false), another: () => draft(true), stop: () => ask(S, "POST", "draft/stop", {}), letgo: () => pick(null),
-      agree: () => change("agree", { ids: [id] }), takeout: () => move(id, null, null), putthere: () => { if ($("#eb-start").value && !$("#eb-date").value) say("Choose a date too.", true); else move(id, $("#eb-date").value, $("#eb-start").value); },
-      apart: () => change("together", { name: a }), wishout: () => change("wishes", { remove: [a] }), wishopen: () => { S.form = { kind: "notdays", who: 0, other: 0, must: false, days: 1 }; paint(); if ($("#eb-kind")) $("#eb-kind").focus(); }, wishclose: () => { S.form = null; paint(); }, wishadd: addWish,
-      startadd: () => { const t = $("#eb-newstart").value; if (!t) return say("Give a time first.", true); $("#eb-newstart").value = ""; return change("starts", { starts: [...new Set(v.starts.concat(t))].sort() }); }, startout: () => change("starts", { starts: v.starts.filter(x => x !== a) }), fill: () => change("fill", {}),
+      agree: () => { const p = C.find(v, id); return change("agree", { ids: [id], was: [[p.date, p.start]] }); }, takeout: () => move(id, null, null), putthere: () => { if ($("#eb-start").value && !$("#eb-date").value) say("Choose a date too.", true); else move(id, $("#eb-date").value, $("#eb-start").value); },
+      apart: () => change("together", { name: a }), wishout: () => change("wishes", { remove: [a] }), wishopen: () => { S.form = { kind: "notdays", must: false, days: 1 }; paint(); if ($("#eb-kind")) $("#eb-kind").focus(); }, wishclose: () => { S.form = null; paint(); }, wishadd: addWish,
+      startadd: () => { const t = $("#eb-newstart").value; if (!t) return say("Give a time first.", true); $("#eb-newstart").value = ""; return change("starts", { starts: [...new Set(v.starts.concat(t))].sort(), was: v.starts }); }, startout: () => change("starts", { starts: v.starts.filter(x => x !== a), was: v.starts }), fill: () => change("fill", {}),
     }[b.dataset.eb] || (() => {}))();
   }
   function key(e) {

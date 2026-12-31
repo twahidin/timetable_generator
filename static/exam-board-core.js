@@ -110,15 +110,17 @@
   /* what a wish can be for: each level, subject, subject of a level, and each paper when a subject has more than one */
   function whos(view) {
     const ps = view.papers.filter(p => !p.makeup), out = [], seen = new Set();
-    const add = (label, level, subject, paper) => { const k = [level, subject, paper].join("\n"); if (!seen.has(k)) { seen.add(k); out.push({ label, who: { level, subject, paper } }); } };
+    const add = (label, level, subject, paper) => { const k = [level, subject, paper].join("\n"); if (!seen.has(k)) { seen.add(k); out.push({ label, key: JSON.stringify([level, subject, paper]), who: { level, subject, paper } }); } };
     ps.forEach(p => add(p.level, p.level, "", "")); [...new Set(ps.map(p => p.subject))].sort().forEach(s => add(s, "", s, ""));
     ps.forEach(p => add(`${p.level} ${p.subject}`, p.level, p.subject, "")); ps.filter(p => p.paper).forEach(p => add(`${p.level} ${p.subject} ${p.paper}`, p.level, p.subject, p.paper));
     return out;
   }
+  /* the one chosen, by its key, which stays the same when papers come or go; the first when nothing was chosen yet */
+  const chosen = (all, key) => key === undefined ? all[0] : all.find(x => x.key === key);
   /* the form's values -> {path, body} for its route, or {error} */
   function wishBody(f, view) {
     if (f.kind === "together") return f.ids.length < 2 ? { error: "Tick at least two papers." } : { path: "together", body: { ids: f.ids } };
-    const all = whos(view), who = (all[f.who] || {}).who, other = (all[f.other] || {}).who; if (!who) return { error: "Say which papers this is for." };
+    const all = whos(view), who = (chosen(all, f.who) || {}).who, other = (chosen(all, f.other) || {}).who; if (!who) return { error: "Say which papers this is for." };
     const w = { kind: f.kind, must: !!f.must, who };
     if (f.kind === "notdays" || f.kind === "onlydays") { if (!f.dates.length && !f.weekdays.length) return { error: "Tick at least one day." }; Object.assign(w, { kind: "days", only: f.kind === "onlydays", dates: f.dates, weekdays: f.weekdays }); }
     else if (f.kind === "before" || f.kind === "after") { if (!f.date) return { error: "Choose a date." }; w.date = f.date; }
@@ -133,7 +135,7 @@
   /* f: what was chosen so far, {kind, who, other, must, error, ...} */
   function formHTML(view, f, off) {
     const k = f.kind, all = whos(view), dis = off ? " disabled" : "", days = view.days.filter(d => d.school && !d.outside);
-    const pick = (id, label, n) => `<label>${label} <select id="${id}">${all.map((x, i) => `<option value="${i}"${i === (n || 0) ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select></label>`;
+    const pick = (id, label, key) => { const at = chosen(all, key); return `<label>${label} <select id="${id}">${at ? "" : `<option value="" selected>Choose</option>`}${all.map(x => `<option value="${esc(x.key)}"${x === at ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select></label>`; };
     const tick = (name, value, label, on) => `<label class="eb-tick"><input type="checkbox" name="${name}" value="${esc(value)}"${on ? " checked" : ""}> ${esc(label)}</label>`;
     const extra = k === "notdays" || k === "onlydays" ? `<div class="eb-ticks">${WEEK.map((w, i) => tick("eb-wd", i, `Every ${w}`, (f.weekdays || []).includes(i))).join("")}${days.map(d => tick("eb-dt", d.date, d.nice, (f.dates || []).includes(d.date))).join("")}</div>`
       : k === "before" || k === "after" ? `<label>Date <select id="eb-wdate">${days.map(d => `<option value="${esc(d.date)}"${d.date === f.date ? " selected" : ""}>${esc(d.nice)}</option>`).join("")}</select></label>`

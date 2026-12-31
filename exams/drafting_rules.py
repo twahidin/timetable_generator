@@ -69,8 +69,10 @@ class Board:
             end = start + p["minutes"]
             if start < first or end > last or (first > self.bnds[0][0] and start - first < self.arrive):
                 return "time", None
-            if last < self.bnds[-1][1] and (last - end < self.stay or start + max(self.takes[p["id"]].values(), default=0) > last):
+            if last < self.bnds[-1][1] and last - end < self.stay:
                 return "time", None
+            if last < self.bnds[-1][1] and start + max(self.takes[p["id"]].values(), default=0) > last:
+                return "extra", None                            # the paper fits; somebody's extra time does not
         broken = self.allowed(item, place)
         if broken:
             return "wish", broken[0]

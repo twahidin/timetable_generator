@@ -34,7 +34,11 @@ class El {
   get disabled() { return "disabled" in this.attrs; } set disabled(v) { this.flag("disabled", v); }
   get checked() { return "checked" in this.attrs; } set checked(v) { this.flag("checked", v); }
   get className() { return this.attrs.class || ""; } set className(v) { this.attrs.class = v; }
-  get value() { return this.typed !== undefined ? this.typed : this.tag === "textarea" ? this.textContent : this.attrs.value || ""; } set value(v) { this.typed = String(v); }
+  get value() {
+    if (this.typed !== undefined) return this.typed;
+    if (this.tag === "select") { const o = this.querySelectorAll("option"), on = o.find(x => "selected" in x.attrs) || o[0]; return on ? on.attrs.value !== undefined ? on.attrs.value : on.textContent : ""; }   // as a browser: the first when none is chosen
+    return this.tag === "textarea" ? this.textContent : this.attrs.value || "";
+  } set value(v) { this.typed = String(v); }
   set title(v) { this.attrs.title = v; } set href(v) { this.attrs.href = v; }
   get parentElement() { return this.parent; }
   get children() { return this.kids.filter(k => k instanceof El); }

@@ -20,6 +20,7 @@ FAILED = "Drafting did not work, and nothing was changed. Place the papers by ha
 STOPPED = "Stopped. Nothing was changed."
 SAME = "Nothing changed since the last draft. Try another gives a different one."
 NO_OTHER = "There is no other draft that places as many papers."
+NOT_IN_TIME = "Could not find another draft in time. This one stays."
 NONE = "No paper could be given a time. Why is under No time yet."
 STAYS = "The draft stays as it is: every time still fits."
 IDLE = 12 * 3600
@@ -89,7 +90,7 @@ def _work(job, owner, env, exam, sched, pub, cal, xset, another) -> tuple:
     if got["stopped"] or job.halt.stopped():
         return "failed", STOPPED
     if got["same"]:
-        return "done", SAME if unchanged else NO_OTHER if another else STAYS if got["placed"] else NONE
+        return "done", SAME if unchanged else NOT_IN_TIME if got["late"] else NO_OTHER if another else STAYS if got["placed"] else NONE
     if not got["times"] and not got["out"]:
         return "done", NONE
     after = _drafting.applied(sched, got)

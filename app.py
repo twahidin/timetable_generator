@@ -4472,6 +4472,9 @@ def exams_papers_upload(id):
         if err: return err
         was = dict(s)
         s["papers"] = [p for p in s.get("papers") or [] if p.get("who") == "students"] + rows
+        kept = exams_papers.keep_suggested(was, rows)            # a corrected list does not fix the times that were only suggested
+        s["suggested"] = list(s.get("suggested") or []) + kept["suggested"]
+        if kept["given"]: s["given"] = dict(s.get("given") or {}, **kept["given"])
         _drop_moved_suggestions(was, s)
         saved, bad = _save_exam(s, pub, who, "papers", "paper list uploaded")
     return bad or jsonify(saved)

@@ -118,6 +118,16 @@ t("the click that ends a drag chooses nothing", async () => {
 t("dropped above the calendar, a card loses its time", async () => {
   const p = await board(); await p.drag("b", p.$("#eb-tray")); same(p.posts(), [["move", { id: "b", date: null, start: null, was: [MON, "10:30"] }]]);
 });
+t("after any refusal the exam is read again and the sentence stays, also when the answer to a saved change was lost", async () => {
+  const p = await board(view({ undo: "Sec 4 Art set" })), reads = () => p.calls.filter(c => c.url.endsWith("/board")).length; p.answer = c => c.url.endsWith("/undo") ? { status: 400, data: { error: "Nothing was taken back: Sec 4 Art changed since." } } : null;
+  p.view = view({ undo: "The step before" }); Object.assign(p.view.papers[1], { start: "08:00", end: "09:00" }); await p.click("[data-eb=\"undo\"]");
+  same(reads(), 2); assert(p.at(MON, "08:00", "Sec 4").querySelector("[data-p=\"b\"]")); assert(p.text("#main").includes("Nothing was taken back: Sec 4 Art changed since.") && p.$("#main").innerHTML.includes("The step before"));
+  p.answer = c => c.url.endsWith("/move") ? { status: 502, data: {} } : null; await p.click("[data-p=\"b\"]"); p.view = copy(p.view); Object.assign(p.view.papers[1], { date: TUE, suggested: false }); await p.click(`[data-spot="${TUE}|08:00"]`);
+  assert(p.at(TUE, "08:00", "Sec 4").querySelector("[data-p=\"b\"]"), "it was saved, and the calendar shows it");
+});
+t("a move says how the papers it takes along were seen", async () => {
+  const v = view(); v.papers[0].together = v.papers[1].together = "Art"; const p = await board(v); await p.drag("b", p.at(TUE, "10:30", "Sec 4")); same(p.posts(), [["move", { id: "b", date: TUE, start: "10:30", was: [MON, "10:30"], others: { a: [MON, "08:00"] } }]]);
+});
 t("partners move along at once", async () => {
   const v = view(); v.papers[0].together = v.papers[1].together = "Art"; Object.assign(v.papers[1], { start: "08:00", end: "09:00" }); const p = await board(v); p.answer = c => c.url.endsWith("/move") ? later().answer : null;
   await p.click("[data-p=\"b\"]"); await p.click(`[data-spot="${MON}|10:30"]`); assert(p.at(MON, "10:30", "Sec 3").querySelector("[data-p=\"a\"]") && p.at(MON, "10:30", "Sec 4").querySelector("[data-p=\"b\"]"));
@@ -126,7 +136,7 @@ t("the panel: Agreed, an exact time, Take out, apart again, Esc", async () => {
   const v = view(); v.papers[1].together = "Art"; const p = await board(v); await p.click("[data-p=\"b\"]"); assert(p.text("#panel").includes("60 students"));
   await p.click("#panel button", "Agreed"); await p.change("#eb-date", TUE); await p.change("#eb-start", "09:15"); await p.click("#panel button", "Put it there");
   await p.click("[data-p=\"b\"]"); await p.change("#eb-date", MON); await p.change("#eb-start", ""); await p.click("#panel button", "Put it there"); await p.click("[data-p=\"b\"]"); await p.click("#panel button", "Take out"); await p.click("[data-p=\"b\"]"); await p.click("#panel button", "No longer together");
-  same(p.posts(), [["agree", { ids: ["b"] }], ["move", { id: "b", date: TUE, start: "09:15", was: [MON, "10:30"] }], ["move", { id: "b", date: MON, start: null, was: [MON, "10:30"] }], ["move", { id: "b", date: null, start: null, was: [MON, "10:30"] }], ["together", { name: "Art" }]]);
+  same(p.posts(), [["agree", { ids: ["b"], was: [[MON, "10:30"]] }], ["move", { id: "b", date: TUE, start: "09:15", was: [MON, "10:30"] }], ["move", { id: "b", date: MON, start: null, was: [MON, "10:30"] }], ["move", { id: "b", date: null, start: null, was: [MON, "10:30"] }], ["together", { name: "Art" }]]);
   same(p.all(".on").length, 1); await p.key(p.document.body, "Escape"); same([p.all(".on").length, p.text("#panel")], [0, ""]);
 });
 t("the keyboard alone: Enter chooses, and the first place has the focus", async () => {
@@ -163,14 +173,14 @@ t("Make and All details lead to the exam page", () => { const h = C.barHTML(view
 
 // ---------------------------------------------------------------- start times and wishes
 t("each kind of wish sends exactly its own keys", () => {
-  const v = view(), who = l => C.whos(v).findIndex(x => x.label === l), W = { level: "Sec 3", subject: "", paper: "" }, A = { level: "", subject: "Art", paper: "" };
+  const v = view(), who = l => C.whos(v).find(x => x.label === l).key, W = { level: "Sec 3", subject: "", paper: "" }, A = { level: "", subject: "Art", paper: "" };
   const base = { who: who("Sec 3"), other: who("Art"), must: false, dates: [MON], weekdays: [4], date: TUE, time: "13:00", days: 2, ids: ["a", "b"] }, sent = (kind, o) => C.wishBody(Object.assign({}, base, { kind }, o), v);
   const add = w => ({ path: "wishes", body: { add: [Object.assign({ kind: "x", must: false, who: W }, w)] } });
   same(sent("notdays"), add({ kind: "days", only: false, dates: [MON], weekdays: [4] })); same(sent("onlydays", { must: true }), add({ kind: "days", must: true, only: true, dates: [MON], weekdays: [4] }));
   same(sent("before"), add({ kind: "before", date: TUE })); same(sent("after"), add({ kind: "after", date: TUE })); same(sent("early"), add({ kind: "early" })); same(sent("morning"), add({ kind: "start", rule: "morning" })); same(sent("afternoon"), add({ kind: "start", rule: "afternoon" }));
   same(sent("at"), add({ kind: "start", rule: "at", time: "13:00" })); same(sent("from"), add({ kind: "start", rule: "from", time: "13:00" })); same(sent("apart"), add({ kind: "apart", other: A, days: 2 })); same(sent("sameday"), add({ kind: "apart", other: A, days: 0 }));
   same(sent("together"), { path: "together", body: { ids: ["a", "b"] } }); same(C.KINDS.map(k => k[0]).sort(), ["after", "afternoon", "apart", "at", "before", "early", "from", "morning", "notdays", "onlydays", "sameday", "together"]);
-  assert(sent("notdays", { dates: [], weekdays: [] }).error && sent("at", { time: "" }).error && sent("together", { ids: ["a"] }).error && sent("early", { who: -1 }).error && sent("apart", { other: -1 }).error && sent("before", { date: "" }).error && sent("apart", { days: NaN }).error);
+  assert(sent("notdays", { dates: [], weekdays: [] }).error && sent("at", { time: "" }).error && sent("together", { ids: ["a"] }).error && sent("early", { who: "" }).error && sent("apart", { other: "gone" }).error && sent("before", { date: "" }).error && sent("apart", { days: NaN }).error);
 });
 t("a wish is for a level, a subject, a subject of a level or one paper", () => {
   const v = view({ papers: [paper({ paper: "Paper 1" }), paper({ id: "b", paper: "Paper 2" }), paper({ id: "c", level: "Sec 4" })] });
@@ -179,12 +189,19 @@ t("a wish is for a level, a subject, a subject of a level or one paper", () => {
 t("a wish is added from the form: if possible unless said, and ✕ takes one out", async () => {
   const p = await board(view({ wishes: [{ id: "w1", text: "Art: early in the exam", must: true, none: true, broken: false }, { id: "w2", text: "Drama: at 13:00", must: false, none: false, broken: true }], together: [{ name: "x y", text: "A and B sit together" }] }));
   const said = p.text("#side"); assert(said.includes("Art: early in the exam") && said.includes("no such paper now") && said.includes("A and B sit together") && said.includes("at 1.00") && said.includes("not kept now"), said);
-  await p.click("[data-eb=\"wishopen\"]"); await p.change("#eb-kind", "notdays"); await p.change("#eb-who", String(C.whos(p.view).findIndex(x => x.label === "Art"))); await p.change("[name=\"eb-wd\"][value=\"4\"]", true); await p.click("#eb-form button", "Add it");
+  await p.click("[data-eb=\"wishopen\"]"); await p.change("#eb-kind", "notdays"); await p.change("#eb-who", C.whos(p.view).find(x => x.label === "Art").key); await p.change("[name=\"eb-wd\"][value=\"4\"]", true); await p.click("#eb-form button", "Add it");
   same(p.posts(), [["wishes", { add: [{ kind: "days", must: false, who: { level: "", subject: "Art", paper: "" }, only: false, dates: [], weekdays: [4] }] }]]); same(p.text("#eb-form"), "");
   await p.click("[data-eb=\"wishout\"][data-a=\"w1\"]"); await p.click("[data-eb=\"apart\"]"); same(p.posts().slice(1), [["wishes", { remove: ["w1"] }], ["together", { name: "x y" }]]);
 });
 t("a half-filled form keeps its ticks while a card is moved", async () => {
   const p = await board(); await p.click("[data-eb=\"wishopen\"]"); await p.change("#eb-kind", "notdays"); await p.change("[name=\"eb-wd\"][value=\"2\"]", true); await p.drag("b", p.at(TUE, "10:30", "Sec 4")); assert(p.find("[name=\"eb-wd\"][value=\"2\"]").checked);
+});
+t("a half-filled wish stays for the papers it was chosen for when others are added, and asks again when they are gone", async () => {
+  const p = await board(); await p.click("[data-eb=\"wishopen\"]"); await p.change("#eb-kind", "early"); await p.change("#eb-who", C.whos(p.view).find(x => x.label === "Art").key);
+  p.view = copy(p.view); p.view.papers.unshift(paper({ id: "n", label: "Sec 1 Biology", level: "Sec 1", subject: "Biology" })); await p.click("#side button", "Fill from the subjects"); await p.click("#eb-form button", "Add it");
+  same(p.posts().pop(), ["wishes", { add: [{ kind: "early", must: false, who: { level: "", subject: "Art", paper: "" } }] }]);
+  await p.click("[data-eb=\"wishopen\"]"); await p.change("#eb-kind", "early"); await p.change("#eb-who", C.whos(p.view).find(x => x.label === "Art").key); p.view = copy(p.view); p.view.papers = p.view.papers.filter(x => x.subject !== "Art"); await p.click("#side button", "Fill from the subjects");
+  const n = p.posts().length; await p.click("#eb-form button", "Add it"); same(p.posts().length, n); assert(p.text("#eb-form").includes("Say which papers this is for."));
 });
 t("a refused wish stays in the form", async () => {
   const p = await board(); p.answer = c => c.url.endsWith("/wishes") ? { status: 400, data: { error: "No paper in this exam matches that." } } : null; await p.click("[data-eb=\"wishopen\"]"); await p.change("#eb-kind", "early"); await p.click("#eb-form button", "Add it");
@@ -192,7 +209,7 @@ t("a refused wish stays in the form", async () => {
 });
 t("start times are added and taken out, and papers filled from the subjects", async () => {
   const p = await board(); await p.type("#eb-newstart", "13:00"); await p.click("[data-eb=\"startadd\"]"); await p.click("[data-eb=\"startout\"][data-a=\"08:00\"]"); await p.click("#side button", "Fill from the subjects");
-  same(p.posts(), [["starts", { starts: ["08:00", "10:30", "13:00"] }], ["starts", { starts: ["10:30"] }], ["fill", {}]]); assert(p.$("#side").innerHTML.includes("/exams/e1#papers") && p.$("#side").innerHTML.includes("/exams/e1#when"));
+  same(p.posts(), [["starts", { starts: ["08:00", "10:30", "13:00"], was: ["08:00", "10:30"] }], ["starts", { starts: ["10:30"], was: ["08:00", "10:30"] }], ["fill", {}]]); assert(p.$("#side").innerHTML.includes("/exams/e1#papers") && p.$("#side").innerHTML.includes("/exams/e1#when"));
 });
 t("a calendar that cannot be read says why, and a late answer never draws over a newer one", async () => {
   const p = await board(view(), { answer: () => ({ status: 400, data: { error: "That exam is not there any more." } }) }); assert(p.text("#main").includes("That exam is not there any more."));

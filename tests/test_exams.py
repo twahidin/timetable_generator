@@ -3644,7 +3644,7 @@ def an_older_schedule_without_the_key_behaves_as_empty():
         assert r.get_json().get("suggested") == []
 
 @t
-def an_upload_keeps_a_make_up_papers_mark_and_drops_the_rest():
+def an_upload_keeps_the_marks_of_papers_whose_time_is_as_it_was():
     import io
     _reset(); _cal(); _rooms_saved()
     with published(_PUB):
@@ -3655,8 +3655,8 @@ def an_upload_keeps_a_make_up_papers_mark_and_drops_the_rest():
         x = c.get(f"/api/exams/{id}/papers.xlsx"); assert x.status_code == 200
         r2 = c.post(f"/api/exams/{id}/papers.xlsx", data=dict(file=(io.BytesIO(x.data), "p.xlsx"))); assert r2.status_code == 200, r2.data
         got = r2.get_json(); assert "pm" in [p["id"] for p in got["papers"]], got["papers"]
-        assert got["suggested"] == ["pm"], got["suggested"]
-        assert SC.load(id)["suggested"] == ["pm"]
+        new = [p["id"] for p in got["papers"] if p["who"] != "students"]; assert len(new) == 2 and got["suggested"] == ["pm"] + new, got["suggested"]
+        assert SC.load(id)["suggested"] == ["pm"] + new
 
 @t
 def a_start_given_as_7_50_is_the_stored_07_50():
