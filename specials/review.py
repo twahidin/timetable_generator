@@ -15,7 +15,7 @@ GROUP_FREE = "{cls}: students in {group} have nothing in period {p}: they are fr
 GROUP_FREE_SPAN = "{cls}: students in {group} have nothing in periods {a} to {b}: they are free then."
 REST_FREE = "{cls}: students not in {groups} have nothing in period {p}: they are free then."
 REST_FREE_SPAN = "{cls}: students not in {groups} have nothing in periods {a} to {b}: they are free then."
-HOME = "{classes} {go} home at {time}."
+HOME = "Dismissal at {time}: {classes}."
 NO_BREAK = "{classes} {have} no recess or lunch on this day."
 NOT_THERE = "{teacher}: not available in period {p}, and is with {name}."
 NOBODY = "{name} in period {p}: nobody is with {classes}."
@@ -111,7 +111,7 @@ def _day_lines(sp, model, laid, cal, iso) -> list:
         if x.get("kind") == rules.HOME:
             at.setdefault(x["p"], []).extend(x["classes"])
     for p, classes in sorted(at.items()):
-        out.append((p, 0, HOME.format(classes=_names(classes), go="goes" if len(classes) == 1 else "go", time=hhmm(bnds[p][0]))))
+        out.append((p, 0, HOME.format(classes=_names(classes), time=hhmm(bnds[p][0]))))
     d = rules.day_index(model, cal, iso)
     has = lambda m, c: bool(set(rules.day_codes(m, c, d) or "") & set("RU"))
     named = {c for x in rows for c in x["classes"]}

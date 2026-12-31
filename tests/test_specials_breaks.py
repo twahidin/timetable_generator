@@ -115,7 +115,7 @@ def a_class_that_goes_home_has_nothing_after():
     assert not [x for x in O.day_lessons(laid, MON) if "3A" in x["classes"] and x["p"] >= 6]
     assert [x for x in O.day_lessons(laid, MON) if "3B" in x["classes"] and x["p"] >= 6], "3B's band runs on"
     lines = told(s)
-    assert "3A goes home at 09:40." in lines and not any("nothing in" in x for x in lines), lines
+    assert "Dismissal at 09:40: 3A." in lines and not any("nothing in" in x for x in lines), lines
 
 @t
 def a_class_left_with_no_break_is_said():

@@ -2388,7 +2388,8 @@ def _timetable_lines(pub, shown, on, base="/timetable", cls=None):
             c = copies.get(sid)
             if c is None: continue
             out.append('<div class="banner sp">' + esc(f"Special timetable: {c['name']} · {special_rules.who_text(c['who'])}, {special_rules.periods_text(c, NP)}, "
-                       f"{timetables.span_text(c['first'], c['last'], year=False)}." + ("" if special_rules.goes_home(c, cls) else " The rest of the day is the main timetable.")) + "</div>")
+                       f"{timetables.span_text(c['first'], c['last'], year=False)}." + ("" if special_rules.goes_home(c, cls) else " The rest of the day is the main timetable."))
+                       + (f' <a href="{esc(c["link"])}" target="_blank" rel="noopener noreferrer">See the programme</a>' if c.get("link") else "") + "</div>")
     if on and overlay.week_of(on)[0] != overlay.week_of(_default_day())[0]:
         out.append(f"<div class=\"banner\">You are looking at the week of {exams_days.nice(overlay.week_of(on)[0].isoformat())}. · <a href=\"{esc(base)}\">Back to today's timetable</a></div>")
     return '<div class="ttlines">' + "".join(out) + "</div>" if out else ""
@@ -5253,7 +5254,7 @@ def specials_plan(id):
         days[iso] = dict(blocks=_special_blocks(sp, iso) or [], people=people.get(iso), empty=empty.get(iso) or {},
                          codes={c: special_rules.day_codes(m, c, d) or "" for c in sp["classes"]}, place={c: sorted(q) for c, q in sc.items()})
     ours = set(sp["classes"])
-    return jsonify(special={k: sp.get(k) for k in ("id", "name", "who", "in_charge", "first", "last", "start", "status", "classes")}, rev=sp.get("rev"),
+    return jsonify(special={k: sp.get(k) for k in ("id", "name", "who", "in_charge", "first", "last", "start", "status", "classes", "link")}, rev=sp.get("rev"),
                    note=sp.get("note") or "", checked=(sp.get("checked") or {}).get("lines") or [],
                    label=special_rules.label(sp, _exams_today().isoformat()), days=days, clashes=special_rules.refusals(sp, m, cal, _special_others(sp)),
                    unsent=sp.get("status") != "waiting" and special_rules.fp(sp) != special_rules.fp(sp.get("approved") or {}),
@@ -5392,6 +5393,14 @@ def _sp_withdraw(pub, sp, name, now, b): special_rules.withdraw(sp, name, now)
 @app.post("/api/specials/<id>/withdraw")
 @need("committee", "timetable")
 def specials_withdraw(id): return _special_do(id, _sp_withdraw, ee=True, what="withdraw", sync=True)
+
+def _sp_link(pub, sp, name, now, b):
+    if not isinstance(b.get("link"), str): raise ValueError(SPECIAL_WRONG)
+    special_rules.set_link(sp, b["link"], name, now)
+
+@app.post("/api/specials/<id>/link")
+@need("committee", "timetable")
+def specials_link(id): return _special_do(id, _sp_link)
 
 def _sp_in_charge(pub, sp, name, now, b):
     _may_be_in_charge(pub, b.get("name"))

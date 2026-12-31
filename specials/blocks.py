@@ -11,7 +11,7 @@ from specials import rules
 
 KINDS = ("", rules.BREAK, rules.HOME, rules.FREE)
 BLOCKS_MOST, DATES_MOST, PLACES_MOST = 200, 14, 12
-HOME_NAME, FREE_NAME = "Go home", "Nothing then"
+HOME_NAME, FREE_NAME = rules.HOME_NAME, "Nothing then"
 TOO_MANY = "That is too many activities for one day."
 
 
@@ -37,7 +37,7 @@ def blocks_of(sp, iso) -> list:
         x, own = rows[0], bool(rows[0].get("own"))
         cps = bool(x.get("cps"))
         named = [t for r in rows for t in (r.get("named") or []) if cps] if cps else [t for r in rows for t in r["teachers"]]
-        out.append(dict(id=number, p=x["p"], n=x["n"], name=x["name"], kind=x.get("kind") or "", own=own,
+        out.append(dict(id=number, p=x["p"], n=x["n"], name=HOME_NAME if x.get("kind") == rules.HOME else x["name"], kind=x.get("kind") or "", own=own,
                         places=[] if own else list(x.get("rooms") or ([x["room"]] if x["room"] else [])), cps=cps,
                         teachers=list(dict.fromkeys(named)), classes=[c for c in sp["classes"] if any(c in r["classes"] for r in rows)],
                         group=x.get("group") or rules.ENTIRE,
@@ -62,7 +62,7 @@ def _clean(sp, model, iso, b) -> dict:
     number = b.get("id")
     if number is not None and (not isinstance(number, int) or isinstance(number, bool)):
         raise TypeError("not a number")
-    name = rules._text(b.get("name") or "").strip() or {rules.HOME: HOME_NAME, rules.FREE: FREE_NAME}.get(kind, "")
+    name = HOME_NAME if kind == rules.HOME else rules._text(b.get("name") or "").strip() or (FREE_NAME if kind == rules.FREE else "")
     if not name:
         raise ValueError(rules.NO_NAME_LESSON)
     p, n = b.get("p"), b.get("n")
