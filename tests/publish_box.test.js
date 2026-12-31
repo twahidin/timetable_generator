@@ -5,7 +5,7 @@ const { open, later, run } = require("./dom.js");
 
 const ok = data => ({ status: 200, data }), no = (status, error, more) => ({ status, data: Object.assign({ error }, more) });
 const TERM = { id: "t1", name: "Test Term", start: "2026-11-26", end: "2026-12-30", starts_as: "Odd", open: false };
-const settings = (more = {}, cal = {}) => Object.assign({ settings: { rules: [], limits: { fat_per_day: 3, other_per_day: null, never: [] }, times: { remind_at: "15:00", report_every: 15, weekly_day: "Fri", weekly_at: "15:00", morning_at: "06:30", send_from: "06:45", cut_off: "13:00", work_eve: "18:00", work_day: "07:00" },
+const settings = (more = {}, cal = {}) => Object.assign({ settings: { rules: [], limits: { fat_per_day: 3, other_per_day: null, never: [] }, times: { report_after: 30, weekly_day: "Fri", weekly_at: "15:00", morning_at: "06:30", send_from: "06:45", cut_off: "13:00", work_at: "07:30" },
   whatsapp: "", ask_change: false, calendar: Object.assign({ terms: [TERM], holidays: [{ name: "Christmas", start: "2026-12-25", end: "2026-12-25" }] }, cal), fat_role: "", missing: [], saved_at: "", saved_by: "" },
   lists: { management: [], team: [], added: [] }, can_admin: false, people: [], roles: [], weeks: 2, can_save: true, can_codes: true, published: { at: "24 Dec 2026, 10:15", source: "made-up.sqlite" }, today: "2026-12-24" }, more);
 const PUBLISHED = { at: "24 Dec 2026, 10:15", ok: true, source: "made-up.sqlite", classes: 1, students: 3, personal: true, files: { books: { classes: "x" } }, typed: 0, choices: 0 };

@@ -117,8 +117,7 @@
   /* ================================================================ absences, as cards */
   /* R.absences(opts) draws absences as cards in a box: each with its lessons, their relief teacher and their work. The
      work of an absence that is not cancelled can be changed by its absent teacher or its planner, on lessons dated today
-     or later (a past lesson is shown as it was, without its buttons; an absence whose dates are all past can only be
-     acknowledged): what is typed is kept in drafts (absence id -> lesson key -> work, with known: the file ids the
+     or later (a past lesson is shown as it was, without its buttons): what is typed is kept in drafts (absence id -> lesson key -> work, with known: the file ids the
      lesson had when the draft began) until it is saved, so a redraw never loses it. A save sends known, so a file
      someone else added meanwhile is kept. A file is sent at once and attached when the work is saved. My absences and
      Planned by me (relief-plan.js) each have one. A request still to come (not a backup for an exam or event) has Change dates
@@ -132,12 +131,13 @@
   const lessonOf = (r, key) => r && (r.lessons || []).find(x => x.key === key);
   const lkey = (id, key) => id + "\n" + key;
 
-  function needAck(r) { return r.how === "planned" && !r.acknowledged && !r.cancelled && r.teacher === R.me.name; }
+  const hasWork = x => { const w = x.work || {}; return !!(w.text || w.link || (w.files || []).length); };
+  /* the lessons still to come that want work and have none: the absent teacher sets it (only the relief teacher acknowledges) */
+  const noWork = r => r.cancelled ? [] : (r.lessons || []).filter(x => (x.needed || R.selfStudy(x)) && !x.stopped && !x.over && x.date >= RF.today() && !hasWork(x));
 
   function status(r) {
     if (r.cancelled) return [`Cancelled${r.cancelled.by === "app" ? "" : ` by ${who(r.cancelled.by)}`}${cancelledWhy(r.cancelled)}`, "st-off"];   /* by the app: a takeover, a duty changed */
-    if (r.how === "planned" && !r.acknowledged) return [r.teacher === R.me.name ? "Please acknowledge and set work" : "Not acknowledged yet", "st-warn"];
-    if (r.how === "planned") return ["Acknowledged", "st-ok"];
+    if (noWork(r).length) return [r.teacher === R.me.name ? "Please set work" : "Work not set yet", "st-warn"];
     return ["With the relief team", "st-ok"];
   }
 
@@ -159,7 +159,7 @@
   function absences(opts) {
     const M = { box: null, list: null, err: null, seq: 0, drafts: new Map(), msg: new Map(), lerr: new Map(), busy: new Set(), up: new Map(), ask: null, change: null };
     const open = r => !r.cancelled && owner(r);
-    const live = r => (r.dates || []).some(d => d >= RF.today());   /* every date past: nothing left to change, only to acknowledge */
+    const live = r => (r.dates || []).some(d => d >= RF.today());   /* every date past: nothing left to change */
     const changeable = r => open(r) && live(r) && !r.exams && !!window.ReliefChange;   /* a backup follows its exam or event: change the duty instead */
     const changing = r => !!(M.change && M.change.id === r.id && changeable(r));
     const find = id => (M.list || []).find(r => r.id === id);
@@ -202,15 +202,13 @@
       let acts = "";
       const later = live(r), edit = changing(r);
       const change = changeable(r) && !edit ? `<button type="button" data-act="change" ${busy ? "disabled" : ""}>Change dates or times</button>` : "";
-      if (editable && (later || needAck(r))) {
-        const asking = later && M.ask && M.ask.id === r.id && M.ask.key === null;
-        const cancel = !later ? "" : asking
+      if (editable && later) {
+        const asking = M.ask && M.ask.id === r.id && M.ask.key === null;
+        const cancel = asking
           ? `<div class="ab-ask"><label for="why-${esc(r.id)}">Cancel this absence? Say why in a line.</label><input id="why-${esc(r.id)}" data-why="1" maxlength="200" value="${esc(M.ask.why)}" autocomplete="off">
               <button type="button" class="danger" data-act="cancel-go" ${busy ? "disabled" : ""}>Cancel the absence</button><button type="button" data-act="ask-off">Keep it</button></div>`
           : `<button type="button" class="danger" data-act="cancel-ask" ${busy ? "disabled" : ""}>Not needed at all: cancel</button>`;
-        const main = needAck(r)
-          ? `<button type="button" class="primary" data-act="ack" ${busy ? "disabled" : ""}>${later ? "Acknowledge and save the work" : "Acknowledge"}</button>`
-          : `<button type="button" class="primary" data-act="save" ${busy || !dirtyOf(r) ? "disabled" : ""}>Save the work</button>`;
+        const main = `<button type="button" class="primary" data-act="save" ${busy || !dirtyOf(r) ? "disabled" : ""}>Save the work</button>`;
         acts = asking ? `${cancel}<div class="bar">${change}${main}${say(M.msg.get(r.id))}</div>` : `<div class="bar">${cancel}${change}<span class="grow"></span>${main}</div><div class="bar">${say(M.msg.get(r.id))}</div>`;
       } else if (M.msg.get(r.id)) acts = `<div class="bar">${say(M.msg.get(r.id))}</div>`;
       return `<div class="card ab${r.cancelled ? " cancelled" : ""}" data-id="${esc(r.id)}">
@@ -359,13 +357,12 @@
       });
     }
 
-    async function save(r, ack) {
-      const steps = workSteps(r), had = steps.length;
-      if (ack) steps.push(() => api(`/api/relief/absences/${enc(r.id)}/acknowledge`, json("POST", {})));
+    async function save(r) {
+      const steps = workSteps(r);
       if (!steps.length) return;
       const got = await act(r, steps);
       if (!got) return;
-      M.msg.set(r.id, { text: ack ? (had ? "Acknowledged. The work is saved." : "Acknowledged.") : "Saved.", bad: false });
+      M.msg.set(r.id, { text: "Saved.", bad: false });
       paintCard(r.id);
     }
 
@@ -390,7 +387,7 @@
       M.up.set(r.id, Math.max(0, (M.up.get(r.id) || 1) - 1));
       if (bad.length) M.lerr.set(k, { text: bad.join(" "), bad: true });
       else M.lerr.set(k, { text: "Added. Save the work to keep it.", bad: false });
-      paintCard(r.id, '[data-act="save"],[data-act="ack"]');
+      paintCard(r.id, '[data-act="save"]');
     }
 
     function onClick(e) {
@@ -402,8 +399,7 @@
       if (!r) return;
       const row = b.closest(".rl"), x = row ? lessonOf(r, row.dataset.key) : null;
       switch (b.dataset.act) {
-        case "save": save(r, false); return;
-        case "ack": save(r, true); return;
+        case "save": save(r); return;
         case "cancel-ask": M.ask = { id: r.id, key: null, why: "" }; paintCard(r.id, "[data-why]"); return;
         case "nn-ask": if (x) { M.ask = { id: r.id, key: x.key, why: "" }; paintCard(r.id, "[data-why]"); } return;
         case "ask-off": M.ask = null; paintCard(r.id); return;
@@ -489,8 +485,8 @@
   });
 
   function paintCount() {
-    const n = (mine.list() || []).filter(needAck).length;
-    tabCount("mine", n, `${plural(n, "absence")} to acknowledge`);
+    const n = (mine.list() || []).filter(r => r.teacher === R.me.name && noWork(r).length).length;
+    tabCount("mine", n, `${plural(n, "absence")} to set work for`);
     if (away) away.painted();
   }
 

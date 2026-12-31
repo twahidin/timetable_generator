@@ -191,7 +191,7 @@ def a_plan_of_self_study_alone_is_sent_and_a_teacher_cannot_ask_for_it():
 
 @t
 def the_words_on_telegram():
-    assert TE.planned_text("d", "whole day", GRACE, 0, 1).endswith("1 lesson is self-study, with no relief teacher.\nPlease acknowledge and set work for the class.")
+    assert TE.planned_text("d", "whole day", GRACE, 0, 1).endswith("1 lesson is self-study, with no relief teacher.\nPlease set work for the class.")
     text = TE.relief_text("Tue 13 Oct", "3A Physics", "P6–P7", "10:30–11:30", "Lab 1", EVE, dict(text="Notes"), True, "3B Chemistry")
     assert "Room Lab 1\nCombine with your 3B Chemistry: this class joins yours there.\nFor " + EVE in text, text
     alone = dict(classes=["3A"], subject="Physics", p=5, n=2, needed=False, not_needed=dict(self_study=True)); other = dict(classes=["3C"], subject="Physics", p=1, n=2, needed=True)
