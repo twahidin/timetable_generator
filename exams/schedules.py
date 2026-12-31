@@ -8,6 +8,7 @@ from exams import approval as _approval
 from exams import days as _days
 from exams import papers as _papers
 from exams import programme as _programme
+from exams import wishes as _wishes
 
 DIR = os.path.join(store.DATA, "exams", "schedules")
 _LOCK = threading.RLock()   # one process (gunicorn: one worker, threads): held by a route from loading a schedule to saving it
@@ -43,6 +44,7 @@ def _texts(v):
 
 
 KINDS = ("exam", "test")
+MOST_STARTS = 6
 EVENT = "event"
 GOING_BY = ("form teachers", "teachers then", "department", "people")
 SUPERVISION = ("invigilators", "lesson")
@@ -217,6 +219,7 @@ def _check(s, pub):
                             ("max_papers", 1, "Give a whole number for the most papers a day.")):
         if not _int(times.get(k)): raise ValueError(WRONG)
         if times[k] < lo: raise ValueError(sentence)
+    _starts(times)
     _when(s, model, "exam")
     ids = set()
     for p in s["papers"]:
@@ -235,6 +238,7 @@ def _check(s, pub):
         p["start"] = _time_or_none(p.get("start"), f"Give {_papers.label(p)} a start time such as 08:00.")
     if "suggested" in s and not (isinstance(s["suggested"], list) and all(isinstance(i, str) for i in s["suggested"])):
         raise ValueError(WRONG)
+    _planned(s)
     students = {x["id"] for x in model.get("students") or []}
     for x in s["access"]:
         if not isinstance(x, dict): raise ValueError(WRONG)
@@ -244,13 +248,51 @@ def _check(s, pub):
         if x.get("student") not in students: raise ValueError(f"{x.get('student')} is not on the published timetable.")
 
 
+def _starts(times):
+    """edit in place: the usual start times as sorted HH:MM, each once; an exam without them stays without"""
+    if times.get("starts") is None:
+        times.pop("starts", None)
+        return
+    if not isinstance(times["starts"], list): raise ValueError(WRONG)
+    sentence = "Give a time such as 08:00."
+    out = {_time_or_none(t, sentence) for t in times["starts"] if isinstance(t, str)}
+    if None in out or any(not isinstance(t, str) for t in times["starts"]): raise ValueError(sentence)
+    if len(out) > MOST_STARTS: raise ValueError(f"Set at most {MOST_STARTS} usual start times.")
+    times["starts"] = sorted(out)
+
+
+def _planned(s):
+    """edit in place: what the exam planner keeps, each only when it is there: wishes, given ({paper id: the date or the start
+    the person fixed on a paper whose other part a draft chose}) and drafted (what the last draft left, as a hash)"""
+    for k in ("wishes", "given", "drafted"):
+        if s.get(k) is None: s.pop(k, None)
+    if "wishes" in s:
+        if not isinstance(s["wishes"], list): raise ValueError(WRONG)
+        if len(s["wishes"]) > _wishes.MOST: raise ValueError(f"An exam can hold at most {_wishes.MOST} wishes.")
+        s["wishes"] = [_wishes.shape(w) for w in s["wishes"]]
+        if len({w["id"] for w in s["wishes"]}) < len(s["wishes"]): raise ValueError(WRONG)
+    if "given" in s:
+        if not isinstance(s["given"], dict): raise ValueError(WRONG)
+        for i, g in s["given"].items():
+            if not isinstance(g, dict): raise ValueError(WRONG)
+            date, start = g.get("date"), _time_or_none(g.get("start"), WRONG)
+            if bool(date) == bool(start): raise ValueError(WRONG)
+            if date:
+                try: datetime.date.fromisoformat(date)
+                except (TypeError, ValueError): raise ValueError(WRONG)
+            s["given"][i] = dict(date=date or None, start=start)
+    if "drafted" in s and not (isinstance(s["drafted"], str) and len(s["drafted"]) <= 64): raise ValueError(WRONG)
+
+
 def clean_suggested(sched) -> None:
-    """edit in place: suggested is the distinct ids of papers that exist, in order. A missing or non-list value becomes []"""
+    """edit in place: suggested is the distinct ids of papers that exist, in order. A missing or non-list value becomes [].
+    given, when there is one, keeps only papers still suggested: a paper the person moved, agreed or took out is theirs"""
     have = {p.get("id") for p in sched.get("papers") or [] if isinstance(p, dict)}
     out = []
     for i in sched.get("suggested") if isinstance(sched.get("suggested"), list) else []:
         if i in have and i not in out: out.append(i)
     sched["suggested"] = out
+    if isinstance(sched.get("given"), dict): sched["given"] = {i: g for i, g in sched["given"].items() if i in out}
 
 
 def rev_of(s) -> int:

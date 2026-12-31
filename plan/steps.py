@@ -544,7 +544,10 @@ def _keep_last_of(env, st, a, said, ctx):
             raise Refused(NO_LAST)
         for k in ("times", "seating", "supervision", "scripts"):
             if last.get(k) is not None:
+                own = (s.get("times") or {}).get("starts") if k == "times" else None
                 s[k] = copy.deepcopy(last[k])
+                if own and isinstance(s[k], dict) and not s[k].get("starts"):
+                    s[k]["starts"] = own                     # an exam from before start times brings none: this one keeps its own
         ctx["from"] = last.get("name") or "the exam before"
     return fn
 

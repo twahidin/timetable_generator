@@ -143,6 +143,25 @@ def dates(sched, cal, model):
     return out
 
 
+def usual_starts(sched) -> list:
+    """the minutes papers usually start at: the exam's own list, else the starts its dated papers have (make-ups left out)"""
+    own = (sched.get("times") or {}).get("starts")
+    if own:
+        return sorted({minutes(t) for t in own})
+    return sorted({minutes(p["start"]) for p in sched.get("papers") or [] if p.get("date") and p.get("start") and p.get("who") != "students"})
+
+
+def day_starts(day, starts, bnds, arrive) -> list:
+    """the usual starts a day (an entry of dates) has room for: inside its exam time, and arrive minutes after it begins when
+    lessons run before it. When none of them is, the earliest start the day allows"""
+    if not starts:
+        return []
+    first = day["start"]
+    if first > bnds[0][0]:
+        first = -(-(first + arrive) // 5) * 5
+    return [s for s in starts if first <= s < day["end"]] or [first]
+
+
 def _merge(spans):
     out = []
     for s, e in spans:

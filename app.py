@@ -4397,6 +4397,13 @@ def _drop_moved_suggestions(old, new):
     now = {p.get("id"): at(p) for p in new.get("papers") or [] if isinstance(p, dict)}
     new["suggested"] = [i for i in sug if not (isinstance(i, str) and i in was and i in now and was[i] != now[i])]
 
+def _keep_planned(old, new):
+    """what the exam planner keeps with an exam stays when the page that saves does not know of it (one from before)"""
+    for k in ("wishes", "given", "drafted"):
+        if k in old and k not in new: new[k] = old[k]
+    was, now = old.get("times"), new.get("times")
+    if isinstance(was, dict) and isinstance(now, dict) and "starts" in was and "starts" not in now: now["starts"] = was["starts"]
+
 @app.put("/api/exams/<id>")
 @need("exams", "committee")
 def exams_put(id):
@@ -4411,6 +4418,7 @@ def exams_put(id):
         new["log"] = old.get("log") or []
         if new.get("kind") not in exams_schedules.KINDS: return {"error": exams_schedules.WRONG}, 400   # an exam never becomes an event
         _drop_moved_suggestions(old, new)
+        _keep_planned(old, new)
         saved, bad = _save_exam(new, pub, who, "edit", "changed")
     return bad or jsonify(saved)
 
