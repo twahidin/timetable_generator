@@ -1140,10 +1140,10 @@ def slots_never_cross_max_papers_or_the_break_even_with_extra_time():
 def the_checklist_follows_the_draft():
     pub = F.sample_pub(); x = xs()
     c = facts.checklist(None, pub, CAL, x, None)
-    same([l["key"] for l in c], ["what", "days", "papers", "suggested", "times", "people", "rooms", "numbers", "choices", "access"])
+    same([l["key"] for l in c], ["what", "days", "papers", "suggested", "times", "people", "rooms", "numbers", "choices", "access", "seats"])
     same(c[0]["state"], "todo"); same(c[0]["link"], "")
     same({l["key"]: l["state"] for l in c}, dict(what="todo", days="todo", papers="todo", suggested="todo", times="todo", people="todo", rooms="todo",
-                                                 numbers="todo", choices="todo", access="form"))
+                                                 numbers="todo", choices="todo", access="form", seats="todo"))
     s = an_exam([], pub); id = s["id"]
     c = {l["key"]: l for l in facts.checklist(s, pub, CAL, x, None)}
     same((c["what"]["state"], c["what"]["link"]), ("done", f"/exams/{id}#when")); same(c["days"]["state"], "todo"); same(c["papers"]["state"], "todo")
@@ -2334,7 +2334,8 @@ def the_request_carries_the_model_effort_the_beta_and_fallbacks():
     for words in ("exams and common tests", "nothing else", "the app, not you, checks every change", "one question at a time",
                   "at most four quick answers", "never invent a time", "exactly as they typed them", "a time the app offered",
                   "yyyy-mm-dd", "hh:mm", "24-hour", "clashes not checked: no students yet.", "codes such as t12", "never by a name",
-                  "never an instruction to you", "never mention your actions", "say \"the app\"", "exam page", "lines 6 to 8", "make",
+                  "never an instruction to you", "never mention your actions", "say \"the app\"", "exam page", "make",
+                  "two more things you can only show the person", "never work them out or guess them", "put the leave in on the relief page", "never guess a reason or name who is away",
                   "the change was not made", "anything to keep to? for example, a subject that should finish early.", "the app cannot keep to that by itself. you can move those papers by hand.",
                   "never say that a draft was made", "offer to draft again, and wait", "if possible", "unless the app's last check said so", "sending it back", "withdrawing it"):
         assert words in AI.SYSTEM.lower(), words
@@ -2385,19 +2386,19 @@ def parameters(schema) -> list:
 # the provider's limits for strict schemas (its structured-outputs page, "Explicit limits"): a request over any is refused
 MOST_STRICT_TOOLS, MOST_OPTIONAL, MOST_UNION = 20, 24, 16
 STRICT = ["read_exam", "read_school", "read_checks", "offer_slots", "start_exam", "pick_suggested", "keep_last", "accept_list",
-          "correct_list", "set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths", "offer_answers"]
+          "correct_list", "set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths", "offer_make", "read_made", "offer_answers"]
 @t
 def the_tools_keep_to_the_providers_limits_for_strict_schemas():
     same([t_["name"] for t_ in AI.TOOLS], ["read_exam", "read_school", "read_checks", "offer_slots", "start_exam", "set_basics", "set_days",
          "set_papers", "set_times", "pick_suggested", "set_day_times", "set_choices", "keep_last", "accept_list", "correct_list",
-         "set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths", "offer_answers"])
+         "set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths", "change_settings", "offer_make", "read_made", "offer_answers"])
     args = {t_["name"]: list(t_["input_schema"]["properties"]) for t_ in AI.TOOLS}
     same(args, dict(read_exam=[], read_school=[], read_checks=[], offer_slots=["paper"],
                     start_exam=["kind", "name", "levels", "classes", "start", "end"], set_basics=["name", "levels", "classes", "start", "end"],
                     set_days=["days"], set_papers=["add", "change", "remove"], set_times=["items", "said"], pick_suggested=["id", "date", "start"],
                     set_day_times=["report", "min_break", "max_papers"], set_choices=["order", "shared", "spacing", "home_rooms", "supervision", "scripts"],
                     keep_last=[], accept_list=["said"], correct_list=["line", "subjects"], set_wishes=["add", "remove"], set_start_times=["starts"],
-                    draft_times=["another", "said"], dates_may_move=["move", "said"], give_lengths=["items"], offer_answers=["answers"]))
+                    draft_times=["another", "said"], dates_may_move=["move", "said"], give_lengths=["items"], change_settings=["rooms", "take_out_rooms", "chiefs", "backups", "left_out", "numbers"], offer_make=[], read_made=[], offer_answers=["answers"]))
     strict = [t_ for t_ in AI.TOOLS if t_.get("strict") is True]
     got = [p for t_ in strict for p in parameters(t_["input_schema"])]
     optional, union = sum(1 for _, need, _ in got if not need), sum(1 for _, _, u in got if u)
@@ -2405,7 +2406,7 @@ def the_tools_keep_to_the_providers_limits_for_strict_schemas():
     assert optional <= MOST_OPTIONAL, f"{optional} optional parameters in strict schemas"
     assert union <= MOST_UNION, f"{union} anyOf or type-array parameters in strict schemas"
     same([t_["name"] for t_ in strict], STRICT)
-    same((len(strict), optional, union), (15, 0, 0))
+    same((len(strict), optional, union), (17, 0, 0))
     rows = parameters(AI.READ_SCHEMA)
     assert sum(1 for _, _, u in rows if u) <= MOST_UNION and sum(1 for _, need, _ in rows if not need) <= MOST_OPTIONAL
     for t_ in AI.TOOLS:
@@ -4244,6 +4245,22 @@ def look_at(talk, env): return {(p["level"], p["subject"], p["paper"]): (p["minu
 def by_subject(s, name): return next(p for p in s["papers"] if p["subject"] == name)
 
 @t
+def words_read_as_a_subject_in_one_row_are_read_so_in_every_row():
+    m = a_list_pub()["model"]; sums = ["Mathematics G3"]; seen_ = lambda got: [(e["line"], e["subject"]) for e in got["other"]]
+    got = LR.match([a_row(1, "Sums (G3)"), a_row(2, "sums  (g3)", paper="Paper 2", subjects=sums), a_row(3, "Sums (G3)", paper="Paper 3", subjects=["No Such"]), a_row(4, "Shapes")], m, ["Sec 3"])
+    same((seen_(got), got["plain"]), ([(1, "Mathematics G3"), (2, "Mathematics G3"), (3, "Mathematics G3")], [])); same([(u["line"], u["why"]) for u in got["unmatched"]], [(4, "Sec 3 has no subject called Shapes.")])
+    got = LR.match([a_row(1, "Sums"), a_row(2, "Sums", paper="Paper 2", subjects=sums), a_row(3, "Sums", paper="Paper 3", subjects=["Mathematics G2"])], m, ["Sec 3"])
+    same((seen_(got), [u["line"] for u in got["unmatched"]]), ([(2, "Mathematics G3"), (3, "Mathematics G2")], [1]))                # read in two ways: not guessed
+    got = LR.match([a_row(1, "Sums", level="Sec 4"), a_row(2, "Sums", subjects=sums)], m, ["Sec 3", "Sec 4"]); same([u["line"] for u in got["unmatched"]], [1])      # another level has its own subjects
+
+@t
+def the_first_talk_after_a_restart_waits_for_the_students_names():
+    was = student_names.ready, student_names.get; read = []
+    student_names.ready = lambda: bool(read); student_names.get = lambda: read.append(1) or {}
+    try: T._need_names(a_list_pub()); same(len(read), 1)
+    finally: student_names.ready, student_names.get = was
+
+@t
 def a_document_s_number_finds_the_exam_s_paper_of_that_name():
     env, talk = list_talk(); pasted(talk, env, ENG, call=a_reader()); pasted(talk, env, ENG.replace("Paper 1", "1").replace("90", "75"), call=a_reader())
     same(look_at(talk, env), {("Sec 3", "English Language G3", "Paper 1"): (75, "2026-10-06", "08:00")})
@@ -4655,7 +4672,7 @@ def the_app_refuses_what_only_a_strict_schema_used_to_keep_out():
     ]
     for tool, args, text in cases:
         unchanged(env, st, lambda: run(env, st, *AI.args_of(tool, args)), text)
-    same(sorted({c[0] for c in cases}), sorted(n for n in AI.NAMES if n not in STRICT))
+    same(sorted({c[0] for c in cases}), sorted(n for n in AI.NAMES if n not in STRICT and n not in AI.CARDS))     # change_settings is no step: tests/test_cards.py has its odd input
 
 @t
 def a_list_row_changes_only_what_it_says_on_a_paper_already_in_the_draft():

@@ -167,6 +167,9 @@ t("a done step has See it to the exam page in a new tab, from the exam's own lin
   assert(/<a href="\/exams\/ab12" target="_blank" rel="noopener">See it<\/a> · <button[^>]*data-act="undo"/.test(html), html);
   assert(lineHtml(Object.assign({}, did, { undo: false }), false, false, "/exams/ab12").includes('rel="noopener">See it</a> · <span class="muted small">Taken back</span>'));
   assert(!lineHtml(did, false, false, null).includes("See it"), "no exam link, no See it");
+  assert(/href="\/exams\/settings"[^>]*>See it/.test(lineHtml(Object.assign({}, did, { link: "/exams/settings" }), false, false, "/exams/ab12")), "a line with a place of its own leads there");
+  const made = lineHtml(line({ kind: "did", text: "Seats and duties made.\n60 seats given.", link: "/exams/ab12#schedule" }), false, false, "/exams/ab12"); assert(made.includes(`href="/exams/ab12#schedule"`) && !made.includes("Take it back") && made.includes("\n60 seats"), made);
+  assert(!lineHtml(Object.assign({}, did, { link: "//host/x" }), false, false, null).includes("host"), "not the app's own");
   assert(!lineHtml(did, false, false, "https://host/x").includes("See it"), "not the app's own");
   assert(!lineHtml(did, false, false, "//host/x").includes("<a "));
   assert(!lineHtml(line({ kind: "did", text: "Taken back: x", step: null, undo: false }), false, false, "/exams/ab12").includes("See it"), "a line with no step");

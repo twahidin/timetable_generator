@@ -32,6 +32,8 @@ class _Page(FlaskClient):
         m = re.fullmatch(r"/api/(exams|events)/([A-Za-z0-9]+)", path)
         if kw.get("method") == "PUT" and m and isinstance(body, dict) and "X-Old-Page" not in (kw.get("headers") or {}):
             kw["json"] = dict(body, rev=SC.rev_of(SC.load(m.group(2)))) if SC.load(m.group(2)) else body
+        if kw.get("method") == "PUT" and path == "/api/exams/settings" and isinstance(body, dict) and "X-Old-Page" not in (kw.get("headers") or {}):
+            kw["json"] = dict(body, rev=(store.read_json(ES.PATH, {}) or {}).get("rev", 0))
         return super().open(*args, **kw)
 
 A.app.test_client_class = _Page
@@ -1027,6 +1029,10 @@ def only_the_committees_get_in():
             assert a.get("/api/exams/me").get_json() == dict(name="Ms Ada Koh", can_use=True, can_approve=True, home="/home")
             assert staff("Ms Ada Koh").get("/api/exams").status_code == 401, "her code opens no committee rights and she has no Exams extra"
         finally: ACC.update(lambda d: d["people"].pop("Ms Ada Koh"))
+        mine = s.get("/api/exams/settings").get_json()["settings"]; assert c.put("/api/exams/settings", json=dict(mine, backups=["Mr Ivan Lee"])).status_code == 200
+        r = s.put("/api/exams/settings", json=dict(mine, backups=[]), headers={"X-Old-Page": "1"})
+        assert r.status_code == 409 and r.get_json()["error"].startswith("The exam settings were changed by Timetable committee, "), r.data
+        assert ES.load(_PUB)["backups"] == ["Mr Ivan Lee"], "an older copy undoes nothing"
         assert c.put("/api/exams/settings", json="x").status_code == 400
         assert c.put("/api/exams/settings", data="{bad", content_type="application/json").status_code == 400
         exams_until("Ms Grace Yeo", EARLIER)

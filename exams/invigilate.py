@@ -62,28 +62,35 @@ def _classes(rows):
     return ", ".join(out)
 
 
-def _free(name, view, start, end, duties, xset, skip=None, elsewhere=()):
-    """'free then' for one person from start to end on the view's date: (why not, "" when free; the lessons they teach then
-    that still run). The one check behind the candidates, the names chosen by hand and the lesson teachers of a test.
+def why_not(name, view, start, end, duties, xset, skip=None, elsewhere=()) -> tuple:
+    """'free then' for one person from start to end on the view's date: (the kind of reason why not, "" when free; its sentence;
+    the lessons they teach then that still run). The kinds: left_out, unavailable, duty, away, relief, other_exam, most. The one
+    check behind the candidates, the names chosen by hand and the lesson teachers of a test.
     duties: the duties already made (any date); skip: the duty being filled."""
     rules = xset["rules"]
     if name in xset["never"]:
-        return "is on the never list", []
+        return "left_out", "is on the never list", []
     if _hit(view["blocked"].get(name, ()), start, end):
-        return "is not available then (a Must rule)", []
+        return "unavailable", "is not available then (a Must rule)", []
     on_date = [d for d in duties if d is not skip and d["date"] == view["date"]]
     clash = next((d for d in on_date if name in d["names"] and d["start"] < end and d["end"] > start), None)
     if clash:
-        return "is on another duty then (%s)" % clash["room"], []
+        return "duty", "is on another duty then (%s)" % clash["room"], []
     busy = next((b for b in elsewhere if name in b["names"] and b["date"] == view["date"] and b["start"] < end and b["end"] > start), None)
     if busy:
         if busy.get("why"):
-            return busy["why"], []
-        return ("is on %s then (%s)" % (busy["name"], busy["room"]) if busy["room"] else "is on %s then" % busy["name"]), []
+            kind = ("away" if busy["why"].startswith("is away") else "relief") if busy.get("id") == "relief" else "other_exam"
+            return kind, busy["why"], []
+        return "other_exam", ("is on %s then (%s)" % (busy["name"], busy["room"]) if busy["room"] else "is on %s then" % busy["name"]), []
     most = rules.get("max_per_day")
     if most and sum(1 for d in on_date if name in d["names"]) >= most:
-        return "has %d %s that day already" % (most, "duty" if most == 1 else "duties"), []
-    return "", [l for l in view["lessons"] if name in l["teachers"] and _hit(l["running"], start, end)]
+        return "most", "has %d %s that day already" % (most, "duty" if most == 1 else "duties"), []
+    return "", "", [l for l in view["lessons"] if name in l["teachers"] and _hit(l["running"], start, end)]
+
+
+def _free(name, view, start, end, duties, xset, skip=None, elsewhere=()):
+    """(why not, "" when free; the lessons they teach then that still run): see why_not"""
+    return why_not(name, view, start, end, duties, xset, skip, elsewhere)[1:]
 
 
 def _teaches(running):
@@ -150,6 +157,32 @@ def candidates(pub, cal, sched, xset, date, start, end, duties, subjects=(), exc
         for c in rows:
             c.pop("other")
     return groups
+
+
+def short_of(pub, cal, sched, xset, elsewhere=()) -> dict:
+    """{(sitting, room): {kind: how many}} for each made duty that is short: why everyone who is not on it is not, counted once
+    each and never named. Besides the kinds of why_not: subject (teaches the subject, when that rule is on), lesson (a backup
+    invigilator whose lesson runs) and could (could take it as things are now)"""
+    duties = (sched.get("made") or {}).get("duties") or []
+    papers = {p["id"]: p for p in sched.get("papers") or []}
+    subjects = {s["key"]: {papers[i]["subject"] for i in s["papers"] if i in papers} for s in _seating.sittings(sched)}
+    pool = [p["name"] for p in _accounts.staff(pub) if p["teaches"] or p["name"] in xset["backups"]]
+    out, views, taught = {}, {}, {}
+    for d in duties:
+        if not d.get("short"):
+            continue
+        if d["date"] not in views:
+            views[d["date"]] = _days.day_view(pub, cal, sched, d["date"])
+            taught[d["date"]] = _taught(store.at(pub, d["date"])["model"])
+        count = out.setdefault((d["key"], d["room"]), {})
+        for name in pool:
+            if name in d["names"]:
+                continue
+            kind, _, running = why_not(name, views[d["date"]], d["start"], d["end"], duties, xset, skip=d, elsewhere=elsewhere)
+            if not kind and _barred(name, running, subjects.get(d["key"], ()), taught[d["date"]], xset):
+                kind = "lesson" if running and name in xset["backups"] else "subject"
+            count[kind or "could"] = count.get(kind or "could", 0) + 1
+    return out
 
 
 def _lesson_teachers(model, view, sit, duties, ids_of, students, every, xset, elsewhere=()):
