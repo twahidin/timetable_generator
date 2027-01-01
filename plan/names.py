@@ -708,18 +708,25 @@ class Names:
     def across(self, texts):
         """the lines of a document, each with out on it ("list"), and with what is left of a name that is broken over lines, cells or
         columns hidden too: a word of somebody's name goes when all the words of that name are at most four lines away, or, with a
-        capital, when another of them is on its line or the next. In such a place even "Ling" alone is a part of a person; elsewhere a
+        capital, when another of them is on its line or the next. A piece of a word, which a narrow column cut, counts as its word. In such a place even "Ling" alone is a part of a person; elsewhere a
         single word is left, as out leaves it"""
-        done, lines = [self.out(x, "list") for x in texts], [set(_Text(x, self).key) for x in texts]
+        done, lines = [self.out(x, "list") for x in texts], [_Text(x, self).key for x in texts]
+        cut = {}                                                 # a piece of four letters or more that a narrow column left -> the words of names it begins or ends
+        for k in {k for ks in lines for k in ks if len(k) > 3 and k.isalpha() and k not in self._known and not self._plain(k)}:
+            whole = [w for w in self._known if len(w) > len(k) and (w.startswith(k) or w.endswith(k)) and not self._plain(w) and (w, 1) in self._has]
+            if whole: cut[k] = whole
+        lines = [{w for k in ks for w in (k, *cut.get(k, ()))} for ks in lines]
         about = lambda i, far: set().union(*lines[max(0, i - far):i + far + 1])
         parts = functools.lru_cache(maxsize=None)(lambda who: frozenset(w for w in self._order[who] if len(w) > 1 and w not in _JOINERS))
         for i, text in enumerate(done):
             t, out, at, near, wide = _Text(text, self), [], 0, None, None
             for j, k in enumerate(t.key):
-                if len(k) < 2 or self._plain(k) or k in _TITLES or k in _JOINERS or t.unit[j] or (k, 1) not in self._has: continue
+                if len(k) < 2 or self._plain(k) or k in _TITLES or k in _JOINERS or t.unit[j]: continue
+                all_ = functools.reduce(int.__or__, (self._has.get((w, 1), 0) for w in cut.get(k, (k,))), 0)
+                if not all_: continue
                 if near is None: near, wide = about(i, 1), about(i, 4)
                 who = 0
-                for p in _bits(self._has[k, 1]):
+                for p in _bits(all_):
                     words = parts(p)
                     if len(words) > 1 and (words <= wide or not t.small(j) and len(words & near) > 1): who |= 1 << p
                 if who:

@@ -5325,6 +5325,17 @@ def a_word_of_a_name_cut_by_a_narrow_column_is_whole_again():
         same(N.mend(text), want)
 
 @t
+def a_name_cut_inside_a_word_is_hidden_with_its_pieces():
+    who = ["Kumaran Raviselvam", "Muhammad Irfansyah Bin Rahmatullah", TAN]; N = names.Names(a_pub(), people(*who), kids(*CUT_KIDS))
+    got = N.across(["Date Level Paper Setter Chief", "Kumaran", "English Raviselva Tan Wei", "5 Oct Sec 4 Paper 1 8.00 1 h m Hall Ling", "Muhamma", "d", "Irfansyah Kumaran", "Bin Rahm Raviselva", "6 Oct Sec 4 Literature 8.00 1 h atullah Hall m"])
+    left = [w for x in got for w in re.findall(r"[A-Za-z]{3,}", x) if w != "Bin" and any(w.casefold() in n.casefold() for n in who)]; same(left, [])
+    for word in ("English", "Literature", "Paper", "Hall", "Date", "Level", "Setter"): assert any(word in x for x in got), (word, got)
+    plain = ["Rahm 8.00", "Kumar 9.00", "Muham", "Listening"]; same(N.across(plain), plain)
+    flat_ = [["Date", "Level", "Paper", "Start", "Length", "Setter", "Room", "Chief"], ["5 Oct", "Sec 4", "English Paper 1", "8.00", "1 h", who[0], "Hall", "Tan Wei Ling"], ["6 Oct", "Sec 4", "Literature", "8.00", "1 h", who[1], "Hall", who[0]]]
+    env, talk = doc_talk(staff=who); seen = []; gave(talk, env, data=DE.a_pdf("Mid-Year", flat_, grid=False, wide=False), name="rough.pdf", call=grid_reader(ABOUT, seen=seen))
+    same([w for w in re.findall(r"[A-Za-z]{4,}", seen[0][0]) if any(w.casefold() in n.casefold() for n in who)], [])
+
+@t
 def no_part_of_a_broken_name_in_a_document_reaches_the_ai():
     table = lambda who: [["Date", "Sec 3", "Sec 4"], ["Mon 5 Oct", f"English Language G3 Paper 1\n8.00 - 9.50\n{who[0]}", f"Mathematics Paper 1\n{who[1]}\n8.00 - 10.00"], ["Tue 6 Oct", f"{who[2]}\nCombined Science\n8.00 - 9.30", "Literature"]]
     for many in range(3):
@@ -5357,6 +5368,12 @@ def a_second_version_of_a_document_may_move_as_the_first():
     gave(talk, env, data=version(cells={(2, 2): "Literature\n8.00 - 9.00"}), call=grid_reader(ABOUT)); assert asked(talk, "dates"), [l["text"] for l in talk.lines[-4:]]
     assert "Put 0" not in str(texts(talk, "did")) and "No paper was found" not in list_lines(talk)[-1]["text"]; same(list_lines(talk)[-1]["text"], "4 papers are in."); press(talk, env, "dates", "yes"); same(free(talk, env), ([], []))
     gave(talk, env, data=version(cells={(2, 2): "Literature\n8.00 - 9.00"}), call=grid_reader(ABOUT)); press(talk, env, "dates", "no") if asked(talk, "dates") else None; same(free(talk, env)[0], [])          # agreed before this document: this document does not loosen them
+
+@t
+def odd_facts_of_a_document_never_stop_its_papers():
+    for odd in (dict(end="13 Oct"), dict(start="2026-13-45", end="x"), dict(name=5, levels="Sec 3"), dict(levels=["Sec 3", None, 7]), dict(starts="8.00", report=7), dict(name="", start="", end="", levels=[], starts=[], report="")):
+        env, talk = doc_talk(); gave(talk, env, data=version(), call=grid_reader(ABOUT)); gave(talk, env, data=version(cells={(2, 2): "Literature\n8.00 - 9.00"}), call=grid_reader(dict(ABOUT, **odd)))
+        assert asked(talk, "change"), (odd, [l["text"] for l in talk.lines[-4:]]); press(talk, env, "change", "yes"); same(look_at(talk, env)["Sec 4", "Literature", ""][2], "08:00")
 
 @t
 def a_date_alone_settles_the_date_of_a_paper_that_may_move():

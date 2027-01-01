@@ -168,4 +168,9 @@ t("a talk that is already on another exam brings that one up", async () => {
   const NEW = { id: "99887766", name: "Right exam", status: "Draft", link: "/exams/99887766" }, p = await page({ search: `?exam=${EXAM}`, kept: { id: "T1", exam: EXAM }, with: { talk: talkOf({ exam: ONIT, lines: [{ n: 1, kind: "me", text: "x" }], last: 1 }) } });
   p.answer = c => c.url.startsWith("/api/plan/exams/99887766") ? ok(boardOf({ exam: Object.assign({}, boardOf().exam, NEW) })) : null; p.talk = talkOf({ exam: NEW, lines: [{ n: 2, kind: "me", text: "y" }], last: 2 }); await p.type("#box", "y"); await p.click("#send"); await p.tick(1500); assert(p.text("#board").includes("Right exam"));
 });
+t("an exam that someone else deleted: the chat says so alone, and New talk goes back to the start", async () => {
+  const p = await page({ search: `?exam=${EXAM}`, kept: { id: "T1", exam: EXAM }, with: { talk: talkOf({ exam: ONIT, lines: [{ n: 1, kind: "me", text: "x" }], last: 1 }) } });
+  p.talk = talkOf({ lines: [{ n: 2, kind: "me", text: "y" }, { n: 3, kind: "sys", text: "That exam is not there any more." }], last: 3 }); p.board = no(400, "That exam is not there any more."); await p.type("#box", "y"); await p.click("#send"); await p.tick(1500);
+  assert(!p.$("#board") && p.text("#log").includes("That exam is not there any more.")); await p.click("#newtalk"); await p.tick(50); assert(p.text("#main").includes("Start from a document"), p.text("#main").slice(0, 200));
+});
 run(T);
