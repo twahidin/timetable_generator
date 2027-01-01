@@ -81,20 +81,37 @@ def the_report_says_who_how_long_and_how_much_is_arranged():
     away(start="14:00", end="17:00"); away(SAM); ask(UMA, periods=[7, 8])
     got = report(base="https://app.example")
     assert got["subject"] == "Staff absences · Tue 13 Oct · 4 away" and got["text"] == """TEACHERS (3)
-Eve Teacher · whole day · relief arranged for 2 of 3 lessons
-Sam Teacher · whole day · no lessons to cover
-Uma Teacher · 11:30 to 12:30 · relief arranged for 0 of 1 lesson
+Eve Teacher · whole day · Other · relief arranged for 2 of 3 lessons
+Sam Teacher · whole day · Other · no lessons to cover
+Uma Teacher · 11:30 to 12:30 · Other · relief arranged for 0 of 1 lesson
 
 EAS (1)
-Ola Office · 14:00 to 17:00
+Ola Office · 14:00 to 17:00 · Other
 
 For school leaders, HODs, SHs and the relief team, All Relief Requests: https://app.example/relief#inbox""", got["text"]
 
 @t
-def nothing_of_why_is_in_it():
-    ask(); away(); away(SAM, reason="Medical Leave (MC)" if "Medical Leave (MC)" in AB.REASONS else AB.REASONS[0]); s = report()["subject"] + report()["text"]
-    for no in (WHY, NOTE, QUIN, "Other", *AB.REASONS): assert no not in s, no
-    assert not any(n in report()["subject"] for n in (EVE, OLA, SAM))
+def the_reason_picked_is_in_it_and_nothing_typed():
+    ML = "Personal - Medical Leave / Hospitalisation Leave"
+    ask(reason=ML, reason_text=""); away(); away(SAM, reason="Professional - Courses / Briefings"); got = report(); s = got["subject"] + got["text"]
+    assert f"Eve Teacher · whole day · {ML} · relief arranged" in s and "Ola Office · whole day · Other" in s and "Sam Teacher · whole day · Professional - Courses / Briefings · no lessons" in s, s
+    for no in (WHY, NOTE, QUIN): assert no not in s, no
+    assert not any(n in got["subject"] for n in (EVE, OLA, SAM, ML, "Other"))
+
+@t
+def a_reason_not_on_the_list_is_other_and_the_forms_own_notes_are_dropped():
+    r = away(); r["reason"] = WHY; AW._save(r); s = report()["text"]; assert WHY not in s and "Ola Office · whole day · Other" in s, s
+    for bad in (None, 5): assert DR.why(dict(reason=bad)) == "Other"
+    said = {x: DR.why(dict(reason=x)) for x in AB.REASONS + AB.OLD_REASONS}
+    assert said["Personal - Urgent Private Affairs Leave (Principal's approval to be obtained beforehand)"] == "Personal - Urgent Private Affairs Leave"
+    assert said["Personal - Planned Time off (capped at 2 hours without affecting official duties)"] == "Personal - Planned Time off"
+    assert said["Personal - Child Care Leave (with MC)"] == "Personal - Child Care Leave (with MC)" and said["Professional - Consultation with Student(s)"] == "Professional - Consultation with Student(s)"
+    assert len(set(said.values())) == len(said), "no two read the same"
+
+@t
+def one_reported_late_has_its_reason_too():
+    away(days=(MON,), reason="Personal - Reservist"); s = report(last=dict(day=MON, ids=[]))["text"]
+    assert "REPORTED AFTER THE LAST EMAIL\nMon 12 Oct · Ola Office · whole day · Personal - Reservist" in s, s
 
 @t
 def cancelled_ones_and_backups_are_left_out():
@@ -117,7 +134,7 @@ def one_person_twice_is_one_away_and_a_whole_day_asked_for_says_it_once():
 @t
 def lessons_that_came_up_are_said():
     away(SAM); x = L(TUE, 3, 1, "1C", "Science", SAM); PUB["model"]["lessons"].append(x)
-    try: assert "Sam Teacher · whole day · has lessons now, no relief asked for" in report()["text"]
+    try: assert "Sam Teacher · whole day · Other · has lessons now, no relief asked for" in report()["text"]
     finally: PUB["model"]["lessons"].remove(x)
 
 API = "/api/relief/email"
@@ -373,8 +390,7 @@ def todays_report_can_be_copied_with_nothing_sent():
     ask(UMA); away(); at("2026-10-13T09:00"); was = M.load(); c = as_(TIM); got = ok(c.post(API + "/today"))
     assert got["text"].startswith("Staff absences · Tue 13 Oct · 2 away\n\n") and got["day"] == TUE13 and "Uma Teacher" in got["text"] and "EAS (1)" in got["text"], got
     assert not CALLS and M.load() == was, "nothing is sent, and the day's email is as it was"
-    for r in (*AB.all_records(), *AW.all_records()): assert not r.get("reason") or r["reason"] not in got["text"], got
-    assert WHY not in got["text"], got
+    assert "Uma Teacher · whole day · Other" in got["text"] and WHY not in got["text"] and NOTE not in got["text"], got
     ask(EVE); assert "Eve Teacher" in ok(c.post(API + "/today"))["text"], "as it is now"
 
 @t

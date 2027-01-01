@@ -44,7 +44,7 @@
       ${d ? `${d.set_up ? "" : `<p class="msg bad">This app is not connected to the hub, so no email can be sent.</p>`}
       <div class="line"><label><input type="checkbox" id="emOn"${f.on ? " checked" : ""}${off()}> Email the day's absences to the staff chosen below</label></div>
       <div class="line"><label>Every school day at <input type="time" id="emAt" min="06:00" max="11:55" value="${esc(f.at)}"${off()}></label></div>
-      <p class="small muted">Who is away, for how long, and how much of their relief is arranged. No reasons.</p>
+      <p class="small muted">Who is away, for how long, the reason picked from the list, and how much of their relief is arranged. Nothing typed. Everybody chosen below sees the reasons.</p>
       ${readers()}
       <div class="line"><label><input type="checkbox" id="emRo"${f.ros ? " checked" : ""}${off()}> Email reporting officers who are not on Telegram</label></div>
       <p class="small muted">What Telegram would tell them: who is away, when, and the reason picked from the list. Nothing typed.</p>
