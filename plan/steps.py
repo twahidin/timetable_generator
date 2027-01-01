@@ -1100,7 +1100,12 @@ def _label(s, unit, parts) -> str:
 def _stamp(s) -> str:
     """who saved last and when, as the exam pages show a stamp"""
     at = str(s.get("saved_at") or "")
-    return f"last saved by {s.get('saved_by') or 'someone'}, " + (f"{_days.nice(at[:10])} {at[11:16]}" if at else "at a time not known")
+    return f"last saved by {s.get('saved_by') or 'someone'}, " + (f"{_days.nice(at[:10])} {at[11:16]}" if at[4:5] == "-" else at or "at a time not known")      # the exam settings keep theirs as words
+
+
+def unstamped(text) -> str:
+    """a sentence without who saved last and when: for the AI, as that person may have left and have no code any more"""
+    return re.sub(r" \(last saved by .*?, (?:\w+ \d+ \w+ \d\d:\d\d|\d+ \w+ \d{4}, \d\d:\d\d|at a time not known)\)", "", text)
 
 
 def _put(s, key, value, places):

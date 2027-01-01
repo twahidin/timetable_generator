@@ -78,7 +78,10 @@ def lines(o) -> list:
 
 def for_ai(o) -> dict:
     """the figures with nothing that tells of extra time, a reader, a scribe or an own room: a duty's end follows the student who
-    sits longest, and the places in an access room its readers, so neither is given; hidden: something was left out"""
+    sits longest, and the places in an access room its readers, so neither is given; hidden: something was left out. Changed since Make,
+    it is not known any more which duties were an access room's, so no duty and no room is told of"""
+    if o["state"] == "stale":
+        return dict(state="stale", seated=o["seated"], no_seat=o["unseated"], papers_with_no_time=o["untimed"], hidden=True)
     seen = [g for g in o["gaps"] if not g["access"]]
     return dict(state=o["state"], seated=o["seated"], no_seat=o["unseated"], short=sum(g["short"] for g in seen), lessons_to_cover=o["backup"], papers_with_no_time=o["untimed"],
                 sittings_with_no_seat=[dict(day=x["nice"], papers=x["papers"], count=x["count"]) for x in o["left"]],
