@@ -1,4 +1,4 @@
-"""The day's absences in words, for the email to the school leaders and SMC (relief/mail.py sends it). Pure: no file is read here. Who is
+"""The day's absences in words, for the email to the staff chosen to get it (relief/mail.py sends it). Pure: no file is read here. Who is
 away, for how long, and for how many of their lessons relief is arranged. Never in it: why, typed or picked, a remark, the reporting officer
 or who relieves whom; and no name in the subject. The lead's design: docs/superpowers/specs/2026-12-31-daily-absence-email-design.md"""
 import datetime
@@ -7,6 +7,7 @@ from relief import awaylessons as _awaylessons
 from relief import cover as _cover
 from relief import words
 
+OPEN = "For school leaders, HODs, SHs and the relief team, All Relief Requests"      # others who get the email have no such tab
 LATE_DAYS = 14                # the late ones looked back for, at most
 
 
@@ -67,7 +68,7 @@ def make(pub, settings, links, records, aways, iso, last=None, base="", unread=0
     if office: parts.append("\n".join([f"EAS ({n(True)})", *office]))
     if after: parts.append("\n".join(["REPORTED AFTER THE LAST EMAIL", *after]))
     if unread: parts.append(f"{unread} {'absence' if unread == 1 else 'absences'} could not be read, and may be missing here.")
-    if base: parts.append(f"Open All Relief Requests: {base}/relief#inbox")
+    if base: parts.append(f"{OPEN}: {base}/relief#inbox")
     return dict(subject=f"Staff absences · {words.day(iso)} · {f'{len(people)} away' if people else 'nobody away'}", text="\n\n".join(parts), away=len(people), late=len(after),
                 ids=[r["id"] for r, _ in rows])
 
@@ -77,4 +78,4 @@ def example(iso, base="") -> dict:
     return dict(subject=f"Test · Staff absences · {words.day(iso)} · 4 away", text="\n\n".join([
         "This is a test. The names are made up.",
         "TEACHERS (3)\nTeacher A · whole day · relief arranged for 4 of 5 lessons\nTeacher B · 08:00 to 10:00 · relief arranged for 2 of 2 lessons\nTeacher C · whole day · no lessons to cover",
-        "EAS (1)\nOfficer D · 14:00 to 17:00", *([f"Open All Relief Requests: {base}/relief#inbox"] if base else [])]))
+        "EAS (1)\nOfficer D · 14:00 to 17:00", *([f"{OPEN}: {base}/relief#inbox"] if base else [])]))

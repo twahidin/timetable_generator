@@ -1,4 +1,4 @@
-"""The emails: the day's absences to the school leaders, HODs and SHs, and a reporting officer's messages when they are not on Telegram. The
+"""The emails: the day's absences to the staff chosen for it, whatever their role, and a reporting officer's messages when they are not on Telegram. The
 hub sends them (its POST /timetable-app/email): this app says what and to whom, by hub user id, with the key the two share, and never
 knows an address. All are off until somebody switches them on in Relief settings (relief/mailweb.py).
 
@@ -10,7 +10,7 @@ app was down at the time it goes when it is back, until noon. The day is done (s
 A reporting officer's (officers): the words the bot would send (tell.due) for those who are not on Telegram, made of absences sent since it was
 switched on; each once ("told").
 
-What is kept (PATH): the switches, the time, how the last one went, and which messages went. Neither an address nor a text is kept or
+What is kept (PATH): the switches, the time, who was chosen, how the last one went, and which messages went. Neither an address nor a text is kept or
 logged. tick, every minute from a thread of its own (start), so that a slow hub holds up nothing else; it never raises."""
 import datetime, hashlib, json, logging, os, re, threading, urllib.error, urllib.request
 
@@ -40,6 +40,7 @@ NOT_SET_UP = "This app is not connected to the hub."
 NO_EMAIL_YET = "The hub cannot send email for this app yet."
 WHEN = "Choose a time from 06:00 to 11:55."
 WRONG = "The settings could not be read. Reload the page and try again."
+NOBODY = "Choose who gets the daily email, then switch it on."
 NOT_MADE = "The report could not be made. Tell whoever looks after the app."
 OVER = "The time for it ran out."
 NO_TIMETABLE = "No timetable is published yet, so there is no report."
@@ -101,7 +102,7 @@ def load() -> dict:
     if last and not (isinstance(last.get("day"), str) and isinstance(last.get("ids"), list)): last = None
     return dict(on=s.get("on") is True, at=s["at"] if isinstance(s.get("at"), str) and _AT.match(s["at"]) else AT, ros=s.get("ros") is True, ros_since=of("ros_since", str, None), reliefs=s.get("reliefs") is True, reliefs_since=of("reliefs_since", str, None),
                 base=of("base", str, ""), saved_by=of("saved_by", str, None), saved_at=of("saved_at", str, None), done=of("done", str, ""), last=last, run=of("run", dict, None),
-                result=of("result", dict, None), told=of("told", dict, {}), trying=of("trying", dict, {}), who=of("who", dict, None), ro_failed=of("ro_failed", list, []))
+                result=of("result", dict, None), to=sorted({n for n in of("to", list, []) if isinstance(n, str) and n}), told=of("told", dict, {}), trying=of("trying", dict, {}), who=of("who", dict, None), ro_failed=of("ro_failed", list, []))
 
 
 def _keep(change):
@@ -114,21 +115,27 @@ def _keep(change):
 
 
 def save(new, by, base, now=None) -> dict:
-    """the switches and the time, by whom. Switched on after today's time, the first one goes the next day, and what was sent in before is not
+    """the switches, the time and who gets the day's email (to: names), by whom. Switched on after today's time, the first one goes the next day, and what was sent in before is not
     "after the last email"; off and on again on a day whose email went, or is going, changes nothing of that day"""
     if not isinstance(new, dict) or not all(isinstance(new.get(k), bool) for k in ("on", "ros")): raise ValueError(WRONG)
     if not isinstance(new.get("at"), str) or not _AT.match(new["at"]) or new["at"] > "11:55": raise ValueError(WHEN)
     if not isinstance(new.get("reliefs", False), bool): raise ValueError(WRONG)
     now = _fill._when(now)
     day = now.date().isoformat()
+    here, to = {p["name"] for p in _staff(store.published())}, new.get("to", [])
+    if not isinstance(to, list) or not all(isinstance(n, str) for n in to): raise ValueError(WRONG)
     def change(s):
+        chosen = sorted(set(to)) if "to" in new else s["to"]      # a page opened before they could be chosen leaves them as they are
+        strange = next((n for n in chosen if n not in here and n not in s["to"]), None)      # one who has left since stays until taken off
+        if strange is not None: raise ValueError(f"{strange} is not on the staff list, or is switched off.")
+        if new["on"] and not here.intersection(chosen): raise ValueError(NOBODY)
         if new["on"] and not s["on"] and s["done"] != day and (s["run"] or {}).get("day") != day:
             s.update(run=None, result=None, last=dict(day=day, ids=[r["id"] for r in [*_absences.all_records(), *_away.all_records()] if day in (r.get("dates") or [])]))
             s["done"] = day if f"{now:%H:%M}" >= new["at"] else ""
         if new["ros"] and not s["ros"]: s.update(ros_since=now.isoformat(), trying={})
         reliefs = new.get("reliefs", s["reliefs"])        # a page opened before there was this switch leaves it as it is
         if reliefs and not s["reliefs"]: s["reliefs_since"] = now.isoformat()
-        s.update(reliefs=reliefs, on=new["on"], at=new["at"], ros=new["ros"], base=base or s["base"], saved_by=by, saved_at=now.isoformat(timespec="minutes"))
+        s.update(to=chosen, reliefs=reliefs, on=new["on"], at=new["at"], ros=new["ros"], base=base or s["base"], saved_by=by, saved_at=now.isoformat(timespec="minutes"))
     return _keep(change)
 
 
@@ -137,9 +144,14 @@ def _staff(pub): return [p for p in _accounts.staff(pub) if not p["off"]]
 
 
 def readers(pub) -> dict:
-    """{name: hub id, or None with no link to the hub} of who gets the day's email: school leaders, HODs and SHs not switched off, as it is now"""
-    data = _accounts.load()
-    return {p["name"]: _accounts.record(data, p["name"])["hub"] for p in _staff(pub) if p["group"] in _accounts.MANAGEMENT}
+    """{name: hub id, or None with no link to the hub} of who gets the day's email: those chosen for it who are on the staff list now and not switched off"""
+    data, to = _accounts.load(), set(load()["to"])
+    return {p["name"]: _accounts.record(data, p["name"])["hub"] for p in _staff(pub) if p["name"] in to}
+
+
+def rename(moves):
+    """people whose names changed at a publish (moves: {old: new}) stay chosen"""
+    if any(n in moves for n in load()["to"]): _keep(lambda s: s.update(to=sorted({moves.get(n, n) for n in s["to"]})))
 
 
 def _officers(pub) -> dict:
@@ -237,7 +249,7 @@ def daily(now=None) -> bool:
         people = readers(pub)
         run = dict(day=iso, began=now.isoformat(), left=sorted({i for i in people.values() if i}), sent=0, unsure=0, none=sorted(n for n, i in people.items() if not i), ids=None)
     names = {i: n for n, i in readers(pub).items() if i}
-    left = [i for i in run["left"] if i in names]                 # one switched off, or no longer in SMC, since the first try gets none
+    left = [i for i in run["left"] if i in names]                 # one switched off, or taken off the list, since the first try gets none
     if got and run["ids"] is None: run["ids"] = got["ids"]        # those of the first copy that may have gone
     run["next"] = (now + RETRY).isoformat()
     _keep(lambda s: s.update(run=run))

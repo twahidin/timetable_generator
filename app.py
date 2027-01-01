@@ -3533,7 +3533,7 @@ def _rename_in_heads(was, pub, choices):
     """after a publish: a renamed teacher who is one of a department's two heads (Relief settings) stays one, and the absences with no relief go with the name. Never a failed publish"""
     try:
         moves = renames.moves(was, pub["model"].get("setup"), choices)
-        if moves: relief_settings.rename_heads(moves); relief_away.rename(moves)
+        if moves: relief_settings.rename_heads(moves); relief_away.rename(moves); relief_mail.rename(moves)
     except Exception as e: print(f"WARNING: the new names could not be put into the relief heads after a publish ({type(e).__name__})", file=sys.stderr, flush=True)
 
 def _rename_pairs():

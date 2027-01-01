@@ -1,12 +1,12 @@
 "use strict";
-/* Emails, a card on Relief settings (relief/mailweb.py): the day's absences to the school leaders, HODs and SHs, and reporting officers and relief teachers who are
+/* Emails, a card on Relief settings (relief/mailweb.py): the day's absences to the staff chosen here by name, and reporting officers and relief teachers who are
    not on Telegram; all off until switched on. It has a Save of its own, apart from the page's. Who gets none is asked of the hub when the card
    is opened by a press, since the hub may be slow. Nothing is drawn for whoever may not change it (401). */
 (function () {
   const box = document.querySelector("#emails"), API = "/api/relief/email";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const NET = "Could not reach the server. Check the connection and try again.", WRONG = "Something went wrong. Try again.";
-  const E = { data: null, f: null, dirty: false, busy: "", msg: null, who: null, text: "" };   /* busy: "save", "test", "who" or "today"; text: today's report, once copied */
+  const E = { data: null, f: null, dirty: false, busy: "", msg: null, who: null, text: "", pick: "" };   /* busy: "save", "test", "who" or "today"; text: today's report, once copied; pick: the name in the list, not yet added */
   const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const day = iso => { const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number); return y ? `${WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MO[m - 1]}` : ""; };
   const people = n => `${n} ${n === 1 ? "person" : "people"}`;
@@ -23,18 +23,29 @@
   function who() {
     const w = E.who; if (!w) return "";
     const line = (what, L) => `<p class="small">${L.length ? `${what} the hub has no address for: ${esc(L.join(", "))}.` : `${what}: the hub has an address for everybody.`}</p>`;
-    return line("Leaders, HODs and SHs", w.readers) + line("Reporting officers not on Telegram", w.officers) + line("Teachers not on Telegram", w.teachers || []) +
+    return line("Chosen for the daily email", w.readers) + line("Reporting officers not on Telegram", w.officers) + line("Teachers not on Telegram", w.teachers || []) +
       (w.readers.length + w.officers.length + (w.teachers || []).length ? `<p class="small muted">They get one once they link their Google account on the hub, and open this app from the hub once.</p>` : "");
   }
+
+  function readers() {   /* who gets the daily email */
+    const f = E.f, d = E.data, gone = (d.gone || []).filter(n => f.to.includes(n)), left = d.staff.filter(p => !f.to.includes(p.name));
+    return `<div class="line"><b>Who gets it (${f.to.length})</b>${f.to.length ? "" : ` <span class="small muted">Nobody chosen yet.</span>`}</div>
+      ${f.to.length ? `<div class="line" id="emTo">${f.to.map(n => `<span class="chip spchip">${esc(n)}<button type="button" class="spx" data-untake="${esc(n)}" title="Take off" aria-label="${esc(`Take ${n} off`)}"${off()}>✕</button></span>`).join(" ")}</div>` : ""}
+      ${gone.length ? `<p class="notice">${esc(gone.join(", "))} can no longer get it: they have left or are switched off.</p>` : ""}
+      <div class="line"><select id="emPick" aria-label="Add somebody to the daily email"${off()}><option value="">Choose a name</option>${left.map(p => `<option value="${esc(p.name)}"${p.name === E.pick ? " selected" : ""}>${esc(p.role ? `${p.name} · ${p.role}` : p.name)}</option>`).join("")}</select>
+        <button type="button" id="emAdd"${E.busy || !E.pick ? " disabled" : ""}>Add</button></div>`;
+  }
+  function add() { if (!E.pick) return; if (!E.f.to.includes(E.pick)) E.f.to = [...E.f.to, E.pick].sort(); E.pick = ""; E.dirty = true; }
 
   function draw(focus) {
     const a = document.activeElement, had = focus || (a && a.id && box.contains(a) ? "#" + a.id : ""), d = E.data, f = E.f;
     box.hidden = !d && !E.msg;
     box.innerHTML = box.hidden ? "" : `<div class="card tg"><h2>Emails</h2>
       ${d ? `${d.set_up ? "" : `<p class="msg bad">This app is not connected to the hub, so no email can be sent.</p>`}
-      <div class="line"><label><input type="checkbox" id="emOn"${f.on ? " checked" : ""}${off()}> Email the day's absences to school leaders, HODs and SHs (${d.readers})</label></div>
+      <div class="line"><label><input type="checkbox" id="emOn"${f.on ? " checked" : ""}${off()}> Email the day's absences to the staff chosen below</label></div>
       <div class="line"><label>Every school day at <input type="time" id="emAt" min="06:00" max="11:55" value="${esc(f.at)}"${off()}></label></div>
       <p class="small muted">Who is away, for how long, and how much of their relief is arranged. No reasons.</p>
+      ${readers()}
       <div class="line"><label><input type="checkbox" id="emRo"${f.ros ? " checked" : ""}${off()}> Email reporting officers who are not on Telegram</label></div>
       <p class="small muted">What Telegram would tell them: who is away, when, and the reason picked from the list. Nothing typed.</p>
       <div class="line"><label><input type="checkbox" id="emRe"${f.reliefs ? " checked" : ""}${off()}> Email relief teachers who are not on Telegram</label></div>
@@ -57,7 +68,7 @@
     E.msg = r.status === 401 && !E.data ? null : { text: j.error || WRONG, bad: true };
     return null;
   }
-  function take(j) { E.data = j; E.f = { on: j.on, at: j.at, ros: j.ros, reliefs: !!j.reliefs }; E.dirty = false; }
+  function take(j) { E.data = j; E.f = { on: j.on, at: j.at, ros: j.ros, reliefs: !!j.reliefs, to: [...j.to] }; E.pick = ""; E.dirty = false; }
   async function step(what, id, f) { E.busy = what; E.msg = null; draw(); const j = await f(); E.busy = ""; if (j) id(j); draw(`#em${what[0].toUpperCase()}${what.slice(1)}`); }
 
   async function today() {
@@ -70,13 +81,16 @@
 
   box.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b || b.disabled) return;
-    if (b.id === "emSave") step("save", j => { take(j); E.msg = { text: "Saved." }; }, () => call(API, "PUT", E.f));
+    if (b.id === "emAdd") { add(); E.msg = null; draw("#emPick"); }
+    else if (b.dataset.untake) { E.f.to = E.f.to.filter(n => n !== b.dataset.untake); E.dirty = true; E.msg = null; draw("#emPick"); }
+    else if (b.id === "emSave") add(), step("save", j => { take(j); E.msg = { text: "Saved." }; }, () => call(API, "PUT", E.f));
     else if (b.id === "emTest") step("test", j => { E.msg = { text: j.said }; }, () => call(API + "/test", "POST"));
     else if (b.id === "emToday") today();
     else if (b.id === "emHide") { E.text = ""; E.msg = null; draw("#emToday"); }
     else if (b.id === "emWho") step("who", j => { E.who = j; }, () => call(API + "/who"));
   });
   box.addEventListener("change", e => {
+    if (e.target.id === "emPick") { E.pick = e.target.value; draw("#emPick"); return; }
     const el = e.target, k = { emOn: "on", emRo: "ros", emRe: "reliefs", emAt: "at" }[el.id]; if (!k) return;
     E.f[k] = k === "at" ? el.value : el.checked; E.dirty = true; E.msg = null; draw("#" + el.id);
   });
