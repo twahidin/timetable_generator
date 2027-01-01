@@ -86,7 +86,7 @@ Make, exam rooms, chiefs and the result explained (stage 3). The special timetab
 **Produces:**
 - `read(filename, data, seconds=20.0) -> dict(blocks, notes)`. A block is `dict(text=str)` (one line) or `dict(rows=[[cell]])`; a cell is `dict(text, across, down)` or `None` where a merged cell covers it. `notes` are sentences for the person.
 - `LIMITS = dict(bytes=5 * 1024 * 1024, pages=20, chars=60000, seconds=20.0, memory_mb=256)`.
-- The child: `python -I plan/docchild.py`, started with a list (no shell), an environment of `PATH` and `PYTHONDONTWRITEBYTECODE` only, bytes on stdin, JSON on stdout, stderr thrown away. It caps its own address space (`RLIMIT_AS`, where the system can) and processor
+- The child: `[sys.executable, "-I", "-B", "plan/docchild.py"]` by its full path, no shell, an environment of `PATH` only (`-I` ignores every `PYTHON*` variable), bytes on stdin, JSON on stdout, stderr thrown away. It caps its own address space (`RLIMIT_AS`, where the system can) and processor
   time, and stops at the character limit. The parent ends it at `seconds`, at Stop and when its output passes 4 MB. One at a time on the server; a second waits its turn inside its own `seconds`.
 
 | Situation | Sentence (`Refused`) |
@@ -99,7 +99,7 @@ Make, exam rooms, chiefs and the result explained (stage 3). The special timetab
 | too slow or too much memory | "This PDF could not be read. Save it again from Word or Excel, or paste the text." |
 | some pages only pictures (a note, not a refusal) | "Pages 3 and 4 are pictures, so the app did not read them." |
 
-- [ ] **Step 1:** pin in `requirements.txt`: `pdfplumber==0.11.11`, `pdfminer.six==20260107`, `pypdfium2==5.16.1`, `Pillow==13.0.0`, `cryptography==51.0.1`, `cffi==2.1.1`, `pycparser==3.12`, `charset-normalizer==3.5.3`; install them in the `.venv`. Say in a comment why `pdfminer.six` must not go under 20251230.
+- [ ] **Step 1:** pin in `requirements.txt`: `pdfplumber==0.11.11`, `pdfminer.six==20260107`, `pypdfium2==5.16.1`, `Pillow==13.0.0`, `cryptography==51.0.1`, `cffi==2.1.1`, `pycparser==3.12`, `charset-normalizer==3.5.3` (what pip chose in `python:3.11-slim` on 1 January 2027; Pillow 13.0.0 is also what reportlab runs on today); install them in the `.venv`. Say in a comment why `pdfminer.six` must not go under 20251230.
 - [ ] **Step 2: write the failing tests:**
 
 ```python
@@ -163,7 +163,8 @@ def likely_finds_a_paper_and_not_a_remark():             # "Sec 3 Art 1 h" True;
 **Produces:**
 - `read_piece(text, facts, call=None, stop=None, deadline=None) -> dict(rows, about, wishes)`.
   - `rows`: as today plus `end` ("HH:MM" or null); `line` is the number written before the line.
-  - `about`: `name, kind, levels, start, end, report, starts`, each null or `[]` when not written, and `lines`, the numbers of the lines they came from. A line that gave a fact or a wish is used, so it is never under "Not used".
+  - `about`: `name, kind, levels, start, end, report, starts`, and `lines`, the numbers of the lines they came from. A line that gave a fact or a wish is used, so it is never under "Not used".
+  - In `about` and `wishes` what is not written is `""`, `0`, `false` or `[]`, never null, so only the rows' keys count as unions (at most 16).
   - `wishes`: flat rows with every key always there: `line, words, kind, must, who, other, only, dates, weekdays, rule, time, days`, `kind` one of `wishes.KINDS`, `together` or `other` (a requirement the app has no wish for).
 - `facts` has `year`, and `levels` and `subjects` of the whole published timetable when there is no exam yet.
 - `wish_of(flat) -> dict | None`: the wish as `wishes.shape` takes it; None for `other`. `together` is not a wish: Task 7 turns it into the Sits with step.
@@ -204,7 +205,7 @@ def what_is_sent_holds_no_name_and_no_id():              # a document with every
 ```python
 def a_rough_time_is_kept_where_it_can_be():             # three papers rough at free times: all there; with a clash between two: one there, the other elsewhere
 def a_rough_time_gives_way_to_a_wish_and_not_to_the_last_draft():
-def try_another_still_counts_the_rough_times():         # of 6 papers with a rough time, as many are at it after Try another as before
+def try_another_still_counts_the_rough_times():         # 12 papers, 6 with a rough time and 6 free to move: as many of the 6 are at it after Try another as before
 def a_settled_date_is_kept_and_a_rough_one_is_preferred():   # Review focus 3
     assert draft(given_date_only)["times"]["a"][0] == "2026-10-06"           # even where another day has fewer two-paper days
     assert draft(rough_date_only_on_a_full_day)["times"]["a"][0] != "2026-10-06"
@@ -225,7 +226,7 @@ def odd_rough_values_are_refused():
 **Produces:**
 - `put_list` rows may carry `over: [date, start]`. A paper whose time is fixed keeps it when the row's time differs, unless `over` is exactly its time now. A row with only a date that is the paper's own date changes nothing. Lengths, Sits with and who stay as today.
 - `listread.fixed_first(entries, sched) -> (go, ask)`: `ask` has the entries whose time differs from a fixed paper's, each with `over`.
-- a step `loosen`, args `{items: {id: [date, start]}}`: each paper still fixed at exactly that time becomes suggested with `rough` set; one with only a date loses the date and keeps it in `rough`; one whose settled date a draft has since kept (`given` has that date, its start only suggested) stays where it is, and its `given` becomes `rough`; any other is left alone. None left: `"Those papers were changed since. Nothing was done."` Text: "31 papers may move".
+- a step `loosen`, args `{items: {id: [date, start]}}`: each paper still fixed at exactly that time becomes suggested with `rough` set; one with only a date loses the date and keeps it in `rough`; one whose settled date a draft has since kept (`given` has that date, its start only suggested) stays where it is, and its `given` becomes `rough`; any other is left alone. It gets only papers whose time this document set, so one the person had already put at that same time stays fixed. None left: `"Those papers were changed since. Nothing was done."` Text: "31 papers may move".
 - `start` unchanged. `wishes` and `starts` leave `HAND` (the chat gets them in Task 7); `move`, `agree`, `fill`, `loosen`, `together` and `draft` are never an action the AI names itself: the app runs them for what the person pressed or said.
 
 - [ ] **Step 1: write the failing tests:**
@@ -248,7 +249,7 @@ def may_move_and_undo_are_each_one_step():
 **Files:** modify `plan/listjob.py`, `plan/talk.py`, `plan/web.py`; create `plan/docask.py`; test `tests/test_plan.py`, `tests/test_routes.py`.
 
 **Produces:**
-- `listjob.paste(...)` works with no exam in the talk. Files go through `docread` and `docgrid`, pasted text through `docgrid` alone; the app's own layout is read without the AI as now. Three pieces at a time, one answer of the hour for the whole document, 5 minutes in all, Stop at any time puts in nothing. Each piece's seconds and number of lines go to the log, and nothing else of it.
+- `listjob.paste(...)` works with no exam in the talk. Files go through `docread` and `docgrid`, pasted text through `docgrid` alone; the app's own layout is read without the AI as now. Three pieces at a time (`talk.LIMITS["at_once"]` counts answers, not calls: a document holds one of the 2, so at most six calls run on the server), one answer of the hour for the whole document, 5 minutes in all, Stop at any time puts in nothing. Each piece's seconds and number of lines go to the log, and nothing else of it.
 - `talk.held`: what was read and not yet put in (entries, about, wishes, the lines' words), in memory only, gone with the talk.
 - With no exam: `name`, `kind`, `levels` (matched to published ones), `start` and `end` all found → the exam is started with the `start` step, with Take it back, then the rest goes in. Something missing → a line of the app's own, for example "To start, the app still needs the last day and the levels. Type them here.", and a note to the AI with what
   the document did give and the first and last date of its papers. When `start_exam` then succeeds, the held document goes in within that same action.
@@ -259,10 +260,10 @@ def may_move_and_undo_are_each_one_step():
 | "As written / Read as" | words were interpreted, or a cell was over several levels | Yes, all / Not now |
 | "In the exam / In the document" | a fixed time differs | Yes, change them / Leave them |
 | "These 6 papers have no length: ... How long is each?" | `lengths` is not empty | typed; the action `give_lengths` |
-| "The document has dates for 31 of the 38 papers. Are those settled, or may they move?" | any paper that went in has a date | They are settled / They may move; or typed |
+| "The document has dates for 31 of the 38 papers. Are those settled, or may they move?" | any paper read has a date, also one that still waits in a table or for its length; both numbers count every paper read | They are settled / They may move; or typed |
 | "Not used (14 lines)" | lines gave nothing | none; the likely ones first and open, the rest folded |
 
-- Only the first two block another document. The settled question runs `loosen` with the times the document gave; "They are settled", or no answer, changes nothing. A later document's question replaces an unanswered earlier one.
+- Only the first two block another document. The answer about the dates is kept with `talk.held` and holds for every paper of that document: those already in, and those that go in later by a yes or a length. The settled question runs `loosen` with the times the document gave; "They are settled", or no answer, changes nothing. A later document's question replaces an unanswered earlier one.
 - The lines not used are shown to the person in their own words, by number. The AI hears only how many there are.
 - Requirements the app has no wish for are listed with their words and the sentence "The app cannot keep to that by itself. You can move those papers by hand."
 - Route `POST /api/plan/talks/<id>/ask/<aid>` `{answer: "yes" | "no"}` for all buttons; the old `/list/<lid>` stays for pages open at the deploy.
@@ -274,6 +275,7 @@ def a_whole_document_starts_the_exam_and_fills_it():     # the PDF grid of Task 
 def a_document_without_its_last_day_waits_and_goes_in_when_it_is_said():
 def the_questions_come_in_their_order_and_typing_is_never_blocked():
 def no_answer_counts_as_settled():
+def may_move_said_first_holds_for_what_goes_in_later():     # pressed before "Yes, all", "Yes, change them" and a length: those papers go in suggested, with rough
 def papers_without_a_length_wait_and_go_in_when_it_is_given():
 def every_line_is_in_the_exam_in_a_question_or_not_used():   # over 50 random documents (seeded): the line numbers are covered exactly once
 def what_was_not_used_never_reaches_the_ai_or_the_log():
