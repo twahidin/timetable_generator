@@ -129,21 +129,27 @@ def _pictures(ns):
     return ["Pages %s and %d are pictures, so the app did not read them." % (", ".join(map(str, ns[:-1])), ns[-1])]
 
 
+def check(filename, data) -> str:
+    """"pdf", "docx" or "xlsx", when the file looks like one that can be read; else Refused. Quick: nothing is opened"""
+    kind = str(filename or "").strip().lower().rpartition(".")[2]
+    if kind not in ("pdf", "docx", "xlsx") or not isinstance(data, (bytes, bytearray)):
+        raise Refused(BAD_FILE)
+    if kind == "pdf" and len(data) > LIMITS["bytes"]:
+        raise Refused(BIG)
+    if kind == "pdf" and b"%PDF-" not in data[:1024]:
+        raise Refused(BAD_FILE)
+    return kind
+
+
 def read(filename, data, seconds=LIMITS["seconds"], stop=None) -> dict:
     """a file's lines and tables in their order: dict(blocks, notes). A block is dict(text) or dict(rows=[[cell]]); a cell is
     dict(text, across, down), or None where a merged cell covers it. notes: sentences for the person. What cannot be read is
     Refused with its sentence; stop (an Event) ends it"""
-    kind = str(filename or "").strip().lower().rpartition(".")[2]
-    if kind not in ("pdf", "docx", "xlsx") or not isinstance(data, (bytes, bytearray)):
-        raise Refused(BAD_FILE)
+    kind = check(filename, data)
     if kind != "pdf":
         blocks = _list.blocks_of("x." + kind, data)
         if sum(len(b["text"]) if "text" in b else sum(len(c["text"]) for row in b["rows"] for c in row if c) for b in blocks) > LIMITS["chars"]:
             raise Refused(LONG)
         return dict(blocks=blocks, notes=[])
-    if len(data) > LIMITS["bytes"]:
-        raise Refused(BIG)
-    if b"%PDF-" not in data[:1024]:
-        raise Refused(BAD_FILE)
     blocks, pictures = _pdf(data, seconds, stop)
     return dict(blocks=blocks, notes=_pictures(pictures))

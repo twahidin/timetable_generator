@@ -13,18 +13,18 @@ def _fold(s) -> str:
 
 
 def read(text, facts) -> dict:
-    """the practice reader: each line "level, subject, paper, minutes, date, start" (commas or tabs) is a row"""
+    """the practice reader: each numbered line "level, subject, paper, minutes, date, start" (commas, or " | " between cells) is a row"""
     subjects = (facts or {}).get("subjects") or {}
     rows = []
-    for i, line in enumerate(text.split("\n"), 1):
-        f = [x.strip() for x in re.split(r"\t|,", line)]
+    for n, line in re.findall(r"(?m)^(\d+): (.*)$", text):
+        f = [x.strip() for x in re.split(r" \| ?|,", line)]
         if not 4 <= len(f) <= 6 or _fold(f[0]) == "level":
             continue
         f += [""] * (6 - len(f))
         level, subject = f[0], f[1]
         named = next((v for k, v in subjects.items() if _fold(k) == _fold(level)), []) or []
         meant = [s for s in named if str(s).lower().startswith("math")] if _fold(subject) == "maths" else []
-        rows.append(dict(line=i, level=level, subject=subject, paper=f[2], minutes=int(f[3]) if f[3].isdigit() else None,
+        rows.append(dict(line=int(n), level=level, subject=subject, paper=f[2], minutes=int(f[3]) if f[3].isdigit() else None,
                          date=f[4] or None, start=f[5] or None, end=None, all=False, subjects=meant))
     return dict(rows=rows)
 

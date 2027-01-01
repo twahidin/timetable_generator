@@ -606,7 +606,7 @@ def _put_list_of(env, st, a, said):
     _keys(a, ("papers",), ("papers",))
     rows = _items(a["papers"], most=MAX_PAPERS, too_many=TOO_MANY)
     for d in rows:
-        _keys(d, ("level", "subject", "paper", "minutes", "date", "start", "who", "together", "over"), ("level", "subject", "minutes"))
+        _keys(d, ("level", "subject", "paper", "minutes", "date", "start", "who", "together", "over", "move"), ("level", "subject", "minutes"))
         if d.get("who") not in (None, "level", "groups", "students"):
             raise Refused(WRONG)
     over = {id(d): _seen(d["over"]) for d in rows if d.get("over") is not None}
@@ -635,7 +635,8 @@ def _put_list_of(env, st, a, said):
             # a paper there already changes only what the row carries: its length always, its date and start when the row
             # gives a date, its Sits with when the row has one, its who only to the whole level; a paper that students sit
             # keeps its who and its students whatever the row says. A time that was fixed changes only when the row says
-            # over what (the time the person saw when they said yes), and that is still its time
+            # over what (the time the person saw when they said yes), and that is still its time. move: the person said that the
+            # document's times may move, so a time the row sets is only suggested
             was, said = p.get("who"), d.get("who")
             if said == "students" and was != "students":
                 raise Refused(STUDENTS)
@@ -643,6 +644,8 @@ def _put_list_of(env, st, a, said):
             if date is not None and not (start is None and date == p.get("date")) and (not differs(s, p, date, start) or id(d) in over and _as_seen(p, over[id(d)])):
                 p.update(date=date, start=start)
                 _unmark(s, p["id"])
+                if d.get("move") is True and p.get("who") != "students":
+                    _loose(s, p, (date, start))
             together = _txt(d.get("together"))
             if together:
                 p["together"] = together
@@ -791,6 +794,17 @@ def _fill_of(env, st, a, said):
     return fn
 
 
+def _loose(s, p, at):
+    """this paper may move from now on, and the exam keeps what the document said of it: at = (date, start)"""
+    marked = p["id"] in (s.get("suggested") or [])
+    if not marked and at[1]:
+        s["suggested"] = (s.get("suggested") or []) + [p["id"]]
+    elif not marked:
+        p.update(date=None, start=None)                         # only a date: it goes back to no time, and the draft looks at that date first
+    _set_of(s, "given", p["id"], None)
+    _set_of(s, "rough", p["id"], dict(date=at[0], start=at[1]))
+
+
 def _loosen_of(env, st, a, said):
     """items: {id: [date, start]}, the times a document gave. Each paper still fixed at just that time may move from now on, and
     the exam keeps what the document said of it; one the person has changed since is left alone"""
@@ -802,17 +816,12 @@ def _loosen_of(env, st, a, said):
         raise Refused(WRONG)
 
     def fn(s):
-        papers, marks, done = _paper_ids(s), set(s.get("suggested") or []), 0
+        papers, done = _paper_ids(s), 0
         for id, at in items.items():
             p = papers.get(id)
             if p is None or p.get("who") == "students" or settled(s, p) != at:
                 continue
-            if id not in marks and at[1]:
-                s["suggested"] = (s.get("suggested") or []) + [id]
-            elif id not in marks:
-                p.update(date=None, start=None)                 # only a date: it goes back to no time, and the draft looks at that date first
-            _set_of(s, "given", id, None)
-            _set_of(s, "rough", id, dict(date=at[0], start=at[1]))
+            _loose(s, p, at)
             done += 1
         if not done:
             raise Refused(MOVED_SINCE)

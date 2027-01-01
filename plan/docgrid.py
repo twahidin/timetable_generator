@@ -10,6 +10,7 @@ from plan import listread as _list
 TWO_DATES = "This is over two dates: put it in by hand."
 SIZE, LONGEST_PIECE = 40, 6000                                 # lines and (but for a single long line) characters of a piece
 MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+MONTHS_IN_ORDER = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _DATE = re.compile(r"(?<![\w./-])(?:(?P<iso>\d{4}-\d\d?-\d\d?)|(?P<d>\d\d?)(?:st|nd|rd|th)?[ -]*(?:of )?(?P<m>%s)\b|(?P<m2>%s)\.? (?P<d2>\d\d?)(?:st|nd|rd|th)?(?![\w:]|\.\d)"
                    r"|(?P<d3>\d\d?)/(?P<m3>\d\d?)(?:/(?:\d{4}|\d\d))?(?![\w/])(?! *(?:h|hr|hrs|hours?)\b)|(?P<d4>\d\d?)[.-](?P<m4>\d\d?)[.-](?:\d{4}|\d\d)(?![\w.]))" % (MONTHS, MONTHS), re.I)
 _LEVEL, levels_in = _list.LEVEL, _list.levels_in
@@ -33,6 +34,20 @@ def dates_in(text) -> list:
             continue
         out.append(m.group(0))
     return out
+
+
+def year_of(lines, today) -> int:
+    """the year of the dates written without one: the year the document names most often; else this year, or next year when all
+    its dates would be over"""
+    named = [int(y) for x in lines for y in re.findall(r"(?<!\d)20\d\d(?!\d)", x["text"] + " " + x["heading"])]
+    if named:
+        return max(named, key=lambda y: (named.count(y), y))
+    last = ""
+    for text in {d for x in lines for d in dates_in(x["text"] + " " + x["heading"])}:
+        g = _DATE.search(text).groupdict()
+        month = g["m3"] or g["m4"] or MONTHS_IN_ORDER.index((g["m"] or g["m2"] or "jan")[:3].lower()) + 1
+        last = max(last, "%02d-%02d" % (int(month), int(g["d"] or g["d2"] or g["d3"] or g["d4"])))
+    return today.year + (bool(last) and last < today.strftime("%m-%d"))
 
 
 def _flat(text, sep=", ") -> str:
