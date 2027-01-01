@@ -1,11 +1,15 @@
 """One PDF into lines and tables, in a process of its own: the PDF comes on stdin, one line of JSON goes to stdout. A PDF is
 made by anybody and its reader is large, so plan/docread.py starts this with caps on memory and time and nothing of the app.
-Answers dict(blocks, pictures) or dict(error): "bad", "password", "pages" (too many), "chars" (too long), "scan" (no words)."""
+Answers dict(blocks, pictures) or dict(error): "bad", "password", "pages" (too many), "chars" (too long), "scan" (no words),
+"codes" (its letters have no meaning but to the eye)."""
 import io
 import json
+import re
 import sys
 
 NEAR = 3                                                       # points: two edges this close are one
+CODE = re.compile(r"\(cid:\d+\)|[\ue000-\uf8ff\ufffd]")       # a letter whose font does not say which it is
+FEW = 50                                                       # words in such letters are not read when they are more than one letter in so many
 
 
 def _at(edges, v):
@@ -25,10 +29,10 @@ def _tidy(text):
     return "\n".join(x for x in (" ".join(line.split()) for line in str(text or "").split("\n")) if x)
 
 
-def _table(found):
+def _table(found, lines):
     """(the rows, the left edges of the columns) of a table that was found: a merged cell is a wider or taller box, and the
-    places it covers are None; a place without a box is blank"""
-    boxes = [(c, text) for row, texts in zip(found.rows, found.extract()) for c, text in zip(row.cells, texts) if c]
+    places it covers are None; a place without a box is blank. lines: those drawn on the page"""
+    boxes = _whole([(c, text) for row, texts in zip(found.rows, found.extract()) for c, text in zip(row.cells, texts) if c], lines)
     xs, ys = _edges([b[0] for b, _ in boxes] + [b[2] for b, _ in boxes]), _edges([b[1] for b, _ in boxes] + [b[3] for b, _ in boxes])
     rows = [[dict(text="", across=1, down=1) for _ in xs[1:]] for _ in ys[1:]]
     for (x0, y0, x1, y1), text in boxes:
@@ -60,6 +64,59 @@ def _once():
     return keep
 
 
+def _white_box(o):
+    """a box painted white with no line around it, such as a cell's background: nobody sees its edges. A thin one may be a line"""
+    if o["object_type"] != "rect" or not o.get("fill") or o.get("stroke") or min(o["width"], o["height"]) <= NEAR:
+        return False
+    c = o.get("non_stroking_color")
+    c = c if isinstance(c, (tuple, list)) else (c,)
+    if not c or not all(isinstance(x, (int, float)) for x in c):
+        return False
+    return max(c) <= .01 if len(c) == 4 else min(c) >= .99     # four numbers are inks: none is white
+
+
+def _drawn(page):
+    """the level lines of a page that can be seen, as (height, left, right): the edges of all but its white boxes"""
+    seen = page.filter(lambda o: not _white_box(o)) if any(map(_white_box, page.objects.get("rect", ()))) else page
+    return [(e["top"], e["x0"], e["x1"]) for e in seen.edges if e["orientation"] == "h"]
+
+
+def _whole(boxes, lines):
+    """the cells of a table, [(box, words)], with those that only a white box cut in two made one again: one is under the other,
+    and the line that runs between them in other columns is not drawn in theirs"""
+    left, right = min(b[0] for b, _ in boxes), max(b[2] for b, _ in boxes)
+
+    def cut(x0, x1, y):
+        here = [(a, b) for at, a, b in lines if abs(at - y) <= NEAR]
+        inside = max([0] + [min(b, x1) - max(a, x0) for a, b in here])
+        beside = max([0] + [max(min(b, x0) - max(a, left), min(b, right) - max(a, x1)) for a, b in here])
+        return inside < (x1 - x0) / 2 and beside > NEAR * 2
+    out = []
+    for (x0, y0, x1, y1), words in sorted(boxes, key=lambda b: (round(b[0][0]), b[0][1])):
+        at, was = out[-1] if out else ((0, 0, 0, 0), "")
+        if abs(at[0] - x0) <= NEAR and abs(at[2] - x1) <= NEAR and abs(at[3] - y0) <= NEAR and cut(x0, x1, y0):
+            out[-1] = (at[0], at[1], at[2], y1), "\n".join(w for w in (was, words) if w)
+        else:
+            out.append(((x0, y0, x1, y1), words))
+    return out
+
+
+def _uncoded(chars):
+    """every letter that is only a code becomes "?": a name in codes is still a name to who can work them out -> (the letters of a
+    page, how many of the codes stood side by side as in a word; one alone is a bullet or a sign)"""
+    letters, in_words, run = 0, 0, 0
+    for c in chars:
+        coded = bool(CODE.search(c["text"]))
+        if coded:
+            c["text"] = "?"
+            run += 1
+            in_words += 0 if run == 1 else 2 if run == 2 else 1
+        else:
+            run = 0
+        letters += not c["text"].isspace()
+    return letters, in_words
+
+
 def _words_of(row):
     return [c and c["text"] for c in row]
 
@@ -68,7 +125,7 @@ def _page(page):
     """(blocks of a page in their order from the top, whether it holds only a picture); a table has its column edges in "x" """
     page = page.filter(_once())
     found = [f for f in page.find_tables() if f.cells]
-    boxes = [f.bbox for f in found]
+    boxes, lines = [f.bbox for f in found], _drawn(page) if found else []
 
     def outside(o):
         if o["object_type"] != "char":
@@ -80,7 +137,7 @@ def _page(page):
         if _tidy(line["text"]):
             out.append((line["top"], dict(text=_tidy(line["text"]))))
     for f in found:
-        rows, xs = _table(f)
+        rows, xs = _table(f, lines)
         if not any(c and c["text"] for row in rows for c in row):
             continue
         if sum(1 for row in rows for c in row if c) == 1:      # a box drawn around some words
@@ -119,10 +176,12 @@ def read(data, pages, chars):
     except Exception as e:
         locked = isinstance(e, PDFPasswordIncorrect) or any(isinstance(a, PDFPasswordIncorrect) for a in e.args)
         return dict(error="password" if locked else "bad")
-    blocks, pictures, size = [], [], 0
+    blocks, pictures, size, letters, codes = [], [], 0, 0, 0
     for page in pdf.pages:
         if size + sum(1 for c in page.chars if not c["text"].isspace()) > 2 * chars:       # (twice: some letters are printed twice)
             return dict(error="chars")
+        some, in_words = _uncoded(page.chars)
+        letters, codes = letters + some, codes + in_words
         new, picture = _page(page)
         if picture:
             pictures.append(page.page_number)
@@ -131,6 +190,8 @@ def read(data, pages, chars):
             return dict(error="chars")
         _join(blocks, new)
         page.close()
+    if codes * FEW > letters:
+        return dict(error="codes")
     if not blocks:
         return dict(error="scan")
     return dict(blocks=[dict(text=b["text"]) if "text" in b else dict(rows=b["rows"]) for b in blocks], pictures=pictures)
