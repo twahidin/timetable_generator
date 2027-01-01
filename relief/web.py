@@ -1212,7 +1212,7 @@ def _row(pub, settings, records, r, x, c, i, links=None, now=None, light=False):
         current_app.logger.error("relief: when a relief goes could not be worked out (%s)", type(e).__name__)
         out, goes, so = "held", None, None
     row = dict(id=r["id"], ckey=ckey, key=x["key"], split=bool(x.get("parts")), absent=r["teacher"], classes=list(x.get("classes") or []),
-               subject=x.get("subject") or "", group=x.get("group") or "", room=x.get("room") or "", p=p, n=n, start=start, end=end,
+               subject=x.get("subject") or "", group=x.get("group") or "", room=_cover.own_room(x), p=p, n=n, start=start, end=end,
                work_set=bool(w.get("text") or w.get("link") or w.get("files")), state=s, pick=brief(pk) if s != "open" else None,
                approved=c.get("approved") or None, ack=c.get("ack") or None,
                change=dict(why=ch.get("why"), at=ch.get("at"), pick=brief(new), stale=False) if ch else None,
