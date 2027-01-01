@@ -53,7 +53,7 @@ def days(pub, settings, records, names, date, skip=None, links=None):
                 if not who or (skip and r.get("teacher") == skip[0] and _cover.cover_key(x, i) == skip[1]) or _cover.stopped(links, x): continue
                 for n in who:
                     put(n, "relief", c["p"], c.get("n") or 1, classes=list(x.get("classes") or []), subject=x.get("subject") or "",
-                        group=x.get("group") or "", room=x.get("room") or "", who=r.get("teacher") or "")
+                        group=x.get("group") or "", room=_cover.own_room(x), who=r.get("teacher") or "")
 
     for L in model.get("lessons") or []:
         if L.get("d") != d: continue

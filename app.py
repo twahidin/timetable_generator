@@ -13,7 +13,7 @@ from ttgen.samples import secondary, primary
 from ttgen.template import write_template
 from ttgen.reader import read_template
 from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VERSION, defaults, typed_rules, staff_rows, renamed_teachers, renamed as renamed_names
-import access, checks, compare, draft, history, hubrooms, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
+import access, checks, compare, dayrooms, draft, history, hubrooms, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
 import names_clean   # report() only: the clean itself is started at the bottom of this file
 from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
 from relief import away as relief_away, awayweb as relief_awayweb, bot as relief_bot, cleared as relief_cleared, clearweb as relief_clearweb, codes as relief_codes, cover as relief_cover, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, mail as relief_mail, mailweb as relief_mailweb, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
@@ -590,6 +590,70 @@ def hub_rooms():
     r = jsonify(start=start.isoformat(), end=end.isoformat(), stamp=hubrooms.stamp(pub, cal, copies), **hubrooms.holds(pub, cal, copies, start, end))
     r.headers["Cache-Control"] = "private, no-store"
     return r
+
+def _hub_room_call(act):
+    """what both writes of the hub's room page share: the hub's key, a JSON body, the timetable and the exams as they are now, then
+    act(pub, cal, copies, body) -> the change. Answers {id, tell: the hub accounts of its teachers (and of the relief teachers sent
+    to them), untold: how many more have none}, never a name; 409 with a sentence for a change that cannot be made"""
+    addr = request.remote_addr or "?"
+    if limiter.blocked(addr): return {"error": TOO_MANY}, 429
+    if not hub_signin.key_ok(request.headers.get("X-Hub-Key")):
+        limiter.fail(addr); return {"error": "The hub's key is not right."}, 401
+    body = request.get_json(silent=True)
+    pub = store.published()
+    if not isinstance(body, dict): return {"error": WRONG_ROOMS}, 400
+    if not isinstance(pub, store.Timetables): return {"error": NO_RELIEF_PUB}, 409
+    copies, bad = exams_schedules.read_on_site()
+    if bad: return {"error": "An exam or event file could not be read, so the rooms cannot be vouched for."}, 503
+    try: done = act(pub, pub.cal, copies, body)
+    except dayrooms.Refused as e: return {"error": str(e)}, 409
+    except (KeyError, TypeError, ValueError): return {"error": WRONG_ROOMS}, 400
+    if done is None: return jsonify(id=str(body["id"]), tell=[], untold=0)
+    tell, untold = [], 0
+    try:
+        names, data = dayrooms.people(store.published(), done), people.load()
+        ids = [(people.record(data, n) or {}).get("hub") for n in sorted(names)]
+        tell, untold = sorted({i for i in ids if i}), sum(not i for i in ids)
+    except Exception as e: print(f"WARNING: who to tell of a room change could not be worked out ({type(e).__name__})", file=sys.stderr, flush=True); tell = None
+    return jsonify(id=done["id"], tell=tell, untold=untold)
+
+WRONG_ROOMS = "That is not a room change."
+
+def _hub_words(body, key, most=300):
+    v = body[key]
+    if not isinstance(v, str) or not v.strip() or len(v) > most: raise ValueError(key)
+    return " ".join(v.split())
+
+def _room_entry(done, by_, verb):
+    text = "; ".join(f"{m['what']}, {m['was']} to {m['room']}" for m in done["moves"])
+    try: history.add({"kind": "rooms", "what": verb, "where": "Rooms for a day", "text": f"{_day(done['date'])}: {text}" + (" (put back)" if verb == "undone" else ""), "who": None, "as": by_, "via": "hub"})
+    except Exception as e: print(f"WARNING: a room change could not be recorded in the history ({type(e).__name__})", file=sys.stderr, flush=True)
+
+@app.post("/api/hub/rooms/change")
+def hub_room_change():
+    """the hub's timetable committee puts lessons in other rooms on one date (dayrooms.change): {id: the hub's own for it, date,
+    moves: [{lessons: [handles from /api/hub/rooms], room}], by, reason}. Two moves swap two lessons. The hub decides who may"""
+    def act(pub, cal, copies, body):
+        moves = [([str(h) for h in m["lessons"]], _hub_words(m, "room")) for m in body["moves"]]
+        if not 1 <= len(moves) <= 2 or not all(hs for hs, _ in moves) or not re.fullmatch(r"[0-9a-f]{24}", str(body["id"])): raise ValueError("moves")
+        by_, seen = _hub_words(body, "by"), {c["id"] for c in dayrooms.every()}
+        done = dayrooms.change(pub, cal, copies, id=body["id"], date=datetime.date.fromisoformat(body["date"]).isoformat(), moves=moves, by=by_,
+                               reason=_hub_words(body, "reason"), today=relief_lessons.today(), now=store.now())
+        if done["id"] not in seen: _room_entry(done, by_, "moved")
+        return done
+    return _hub_room_call(act)
+
+@app.post("/api/hub/rooms/undo")
+def hub_room_undo():
+    """the lessons of one change back in their own rooms (dayrooms.undo): {id, by}. stop: true from a hub that heard no
+    answer to its change, so it may never have been made (dayrooms.stop)"""
+    def act(pub, cal, copies, body):
+        by_, over = _hub_words(body, "by"), {c["id"] for c in dayrooms.every() if c.get("undone")}
+        if body.get("stop") is True and not re.fullmatch(r"[0-9a-f]{24}", str(body["id"])): raise ValueError("id")
+        done = (dayrooms.stop if body.get("stop") is True else dayrooms.undo)(pub, cal, copies, id=str(body["id"]), by=by_, today=relief_lessons.today(), now=store.now())
+        if done and done["id"] not in over: _room_entry(done, by_, "undone")
+        return done
+    return _hub_room_call(act)
 
 def _hub_roles(name, user):
     """HUB_ROLES=on: the person's group, departments and committee ticks become what the hub says (accounts/hub.py has
@@ -2371,7 +2435,7 @@ def _own_on(pub, shown, on):
 
 def _timetable_lines(pub, shown, on, base="/timetable", cls=None):
     """the lines above a main-site page: one "Special timetable: …" line for each special timetable laid on the shown week (in date
-    order), then "You are looking at the week of …" with its way back when the page's week is not today's. cls: a student's class, whose page
+    order), the week's one-day room changes, then "You are looking at the week of …" with its way back when the page's week is not today's. cls: a student's class, whose page
     lists only the special timetables that hold it. "" when there are none"""
     from specials import overlay
     out = []
@@ -2389,6 +2453,8 @@ def _timetable_lines(pub, shown, on, base="/timetable", cls=None):
             out.append('<div class="banner sp">' + esc(f"Special timetable: {c['name']} · {special_rules.who_text(c['who'])}, {special_rules.periods_text(c, NP)}, "
                        f"{timetables.span_text(c['first'], c['last'], year=False)}." + ("" if special_rules.goes_home(c, cls) else " The rest of the day is the main timetable."))
                        + (f' <a href="{esc(c["link"])}" target="_blank" rel="noopener noreferrer">See the programme</a>' if c.get("link") else "") + "</div>")
+    moved = dayrooms.line(shown.get("meta") or {}, cls)
+    if moved: out.append(f'<div class="banner sp">{esc(moved)}</div>')
     if on and overlay.week_of(on)[0] != overlay.week_of(_default_day())[0]:
         out.append(f"<div class=\"banner\">You are looking at the week of {exams_days.nice(overlay.week_of(on)[0].isoformat())}. · <a href=\"{esc(base)}\">Back to today's timetable</a></div>")
     return '<div class="ttlines">' + "".join(out) + "</div>" if out else ""

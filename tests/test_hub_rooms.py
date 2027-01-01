@@ -58,11 +58,12 @@ def event(status="approved", start=ISO, end=ISO, venues=("Field",)):
     e["going"], e["venues"] = [BEN], list(venues)
     return save(e, status)
 
-WHOSE = ("classes", "subject", "wet")
+WHOSE = ("classes", "subject", "wet", "lessons", "was", "change")
 def bare(rows): return [{k: v for k, v in r.items() if k not in WHOSE} for r in rows]
 
 def full(p, copies=(), start=MON, end=MON, cal=CAL):
-    return HR.holds(p, cal, list(copies), start, end)["taken"]
+    """without the handles, which tests/test_dayrooms.py reads"""
+    return [{k: v for k, v in r.items() if k != "lessons"} for r in HR.holds(p, cal, list(copies), start, end)["taken"]]
 
 def taken(*a, **k):
     """the rooms, dates and times alone"""
@@ -160,7 +161,7 @@ def terms_echo_the_calendar_and_no_terms_take_nothing():
 @t
 def nothing_published_gives_only_the_terms():
     got = HR.holds(None, CAL, [], MON, MON)
-    assert got == dict(venues=[], terms=HR.holds(pub(), CAL, [], MON, MON)["terms"], taken=[], unsure=[]), got
+    assert got == dict(venues=[], parts={}, terms=HR.holds(pub(), CAL, [], MON, MON)["terms"], taken=[], unsure=[]), got
     assert len(HR.stamp(None, CAL, [])) == 16
 
 @t
@@ -184,7 +185,8 @@ def the_answer_names_no_teacher_student_exam_event_or_duty():
     got = HR.holds(p, CAL, SC.on_site(), MON, MON)
     assert "Field" in got["venues"] and "3-01" in got["venues"] and {"lesson", "duty", "exam", "event"} == {r["what"] for r in got["taken"]}
     for r in got["taken"]:
-        assert set(r) == {"date", "room", "start", "end", "what"} | (set(WHOSE) if r["what"] == "lesson" else set()), r
+        assert set(r) == {"date", "room", "start", "end", "what"} | ({"classes", "subject", "wet"} | ({"lessons"} & set(r)) if r["what"] == "lesson" else set()), r
+        assert all(len(h) == 16 and int(h, 16) >= 0 for h in r.get("lessons", ())), "a handle says nothing of its lesson"
     text = json.dumps(got)
     for name in ("Sec 3", "Sec 4", AISHA, BEN, "Grace", "Student", EXAM, EVENT, DUTY):
         assert name not in text, name
@@ -298,7 +300,7 @@ def the_hub_reads_rooms_with_its_key_and_nobody_signed_in():
         r = hub(f"?start={ISO}&end={ISO}", published=laid)
         got = r.get_json()
         assert r.status_code == 200 and strikes() == 0 and r.headers["Cache-Control"] == "private, no-store"
-        assert set(got) == {"start", "end", "stamp", "venues", "terms", "taken", "unsure"}, got
+        assert set(got) == {"start", "end", "stamp", "venues", "parts", "terms", "taken", "unsure"}, got
         assert got["start"] == got["end"] == ISO and bare(got["taken"]) == [row("3-01", "07:40", "08:20")], got
         assert got["stamp"] == HR.stamp(laid, CAL, SC.on_site()) and got["terms"] == HR.holds(None, CAL, [], MON, MON)["terms"]
         assert hub(f"?start={ISO}&end={(MON + timedelta(days=61)).isoformat()}", published=laid).status_code == 200
@@ -328,7 +330,7 @@ def a_schedule_file_that_cannot_be_read_is_a_503_with_no_rows():
         r = hub(f"?start={ISO}&end={ISO}", published=laid)
         got = r.get_json()
         assert r.status_code == 503, r.status_code
-        assert not {"taken", "venues", "terms", "unsure", "stamp"} & set(got), got
+        assert not {"taken", "venues", "parts", "terms", "unsure", "stamp"} & set(got), got
         assert "3-01" not in r.get_data(as_text=True) and "Hall" not in r.get_data(as_text=True)
         os.remove(path)
         r = hub(f"?start={ISO}&end={ISO}", published=laid)

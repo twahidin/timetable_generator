@@ -18,6 +18,7 @@ for, approved, given to anyone, split, joined, kept, acknowledged or asked to ch
 again (the exam withdrawn) has the cover it had. Someone on an exam duty or at an event is not free (free.free_then)."""
 import datetime
 
+import dayrooms as _dayrooms
 from relief import combine as _combine          # it reads free, as this module does: no name of theirs is read at import
 from relief import absences as _absences       # absences and free import this module too: no name of theirs is read at import
 from relief import fill as _fill               # fill imports this module too: no name of theirs is read at import
@@ -146,18 +147,25 @@ def holds(pub, settings, records, record, x, c, links=None):
     co, kept = c.get("combined"), state(record, x, c) in APPROVED
     if not co: return still_free(pub, settings, records, record, x, c, c["relief"], links=links, kept=kept)
     now = _combine.find(pub, settings, records, x, c, _key_of(x, c), record["teacher"], c["relief"], key=co.get("key"), links=links, kept=kept)
-    return now is not None and now["room"] == (co.get("room") or "")
+    return now is not None and now["room"] == _dayrooms.current(co.get("key"), co.get("room"))
 
 
 def with_whom(c):
     """'3B Physics, Lab 1': the lesson the cover is combined with, and its room; "" when it is not combined"""
     co = c.get("combined")
-    return ", ".join(v for v in (_words.class_group(co), co.get("room") or "") if v) if co else ""
+    return ", ".join(v for v in (_words.class_group(co), _dayrooms.current(co.get("key"), co.get("room"))) if v) if co else ""
 
 
 def room(x, c):
-    """where the class of cover c is: the room of the lesson it is combined with, else its own"""
-    return (c.get("combined") or {}).get("room") or x.get("room") or ""
+    """where the class of cover c is: the room of the lesson it is combined with, else its own; the one it is in now, when that
+    lesson's room was changed for the day after the absence was written down (dayrooms.current)"""
+    co = c.get("combined") or {}
+    return _dayrooms.current(co.get("key"), co["room"]) if co.get("room") else own_room(x)
+
+
+def own_room(x):
+    """the room of lesson x itself on its day"""
+    return _dayrooms.current(x.get("key"), x.get("room"))
 
 
 def not_free(c, name, text=None):

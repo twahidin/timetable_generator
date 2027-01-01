@@ -316,10 +316,11 @@ def _frames(e) -> str:
 class Timetables(dict):
     """the published timetables. It is the main timetable's dict (its keys hold the very meta, model, codes and views
     objects, so a reader of the main timetable reads it as before) and answers .on(date): the main timetable with the
-    approved special timetables (copies) laid on the calendar week holding the date, cal being the school calendar"""
-    def __init__(self, main, copies=(), cal=None):
+    approved special timetables (copies) and the one-day room changes (rooms: dayrooms.active) laid on the calendar week holding
+    the date, cal being the school calendar"""
+    def __init__(self, main, copies=(), cal=None, rooms=()):
         super().__init__(main)
-        self.main, self.copies, self.cal = main, list(copies), cal
+        self.main, self.copies, self.cal, self.rooms = main, list(copies), cal, list(rooms)
         self._weeks = {}     # a week's Monday (ISO) -> the timetable laid on it, made the first time it is asked for
         self._unlaid = set()   # the Mondays of the weeks that could not be laid: they show the main timetable (unlaid)
 
@@ -327,12 +328,13 @@ class Timetables(dict):
         """the timetable in use on date (a datetime.date or an ISO string): the main one, or its week with the special
         timetables laid on (one object per week, laid once). A fault while laying a week gives that week the main timetable,
         with one WARNING line (no data in it) and the week marked (unlaid): a page never fails because of a special timetable"""
-        if not self.copies or not (self.cal or {}).get("terms"): return self.main
+        if not (self.copies or self.rooms) or not (self.cal or {}).get("terms"): return self.main
+        import dayrooms
         from specials import overlay     # here, not at the top: specials.overlay reaches this module through specials.rules
         key = overlay.week_of(date)[0].isoformat()
         got = self._weeks.get(key)
         if got is None:
-            try: laid = overlay.lay_on(self.main, self.copies, self.cal, date)
+            try: laid = dayrooms.lay(overlay.lay_on(self.main, self.copies, self.cal, date), self.rooms, self.cal, date)
             except Exception as e:
                 if key not in self._unlaid:
                     print(f"WARNING: a special timetable could not be laid on a week, which shows the main timetable ({type(e).__name__} at {_frames(e)})", file=sys.stderr, flush=True)
@@ -342,8 +344,8 @@ class Timetables(dict):
         return got
 
     def unlaid(self, date) -> bool:
-        """True when date's week could not be laid (on() gave it the main timetable after a fault); False with nothing approved"""
-        if not self.copies or not (self.cal or {}).get("terms"): return False
+        """True when date's week could not be laid (on() gave it the main timetable after a fault); False with nothing to lay"""
+        if not (self.copies or self.rooms) or not (self.cal or {}).get("terms"): return False
         from specials import overlay
         self.on(date)
         return overlay.week_of(date)[0].isoformat() in self._unlaid
@@ -383,15 +385,16 @@ def save_student_note(text):
 def published():
     """the published timetables, or None when nothing is published: a Timetables, which is the main timetable's
     dict(meta, model, codes {normalised code: student id}, views) and answers .on(date); the same object while the main
-    meta.json, the note under students' timetables, the special timetables' folder and the relief settings file (the
-    calendar) are unchanged"""
+    meta.json, the note under students' timetables, the special timetables' folder, the one-day room changes and the relief settings file
+    (the calendar) are unchanged"""
+    import dayrooms    # here, not at the top: it imports this module
     from specials import files as special_files    # here, not at the top: they reach this module through specials.rules
     from relief import settings as relief_settings   # relief imports this module
     meta_path = os.path.join(PUB, "meta.json")
     with _lock:                                   # both folder swaps hold _lock across their two renames: a whole folder is always seen
         if not os.path.exists(meta_path): return None
         meta_stamp = (os.path.getmtime(meta_path), _mtime(STUDENT_NOTE))   # a new note: the model carries it, so the pages are made again
-        stamp = (meta_stamp, special_files.stamp(), _mtime(relief_settings.PATH))   # stat only: no file is read
+        stamp = (meta_stamp, special_files.stamp(), _mtime(relief_settings.PATH), dayrooms.stamp())   # stat only: no file is read
         if _cache["stamp"] != stamp:
             old = _cache["value"]
             if old is not None and _cache.get("meta_stamp") == meta_stamp:
@@ -403,7 +406,7 @@ def published():
                 codes = {norm(personal_code(s["id"])): s["id"] for s in model["students"]} if personal_codes_on() else {}
                 main = dict(meta=meta, model=model, codes=codes, views={})
             _cache["meta_stamp"] = meta_stamp
-            _cache.update(stamp=stamp, value=Timetables(main, special_files.approved_copies(), relief_settings.calendar(main)))
+            _cache.update(stamp=stamp, value=Timetables(main, special_files.approved_copies(), relief_settings.calendar(main), rooms=dayrooms.active()))
         return _cache["value"]
 
 def published_note(key, value):
