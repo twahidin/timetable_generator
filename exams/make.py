@@ -12,9 +12,11 @@ from exams.relief_links import key_of as _key_of
 from exams import papers as _papers
 from exams import schedules as _schedules
 from exams import seating as _seat
+import student_names
 
 
 STALE = _approval.STALE
+NO_STUDENTS = "The published timetable has no students. Add them on the Students step and publish again to seat them."
 _USED = ("papers", "days", "levels", "classes", "start", "end", "access", "seating", "supervision")
 
 
@@ -169,6 +171,16 @@ def held(pub, sched, xset) -> dict:
     made = sched.get("made") or {}
     spans = _spans(pub, sched, xset, made.get("duties") or [], made.get("seats") or {})
     return {sit["key"]: _held(spans, sit, lo, hi) for sit, lo, hi, _ in spans}
+
+
+def ready(pub, cal, sched, xset) -> tuple:
+    """(what stands in the way of a Make: "students", "names" or "times"; its sentence), or ("", "") when nothing does"""
+    if not pub["model"].get("students"):
+        return "students", NO_STUDENTS
+    if (sched.get("seating") or {}).get("order") == "name" and not student_names.ready():
+        return "names", _seat.NO_NAMES
+    errors = _papers.check(sched, pub["model"], cal, xset["rules"])["errors"]
+    return ("times", f"Fix the paper times first: {errors[0]}") if errors else ("", "")
 
 
 def make(pub, cal, sched, xset, only=None, elsewhere=None) -> dict:

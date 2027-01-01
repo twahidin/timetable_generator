@@ -1,14 +1,16 @@
 """Exams settings: the rooms' exam seats, the invigilator pool and the rules. One JSON file under DATA/exams. The exams
 committee moved into the accounts (the Exam committee tick, changed on the admin page): the `committee` list the file
 still holds is kept as it was, for the record, and never read."""
-import os, threading
+import copy, os, threading
 
 import store
 from accounts import people as _accounts
 
 PATH = os.path.join(store.DATA, "exams", "settings.json")
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()     # held from reading the file to writing it, so two saves at once never undo each other
 WRONG = "Check the settings and try again."
+SAME = "That is how it is already."
+CHANGED = "The exam settings were changed by {by}, {at}, since you opened them. Reload to carry on."
 LISTS = ("backups", "chiefs", "never")
 KEPT = ("committee",)      # the old list: stored untouched, never read
 LABELS = dict(per_classroom="invigilators per classroom", hall_per="students per hall invigilator", arrive="arrive before",
@@ -16,10 +18,14 @@ LABELS = dict(per_classroom="invigilators per classroom", hall_per="students per
 RANGES = dict(per_classroom=(1, 10), hall_per=(1, 500), arrive=(0, 120), stay=(0, 120), max_per_day=(1, 20))
 
 
+class Changed(ValueError):
+    """the settings were saved by someone since the copy this save started from"""
+
+
 def defaults() -> dict:
     return dict(rooms={}, backups=[], chiefs=[], never=[],
                 rules=dict(per_classroom=2, hall_per=40, hall_chief=True, arrive=15, stay=10, max_per_day=None, not_own_subject=False),
-                saved_at=None, saved_by=None)
+                saved_at=None, saved_by=None, rev=0)
 
 
 def _known(pub) -> set:
@@ -101,13 +107,34 @@ def _check(new, pub) -> dict:
                 rules={k: rules[k] for k in base["rules"]})
 
 
+def _rev(saved) -> int:
+    """how many times the file was saved: 0 when it never was, or was last saved before revisions"""
+    r = saved.get("rev") if isinstance(saved, dict) else 0
+    return r if _int(r) else 0
+
+
 def save(data, pub, by) -> dict:
-    """a `committee` list in data is ignored: only an admin changes the exams committee, on the admin page"""
+    """a `committee` list in data is ignored: only an admin changes the exams committee, on the admin page. A rev in data that
+    is not the file's: Changed, and nothing is saved (data without one is a page from before revisions)"""
     clean = _check(data, pub)
-    clean.update(saved_at=store.now(), saved_by=by)
     with _LOCK:
         old = store.read_json(PATH, {})
+        if "rev" in data and not (_int(data["rev"]) and data["rev"] == _rev(old)):
+            raise Changed(CHANGED.format(by=(old or {}).get("saved_by") or "someone", at=(old or {}).get("saved_at") or "a moment ago"))
+        clean.update(saved_at=store.now(), saved_by=by, rev=_rev(old) + 1)
         clean.update({k: old[k] for k in KEPT if isinstance(old, dict) and k in old})
         os.makedirs(os.path.dirname(PATH), exist_ok=True)
         store.write_json(PATH, clean)
     return load(pub)
+
+
+def change(fn, pub, by) -> tuple:
+    """change part of the settings as they are now: fn(a copy) changes it -> (before, after). ValueError with a sentence when what
+    it gives is wrong, or is how it was. People and rooms that have left the timetable go, as with every save"""
+    with _LOCK:
+        before = load(pub)
+        work = copy.deepcopy(before)
+        fn(work)
+        if _check(work, pub) == _check(before, pub):
+            raise ValueError(SAME)
+        return before, save(work, pub, by)

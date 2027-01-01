@@ -4157,7 +4157,7 @@ app.register_blueprint(plan_web.bp)
 # ------------------------------------------------------------------------------------------------ staff: exams and events
 NO_EXAMS_PUB = "Publish the timetable first: exams read the classes, students and lessons from it."
 ONLY_EXAMS = "Only the exams committee and the timetable committee can open exams."
-NO_STUDENTS = "The published timetable has no students. Add them on the Students step and publish again to seat them."
+NO_STUDENTS = exams_make.NO_STUDENTS
 NO_EXAM = "That exam is not there any more."
 NO_EVENT = "That event is not there any more."
 NO_PROGRAMME = "This event has no programme."
@@ -4408,6 +4408,7 @@ def exams_settings_put():
     pub, who, err = _exams_gate()
     if err: return err
     try: saved = exams_settings.save(request.get_json(force=True, silent=True), pub, who)   # a committee list sent is ignored
+    except exams_settings.Changed as e: return {"error": str(e)}, 409
     except ValueError as e: return {"error": str(e)}, 400
     except BAD_INPUT: return {"error": exams_settings.WRONG}, 400
     _exams_entry("settings", "Exam settings saved")
@@ -4589,14 +4590,12 @@ def _exam_changed(id, change, what, words):
     return bad or _exam_view_reply(pub, saved)
 
 def _exam_make(pub, s, b):
-    model, cal = pub["model"], _exam_cal(pub)
-    if not model.get("students"): return {"error": NO_STUDENTS}, 409
-    if (s.get("seating") or {}).get("order") == "name" and not student_names.ready(): return {"error": exams_seating.NO_NAMES}, 400
-    errors = exams_papers.check(s, model, cal, exams_settings.load(pub)["rules"])["errors"]
-    if errors: return {"error": f"Fix the paper times first: {errors[0]}"}, 400
+    cal, xset = _exam_cal(pub), exams_settings.load(pub)
+    kind, no = exams_make.ready(pub, cal, s, xset)
+    if no: return {"error": no}, 409 if kind == "students" else 400
     only = b.get("only")
     if only is not None and not isinstance(only, str): raise ValueError(exams_schedules.WRONG)
-    exams_make.make(pub, cal, s, exams_settings.load(pub), only=only)
+    exams_make.make(pub, cal, s, xset, only=only)
 
 def _exam_sitting(s, key):
     if key not in {x["key"] for x in exams_seating.sittings(s)}: raise ValueError("That sitting is not in this exam.")
