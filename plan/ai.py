@@ -219,7 +219,7 @@ TOOLS = [
            "pick_suggested instead.", ("items", "said"), items=dict(type="array", description="one entry per paper", items=_obj(dict(
                id=_s("the paper's id, from read_exam"), date=_or_null("string", _DATE + "; null with a null start clears the paper's time"),
                start=_or_null("string", _TIME + "; null with a null date clears the paper's time")))),
-           said=_s("the person's own words for these times, copied exactly as they typed them")),
+           said=_s("the person's own words for these times, copied exactly as they typed them, from their last message or one of the few before it")),
     _tool("pick_suggested", "Put a time the app offered on a paper that has no time. The app marks it as a suggested time for "
           "the person to look at.", id=_s("the paper's id"), date=_s("the offered date, as offered"),
           start=_s("the offered start, as offered")),
@@ -276,7 +276,8 @@ TOOLS = [
     _tool("read_made", "Read what came out of the last time seats and duties were made: how many students have a seat, which duties are short of invigilators, and how many others could "
           "not take them, by reason. Read it before saying anything about seats or duties."),
     _tool("offer_answers", "Show the person up to four quick answers to the question you are asking, so they can press one "
-          "instead of typing. The app shows at most four.", answers=_strs("each a few words")),
+          "instead of typing. The app shows at most four, under the question.",
+          question=_s("the one question these answers are for, in full and short; the app shows it unless you ask one in your message"), answers=_strs("each a few words")),
 ]
 NAMES = tuple(t["name"] for t in TOOLS)
 DOINGS = ("set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths")     # done by plan/talkdo.py

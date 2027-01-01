@@ -46,6 +46,7 @@ NO_EXAM = "No exam is started in this talk yet."
 HIDDEN = "There are points the app does not show you. The person is told where to look."
 NO_SLOTS = "The app has no time to offer for that paper."
 SHOWN = "Shown."
+NO_QUESTION = "Nothing was shown: give the question these answers are for."
 NO_LIST = "No list is waiting."
 READING = "A list is being read. Wait, or press Stop."
 WAIT_LIST = "Say Yes, all or Not now to the list above first."
@@ -63,7 +64,8 @@ PROGRESS = dict(read_exam="Reading the draft", read_school="Reading the timetabl
                 offer_make="Checking what is there", read_made="Reading what came out")
 FILLING = "Filling in the draft"
 CHANGES = ("papers", "times", "suggested", "days", "put_list")      # the steps after which the app adds its own check lines
-QUICK, QUICK_LEN = 4, 60
+QUICK, QUICK_LEN, QUESTION_LEN = 4, 60, 300
+EARLIER = 3                         # the messages before the last one whose unused words may still give a paper its time
 
 _now = time.time                    # the clock of the idle limit and the hour's answers (the tests put in their own)
 _server = threading.Lock()
@@ -120,8 +122,8 @@ def _exam_of(env, id):
 
 # ---------------------------------------------------------------- a talk
 class Talk:
-    """the talk state of plan.steps (exam, words, offered, last_rev) and its own: id, owner, lines, messages, steps, names,
-    stamp, notes, lock, halt (the stop of the answer or list job running), working, progress; reading (a list job runs),
+    """the talk state of plan.steps (exam, words, earlier, offered, last_rev) and its own: id, owner, lines, messages, steps, names, stamp,
+    spent (the words used for a time in the answer running), notes, lock, halt (the stop of the answer or list job running), working, progress; reading (a list job runs),
     held (a document that was read and waits for its exam to be started, or None) and what a document left to ask, as
     plan/docask.py keeps it: asks (ask id -> what it asks), wait (papers that wait for a yes or a length), change (papers
     that wait for a yes to a new time), wishes (those whose papers wait) and count (the papers numbered so far)"""
@@ -129,6 +131,7 @@ class Talk:
     def __init__(self, owner, names, stamp):
         self.id, self.owner = secrets.token_urlsafe(18), owner
         self.exam, self.words, self.offered, self.last_rev = None, [], {}, None
+        self.earlier, self.spent = [], []           # of each of the last few messages: what was not used for a time yet
         self.lines, self.messages, self.steps, self.notes = [], [], {}, []
         self.names, self.stamp = names, stamp
         self.lock, self.halt = threading.Lock(), threading.Event()
@@ -398,16 +401,22 @@ def _answer(talk, env, halt, deadline, call, stamp):
         finally:
             _give(stamp)                                # first: the talk's next answer never finds its own slot still taken
             with talk.lock:
-                talk.working, talk.progress, talk.words, talk.used = False, "", [], _now()
+                sent, spent = talk.earlier + [talk.words], talk.spent
+                talk.working, talk.progress, talk.words, talk.spent, talk.used = False, "", [], [], _now()
+                talk.earlier = [[x for part in left for x in _steps.unused(part, spent)] for left in sent][-EARLIER:]
 
 
 def _end(talk, status, texts, quick):
     """(under the talk's lock) the answer's lines: its text with the quick answers when done; else the text there was, then
-    the sentence of how it ended. A stopped answer gives no ai line"""
-    text = talk.names.back("\n\n".join(t for t in texts if isinstance(t, str) and t.strip()).strip())
+    the sentence of how it ended. A stopped answer gives no ai line. quick: the question, then its answers; the question is
+    added when the text does not ask one itself, so that the buttons never stand alone"""
+    text = "\n\n".join(t for t in texts if isinstance(t, str) and t.strip()).strip()
+    if status == "done" and quick and "?" not in text and quick[0] not in text:
+        text = f"{text}\n\n{quick[0]}".strip()
+    text = talk.names.back(text)
     if status == "done":
         if text or quick:
-            talk.add("ai", text, quick=[talk.names.back(q) for q in quick])
+            talk.add("ai", text, quick=[talk.names.back(q) for q in quick[1:]])
         return
     if status == "stopped":
         talk.add("sys", _ai.STOPPED)
@@ -511,6 +520,8 @@ def _handle(talk, env, name, args, quick, seen):
         action, a, said = _ai.args_of(name, args)
         step = _steps.run(env, talk, action, _back(talk.names, a), said)
         with talk.lock:
+            if action == "times":
+                talk.spent.append(said)
             keep(talk, step)
             talk.add("did", talk.names.back(step["text"]), step=step["id"], undo=bool(step.get("can_undo")))
         out = dict(text=step["text"])
@@ -534,8 +545,11 @@ def _handle(talk, env, name, args, quick, seen):
         from plan import cards
         return cards.DO[name](talk, env, _back(talk.names, args), seen)
     if name == "offer_answers":
-        got = args.get("answers")
-        quick[:] = [x.strip()[:QUICK_LEN] for x in (got if isinstance(got, list) else []) if isinstance(x, str) and x.strip()][:QUICK]
+        question, got = args.get("question"), args.get("answers")
+        if not isinstance(question, str) or not question.strip():
+            return NO_QUESTION
+        got = [x.strip()[:QUICK_LEN] for x in (got if isinstance(got, list) else []) if isinstance(x, str) and x.strip()][:QUICK]
+        quick[:] = [question.strip()[:QUESTION_LEN]] + got if got else []
         return SHOWN
     if name == "accept_list":
         from plan import docask
@@ -555,7 +569,7 @@ def tell(owner, exam, text, but=None):
         mine = [t for t in _talks.values() if t.owner == owner and t.exam == exam and not t.closed and t is not but]
     for t in mine:
         with t.lock:
-            t.offered = {}
+            t.offered, t.earlier = {}, []
             hand = [n for n in t.notes if n.startswith(BY_HAND)]
             if len(hand) < 5:
                 t.notes.append(f"{BY_HAND} {text}")
@@ -581,6 +595,7 @@ def undo(talk, env, step_id):
         with talk.lock:
             text = talk.names.back(line["text"])
             talk.add("did", text, undo=False)
+            talk.earlier = []
             talk.notes.append(f"The person took a step back on the page. {_steps.unstamped(text)}")
             talk.used = _now()
         if step.get("action") in CHANGES:

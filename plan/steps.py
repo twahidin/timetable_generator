@@ -512,14 +512,27 @@ def _papers_of(env, st, a, said):
     return fn
 
 
-def _said_ok(st, said) -> bool:
-    """said is at least 3 characters of one text the person sent since the last answer, case and spaces folded: its words
-    appear as whole words, in order, in that text (never inside a word: "eas" is not in "please")"""
+def _as_words(said):
+    """the pattern that finds said in a folded text as whole words, in order (never inside a word: "eas" is not in "please");
+    None when it has under 3 characters"""
     s = _fold(said) if isinstance(said, str) else ""
-    if len(s) < 3:
-        return False
-    whole = re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, s.split())) + r"(?!\w)")
-    return any(whole.search(_fold(w)) for w in (getattr(st, "words", None) or []) if isinstance(w, str))
+    return re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, s.split())) + r"(?!\w)") if len(s) >= 3 else None
+
+
+def _said_ok(st, said, earlier=False) -> bool:
+    """said is in one text the person sent since the last answer. earlier: or in what is left of the few before it, which is
+    for a paper's time only: a yes counts for the message it is in"""
+    whole = _as_words(said)
+    texts = (getattr(st, "words", None) or []) + ([x for left in getattr(st, "earlier", None) or [] for x in left] if earlier else [])
+    return whole is not None and any(whole.search(_fold(w)) for w in texts if isinstance(w, str))
+
+
+def unused(text, spent) -> list:
+    """the parts of a text the person sent that are in none of the words already used for a time"""
+    left = [_fold(text)]
+    for whole in filter(None, map(_as_words, spent)):
+        left = [x.strip() for part in left for x in whole.split(part) if x.strip()]
+    return left
 
 
 def _times_of(env, st, a, said):
@@ -530,7 +543,7 @@ def _times_of(env, st, a, said):
         if any(d["id"] == i for i, _, _ in items):
             raise Refused(ONCE)
         items.append((d["id"], _date(d["date"], True), _time(d["start"], True)))
-    if not _said_ok(st, said):
+    if not _said_ok(st, said, earlier=True):
         raise Refused(NEED_SAID)
 
     def fn(s):
