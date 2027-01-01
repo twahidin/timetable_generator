@@ -263,36 +263,43 @@ def _starts(times):
 
 def _planned(s):
     """edit in place: what the exam planner keeps, each only when it is there: wishes, given ({paper id: the date or the start
-    the person fixed on a paper whose other part a draft chose}) and drafted (what the last draft left, as a hash)"""
-    for k in ("wishes", "given", "drafted"):
+    the person fixed on a paper whose other part a draft chose}), rough ({paper id: the date, the start or both that a document
+    gave a paper whose time may move}) and drafted (what the last draft left, as a hash)"""
+    for k in ("wishes", "given", "rough", "drafted"):
         if s.get(k) is None: s.pop(k, None)
     if "wishes" in s:
         if not isinstance(s["wishes"], list): raise ValueError(WRONG)
         if len(s["wishes"]) > _wishes.MOST: raise ValueError(f"An exam can hold at most {_wishes.MOST} wishes.")
         s["wishes"] = [_wishes.shape(w) for w in s["wishes"]]
         if len({w["id"] for w in s["wishes"]}) < len(s["wishes"]): raise ValueError(WRONG)
-    if "given" in s:
-        if not isinstance(s["given"], dict): raise ValueError(WRONG)
-        for i, g in s["given"].items():
+    for k in ("given", "rough"):
+        if k not in s: continue
+        if not isinstance(s[k], dict): raise ValueError(WRONG)
+        for i, g in s[k].items():
             if not isinstance(g, dict): raise ValueError(WRONG)
             date, start = g.get("date"), _time_or_none(g.get("start"), WRONG)
-            if bool(date) == bool(start): raise ValueError(WRONG)
+            if not (date or start) or (k == "given" and date and start): raise ValueError(WRONG)
             if date:
                 try: datetime.date.fromisoformat(date)
                 except (TypeError, ValueError): raise ValueError(WRONG)
-            s["given"][i] = dict(date=date or None, start=start)
+            s[k][i] = dict(date=date or None, start=start)
     if "drafted" in s and not (isinstance(s["drafted"], str) and len(s["drafted"]) <= 64): raise ValueError(WRONG)
 
 
 def clean_suggested(sched) -> None:
     """edit in place: suggested is the distinct ids of papers that exist, in order. A missing or non-list value becomes [].
-    given, when there is one, keeps only papers still suggested: a paper the person moved, agreed or took out is theirs"""
+    given, when there is one, keeps only papers still suggested: a paper the person moved, agreed or took out is theirs. rough
+    keeps those and the papers with no time yet"""
     have = {p.get("id") for p in sched.get("papers") or [] if isinstance(p, dict)}
     out = []
     for i in sched.get("suggested") if isinstance(sched.get("suggested"), list) else []:
         if i in have and i not in out: out.append(i)
     sched["suggested"] = out
     if isinstance(sched.get("given"), dict): sched["given"] = {i: g for i, g in sched["given"].items() if i in out}
+    if isinstance(sched.get("rough"), dict):
+        open_ = {p.get("id") for p in sched.get("papers") or [] if isinstance(p, dict) and not (p.get("date") and p.get("start"))}
+        sched["rough"] = {i: g for i, g in sched["rough"].items() if i in out or i in open_}
+        if not sched["rough"]: sched.pop("rough")
 
 
 def rev_of(s) -> int:

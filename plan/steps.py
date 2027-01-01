@@ -339,6 +339,18 @@ def _find(s, id):
 def _unmark(s, id):
     if isinstance(s.get("suggested"), list):
         s["suggested"] = [i for i in s["suggested"] if i != id]
+    _set_of(s, "rough", id, None)                            # what a document said of it: the person's own word stands now
+
+
+def _set_of(s, field, id, value):
+    """what the exam keeps of one paper in a field such as given: set, or taken off (None); an empty field goes"""
+    have = {k: v for k, v in (s.get(field) or {}).items() if k != id}
+    if value:
+        have[id] = copy.deepcopy(value)
+    if have:
+        s[field] = have
+    else:
+        s.pop(field, None)
 
 
 def _key3(p):
@@ -516,7 +528,8 @@ def _suggested_of(env, st, a, said):
         if p.get("date") or p.get("start"):
             raise Refused(f"{_papers.label(p)} has a time already.")
         p.update(date=date, start=start)
-        s["suggested"] = [i for i in s.get("suggested") or [] if i != id] + [id]
+        _unmark(s, id)
+        s["suggested"] = (s.get("suggested") or []) + [id]
     return fn
 
 
@@ -780,7 +793,7 @@ BUILD = dict(move=_move_of, agree=_agree_of, together=_together_of, wishes=_wish
 # ---------------------------------------------------------------- the parts of a step and its words
 def _value(s, key):
     """the stored value of a part: a field, a day (None: not set), a paper (None: absent), a wish, what the person gave a
-    paper (None: nothing), a suggested mark (bool)"""
+    paper or a document said of it (None: nothing), a suggested mark (bool)"""
     kind, _, k = key.partition(":")
     if not k:
         return s.get(key)
@@ -790,13 +803,13 @@ def _value(s, key):
         return _paper_ids(s).get(k)
     if kind == "wish":
         return next((w for w in s.get("wishes") or [] if w.get("id") == k), None)
-    if kind == "given":
-        return (s.get("given") or {}).get(k)
+    if kind in ("given", "rough"):
+        return (s.get(kind) or {}).get(k)
     return k in (s.get("suggested") if isinstance(s.get("suggested"), list) else [])
 
 
 def parts_of(before, after) -> dict:
-    """{key: [before, after]} of everything that differs: the fields, day:<date>, paper:<id>, suggested:<id>, given:<id>, wish:<id>"""
+    """{key: [before, after]} of everything that differs: the fields, day:<date>, paper:<id>, suggested:<id>, given:<id>, rough:<id>, wish:<id>"""
     out = {k: [copy.deepcopy(before.get(k)), copy.deepcopy(after.get(k))] for k in FIELDS if before.get(k) != after.get(k)}
     days = lambda s: s.get("days") if isinstance(s.get("days"), dict) else {}
     for d in sorted(set(days(before)) | set(days(after))):
@@ -808,7 +821,7 @@ def parts_of(before, after) -> dict:
         if bp.get(i) != ap.get(i):
             out["paper:" + i] = [copy.deepcopy(bp.get(i)), copy.deepcopy(ap.get(i))]
     for i in ids:
-        for kind in ("suggested:", "given:"):
+        for kind in ("suggested:", "given:", "rough:"):
             b, a = _value(before, kind + i), _value(after, kind + i)
             if b != a:
                 out[kind + i] = [copy.deepcopy(b), copy.deepcopy(a)]
@@ -970,11 +983,12 @@ def undo_text(step) -> str:
 
 
 def _units(parts) -> list:
-    """the parts put back together or not at all: a paper with its suggested mark and what was given, every other part alone"""
+    """the parts put back together or not at all: a paper with its suggested mark, what was given and its rough time, every other
+    part alone"""
     out, seen = [], {}
     for k in parts:
         kind, _, i = k.partition(":")
-        u = "p:" + i if kind in ("paper", "suggested", "given") else k
+        u = "p:" + i if kind in ("paper", "suggested", "given", "rough") else k
         if u not in seen:
             seen[u] = []
             out.append(seen[u])
@@ -1025,12 +1039,8 @@ def _put(s, key, value, places):
         s["wishes"] = have[:at] + ([copy.deepcopy(value)] if value else []) + have[at + 1:]
         if not s["wishes"]:
             s.pop("wishes")
-    elif kind == "given":
-        s["given"] = {k: v for k, v in (s.get("given") or {}).items() if k != i}
-        if value:
-            s["given"][i] = copy.deepcopy(value)
-        if not s["given"]:
-            s.pop("given")
+    elif kind in ("given", "rough"):
+        _set_of(s, kind, i, value)
     else:
         marks = [x for x in (s.get("suggested") if isinstance(s.get("suggested"), list) else []) if x != i]
         s["suggested"] = marks + [i] if value else marks

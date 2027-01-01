@@ -15,9 +15,9 @@ def rules_of(xset) -> tuple:
 # ---------------------------------------------------------------- the rules of one exam
 class Item:
     """papers placed as one: a paper, or all of one "sits with" that have no time of their own. at: the time of a member that
-    has one, which they must follow; never: why they can have no time at all"""
+    has one, which they must follow; never: why they can have no time at all; rough: what a document gave them, [(date, start)]"""
     def __init__(self, papers, at=None, never=""):
-        self.papers, self.at, self.never = papers, at, never
+        self.papers, self.at, self.never, self.rough = papers, at, never, []
         self.who, self.places = {}, []                          # {student: minutes the paper takes them}; [(day index, start)]
 
 
@@ -94,8 +94,8 @@ class Board:
         return (found, None) if found else None
 
     def ready(self, item):
-        """fill in who sits the item and the places it could be: every day its levels sit, at the starts the day has, or only
-        the date or start the person gave, or the time of the member it must follow"""
+        """fill in who sits the item and the places it could be: every day its levels sit, at the starts the day has and the one a
+        document gave it there, or only the date or start the person gave, or the time of the member it must follow"""
         for p in item.papers:
             item.who.update(self.takes[p["id"]])
         if len(item.who) < sum(len(self.takes[p["id"]]) for p in item.papers):
@@ -113,10 +113,20 @@ class Board:
         if len(dates) > 1 or len(starts) > 1:
             item.never = "It was given another date or time than a paper it sits with." if item.at else "The papers it sits with were given different dates or times."
             return item
+        rough = self.sched.get("rough") or {}
+        item.rough = [(g.get("date"), _days.minutes(g["start"]) if g.get("start") else None) for g in (rough.get(p["id"]) for p in item.papers) if g]
         for k, d in enumerate(self.days):
             if all(p["level"] in d["levels"] for p in item.papers) and (not dates or d["date"] in dates):
-                item.places += [(k, s) for s in (sorted(starts) or _days.day_starts(d, self.starts, self.bnds, self.arrive))]
+                own = {s for date, s in item.rough if s is not None and date in (None, d["date"])}
+                item.places += [(k, s) for s in sorted(starts or own | set(_days.day_starts(d, self.starts, self.bnds, self.arrive)))]
         return item
+
+    def as_written(self, item, place) -> int:
+        """how near a place is to what a document gave the item's papers: for each 2 at its date and start (or at the only one
+        of them it gave), 1 on its date at another start"""
+        k, start = place
+        day = self.days[k]["date"]
+        return sum(2 if date in (None, day) and s in (None, start) else 1 if date == day else 0 for date, s in item.rough)
 
 
 def timed(p) -> bool:

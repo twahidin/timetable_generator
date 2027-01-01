@@ -199,6 +199,35 @@ def what_the_person_gave_goes_when_the_paper_is_no_longer_suggested():
     s = an_exam([a_paper("a", date=MON, start="08:00"), a_paper("b", date=MON, start="10:00")], suggested=["a"], given={"a": dict(date=MON, start=None), "b": dict(date=MON, start=None)}, saved=True)
     same(s["given"], {"a": dict(date=MON, start=None)})
 
+R_ = lambda d=MON, s="08:00": dict(date=d, start=s)
+@t
+def rough_times_are_kept_only_while_the_paper_may_move():
+    ps = [a_paper("a", date=MON, start="08:00"), a_paper("b", date=MON, start="10:00"), a_paper("c"), a_paper("d", date=TUE)]
+    s = an_exam(ps, suggested=["a"], rough={"a": R_(), "b": R_(), "c": R_(WED, None), "gone": R_()}, saved=True); same(s["rough"], {"a": R_(), "c": R_(WED, None)})      # b is fixed, by the person
+    assert "rough" not in an_exam(ps, saved=True) and "rough" not in an_exam(ps, suggested=["a"], rough={"b": R_()}, saved=True) and "rough" not in an_exam(ps, rough=None, saved=True)
+    same(an_exam([a_paper("c")], rough={"c": dict(date=MON, start="8:00", x=1)}, saved=True)["rough"], {"c": R_()})
+
+@t
+def odd_rough_values_are_refused():
+    for odd in ([], "x", {"c": 3}, {"c": {}}, {"c": dict(date=None, start=None)}, {"c": dict(date="soon", start=None)}, {"c": dict(date=MON, start="late")}, {"c": dict(date=5, start=None)}):
+        raises(ValueError, lambda: an_exam([a_paper("c")], rough=odd, saved=True))
+
+@t
+def an_old_page_keeps_rough_and_make_s_seats_stay_fresh():
+    from exams import make as MK
+    c = committee(); s = an_exam([a_paper("a", date=MON, start="08:00"), a_paper("b", subject="Mathematics", date=MON, start="10:00"), a_paper("c", subject="Art")], suggested=["a", "b"], rough=dict(a=R_(), b=R_(), c=R_()), saved=True)
+    assert "rough" not in MK._USED
+    r = c.put("/api/exams/" + s["id"], json={k: v for k, v in s.items() if k != "rough"}); same((r.status_code, XS.load(s["id"])["rough"]), (200, s["rough"]))
+    now = XS.load(s["id"]); now["papers"][0]["date"] = TUE; now["papers"][2]["date"] = TUE
+    r = c.put("/api/exams/" + s["id"], json=now); same((r.status_code, XS.load(s["id"])["rough"]), (200, dict(b=R_())))                                    # typed on the exam page: the person's own now
+
+@t
+def an_uploaded_list_keeps_rough_times_as_it_keeps_suggested_ones():
+    c = committee(); ps = [a_paper("a", date=MON, start="08:00"), a_paper("b", subject="Mathematics", date=MON, start="10:00"), a_paper("c", subject="Art")]
+    s = an_exam(ps, suggested=["a", "b"], rough=dict(a=R_(), b=R_(), c=R_()), saved=True); new = [dict(p) for p in ps]; new[1]["start"] = "11:00"
+    r = c.post("/api/exams/%s/papers.xlsx" % s["id"], data=dict(file=(io.BytesIO(P.paper_list_xlsx(an_exam(new))), "p.xlsx"))); same(r.status_code, 200)
+    now = XS.load(s["id"]); same({p["subject"]: now["rough"].get(p["id"]) for p in now["papers"]}, {"English": R_(), "Mathematics": None, "Art": R_()})
+
 @t
 def an_exam_page_from_before_keeps_the_new_fields():
     c, w = committee(), wish("early", subject="Drama")                       # no paper of that name
@@ -252,6 +281,18 @@ def by_hand(papers=(), **kw):
     return env, s["id"], do
 def at(env, ex): return {p["id"]: (p["date"], p["start"]) for p in env.load(ex)["papers"]}
 def bare(s): return {k: v for k, v in s.items() if k not in ("rev", "saved_at", "saved_by")}
+
+@t
+def rough_goes_when_the_person_moves_agrees_or_takes_out():
+    ps = [a_paper(i, subject=sb, date=MON, start=st) for i, sb, st in (("a", "English", "08:00"), ("b", "Mathematics", "10:30"), ("c", "Art", "13:00"))] + [a_paper("d", "Drama")]
+    keep = dict(a=R_(), b=R_(TUE), c=R_(WED, None), d=R_(THU))
+    for action, args, left in (("move", dict(id="a", date=TUE, start="08:00", was=[MON, "08:00"]), "bcd"), ("agree", dict(ids=["b"], was=[[MON, "10:30"]]), "acd"), ("move", dict(id="c", date=None, start=None, was=[MON, "13:00"]), "abd"),
+                               ("move", dict(id="d", date=TUE, start="08:00", was=[None, None]), "abc")):
+        env, ex, do = by_hand(ps, suggested=["a", "b", "c"], rough=keep); before = env.load(ex)
+        step = do(action, args); same(sorted(env.load(ex)["rough"]), list(left))
+        ST.undo(env, step); now = env.load(ex); same((now["rough"], sorted(now["suggested"]), now["papers"]), (keep, sorted(before["suggested"]), before["papers"]))
+    env, ex, do = by_hand(ps[:1], suggested=["a"], rough=dict(a=R_())); step = do("agree", dict(ids=["a"], was=[[MON, "08:00"]])); assert "rough" not in env.load(ex)
+    ST.undo(env, step); same(env.load(ex)["rough"], dict(a=R_()))
 
 @t
 def a_paper_moved_by_hand_is_fixed_and_takes_its_partners_along():
@@ -420,6 +461,11 @@ from exams import drafting as DR  # noqa: E402
 TODAY = _dt.date(2026, 9, 1)
 def view(s, pub=PUB): return B.view(s, pub, CAL, XS_, TODAY)
 def cards(v): return {p["id"]: p for p in v["papers"]}
+
+@t
+def the_calendar_says_what_the_document_says():
+    s = an_exam([a_paper("a", date=MON, start="08:00"), a_paper("b", subject="Mathematics"), a_paper("c", subject="Art")], suggested=["a"], rough=dict(a=R_(TUE), b=R_(WED, None)), saved=True)
+    same([p["rough"] for p in view(s)["papers"]], ["The document says Tue 6 Oct, 8.00", "The document says Wed 7 Oct", ""])
 
 @t
 def the_calendar_says_where_everything_is():
