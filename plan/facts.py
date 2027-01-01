@@ -303,13 +303,14 @@ def checklist(sched, pub, cal, xset, last) -> list:
         made = _make.state(draft, xset, _model(pub)) if _model(pub) else "none"
     except ODD:
         made = "stale"
-    out.append(_line("seats", "Seats and duties", *dict(none=("todo", "Not made yet."), stale=("check", "The exam changed since they were made."), made=("done", "Made."))[made], here("schedule")))
+    out.append(_line("seats", "Seats and duties", *dict(none=("todo", "Not done yet."), stale=("check", "The exam changed since: do them again."), made=("done", "Done."))[made], here("schedule")))
     return out
 
 
 # ---------------------------------------------------------------- what the AI is given
 def school(pub, xset) -> dict:
-    """the school: levels with their classes and counts, subjects per level, periods, timetable days, exam rooms and seats"""
+    """the school: levels with their classes and counts, subjects per level, periods, timetable days, exam rooms and seats, the
+    timetable's rooms by name (never their size: exam seats are the person's to say) and the exam settings now"""
     model = _model(pub)
     students = model.get("students") or []
     size = Counter(s.get("cls") for s in students)
@@ -319,8 +320,11 @@ def school(pub, xset) -> dict:
     subjects = [dict(level=lv, subjects=sorted({l["subject"] for l in model.get("lessons") or [] if l.get("level") == lv}))
                 for lv in model.get("levels") or []]
     periods = [dict(period=i + 1, start=_days.hhmm(a), end=_days.hhmm(b)) for i, (a, b) in enumerate(_days.bounds(model))] if model else []
+    x = xset or {}
     rooms = [dict(name=n, seats=v.get("seats"), hall=bool(v.get("hall"))) for n, v in ((xset or {}).get("rooms") or {}).items() if isinstance(v, dict)]
-    return dict(levels=levels, subjects=subjects, periods=periods, days=list(model.get("days") or []), rooms=rooms, students=len(students))
+    return dict(levels=levels, subjects=subjects, periods=periods, days=list(model.get("days") or []), rooms=rooms, students=len(students),
+                timetable_rooms=[r.get("name") for r in model.get("rooms") or [] if isinstance(r, dict)],
+                settings=dict(chiefs=list(x.get("chiefs") or []), backups=list(x.get("backups") or []), left_out=list(x.get("never") or []), numbers=dict(x.get("rules") or {})))
 
 
 def _count(paper, model):

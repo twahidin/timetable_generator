@@ -337,6 +337,8 @@ GUARDS = {
     "plan_web.exam_draft": ('exams', 'committee'),
     "plan_web.exam_draft_state": ('exams', 'committee'),
     "plan_web.exam_draft_stop": ('exams', 'committee'),
+    "plan_web.exam_make": ('exams', 'committee'),
+    "plan_web.exam_made": ('exams', 'committee'),
     "pdf_custom": ('timetable',),
     "pdf_me": ('own',),
     "pdf_one": ('timetable',),

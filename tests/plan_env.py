@@ -32,6 +32,7 @@ class FakeEnv:
         return ST.do_create(self, kind, name, levels, classes, start, end, words, self.history.append)
     def change(self, id, fn, words, what="edit"): return ST.do_change(self, id, fn, words, self.history.append)
     def remove(self, id, rev, words): return ST.do_remove(self, id, rev, words, self.history.append)
+    def change_settings(self, fn, words): return ST.do_settings(self, fn, words, self.history.append)
     def by_hand(self, id, who="Mr Page Person", edit=None, **fields):
         """the exam page saves in between"""
         with XS.editing():

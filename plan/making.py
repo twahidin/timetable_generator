@@ -16,7 +16,8 @@ def _link(sched, tab) -> str:
 
 
 def missing(env, sched) -> list:
-    """what must be there before a Make: [dict(text, link)], the first thing to do first; [] when it may be made"""
+    """what must be there before a Make: [dict(text, link)], the first thing to do first; [] when it may be made. kind "times": a
+    point of the whole check, which may be there only because of someone's extra time (never for the AI)"""
     pub, cal, xset = env.pub(), env.cal(), env.settings()
     no = _steps.editable(sched, env.today())
     if no:
@@ -31,7 +32,7 @@ def missing(env, sched) -> list:
     if not any(p.get("date") and p.get("start") for p in sched.get("papers") or []):
         out.append(dict(text=NO_TIMES, link=_link(sched, "papers")))
     elif kind == "times":
-        out.append(dict(text=text, link=_link(sched, "papers")))
+        out.append(dict(text=text, link=_link(sched, "papers"), kind="times"))
     if not xset.get("rooms"):
         out.append(dict(text=NO_ROOMS, link=_facts.SETTINGS))
     if kind == "names":

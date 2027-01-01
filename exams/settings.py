@@ -128,13 +128,21 @@ def save(data, pub, by) -> dict:
     return load(pub)
 
 
+def preview(fn, pub) -> tuple:
+    """the settings now and as fn(a copy) makes them -> (before, after); nothing is saved. ValueError with a sentence when what it
+    gives is wrong, or is how it was"""
+    before = load(pub)
+    work = copy.deepcopy(before)
+    fn(work)
+    clean = _check(work, pub)
+    if clean == _check(before, pub):
+        raise ValueError(SAME)
+    return before, dict(work, **clean)
+
+
 def change(fn, pub, by) -> tuple:
-    """change part of the settings as they are now: fn(a copy) changes it -> (before, after). ValueError with a sentence when what
-    it gives is wrong, or is how it was. People and rooms that have left the timetable go, as with every save"""
+    """change part of the settings as they are now: fn(a copy) changes it -> (before, after), as preview. People and rooms that
+    have left the timetable go, as with every save"""
     with _LOCK:
-        before = load(pub)
-        work = copy.deepcopy(before)
-        fn(work)
-        if _check(work, pub) == _check(before, pub):
-            raise ValueError(SAME)
+        before, work = preview(fn, pub)
         return before, save(work, pub, by)

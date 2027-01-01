@@ -16,6 +16,7 @@ from exams import days as _days
 from exams import drafting as _drafting
 from exams import papers as _papers
 from exams import schedules as _schedules
+from exams import settings as _settings
 from exams import wishes as _wishes
 from plan import facts as _facts
 
@@ -105,6 +106,7 @@ class Env(Protocol):
     def create(self, kind, name, levels, classes, start, end, words) -> dict: ...       # do_create
     def change(self, id, fn, words, what="edit") -> tuple: ...                          # do_change: (before, after); what: the history's kind of entry
     def remove(self, id, rev, words) -> dict: ...                                       # do_remove
+    def change_settings(self, fn, words) -> tuple: ...                                  # do_settings: (before, after)
 
 
 # ---------------------------------------------------------------- what may be changed, and the shared rules of the Env
@@ -196,6 +198,17 @@ def do_change(env, id, fn, words, record) -> tuple:
             raise Refused(SAME)
         after = _checked(lambda: _schedules.save(work, env.pub(), env.cal(), env.name))
         record(_entry(env, after, words, before, after))
+    return before, after
+
+
+def do_settings(env, fn, words, record) -> tuple:
+    """Env.change_settings: the exam settings, every exam's, changed under their own lock after may(); fn(a copy) changes them and a
+    Refused from it saves nothing. words: a text or a function of (before, after). -> (before, after)"""
+    def apply(s):
+        env.may()
+        fn(s)
+    before, after = _checked(lambda: _settings.change(apply, env.pub(), env.name))
+    record(dict(text=_words(words, before, after), exam=None, by=env.name if getattr(env, "hand", False) else BY.format(name=env.name)))
     return before, after
 
 

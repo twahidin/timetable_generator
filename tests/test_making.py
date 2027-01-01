@@ -309,8 +309,8 @@ def the_bar_makes_it_with_no_ai():
 @t
 def the_checklist_says_where_make_stands():
     env, ex = saved(); line = lambda: next(x for x in facts.checklist(env.load(ex), env.pub(), CAL, env.settings(), None) if x["key"] == "seats")
-    same((line()["state"], line()["text"]), ("todo", "Not made yet."))
-    MG.make(env, ex); same((line()["state"], line()["text"]), ("done", "Made."))
+    same((line()["state"], line()["text"]), ("todo", "Not done yet."))
+    MG.make(env, ex); same((line()["state"], line()["text"]), ("done", "Done."))
     env.by_hand(ex, edit=lambda s: s["papers"][0].update(start="08:10")); same(line()["state"], "check")
 
 
