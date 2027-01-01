@@ -203,6 +203,57 @@ def what_cannot_be_read_is_an_error():
         with open(AP.PATH, "w") as f: f.write(was)
 
 @t
+def damaged_relief_settings_are_an_error():
+    """read as none at all they would say: no heads, and the usual times"""
+    ask(); was = store.read_json(RS.PATH); assert mine(ANN)["to_plan"]["lessons"] == 2
+    try:
+        for text in ("{", "[]", ""):
+            with open(RS.PATH, "w") as f: f.write(text)
+            assert get(hub_id(ANN)).status_code == 503, text
+        os.remove(RS.PATH); assert mine(ANN)["to_plan"] is None, "never saved yet: nobody is chosen"
+    finally: store.write_json(RS.PATH, was)
+
+@t
+def a_damaged_relief_is_an_error_not_left_out():
+    r = ask(); send(r, K2); good = json.dumps(AB.load(r["id"]))
+    def edited(**kw):
+        rec = json.loads(good); next(x for x in rec["lessons"] if x["key"] == K2).update(kw); return rec
+    x = next(x for x in json.loads(good)["lessons"] if x["key"] == K2)
+    for kw in (dict(approved="yes"), dict(approved=dict(x["approved"], at="soon")), dict(sent_out="yes"), dict(sent_out=dict(x["sent_out"], at="soon")), dict(sent_out=dict(at=NOW[0])),
+               dict(date="13/10/2026"), dict(date="x"), dict(date="20261013"), dict(date=None), dict(relief=[FAY])):
+        AB._save(edited(**kw)); assert get(hub_id(FAY)).status_code == 503, kw
+    AB._save(dict(json.loads(good), lessons="x")); assert get(hub_id(FAY)).status_code == 503
+    AB._save(json.loads(good)); assert len(mine(FAY)["covering"]) == 1
+
+@t
+def an_approval_made_again_is_not_damage():
+    """sent out for the approval before: this one has not gone out"""
+    r = ask(); send(r, K2); rec = AB.load(r["id"]); next(x for x in rec["lessons"] if x["key"] == K2)["sent_out"]["approved_at"] = "2026-10-11T09:00:00+08:00"; AB._save(rec)
+    assert mine(FAY)["covering"] == []
+
+@t
+def what_is_over_is_not_looked_into():
+    """every absence ever asked for is kept, and the exams of each day cost time to work out"""
+    asked = []
+    class Links:
+        def stopped(self, x): asked.append(x["date"]); return ""
+    r, old = ask(dates=(MON12,)), ask(teacher=SAM, dates=(MON12,)); ask(dates=(WED14,)); NOW[0] = "2026-10-13T09:00:00+08:00"
+    AB._save(dict(AB.load(old["id"]), lessons=None))
+    was = FL._links; FL._links = lambda pub, cal: Links()
+    try: assert mine(ANN)["to_plan"] is not None
+    finally: FL._links = was
+    assert set(asked) == {WED14}, asked
+
+@t
+def the_log_names_the_file_that_cannot_be_read():
+    lines = []
+    with open(os.path.join(AB.DIR, "bad77.json") if os.path.isdir(AB.DIR) else os.path.join((os.makedirs(AB.DIR), AB.DIR)[1], "bad77.json"), "w") as f: f.write("{")
+    was, A.app.logger.error = A.app.logger.error, lambda m, *a: lines.append(m % a)
+    try: assert get(hub_id(FAY)).status_code == 503
+    finally: A.app.logger.error = was
+    assert len(lines) == 1 and "bad77" in lines[0], lines
+
+@t
 def nothing_published_is_409():
     was, A.store.published = A.store.published, lambda: None
     try: assert get(hub_id(FAY)).status_code == 409
