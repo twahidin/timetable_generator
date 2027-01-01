@@ -811,6 +811,7 @@ node tests/relief_change.test.js        # relief: changing a request's dates or 
 .venv/bin/python tests/test_typed.py     # the typed request: reading the words, matching names, the ways
 .venv/bin/python tests/test_relief.py    # relief: personal teacher codes, people, settings, calendar, routes
 .venv/bin/python tests/test_relief_requests.py  # relief requests: lessons, the free-then list, absences, work files, routes
+.venv/bin/python tests/test_relief_hubmine.py  # relief: what the hub's home page is told of one person
 .venv/bin/python tests/test_relief_heads.py  # relief: who submits, who assigns, and NTL
 .venv/bin/python tests/test_relief_headtell.py  # relief: what the two heads of a department are told, and when
 .venv/bin/python tests/test_relief_combine.py   # relief: combining a class with another, and self-study
@@ -848,6 +849,7 @@ and an earlier copy is kept. **Save to file** and **Load from file**, on step 7,
 | `static/relief.html`, `static/relief-settings.html` | the Relief home (`relief.js`: My absences, Ask for relief; `relief-plan.js`: Relief Planning, Planned by me; `relief-day.js`: a free teacher's day on the "free then" list; `relief-hours.js`: Scheduled hours; `relief-inbox.js`: All Relief Requests; `relief-ahead.js`: Planned Relief Assignments; `relief-telegram.js`: Link Telegram; `relief-summary.js`: Weekly summary; `relief-form.js`: shared) and the Relief settings page, with their scripts |
 | `tests/test_relief.py` | relief: codes, people, calendar, settings and the routes |
 | `tests/test_relief_requests.py` | relief requests: lessons, the free-then list, absences, files and their routes |
+| `tests/test_relief_hubmine.py` | relief: what the hub's home page is told of one person (`relief/hubmine.py`) |
 | `tests/test_relief_heads.py`, `tests/test_relief_headtell.py` | relief: who submits and who assigns (`relief/heads.py`), NTL, and the messages to the two heads (`relief/headtell.py`) |
 | `tests/test_relief_combine.py`, `tests/relief_combine.test.js` | relief: combining a class with one a teacher teaches then (`relief/combine.py`), and self-study |
 | `tests/test_relief_inschool.py`, `tests/test_relief_inweb.py` | relief: teachers' scheduled hours, the rules and the routes |
