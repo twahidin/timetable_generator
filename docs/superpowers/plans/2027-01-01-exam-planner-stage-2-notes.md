@@ -134,3 +134,11 @@ made-up twin in the tests; the documents themselves are not kept.
   that already has both keeps both (`steps._finder`: the very name first).
 - **A paper in several rooms** is a row for each: those are counted in one line and not as lines that were not used. A row that
   repeats a paper at another time or of another length is still shown.
+
+### After the same documents were tried on the live page
+
+- **The same words, read in one piece and not in another.** A long document is read in pieces, and the reader could match "Maths (G3)" in
+  one and not in the next. A row whose words were not matched takes the subjects that another row of the same level has for the
+  same words, unless they were read two ways (`listread._meant`). It is in the table that needs a yes, never put in at once.
+- **The first talk after a restart** was refused because the students' names had not been read yet. It now starts the read and waits a few
+  seconds for it (`talk._need_names`), and is refused as before when they do not come.
