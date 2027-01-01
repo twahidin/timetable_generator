@@ -6551,7 +6551,7 @@ def the_asking_texts_are_the_plans():
     own = lambda m: {n for n, v in vars(m).items() if callable(v) and getattr(v, "__module__", "") == m.__name__} | ({"_note"} if m is bot else set())
     assert AK.NOT_TAKEN == NOT_TAKEN and own(AK) & own(bot) == set(), "no name of the one is another's in the other"
     assert set(bot.TALKS) == {"change", "cancel"} and all(callable(f) for f in bot.TALKS.values()) and "needed_or_stopped" in absences.something_to_cover.__code__.co_varnames
-    assert absences.NO_LESSONS == NO_LESSONS and absences.TOO_MANY == TOO_MANY and AK.MINUTES == 30 and bot.ACTIONS["ask"][0] == "relief" and bot.ACTIONS["ask"][2] is bot.ANY
+    assert absences.NO_LESSONS == NO_LESSONS and absences.TOO_MANY == TOO_MANY and AK.MINUTES == 30 and bot.ACTIONS["ask"][0] == "relief or absence.own" and bot.ACTIONS["ask"][2] is bot.ANY
 
 @t
 def a_whole_conversation_sends_an_absence():
