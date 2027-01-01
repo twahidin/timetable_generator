@@ -11,6 +11,7 @@ with, sent by it again, is answered HELLO and changes nothing (links.again). A c
 answer, no deleteMessage, its code not tried. The count is made with the check (_counting, never held during a call to
 Telegram), so messages that come at once get no more.
 
+/absent submits an absence with no relief, for those with no lessons, EAS staff among them: relief/absenting.py, a talk of the same kind.
 /start and /help from a linked chat: HELLO; anything else no conversation takes: NOT_READ (a line, a sticker, another command), but a
 file or a photo is said not to be attached (asking.stray). /stop
 unlinks. /relief asks for relief: relief/asking.py, which has all of that conversation (a talk of kind ASK); here it is only led to,
@@ -68,8 +69,10 @@ from relief import web as _web
 from relief import words
 
 HELLO = "Linked: {name}. You'll get your reliefs here. Send /relief to ask for relief, /stop to unlink."
-HELLO_OWN = "Linked: {name}. You'll be told here about absences: your own, and those of staff you are the reporting officer of. Send /stop to unlink."
-ONLY_TOLD = "I only send messages here. To submit an absence, open Relief in the school's app. Send /stop to unlink."
+HELLO_OWN = "Linked: {name}. Send /absent to submit an absence. You'll be told here about absences: your own, and those of staff you are the reporting officer of. Send /stop to unlink."
+ONLY_TOLD = "I can't read messages here. Send /absent to submit an absence, /stop to unlink."
+USE_ABSENT = "/relief is for teachers with lessons to cover. Send /absent to submit an absence."
+USE_RELIEF = "/absent is for staff with no lessons. Send /relief to ask for relief."
 NOT_READ = "I can't read messages here. To answer a relief, press a button under it. Send /relief to ask for relief."
 NOT_LINKED = "This Telegram is not linked. Open Relief in the school's app, press Link Telegram and follow the link there."
 _BAD = "That code is not right or has run out. Get a new one in the app. If it was your personal code, do not send it here: it opens the app. "
@@ -91,9 +94,9 @@ A_DUTY = "This is for an exam or event duty, so it cannot be cancelled here. Ask
 NOTHING = "Nothing was changed."
 REMINDED = "Reminded {n}."
 WENT_WRONG = "Something went wrong. Try again in the app."
-COMMANDS = ("/start", "/stop", "/help", "/relief")        # these end a talk
+COMMANDS = ("/start", "/stop", "/help", "/relief", "/absent")        # these end a talk
 TALK_MINUTES = 15
-ASK = "ask"                                  # the kind of the talk, and of its buttons, that asks for relief (relief/asking.py)
+ASK = "ask"                                  # the kind of the talk, and of its buttons, that asks for relief (relief/asking.py) or submits an absence (relief/absenting.py)
 WHY_MOST = 200                               # characters of a why (as relief.cover and relief.absences have it)
 NO_REASON = frozenset("no n nope yes y ok okay thanks thank you cancel keep it stop".split())       # a line of these words alone gives none
 ANSWER_MOST, TEXT_MOST = 200, 4096           # characters Telegram takes of an answer to a press, and of a message
@@ -187,13 +190,14 @@ def _message(m):
     with _counting:
         if links.tries.blocked(key): return
         name = links.name_of(chat)
-        own = None if name else links.name_of(chat, own=True)              # EAS staff: told things, and no more
+        own = None if name else links.name_of(chat, own=True)              # EAS staff: told things, and /absent
         was = links.unlink_chat(chat) if cmd == "/stop" else None
         if name is None and own is None: links.tries.fail(key)
     if was: _noted("telegram unlinked", "Telegram unlinked", was)
     if name is None and own is None: reply(chat, NOT_LINKED)
     elif was: reply(chat, STOPPED)
-    elif name is None: reply(chat, HELLO_OWN.format(name=own) if cmd in ("/start", "/help") else ONLY_TOLD)
+    elif cmd == "/absent": _asking().start_away(chat, name or own)
+    elif name is None: reply(chat, HELLO_OWN.format(name=own) if cmd in ("/start", "/help") else USE_ABSENT if cmd == "/relief" else ONLY_TOLD)
     elif cmd == "/relief": _asking().start(chat, name)
     elif not _asking().stray(chat, m): reply(chat, HELLO.format(name=name) if cmd in ("/start", "/help") else NOT_READ)
 
@@ -204,14 +208,14 @@ def _edited(m):
     chat = _private(m)
     talk = _talk(chat) if chat is not None else None
     if talk and talk["kind"] == ASK and not links.tries.blocked(f"tg:{chat}"):
-        name = links.name_of(chat)
+        name = links.name_of(chat, own=_asking().away(talk["d"]))
         if name is not None: _asking().line(chat, name, m, edit=True)
 
 
 def _leave(chat, talk, cmd):
-    """a command ends the talk; a request for relief that had got as far as a day is said not to be sent (/relief begins another)"""
+    """a command ends the talk; a request for relief that had got as far as a day is said not to be sent (/relief and /absent begin another)"""
     if talk["kind"] != ASK: _end(chat, talk)
-    else: _asking().leave(chat, quiet=cmd == "/relief")
+    else: _asking().leave(chat, quiet=cmd in ("/relief", "/absent"))
 
 
 def _code(chat, m, code):
@@ -341,7 +345,7 @@ def _button(chat, token):
     with tgdb.db(read=True) as c: r = c.execute("SELECT * FROM buttons WHERE token=?", (token,)).fetchone()
     if r is None or r["until"] < _clock() or r["what"] not in ACTIONS: raise ValueError(OLD_BUTTON)
     p = links.person(chat)
-    if p is None or p["name"] != r["name"] or ACTIONS[r["what"]][0] not in links.rights_named(p["name"]): raise ValueError(NOT_YOURS_BUTTON)
+    if p is None or p["name"] != r["name"] or not set(ACTIONS[r["what"]][0].split(" or ")) & links.rights_named(p["name"]): raise ValueError(NOT_YOURS_BUTTON)
     extra = json.loads(r["extra"]) if r["extra"] else None
     return dict(r, extra=extra if isinstance(extra, dict) else {})
 
@@ -622,7 +626,7 @@ def _no_reason(why):
 def _line(chat, talk, m, text, cmd):
     """what was typed (or sent) while a talk waits -> whether it was for the talk (the rest is for _message)"""
     if links.tries.blocked(f"tg:{chat}"): return True                            # nothing at all
-    name, to = links.name_of(chat), _replies_to(m)
+    name, to = links.name_of(chat, own=talk["kind"] == ASK and _asking().away(talk["d"])), _replies_to(m)
     if name is None:
         _end(chat, talk)
         return False
@@ -655,6 +659,9 @@ def _line(chat, talk, m, text, cmd):
 
 
 def _asked_for(p):
+    """a talk that asks for relief is for those who have relief; one of an absence, for EAS staff too"""
+    talk = _talk(p.chat)
+    if talk and not _asking().away(talk["d"]) and "relief" not in links.rights_named(p.button["name"]): raise ValueError(NOT_YOURS_BUTTON)
     return _asking().step(p.chat, p.button["name"], press=p)
 
 
@@ -664,7 +671,7 @@ ACTIONS = {"ack": ("relief", _ack, (_cover.NOT_HAPPENING,)), "change": ("relief"
            "cancel": ("relief", _ask_cancel, ()), "keep": ("relief", _keep, (OLD_BUTTON,)),
            "cancel-yes": ("relief", _yes, (OLD_BUTTON,)), "approve": ("relief.team", _approve, (_cover.PICK_CHANGED, _cover.NOT_FREE, _cover.NOT_HAPPENING)),
            "sendout": ("relief.team", _send_out, (_cover.NOT_FREE_OUT, _cover.NOT_HAPPENING)),      # the pick changed: the button carries its approval, so it can never succeed and goes
-           "remind": ("relief.team", _remind, ANY), ASK: ("relief", _asked_for, ANY)}
+           "remind": ("relief.team", _remind, ANY), ASK: ("relief or absence.own", _asked_for, ANY)}
 # what the why typed in a talk comes to, by its kind: f(chat, the button, why, talk) -> _Out
 TALKS = dict(change=_change, cancel=_sure)
 KINDS = frozenset((*TALKS, ASK))               # the kinds of talk there are: what is typed in one that asks for relief is asking.line's

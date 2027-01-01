@@ -38,6 +38,8 @@ failure after the save loses files at most.
 A question that did not go, or may not have, is sent again at once, a few times (_send_question); when none is known to have come, the
 person is told to type anything (NOT_SEEN), which has it asked again.
 
+An absence with no relief (/absent) is a conversation of the same kind with other questions: form "away" in its data, _form.
+
 The typed reason is in the talk and the absence alone: never said back, logged, in the history or in a message. Failures are logged to
 "relief.telegram" by their kind alone."""
 import datetime, functools, json, logging, re, secrets, time
@@ -528,13 +530,26 @@ PRESSED = dict(day=_on_day, days=_on_done, another=lambda w, d, v: _chosen(w, [v
                officer=_on_officer, who=_on_officer, work=_on_work, list=lambda w, d, v: _day(w))
 
 
+def away(d):
+    """the conversation d submits an absence with no relief (relief/absenting.py)"""
+    return d.get("form") == "away"
+
+
+def _form(d):
+    """(what the app knows, as _Now; what each press comes to; who the officer is, asked; Send) of the conversation d"""
+    if not away(d): return _Now, PRESSED, _officer, _send
+    from relief import absenting                      # it reads this module at import
+    return absenting.Now, absenting.PRESSED, absenting.officer, absenting.send
+
+
 def _by_press(chat, talk, p):
     d = talk["d"] if talk else dict(rows=[])
     label, v = next(((label, v) for row in d["rows"] for label, v, token in row if token == p.button["token"]), (None, None))
     if label is None: raise ValueError(bot.OLD_BUTTON)
     if d["step"] == "days" and v != "done": return _tick(chat, talk, v, p.message["id"])
-    if d["step"] == "list" and v == "send": return _send(chat, talk)
-    out = _move(chat, talk, PRESSED[d["step"]](_Now(d["name"]), d, v), pressed=p.message["id"])
+    if d["step"] == "list" and v == "send": return _form(d)[3](chat, talk)
+    now, pressed = _form(d)[:2]
+    out = _move(chat, talk, pressed[d["step"]](now(d["name"]), d, v), pressed=p.message["id"])
     if out is None: raise ValueError(bot.OLD_BUTTON)
     return out._replace(line=words.days(dict(dates=d["ticks"])) if d["step"] == "days" else label)
 
@@ -550,13 +565,14 @@ def _tick(chat, talk, v, n):
 def _say_why(chat, talk, text, file):
     why = " ".join(text.split())                 # one line, as the page's box gives it
     if not 1 <= len(why) <= bot.WHY_MOST: return _again(chat, talk["d"])
-    return _move(chat, talk, _officer(_Now(talk["d"]["name"]), talk["d"], why=why), typed=True)
+    now, _, officer, _ = _form(talk["d"])
+    return _move(chat, talk, officer(now(talk["d"]["name"]), talk["d"], why=why), typed=True)
 
 
 def _say_who(chat, talk, text, file):
     d, typed = talk["d"], text.casefold().split()
     if not typed: return _again(chat, d, *([PRESS_ONE] if d["rows"] else []))
-    got = [n for n in _Now(d["name"]).names if all(v in n.casefold() for v in typed)]
+    got = [n for n in _form(d)[0](d["name"]).names if all(v in n.casefold() for v in typed)]
     rows = [[(n, n)] for n in got[:MATCHES]]
     return _move(chat, talk, _at("who", NOBODY if not got else WHICH + ("\n" + NOT_HERE if len(got) > MATCHES else ""), rows), typed=True)
 
@@ -606,7 +622,7 @@ def _said(chat, talk, text, file, to):
     if album is not None: return _more(chat, talk, album, file)
     q = d["question"]
     if _on_way(q) and d["step"] == "work": return _work_again(chat, talk) if to is not None else _say_work(chat, talk, text, file)   # taken as a moment later
-    if _on_way(q) and d["step"] == "list": return _work_again(chat, talk, PRESS_ONE)          # Next or Later was pressed first: as a moment later
+    if _on_way(q) and d["step"] == "list" and not away(d): return _work_again(chat, talk, PRESS_ONE)          # Next or Later was pressed first: as a moment later
     if q is False or _on_way(q): return _again(chat, d)                                  # it may not have come
     if to is not None and to != q: return _again(chat, d, bot.LAST_ONE)
     return SAID[d["step"]](chat, talk, text, file) if d["step"] in SAID else _again(chat, d, PRESS_ONE)
@@ -642,6 +658,13 @@ def _finish(chat, out):
 def start(chat, me):
     """/relief: a conversation of me's begun in the chat, or why it cannot be"""
     _finish(chat, bot._did(lambda: _move(chat, None, _day(_Now(me)))))
+
+
+def start_away(chat, me):
+    """/absent: as start, for an absence with no relief; not for whoever has lessons, who asks for relief"""
+    from relief import absenting
+    if not absenting.may(me): return bot.reply(chat, bot.USE_RELIEF)
+    _finish(chat, bot._did(lambda: _move(chat, None, absenting.day(absenting.Now(me)))))
 
 
 def line(chat, me, m, edit=False):
@@ -681,7 +704,7 @@ def cancel(chat):
 def leave(chat, quiet):
     """a command ends the conversation: NOT_SENT (not when quiet, or no day was chosen), to the person whose it was alone"""
     d = _drop(chat)
-    if d is None or links.tries.blocked(f"tg:{chat}") or links.name_of(chat) != d.get("name"): return
+    if d is None or links.tries.blocked(f"tg:{chat}") or links.name_of(chat, own=away(d)) != d.get("name"): return
     first, then = replaced(chat, d)
     if first and not quiet: bot.reply(chat, first)
     then()
@@ -689,7 +712,8 @@ def leave(chat, quiet):
 
 def replaced(chat, d):
     """the conversation d ended by another talk in its place -> (what is said first, or None, and what is called then)"""
-    return NOT_SENT if d.get("dates") or d.get("ticks") else None, lambda: _off(chat, d)
+    from relief import absenting
+    return (absenting.NOT_SENT if away(d) else NOT_SENT) if d.get("dates") or d.get("ticks") else None, lambda: _off(chat, d)
 
 
 # ---- Send

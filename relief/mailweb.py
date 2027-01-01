@@ -26,7 +26,7 @@ def init(me, note):
 
 
 def _now(**more):
-    s, staff = _mail.load(), [dict(name=p["name"], role=_accounts.LABELS.get(p["group"], "")) for p in _mail._staff(store.published())]
+    s, staff = _mail.load(), [dict(name=p["name"], role=", ".join(x for x in (_accounts.LABELS.get(p["group"], ""), dict(_accounts.CATEGORIES).get(p.get("category"))) if x)) for p in _mail._staff(store.published())]
     here = {p["name"] for p in staff}
     return jsonify(**{k: s[k] for k in ("on", "at", "ros", "reliefs", "to", "saved_by", "saved_at", "result")}, ro_failed=[x for x in s["ro_failed"] if x.get("day", "") >= (_fill._when(None).date() - datetime.timedelta(days=7)).isoformat()], set_up=_hub._set_up(), staff=sorted(staff, key=lambda p: p["name"]), gone=[n for n in s["to"] if n not in here], **more)
 

@@ -12,10 +12,11 @@
   const DATED = { exams: "exam committee", events: "events committee" }, DATED_TICK = { exams: "Exam committee", events: "Events committee" };   /* the two ticks that carry a last day */
   const GONE = /is not on the published timetable or the staff list\.$/;   /* someone else removed them: the list is read again */
   const S = { tab: "staff", people: [], depts: [], groups: [], committees: [], hints: {}, moved: [], me: "", students: null, ways: null,
-              q: "", fr: "", fd: "", fc: "", sq: "", ticked: new Set(), sel: null, menu: null, once: null, dateOpen: null,
+              q: "", fr: "", fd: "", fc: "", fg: "", categories: [], sq: "", ticked: new Set(), sel: null, menu: null, once: null, dateOpen: null,
               confirmReset: null, rename: null, ask: null, rmBusy: false, pmsg: null, msg: null, out: false, token: 0,
               staffOff: false, staffAsk: false, wslip: null };
   /* the four committees from the server, then Admin: the choices of the dark bar's two committee menus */
+  const category = key => (S.categories.find(c => c[0] === key) || [key, key])[1];
   const committeeChoices = () => [...S.committees, ["admin", "Admin"]];
   const narrow = () => window.matchMedia("(max-width:900px)").matches;
 
@@ -99,7 +100,7 @@
   /* ---------------------------------------------------------------- loading */
   async function loadPeople() {
     const d = await api("/api/admin/people");
-    S.people = d.people; S.depts = d.departments; S.groups = d.groups; S.committees = d.committees || []; S.hints = d.hints || {}; S.moved = d.moved || []; S.me = d.me;
+    S.people = d.people; S.depts = d.departments; S.groups = d.groups; S.committees = d.committees || []; S.categories = d.categories || []; S.hints = d.hints || {}; S.moved = d.moved || []; S.me = d.me;
     for (const n of [...S.ticked]) if (!person(n)) S.ticked.delete(n);
     if (S.sel && !person(S.sel)) closePanel();
   }
@@ -142,7 +143,7 @@
   }
 
   /* ---------------------------------------------------------------- staff */
-  const shown = () => AdminView.shown(S.people, { q: S.q, role: S.fr, committee: S.fc, dept: S.fd });
+  const shown = () => AdminView.shown(S.people, { q: S.q, role: S.fr, committee: S.fc, dept: S.fd, category: S.fg });
 
   function skeleton() {
     const opt = (v, cur, text) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(text)}</option>`;
@@ -153,6 +154,7 @@
       <div class="filters">
         <input type="search" id="q" placeholder="Search a name" aria-label="Search a name" value="${esc(S.q)}" autocomplete="off">
         <select id="fr" aria-label="Role">${opt("", S.fr, "Role: all")}${S.groups.map(g => opt(g[0], S.fr, g[1])).join("")}</select>
+        <select id="fg" aria-label="EAS category">${opt("", S.fg, "EAS category: all")}${S.categories.map(c => opt(c[0], S.fg, c[1])).join("")}${opt("none", S.fg, "No category")}</select>
         <select id="fc" aria-label="Committee">${opt("", S.fc, "Committee: any")}${committeeChoices().map(c => opt(c[0], S.fc, c[1])).join("")}${opt("none", S.fc, "No committee")}${opt("noro", S.fc, "No reporting officer")}${opt("off", S.fc, "Switched off")}</select>
         <select id="fd" aria-label="Department">${opt("", S.fd, "Department: all")}${depts.map(d => opt(d, S.fd, d)).join("")}</select>
         <button type="button" data-act="tickall" id="tickall"></button>
@@ -183,7 +185,7 @@
     const rows = list.map(p => `<tr data-row="${esc(p.name)}" class="${p.name === S.sel ? "sel" : ""}${p.off ? " off" : ""}">
       <td class="ck"><input type="checkbox" data-tick="${esc(p.name)}" aria-label="Tick ${esc(p.name)}" ${S.ticked.has(p.name) ? "checked" : ""}></td>
       <td><button type="button" class="linkbtn" data-act="pick" data-name="${esc(p.name)}" aria-expanded="${p.name === S.sel}">${esc(p.name)}</button>${p.name === S.me ? `<span class="you">you</span>` : ""}${p.staff_only ? `<div class="w">added by name</div>` : ""}</td>
-      <td><span class="g ${esc(p.group)}">${esc(label(p.group))}</span></td>
+      <td><span class="g ${esc(p.group)}">${esc(label(p.group))}</span>${p.category ? `<div class="w">${esc(category(p.category))}</div>` : ""}</td>
       <td>${chips(p)}</td>
       <td>${(p.depts || []).length ? esc(p.depts.join(", ")) : `<span class="w">–</span>`}</td>
       <td class="w">${esc(fmtTime(p.last))}</td>
@@ -402,6 +404,7 @@
       <div class="sub">${esc(sub)}${p.off ? " · switched off" : ""}</div>
       ${S.pmsg ? `<div class="msg ${S.pmsg.bad ? "bad" : "ok"}" style="margin:8px 0" role="status">${esc(S.pmsg.text)}</div>` : ""}
       <div class="r"><div class="l"><label for="prole">Role</label> <span class="w">· one</span></div><select id="prole" data-prole="1">${S.groups.map(g => `<option value="${esc(g[0])}"${g[0] === p.group ? " selected" : ""}>${esc(g[1])}</option>`).join("")}</select></div>
+      ${p.group === "executive" ? `<div class="r"><div class="l"><label for="pcat">EAS category</label> <span class="w">· a label only: it changes nothing they can do</span></div><select id="pcat" data-pcat="1"><option value="">None</option>${S.categories.map(c => `<option value="${esc(c[0])}"${c[0] === p.category ? " selected" : ""}>${esc(c[1])}</option>`).join("")}</select></div>` : ""}
       ${map}
       <div class="r"><div class="l"><label for="pro">Reporting officer</label> <span class="w">· told of their absences, and may ask for relief for them</span></div>${AdminView.officer(p, S.people)}</div>
       <div class="r" role="group" aria-labelledby="pcoml"><div class="l"><span id="pcoml">Committees</span> <span class="w">· tick any number</span></div>
@@ -517,7 +520,7 @@
     try {
       const item = await api("/api/admin/person", { name, group, added: true });
       await loadPeople();
-      closePanel(); S.sel = item.name; S.q = ""; S.fr = ""; S.fd = ""; S.fc = "";
+      closePanel(); S.sel = item.name; S.q = ""; S.fr = ""; S.fd = ""; S.fc = ""; S.fg = "";
       note(`${item.name} is on the staff list.`, false);
       skeleton(); drawAll(); focusPanel();
     } catch (e) { if (!S.out) { m.textContent = e.message; m.hidden = false; } }
@@ -773,6 +776,7 @@
     const t = e.target, d = t.dataset, p = S.sel && person(S.sel);
     if (t.id === "fr") { S.fr = t.value; drawTable(); }
     else if (t.id === "fd") { S.fd = t.value; drawTable(); }
+    else if (t.id === "fg") { S.fg = t.value; drawTable(); }
     else if (t.id === "fc") { S.fc = t.value; drawTable(); }
     else if (d.tick != null) { t.checked ? S.ticked.add(d.tick) : S.ticked.delete(d.tick); S.menu = null; drawTable(); drawBar(); }
     else if (d.act === "tickhead") { shown().forEach(x => t.checked ? S.ticked.add(x.name) : S.ticked.delete(x.name)); S.menu = null; drawTable(); drawBar(); }
@@ -791,6 +795,7 @@
     else if (DATED[d.pc]) { if (t.checked) { S.dateOpen = { name: p.name, key: d.pc }; drawPanel(); } else { S.dateOpen = null; savePerson({ name: p.name, extras: { [d.pc]: null } }); } }
     else if (DATED[d.puntil]) { if (AdminView.wholeDay(t.value)) savePerson({ name: p.name, extras: { [d.puntil]: t.value } }, "Saved."); }   /* a half-typed date: leave the box alone */
     else if (d.pro) savePerson({ name: p.name, ro: t.value || null }, "Saved.");
+    else if (d.pcat) savePerson({ name: p.name, category: t.value || null }, "Saved.");
     else if (d.pnote) savePerson({ name: p.name, note: t.value }, "Note saved.");
   });
 
