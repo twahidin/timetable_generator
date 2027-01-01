@@ -66,3 +66,21 @@ html{scrollbar-gutter:stable}
 @media(max-width:640px){.planner{padding:10px}.planner .cards{grid-template-columns:1fr 1fr}.planner .mini{height:56px}.planner .f{grid-template-columns:minmax(0,1fr);gap:4px}.planner .menu>div{right:auto;left:0}}
 .planner .b.one b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .planner .cell.re{color:#3f4a5a;font-weight:600}.planner .prog{margin-top:6px;font-size:14px}.planner .prog:empty{display:none}
+/* the chat beside the days (special-chat.js) */
+#aichat{position:fixed;right:0;top:var(--tb-h,56px);bottom:0;width:370px;z-index:35;background:var(--panel);border-left:1px solid var(--line);box-shadow:-6px 0 22px #0000000f;padding:12px 14px;display:flex;flex-direction:column}
+#aichat[hidden],#aichat [hidden]{display:none}
+#aichat .aihead{display:flex;align-items:center;gap:8px;margin:0 0 10px}#aichat .aihead b{flex:1;font-size:15px}
+#aichat .pl-log{flex:1;max-height:none;min-height:60px}#aichat .ln{flex:none}
+#aichat textarea{flex:1;min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--input);color:var(--ink);font:inherit;line-height:1.4;resize:vertical}
+#aichat textarea:focus{outline:2px solid #bfd3fb;border-color:#93b4f7}#aichat textarea:disabled{opacity:.6}
+#aichat .pl-paste textarea{min-height:140px}#aichat .pl-type,#aichat .pl-more,#aichat .pl-work{margin:0 0 6px}#aichat .pl-more button{padding:3px 9px;font-size:13px}
+#aichat p{margin:0 0 6px;font-size:13px}#aichat p:empty,#aichat span:empty{display:none}#aichat .msg.bad{color:var(--warn);font-weight:600}
+#aichat.over{outline:2px dashed #93b4f7;outline-offset:-6px;background:#f3f7ff}
+.planner.waits .plan{opacity:.6}
+@media(min-width:981px){
+ body.ai-open{padding-right:370px}
+ body.ai-open .planner .plan{grid-template-columns:minmax(0,1fr) 280px}
+ body.ai-open .planner .pal{grid-column:1/-1;position:static;display:flex;gap:6px;overflow-x:auto;padding:8px}body.ai-open .planner .pal h3,body.ai-open .planner .pal .muted{display:none}
+ body.ai-open .planner .tile{width:auto;flex:0 0 auto;margin:0;white-space:nowrap}
+}
+@media(max-width:980px){#aichat{left:0;width:auto;top:auto;height:min(62vh,560px);border-left:0;border-top:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:0 -6px 24px #0003}body.ai-open{padding-bottom:min(62vh,560px)}}

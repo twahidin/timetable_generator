@@ -603,13 +603,13 @@ def undo(talk, env, step_id):
     try:
         from plan import cards
         line = talk.desk.undo(talk, env, step) if talk.desk else cards.back(env, step) if step.get("action") == "settings" else _steps.undo(env, step, talk)
-        if talk.exam is None and not talk.desk:
+        if talk.exam is None and not talk.desk and step.get("action") != "settings":      # the exam's own start was taken back
             from plan import docask
             docask.clear(talk)
         with talk.lock:
             text = talk.names.back(line["text"])
             talk.add("did", text, undo=False)
-            talk.notes.append(f"The person took a step back on the page. {text}")
+            talk.notes.append(f"The person took a step back on the page. {_steps.unstamped(text)}")
             talk.used = _now()
         if step.get("action") in CHANGES and not talk.desk:
             _checks(talk, env, {})

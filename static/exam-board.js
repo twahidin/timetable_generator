@@ -46,7 +46,8 @@
     S.reads++; S.view = view;
     const m = view.made || {};
     if (Array.isArray(m.lines)) S.came = m;                                            // this is the answer of a Make: what came out is in it
-    else if (S.came && !S.came.stop && (S.came.state !== m.state || S.came.made_at !== m.made_at)) S.came = null;
+    else if (S.came && S.came.stop) { if (S.came.fresh) S.came.fresh = false; else S.came = null; }      // what was missing may be there now
+    else if (S.came && (S.came.state !== m.state || S.came.made_at !== m.made_at)) S.came = null;
     if (S.picked && !C.find(view, S.picked)) S.picked = null;
     if (view.draft.state === "working") { if (!S.timer) wait(1000); } else { clearTimeout(S.timer); S.timer = null; }
     paint(); places(); S.viewed(view);
@@ -145,11 +146,12 @@
     s.busy = false; s.again = false; s.note = "";
     if (r.ok) { take(r.j); s.changed(); return; }
     const gone = no.ok && Array.isArray(no.j.missing) ? no.j.missing : [];
-    if (gone.length) { s.came = { stop: true, missing: gone }; paint(); } else say(r.j.error || WRONG, true);
+    if (gone.length) { s.came = { stop: true, missing: gone, fresh: true }; paint(); } else say(r.j.error || WRONG, true);
     await reload();
   }
   async function cameOut() {
-    const s = S, r = await ask(s, "GET", "made"); if (s !== S) return;
+    const s = S, n = s.reads, r = await ask(s, "GET", "made"); if (s !== S) return;
+    const m = s.view.made || {}; if (n !== s.reads && r.ok && (m.state !== r.j.state || m.made_at !== r.j.made_at)) return;      // the exam changed meanwhile, and the calendar says so
     if (!r.ok || !Array.isArray(r.j.lines)) { say(r.j.error || WRONG, true); return; }
     s.came = r.j; s.view.made = { state: r.j.state, made_at: r.j.made_at }; paint();
   }

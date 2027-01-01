@@ -189,6 +189,15 @@ t("what is missing for Make is said, each with the way to it, and ✕ puts it aw
   p.answer = c => c.url.endsWith("/make") ? { status: 400, data: { error: "You cannot change this exam." } } : c.url.endsWith("/made") ? { status: 200, data: { state: "none", lines: [], links: {}, missing: [] } } : null;
   await p.click("#main button", "Make seats and duties"); assert(p.text("#eb-bar").includes("You cannot change this exam."));
 });
+t("what was missing goes when the calendar is read again, and an answer about an older Make is not shown", async () => {
+  const p = await board(), lost = { state: "none", lines: [], links: {}, missing: [{ text: "Choose the exam rooms and their seats first.", link: "/exams/settings" }] };
+  p.answer = c => c.url.endsWith("/make") ? { status: 400, data: { error: "Choose the exam rooms and their seats first." } } : c.url.endsWith("/made") ? { status: 200, data: lost } : null;
+  await p.click("#main button", "Make seats and duties"); assert(p.text("#eb-made").includes("Choose the exam rooms")); await p.eval("ExamBoard.reload()"); await p.settle(); same(p.text("#eb-made"), "");
+  const q = await board(view({ made: { state: "made", made_at: "1" } })); let free; const held = new Promise(f => { free = f; });
+  q.answer = c => c.url.endsWith("/made") ? held.then(() => ({ status: 200, data: CAME })) : null; await q.click("#eb-made button", "What came out");
+  q.view = copy(q.view); q.view.made = { state: "stale", made_at: "1" }; await q.eval("ExamBoard.reload()"); await q.settle(); free(); await q.settle();
+  const now = q.text("#eb-made"); assert(now.includes("press Make again") && !now.includes("60 seats given") && !now.includes("Send for approval"), now);
+});
 t("an exam made before says so and what came out is read when asked; one that cannot be changed has no Make", async () => {
   const p = await board(view({ made: { state: "made", made_at: "1" } })); assert(p.text("#eb-made").includes("made") && !p.text("#eb-made").includes("60 seats")); same(p.calls.filter(c => c.url.endsWith("/made")).length, 0);
   p.answer = c => c.url.endsWith("/made") ? { status: 200, data: CAME } : null; await p.click("#eb-made button", "What came out"); assert(p.text("#eb-made").includes("60 seats given"));

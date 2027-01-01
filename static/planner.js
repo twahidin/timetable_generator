@@ -172,6 +172,7 @@
     dates.forEach(d => { S.dirty.delete(d); day(d).blocks = C.clone(S.saved[d]); }); S.sel = null; draw(); toast(`Not saved: ${wrong(r)}`); return false;
   }
   function undo() {
+    if (S.waits) return;
     const was = S.undo.pop(); if (!was) return;
     const moved = S.dates.filter(d => JSON.stringify(day(d).blocks) !== JSON.stringify(was[d]));
     moved.forEach(d => { day(d).blocks = was[d]; }); if (!chosen()) S.sel = null;
@@ -188,7 +189,7 @@
     const d = S.d, ro = !may(), classes = `/specials/${S.id}?view=classes&date=${S.day}`, one = S.dates.length < 2 || S.day === S.dates[S.dates.length - 1];
     const waiting = d.special.status === "waiting" || d.special.status === "changes";
     $("#main").innerHTML = `<div class="line"><h1>${esc(d.special.name)}</h1><span id="state"></span><span id="saved" class="saved" role="status"></span><span class="grow"></span>
-        ${ro ? `<a href="${classes}">Class by class</a>` : `<button type="button" id="un">Undo</button><details class="menu"><summary>More</summary><div>
+        ${ro ? `<a href="${classes}">Class by class</a>` : `${d.ai ? `<button type="button" id="aib" aria-controls="aichat">Plan with AI</button>` : ""}<button type="button" id="un">Undo</button><details class="menu"><summary>More</summary><div>
           <button type="button" id="copy"${one || S.sheet ? " disabled" : ""}>Copy this day to the next</button><button type="button" id="usetpl"${S.sheet ? " disabled" : ""}>Use a template from this day on</button><button type="button" id="tpl"${S.sheet ? " disabled" : ""}>Save as a template</button><button type="button" id="xl"${S.sheet ? " disabled" : ""}>Fill from an Excel sheet</button>
           <a href="${classes}">Class by class</a><a href="${classes}">Change its name, dates or classes</a><a href="/specials">All special timetables</a></div></details><input type="file" id="xf" accept=".xlsx" hidden>
           <button type="button" class="primary" id="send"></button>`}</div>
@@ -210,6 +211,8 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     }
     $(".area").onpointerdown = areaDown;
     headline(); sheetBox(); paint(); panel();
+    if ($("#aib")) $("#aib").onclick = () => window.SpecialChat && window.SpecialChat.toggle();
+    if (window.SpecialPlanner.drawn) window.SpecialPlanner.drawn();
   }
 
   const at = p => (p - S.first) * ROW;
@@ -436,6 +439,9 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
   async function fillFrom(file, tab) {
     if (await flush() !== true) return;
     const r = await askSheet(file, tab); if (!r.ok) return toast(wrong(r));
+    sheetCame(file, r);
+  }
+  function sheetCame(file, r) {
     if (!r.j.tab) return ask(`<b>Which tab?</b>${r.j.tabs.map(t => `<button type="button" class="chip" data-tab="${esc(t)}">${esc(t)}</button>`).join("")}`, () => { $$("[data-tab]").forEach(b => { b.onclick = () => { ask(""); fillFrom(file, b.dataset.tab); }; }); });
     preview(r.j);
   }
@@ -497,6 +503,21 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     draw();
   }
 
+  /* ---------------------------------------------------------------- for the chat beside it (special-chat.js) */
+  window.SpecialPlanner = {
+    drawn: null,                                            // the chat's own: called when the page was drawn again
+    get id() { return S.id; }, get ai() { return !!(S.d && S.d.ai); }, get rev() { return S.rev; }, get sheet() { return !!S.sheet; },
+    async saved() { return S.d ? (await flush()) === true : false; },
+    /* while the AI works the days are to read only; what it changed is read in, and never under a change that is not saved */
+    wait(on) { S.waits = on; const m = $("#main"); m.inert = on; m.classList.toggle("waits", on); },
+    async reload() { if (S.dirty.size || S.saving || S.sheet) return; if (await load()) people(); },
+    /* an Excel file in the planner's own layout is shown on the days, with no AI -> true; false: it is not one; null: not asked (said on the page) */
+    async excel(file) {
+      const r = await askSheet(file); if (r.status === 0 || r.status >= 500) { toast(wrong(r)); return null; }
+      if (!r.ok || (r.j.tab && (!r.j.first || !r.j.classes.length))) return false;
+      sheetCame(file, r); return true;
+    }
+  };
   addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && S.d && may() && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); } });
   addEventListener("beforeunload", e => { if (S.dirty.size || S.saving || S.sheet) { flush(); e.preventDefault(); e.returnValue = ""; } });
   const one = /^\/specials\/([0-9a-f]{12})\/?$/.exec(location.pathname);

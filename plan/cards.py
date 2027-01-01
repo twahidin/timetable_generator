@@ -20,7 +20,7 @@ ASK = "Change the exam settings like this? They are for every exam, not only thi
 SHOWN = "The app shows the person what would change, with a button. Nothing is changed until they press it."
 MAKE_SHOWN = "The app shows the person a button to make the seats and duties. Nothing is made until they press it."
 KEPT, NOT_MADE_NOW = "The exam settings stay as they are.", "Seats and duties were not made."
-SINCE = "The exam settings were changed since this was shown, so nothing was changed. Ask again to see it as it is now."
+SINCE = "The exam settings were changed since this was shown ({stamp}), so nothing was changed. Ask again to see it as it is now."
 NOT_MADE = "No seats or duties are made yet."
 NO_ROOM, NONE, GONE = "Not an exam room", "None", "No longer on the timetable"
 LISTS = dict(chiefs="chiefs", backups="backups", left_out="never")                       # the AI's word -> the settings' own
@@ -212,13 +212,13 @@ def _change(talk, env, rec, yes) -> str:
         return "The person said Not now to the change of the exam settings: they stay as they were."
     def fn(s):
         if s["rev"] != rec["rev"]:
-            raise Refused(SINCE)
+            raise Refused(SINCE.format(stamp=_steps._stamp(s)))
         _apply(s, rec["want"])
     try:
         before, after = env.change_settings(fn, lambda b, a: f"Exam settings: {_what(_parts(b, a))} changed")
     except Refused as e:
         _say(talk, str(e))
-        return f"The person agreed to the change of the exam settings, and the app did not make it: {e}"
+        return "The person agreed to the change of the exam settings, and the app could not make it. The person was told why."   # the reason may name someone who has no code any more
     parts = _parts(before, after)
     text = f"Changed the exam settings: {_what(parts)}"
     step = dict(id=secrets.token_hex(8), action="settings", exam=None, text=text, parts=parts, can_undo=True, undone=False)

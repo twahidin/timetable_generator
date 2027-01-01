@@ -92,7 +92,7 @@ def not_now_changes_nothing():
 def a_card_whose_settings_changed_since_is_over():
     env, talk = start(); ask(talk, env, "change_settings", numbers=dict(stay=5))
     ES.change(lambda s: s["rules"].update(arrive=20), env.pub(), GRACE); was = files(env, talk)
-    press(talk, env, "settings"); same(files(env, talk), was); same((talk.lines[-1]["kind"], talk.lines[-1]["text"]), ("sys", CD.SINCE)); same(card(talk, "settings"), None)
+    press(talk, env, "settings"); same(files(env, talk), was); same((talk.lines[-1]["kind"], talk.lines[-1]["text"]), ("sys", CD.SINCE.format(stamp=ST._stamp(now(env))))); same(card(talk, "settings"), None)
 
 
 @t
@@ -192,6 +192,41 @@ def nothing_of_an_own_room_or_a_reader_reaches_the_ai():
     same(ask(talk, env, "read_made"), CD.NOT_MADE); ask(talk, env, "offer_make"); press(talk, env, "make")
     r = ask(talk, env, "read_made"); private(r, env); private(talk.notes, env); same(r["state"], "made"); assert "3-11" not in json.dumps(r), r
     assert any("3-11" in l["text"] for l in talk.lines) == any(g["access"] for g in __import__("exams.outcome").outcome.of(env.pub(), CAL, env.load(talk.exam), env.settings())["gaps"])
+
+
+@t
+def a_room_that_was_an_access_room_at_make_stays_unsaid():
+    """the settings changed since Make: whether a short duty was an access room's is not known any more, so no duty is told of"""
+    acc = [dict(student="3A-0%d" % i, extra=0, own_room=False, reader=i < 3, scribe=i == 3, note="") for i in (1, 2, 3)]
+    env, talk = start(rooms=("3-01", "3-02", "3-11"), access=acc, never=[n for n, _ in F.TEACHERS]); ES.change(lambda s: s["rooms"]["3-11"].update(access=True), env.pub(), GRACE)
+    ask(talk, env, "offer_make"); press(talk, env, "make"); r = ask(talk, env, "read_made"); assert r["hidden"] and r["gaps"] and "3-11" not in json.dumps(r), r
+    for f in (lambda s: s["rooms"]["3-11"].update(access=False), lambda s: s["rooms"].pop("3-11")):
+        ES.change(f, env.pub(), GRACE); r = ask(talk, env, "read_made"); private(r, env)
+        same((r["state"], r["hidden"]), ("stale", True)); assert not {"short", "gaps", "rooms_too_full"} & set(r) and "3-11" not in json.dumps(r), r
+
+
+@t
+def what_the_settings_refuse_by_name_goes_to_the_person_alone():
+    """someone who left the staff list has no code any more: no sentence that may name them is the AI's"""
+    helper = "Mdm Office Helper"; ACC.update(lambda d: d["people"].setdefault(helper, {}).update(group="executive", added=True))
+    try:
+        env, talk = start(); env.staff = ACC.listing(env.pub()); talk.names = T._names(env, env.pub())
+        ask(talk, env, "change_settings", backups=dict(add=[code(talk, helper)], remove=[]))
+    finally: ACC.update(lambda d: d["people"].pop(helper, None))
+    env.staff = []; press(talk, env, "settings"); assert helper in talk.lines[-1]["text"], talk.lines[-1]
+    assert talk.notes and not any(helper in n for n in talk.notes), talk.notes
+    env, talk = start(); ask(talk, env, "change_settings", numbers=dict(stay=5, arrive=20)); press(talk, env, "settings"); step = talk.lines[-1]["step"]
+    ES.change(lambda s: s["rules"].update(stay=7), env.pub(), helper); T.undo(talk, env, step)
+    assert helper in talk.lines[-1]["text"] and not any(helper in n for n in talk.notes) and "Stay after a paper" in talk.notes[-1], talk.notes
+    for who, at in (("Mr Tan (Ben), Head", "2027-01-01T08:05:00"), ("", ""), (None, None), ("Ms Grace Yeo", "01 Jan 2027, 20:12")):
+        same(ST.unstamped(f"Taken back: a (b). The days changed since ({ST._stamp(dict(saved_by=who, saved_at=at))}), so they stay (c)."), "Taken back: a (b). The days changed since, so they stay (c).")
+    same(ST._stamp(dict(saved_by="A", saved_at="01 Jan 2027, 20:12")), "last saved by A, 01 Jan 2027, 20:12"); assert ST._stamp(now(env)).endswith(now(env)["saved_at"])
+
+
+@t
+def a_settings_step_taken_back_leaves_the_other_questions():
+    env, talk = start(); ask(talk, env, "change_settings", numbers=dict(stay=5)); press(talk, env, "settings"); step = talk.lines[-1]["step"]; talk.exam = None; talk.wait = ["x"]
+    ask(talk, env, "change_settings", numbers=dict(stay=6)); T.undo(talk, env, step); assert card(talk, "settings")["buttons"] and talk.wait == ["x"]
 
 
 @t
