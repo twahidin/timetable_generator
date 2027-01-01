@@ -28,7 +28,7 @@ so that page and planner share them. What came out is worked out by a new `exams
 
 - With no AI on the server the planner links to the **Exam settings page** (it opens beside the planner, which reads itself again on
   return). It is the "short form" of the design: a second form for the same settings would be one more thing to keep right.
-- Make needs at least one exam room and one paper with a time. Papers with no time do not stop it: the result says how many have no seats.
+- Make needs at least one exam room, and a date and a time for every paper, as on the exam page. A paper whose time is taken out later is told in the result.
 - A card in the chat changes the settings only when they are as they were when it was shown.
 - People and rooms that have left the timetable are dropped when a card is pressed, as on the settings page; the card says so first.
 
