@@ -3346,24 +3346,26 @@ def a_refused_time_leaves_the_words_to_be_used():
     same(timed(talk, env, eng), ("2026-10-06", "08:00"))
 
 @t
-def words_from_long_ago_or_before_the_persons_own_change_do_not_set_a_time():
+def words_from_long_ago_or_before_the_paper_was_moved_do_not_set_a_time():
     late = lambda talk, env, eng: results(answer(talk, env, "go on", reply(put(eng, "2026-10-06", "08:00", "on 6 Oct at 8 am")), reply(say("No."))).sent[-1])["t9"]
+    def moved(env, talk, id, start="10:30"): env.by_hand(talk.exam, papers=[dict(p, date="2026-10-08", start=start) if p["id"] == id else p for p in env.load(talk.exam)["papers"]])
     env, talk, eng, _ = two_untimed()
     answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?")))
     for w in ("one", "two", "three"): answer(talk, env, w, reply(say("And?")))
     same(late(talk, env, eng), ST.NEED_SAID)                                  # three messages are kept, no more
-    env, talk, eng, _ = two_untimed()
-    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?"))); T.tell("p1", talk.exam, "Sec 3 English Paper 1 moved")
-    same(late(talk, env, eng), ST.NEED_SAID)                                  # what the person did by hand is newer than what they said
-    env, talk, eng, _ = two_untimed()
-    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?"))); T.undo(talk, env, next(l["step"] for l in reversed(talk.lines) if l["step"]))
-    assert not talk.earlier
-    env, talk, eng, _ = two_untimed()                                        # the change by hand comes while the AI still answers
-    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?")), before=lambda m, s: T.tell("p1", talk.exam, "Sec 3 English Paper 1 moved"))
-    same(late(talk, env, eng), ST.NEED_SAID)
-    env, talk, eng, _ = two_untimed()                                        # and one saved on the exam page, which does not tell the talk
-    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?"))); env.by_hand(talk.exam, scripts="the staff room")
-    same(late(talk, env, eng), ST.NEED_SAID)
+    env, talk, eng, _ = two_untimed()                                        # moved by someone, on any page, after it was said: that is newer
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?"))); moved(env, talk, eng)
+    same((late(talk, env, eng), timed(talk, env, eng)), (ST.NEED_SAID, ("2026-10-08", "10:30")))
+    env, talk, eng, _ = two_untimed()                                        # and while the AI still answers
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?")), before=lambda m, s: moved(env, talk, eng))
+    same((late(talk, env, eng), timed(talk, env, eng)), (ST.NEED_SAID, ("2026-10-08", "10:30")))
+    env, talk, eng, maths = two_untimed()                                    # another paper's move takes nothing from this one
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?"))); moved(env, talk, maths)
+    late(talk, env, eng); same(timed(talk, env, eng), ("2026-10-06", "08:00"))
+    env, talk, eng, _ = two_untimed()                                        # a time taken back is not set again from the same words
+    answer(talk, env, "English on 6 Oct at 8 am", reply(put(eng, "2026-10-06", "08:00", "on 6 Oct at 8 am")), reply(say("Put.")))
+    T.undo(talk, env, next(l["step"] for l in reversed(talk.lines) if l["step"])); same(timed(talk, env, eng), (None, None))
+    same((late(talk, env, eng), timed(talk, env, eng)), (ST.NEED_SAID, (None, None)))
 
 @t
 def a_used_time_takes_its_whole_clause_with_it():
@@ -3372,12 +3374,16 @@ def a_used_time_takes_its_whole_clause_with_it():
     answer(talk, env, "English on 6 Oct at 8 am", reply(put(eng, "2026-10-06", "08:00", "6 Oct")), reply(say("Put.")))
     same(later("at 8 am"), ST.NEED_SAID); same(timed(talk, env, maths), (None, None))
     un = ST.unused
-    same(un("English on 6 Oct at 8.30 am, Maths on 7 Oct", ["6 Oct"]), ["Maths on 7 Oct"])                                  # a dot inside a time ends no clause
+    same(un("English on 6 Oct at 8.30 am, Maths on 7 Oct", ["6 Oct"]), ["Maths on 7 Oct"])
     same(un("English on 6 Oct at 8 am and Maths on 7 Oct at 9 am", ["ENGLISH  on 6 oct"]), ["Maths on 7 Oct at 9 am"])
+    same(un("English on Tuesday at 8, Maths on Wednesday at 9", ["Tuesday"]), ["Maths on Wednesday at 9"])
+    same(un("English 6 Oct 8am, 7 Oct Maths 9am", ["6 Oct"]), ["7 Oct Maths 9am"])
     same(un("English on 6 Oct\nMaths on 7 Oct\nArt on 8 Oct", ["Maths on 7 Oct"]), ["English on 6 Oct", "Art on 8 Oct"])
     same(un("English on 6 Oct\nMaths on 7 Oct\nArt on 8 Oct", ["English on 6 Oct Maths on 7 Oct"]), ["Art on 8 Oct"])     # quoted over two lines
     same(un("English on 6 Oct, Maths on 7 Oct", ["Art on 8 Oct"]), ["English on 6 Oct, Maths on 7 Oct"])                     # what was not used stays whole
     same(un("Gro\u00df on 6 Oct, Maths on 7 Oct", ["gross on 6 Oct"]), [])                                                 # found only when folded: all of it is used
+    for rest in (", starting 8 am", ". at 8 am", ", by 8 am", ", time 8 am", " and at 8 am", "\n8 am"): same((rest, un("English on 6 Oct" + rest, ["6 Oct"])), (rest, []))
+    for day in ("Tue, 6 Oct at 8 am", "Tuesday, 6 October, 8 am"): same((day, un("English on " + day, [day.split(",")[0]])), (day, []))  # one date in two parts
 
 @t
 def quick_answers_are_never_shown_without_their_question():
@@ -3393,6 +3399,9 @@ def quick_answers_are_never_shown_without_their_question():
     same(shown(last(reply(ask("w" * 900)), reply(say("")))), ("ai", "w" * 300, both))
     same(shown(last(reply(say("You asked: why the 5th? It is a Monday."), ask("Whole days?")), reply(say("Added.")))),
          ("ai", "You asked: why the 5th? It is a Monday.\n\nAdded.\n\nWhole days?", both))                       # a question mark further up asks nothing now
+    same(shown(last(reply(ask("Whole days?")), reply(say("You asked why the 5th? It is a Monday.")))), ("ai", "You asked why the 5th? It is a Monday.\n\nWhole days?", both))
+    last(reply(ask("Whole days?")), reply(use("t2", "offer_answers", dict(question="Which room?", answers=[]))), reply(say("Which room?")))
+    same(shown(talk.lines[-1]), ("ai", "Which room?", []))                                                       # the first question's buttons do not stand under the second
     for none in ([], ["", "  "], "Yes", None):
         call = Script(reply(use("t1", "offer_answers", dict(question="Whole days?", answers=none))), reply(say("Hm."))); T.say(talk, env, "hello", call=call); ended(talk)
         same((results(call.sent[-1])["t1"], talk.lines[-1]["quick"]), (T.NO_ANSWERS, []))
@@ -5416,6 +5425,12 @@ def an_earlier_yes_never_starts_a_draft():
     env, talk = untimed_talk()
     answer(talk, env, "draft the rest", reply(say("Which day first?")))
     same(does(talk, env, "the first", "draft_times", another=False, said="draft the rest"), ASK_DRAFT)
+
+@t
+def a_time_said_before_a_list_was_pasted_still_counts():
+    env, talk = list_talk(); answer(talk, env, "English on 6 Oct at 8 am", reply(say("Paste its list.")))
+    pasted(talk, env, "Sec 3, English Language G3, Paper 1, 90", call=a_reader()); pid = env.load(talk.exam)["papers"][0]["id"]
+    answer(talk, env, "that one", reply(put(pid, "2026-10-06", "08:00", "on 6 Oct at 8 am")), reply(say("Put."))); same(timed(talk, env, pid), ("2026-10-06", "08:00"))
 
 @t
 def drafting_needs_the_person_s_own_words():

@@ -277,7 +277,7 @@ TOOLS = [
           "not take them, by reason. Read it before saying anything about seats or duties."),
     _tool("offer_answers", "Show the person up to four quick answers to the question you are asking, so they can press one "
           "instead of typing. The app shows at most four, under the question.",
-          question=_s("the one question these answers are for, in full and short; the app shows it unless you ask one in your message"), answers=_strs("each a few words")),
+          question=_s("the one question these answers are for, in full and short: the app shows it under your message, so do not write it there too"), answers=_strs("each a few words")),
 ]
 NAMES = tuple(t["name"] for t in TOOLS)
 DOINGS = ("set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths")     # done by plan/talkdo.py

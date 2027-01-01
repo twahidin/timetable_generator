@@ -519,41 +519,57 @@ def _as_words(said):
     return re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, s.split())) + r"(?!\w)", re.I) if len(s) >= 3 else None
 
 
-def _said_ok(st, said, earlier=False) -> bool:
-    """said is in one text the person sent since the last answer. earlier: or in what is left of the few before it, which is
-    for a paper's time only: a yes counts for the message it is in"""
+def _said_ok(st, said) -> bool:
+    """said is in one text the person sent since the last answer: a yes counts for the message it is in, and no later one"""
     whole = _as_words(said)
-    texts = (getattr(st, "words", None) or []) + ([x for left in getattr(st, "earlier", None) or [] for x in left] if earlier else [])
-    return whole is not None and any(whole.search(_fold(w)) for w in texts if isinstance(w, str))
+    return whole is not None and any(whole.search(_fold(w)) for w in (getattr(st, "words", None) or []) if isinstance(w, str))
 
 
-# where a clause ends: a line, a full stop (not in 8.30 or a.m.), or a comma or an "and" that no date or time follows
-_CLAUSE = re.compile(r"\n|(?<!\.\w)\.(?=\s|$)|(?:[,;]|\band\b|\bthen\b)\s*(?=[^\W\d])(?!(?:at|on|from|to|in)\b)", re.I)
+def _said_before(st, said) -> list:
+    """of each of the few messages before the last one with said in what is left of it: the papers' times when it was sent"""
+    whole = _as_words(said)
+    return [m["times"] for m in getattr(st, "earlier", None) or [] if whole is not None and any(whole.search(_fold(x)) for x in m["left"])]
+
+
+def times_of(s) -> dict:
+    """paper id -> (date, start) as the exam has them"""
+    return {p["id"]: (p.get("date"), p.get("start")) for p in (s or {}).get("papers") or [] if isinstance(p, dict) and isinstance(p.get("id"), str)}
+
+
+_BREAK = re.compile(r"\n|(?<!\.\w)\.(?=\s|$)|[,;]|\b(?:and|then)\b", re.I)          # not the dots of 8.30 or a.m.
+_A_DATE = re.compile(r"\b(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
+                     r"aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|\d{4}-\d\d?-\d\d?|\d\d?/\d\d?(?:/\d+)?|\d\d?(?:st|nd|rd|th))\b", re.I)
+_OF_A_TIME = frozenset("a m am pm at by on in of the to from for and then start starts starting time".split())
+
+
+def _clauses(text) -> list:
+    """(start, end) of each thing a text says: a part after a break is its own only when it has a date and names something
+    beside it, else it says more of the part before ("English on Tue, 6 Oct, 8 am")"""
+    out, at = [], 0
+    for m in [*_BREAK.finditer(text), None]:
+        end = m.start() if m else len(text)
+        part = text[at:end]
+        own = _A_DATE.search(part) and any(w.lower() not in _OF_A_TIME for w in re.findall(r"[^\W\d_]+", _A_DATE.sub(" ", part)))
+        if own or not out:
+            out.append((at, end))
+        else:
+            out[-1] = (out[-1][0], end)
+        at = m.end() if m else end
+    return out
 
 
 def unused(text, spent) -> list:
-    """what is left of a text the person sent when the clauses that words already used for a time are in are taken out: the
-    rest of such a clause was said of that paper, and is no other's"""
-    ends = [m.span() for m in _CLAUSE.finditer(text)] + [(len(text), len(text))]
-    clauses, at, used = [], 0, []
-    for start, end in ends:
-        clauses.append((at, start))
-        at = end
+    """what is left of a text the person sent, without each clause that words already used for a time are in: the rest of such
+    a clause was said of that paper and is no other's. In doubt the words go, and the person is asked again"""
+    used = []
     for whole in filter(None, map(_as_words, spent)):
         here = [m.span() for m in whole.finditer(text)]
         if not here and whole.search(_fold(text)):              # found only when folded: where it stands is not known
             return []
         used += here
-    left, run = [], None
-    for a, b in clauses:
-        if any(s < b and e > a for s, e in used):
-            run = None
-        elif run is None:
-            run = len(left)
-            left.append((a, b))
-        else:
-            left[run] = (left[run][0], b)
-    return [x for x in (text[a:b].strip() for a, b in left) if x]
+    if not used:
+        return [text] if text.strip() else []
+    return [text[a:b].strip() for a, b in _clauses(text) if not any(s < b and e > a for s, e in used) and _A_DATE.search(text[a:b])]
 
 
 def _times_of(env, st, a, said):
@@ -564,12 +580,16 @@ def _times_of(env, st, a, said):
         if any(d["id"] == i for i, _, _ in items):
             raise Refused(ONCE)
         items.append((d["id"], _date(d["date"], True), _time(d["start"], True)))
-    if not _said_ok(st, said, earlier=True):
+    now, before = _said_ok(st, said), _said_before(st, said)
+    if not now and not before:
         raise Refused(NEED_SAID)
 
     def fn(s):
         for id, date, start in items:
-            _find(s, id).update(date=date, start=start)
+            p = _find(s, id)
+            if not now and not any(t.get(id, (None, None)) == (p.get("date"), p.get("start")) for t in before):
+                raise Refused(NEED_SAID)                        # its time was changed after those words: that is newer
+            p.update(date=date, start=start)
             _unmark(s, id)
     return fn
 
