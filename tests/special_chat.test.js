@@ -83,6 +83,10 @@ t("a programme: pasted or a file goes to the talk; an Excel sheet in the planner
   await give(file("b.xlsx")); same(docs(), was + 2); assert(p.text("#sheet").includes("Nothing is saved yet") && p.text("#main").includes("From the sheet")); assert(p.$("#ai-box").disabled, "the talk waits for the sheet");
   await p.click("#xno"); assert(!p.$("#ai-box").disabled);
 });
+t("opened again, the talk stands at its newest line", async () => {
+  const p = await page(); await p.click("#aib"); await p.type("x"); p.end({ kind: "ai", text: "Done." }); await p.tick(1100); await p.tick(10);
+  const log = p.$("#ai-log"); await p.click("#aichat button", "Close"); log.scrollTop = 0; Object.defineProperty(log, "scrollHeight", { value: 900, configurable: true }); await p.click("#aib"); same(log.scrollTop, 900);
+});
 t("Stop, and a new talk", async () => {
   const p = await page(); await p.click("#aib"); await p.type("x"); p.answer = c => { if (c.url.includes("/stop")) p.t.working = false; return null; }; await p.click("#ai-stop"); await p.settle(); await p.tick(10); assert(!p.waits());
   await p.click("#ai-new"); await p.settle(); same(p.calls.filter(c => c.method === "DELETE").length, 1); same(p.all("#ai-log .ln").length, 0); assert(p.$("#ai-new").hidden && !p.$("#ai-box").disabled);

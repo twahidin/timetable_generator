@@ -58,7 +58,8 @@
     const n = $("#ai-box").value.length; text("#ai-count", n > COUNT_FROM ? `${n.toLocaleString("en-US")} of 2,000 characters` : "");
   }
   function focus() { const b = $("#ai-box"); if (b && !b.disabled && !box.hidden) b.focus(); }
-  function show(on) { if (on && !$("#ai-log")) build(); box.hidden = !on; document.body.classList.toggle("ai-open", on); const b = $("#aib"); if (b) b.setAttribute("aria-expanded", String(on)); paint(); keep(); if (on) focus(); else if (b) b.focus(); }
+  function show(on) { if (on && !$("#ai-log")) build(); box.hidden = !on; T.shown = -1;      /* opened: at the newest line */
+    document.body.classList.toggle("ai-open", on); const b = $("#aib"); if (b) b.setAttribute("aria-expanded", String(on)); paint(); keep(); if (on) focus(); else if (b) b.focus(); }
   function pasteBox(on) { $("#ai-pastebox").hidden = !on; $("#ai-paste").setAttribute("aria-expanded", String(on)); (on ? $("#ai-text") : $("#ai-paste")).focus(); }
 
   /* ---------------------------------------------------------------- the talk */
