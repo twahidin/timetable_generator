@@ -497,6 +497,29 @@ def _spread(rows, model, levels, spans) -> list:
     return out
 
 
+def _meant(rows, model, levels):
+    """a function that gives a row with the subjects another row of its level has for the same words, when it has none of the
+    timetable itself: a reader sees a piece at a time and may know "Sums (G3)" in one and not in the next. Words that were read in
+    two ways are left"""
+    known, words = {}, lambda r: (_level(r["level"], levels), _fold(r["subject"]))
+
+    def own(r):
+        if not isinstance(r, dict) or not all(isinstance(r.get(k), str) for k in ("level", "subject")) or not isinstance(r.get("subjects"), list):
+            return None
+        has = {_fold(s): s for s in _subjects(model, words(r)[0])} if words(r)[0] else {}
+        got = [has.get(_fold(x)) for x in r["subjects"] if isinstance(x, str)]
+        return tuple(dict.fromkeys(got)) if got and None not in got else ()
+    for r in rows:
+        if own(r):
+            known.setdefault(words(r), set()).add(own(r))
+
+    def fn(r):
+        if own(r) == () and len(known.get(words(r)) or ()) == 1:
+            return dict(r, subjects=list(next(iter(known[words(r)]))))
+        return r
+    return fn
+
+
 def match(rows, model, levels, spans=None) -> dict:
     """rows (dicts of line, level, subject, paper, minutes, date, start, end, all, subjects and, from the app's own layout,
     together) -> dict(plain, other, lengths, unmatched): plain and other are entries for to_papers, each with the line and the
@@ -510,7 +533,8 @@ def match(rows, model, levels, spans=None) -> dict:
         raise Refused(WRONG)
     model = model if isinstance(model, dict) else {}
     out, count, seen = dict(plain=[], other=[], lengths=[], unmatched=[]), 0, {}
-    for r in _spread(rows, model, levels, spans or {}):
+    rows = _spread(rows, model, levels, spans or {})
+    for r in map(_meant(rows, model, levels), rows):
         line = r.get("line") if isinstance(r, dict) else None
         at = line if isinstance(line, int) and not isinstance(line, bool) and line >= 1 else None
         try:
