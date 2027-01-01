@@ -105,7 +105,10 @@ def _whose(env, pub) -> tuple:
 def _need_names(pub):
     """Refused(NO_NAMES) when the published timetable has students and their names are not read: a name typed here could
     not be hidden from the AI. Checked at the start of a talk and on every message and paste after it"""
-    if ((pub or {}).get("model") or {}).get("students") and not student_names.ready():
+    if not ((pub or {}).get("model") or {}).get("students"):
+        return
+    student_names.get()                                 # after a restart the first one to ask starts the read, and waits for it a few seconds
+    if not student_names.ready():
         raise Refused(NO_NAMES)
 
 

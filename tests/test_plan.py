@@ -4244,6 +4244,22 @@ def look_at(talk, env): return {(p["level"], p["subject"], p["paper"]): (p["minu
 def by_subject(s, name): return next(p for p in s["papers"] if p["subject"] == name)
 
 @t
+def words_read_as_a_subject_in_one_row_are_read_so_in_every_row():
+    m = a_list_pub()["model"]; sums = ["Mathematics G3"]; seen_ = lambda got: [(e["line"], e["subject"]) for e in got["other"]]
+    got = LR.match([a_row(1, "Sums (G3)"), a_row(2, "sums  (g3)", paper="Paper 2", subjects=sums), a_row(3, "Sums (G3)", paper="Paper 3", subjects=["No Such"]), a_row(4, "Shapes")], m, ["Sec 3"])
+    same((seen_(got), got["plain"]), ([(1, "Mathematics G3"), (2, "Mathematics G3"), (3, "Mathematics G3")], [])); same([(u["line"], u["why"]) for u in got["unmatched"]], [(4, "Sec 3 has no subject called Shapes.")])
+    got = LR.match([a_row(1, "Sums"), a_row(2, "Sums", paper="Paper 2", subjects=sums), a_row(3, "Sums", paper="Paper 3", subjects=["Mathematics G2"])], m, ["Sec 3"])
+    same((seen_(got), [u["line"] for u in got["unmatched"]]), ([(2, "Mathematics G3"), (3, "Mathematics G2")], [1]))                # read in two ways: not guessed
+    got = LR.match([a_row(1, "Sums", level="Sec 4"), a_row(2, "Sums", subjects=sums)], m, ["Sec 3", "Sec 4"]); same([u["line"] for u in got["unmatched"]], [1])      # another level has its own subjects
+
+@t
+def the_first_talk_after_a_restart_waits_for_the_students_names():
+    was = student_names.ready, student_names.get; read = []
+    student_names.ready = lambda: bool(read); student_names.get = lambda: read.append(1) or {}
+    try: T._need_names(a_list_pub()); same(len(read), 1)
+    finally: student_names.ready, student_names.get = was
+
+@t
 def a_document_s_number_finds_the_exam_s_paper_of_that_name():
     env, talk = list_talk(); pasted(talk, env, ENG, call=a_reader()); pasted(talk, env, ENG.replace("Paper 1", "1").replace("90", "75"), call=a_reader())
     same(look_at(talk, env), {("Sec 3", "English Language G3", "Paper 1"): (75, "2026-10-06", "08:00")})
