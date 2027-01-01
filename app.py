@@ -16,7 +16,7 @@ from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VE
 import access, checks, compare, dayrooms, draft, history, hubrooms, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
 import names_clean   # report() only: the clean itself is started at the bottom of this file
 from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
-from relief import away as relief_away, awayweb as relief_awayweb, bot as relief_bot, cleared as relief_cleared, clearweb as relief_clearweb, codes as relief_codes, cover as relief_cover, fill as relief_fill, inweb as relief_inweb, lessons as relief_lessons, mail as relief_mail, mailweb as relief_mailweb, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
+from relief import away as relief_away, awayweb as relief_awayweb, bot as relief_bot, cleared as relief_cleared, clearweb as relief_clearweb, codes as relief_codes, cover as relief_cover, fill as relief_fill, hubmine as relief_hubmine, inweb as relief_inweb, lessons as relief_lessons, mail as relief_mail, mailweb as relief_mailweb, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
@@ -563,6 +563,30 @@ def hub_lessons():
     try: rows = relief_web.person_lessons(pub, name, start, end)
     except ValueError as e: return {"error": str(e)}, 409
     return jsonify(start=start.isoformat(), end=end.isoformat(), linked=True, rows=rows)
+
+@app.get("/api/hub/relief-mine")
+def hub_relief_mine():
+    """the hub's home page reads one person's relief (?hub= the hub user's id, as linked on the Hub sign-in page): relief.hubmine.mine, what
+    they cover, have to plan, and what waits for the relief team. linked=False for a hub user with no record here or no longer on the staff
+    list; shows_relief=False for one who has no relief. What cannot be read is a 503, never a smaller number. The hub's key as for /api/hub/relief"""
+    addr = request.remote_addr or "?"
+    if limiter.blocked(addr): return {"error": TOO_MANY}, 429
+    if not hub_signin.key_ok(request.headers.get("X-Hub-Key")):
+        limiter.fail(addr); return {"error": "The hub's key is not right."}, 401
+    pub = store.published()
+    if not pub: return {"error": NO_RELIEF_PUB}, 409
+    if not people.readable(): return {"error": people.UNREADABLE}, 503     # people.load() reads such a file as nobody at all
+    data, sub = people.load(), str(request.args.get("hub") or "")
+    name = hub_signin.linked(data, sub) if sub else None
+    person = people.find(name, pub, data) if name else None
+    may = rights_table.rights(person, "hub")
+    try: got = relief_hubmine.mine(pub, name, may) if "relief" in may else relief_hubmine.NOTHING
+    except relief_hubmine.Unread as e:
+        app.logger.error("relief for the hub's home page could not be read (%s)", e)
+        return {"error": "Relief could not be read."}, 503
+    r = jsonify(linked=person is not None, shows_relief="relief" in may, **got)
+    r.headers["Cache-Control"] = "private, no-store"
+    return r
 
 HUB_ROOM_DAYS = 62
 
