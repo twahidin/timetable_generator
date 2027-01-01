@@ -156,9 +156,9 @@ def _papers_in(step) -> int:
 def _set_by(step, go, s) -> list:
     """the ids of the papers (of s, the exam after it) whose time the step set, or fixed where it was; each goes, with that time,
     into what its document set"""
-    have, parts, out = {_steps._key3(p): p["id"] for p in s.get("papers") or []}, step["parts"], []
+    have, parts, out = _steps._finder(s.get("papers") or []), step["parts"], []
     for e in go:
-        id = have.get(_steps._key3(e))
+        id = (have(e) or {}).get("id")
         b, a = parts.get(f"paper:{id}") or ({}, {})
         moved = (b or {}).get("date") != (a or {}).get("date") or (b or {}).get("start") != (a or {}).get("start")
         if id and e["date"] and (moved or f"suggested:{id}" in parts or f"given:{id}" in parts):
@@ -243,10 +243,11 @@ def _not_used(talk, doc, unmatched, used, model) -> int:
                 odd.append(have)
         have.update(why=" ".join(y for y in (have["why"], u["why"]) if y), open=True)
     out = sorted(list(left.values()) + odd, key=lambda u: (not u["open"], u["line"] or 0))
-    if out:
-        rooms = [dict(line=None, text=f"{_n(len(again), 'more row says', 'more rows say')} a paper again that is already read, such as for another room or group.", why="", open=False)] if again else []
+    rooms = f"{_n(len(again), 'more row says', 'more rows say')} a paper again that is already read, such as for another room or group." if again else ""
+    if out or rooms:
         with talk.lock:
-            talk.add("unused", f"Not used ({_n(len(out), 'line', 'lines')})").update(left=out + rooms, list=None)
+            line = talk.add("unused", f"Not used ({_n(len(out), 'line', 'lines')})" if out else rooms)
+            line.update(left=out + ([dict(line=None, text=rooms, why="", open=False)] if out and rooms else []), list=None)
     return len(out)
 
 

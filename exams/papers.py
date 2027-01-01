@@ -145,12 +145,14 @@ def keep_suggested(was, rows) -> dict:
     """what stays of an exam's marks when its paper list is replaced by an uploaded one, whose papers get new ids: dict(suggested,
     given, rough). A paper is the same when its level, subject and name are, each once in both lists, and only suggested still
     when the list has its time as it was"""
-    key = lambda p: tuple(" ".join(str(p.get(k) or "").split()).casefold() for k in ("level", "subject", "paper"))
+    name = lambda p: tuple(" ".join(str(p.get(k) or "").split()).casefold() for k in ("level", "subject", "paper"))
+    key = lambda p: (*name(p)[:2], paper_key(p.get("paper")))
     at = lambda p: (p.get("date") or None, _days.hhmm(_days.minutes(p["start"])) if p.get("start") else None)
     old, new = {}, {}
     for ps, by in (([p for p in was.get("papers") or [] if p.get("who") != "students"], old), (rows, new)):
-        for p in ps:
-            by.setdefault(key(p), []).append(p)
+        keys = [key(p) for p in ps]
+        for p, k in zip(ps, keys):                             # "2" and "Paper 2" are one, but not where a list has both
+            by.setdefault(k if keys.count(k) == 1 else name(p), []).append(p)
     marks, given, rough, out = set(was.get("suggested") or []), was.get("given") or {}, was.get("rough") or {}, dict(suggested=[], given={}, rough={})
     for k, ps in new.items():
         one = old.get(k) or []

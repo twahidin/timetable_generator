@@ -121,12 +121,15 @@ Three finished timetables were given to the live planner. What it read was right
 made-up twin in the tests; the documents themselves are not kept.
 
 - **White boxes behind cells** (some Excel sheets saved as PDF) cut a merged date into pieces, so rows lost their date.
-  `docchild._whole` makes such cells one again: only where the line between them is drawn in other columns and not in theirs.
+  `docchild._whole` makes such cells one again: only where a white box's edge is what divides them, where the line between them is
+  drawn in other columns and not in theirs, and where their words make one date or only one of them has words.
 - **Letters that are only codes** (`(cid:54)`, or the private letters of a symbol font). The AI could work them out, but the app
-  could not hide a name in them. Each becomes "?", and a PDF with more than 1 letter in 50 in such words is refused. A letter
-  alone is a bullet and counts for nothing. A font that says the wrong letter cannot be noticed.
-- **A level written once at the top.** Each later piece of a table begins "Above this table: ..."; and when the document names
-  one level only, or the exam has only one, a row that the reader gives no level gets that one.
-- **"2" and "Paper 2"** are one paper everywhere papers are compared (`exams.papers.paper_key`); a number alone goes in as "Paper 2".
-- **A paper in several rooms** is a row for each: those are counted in one folded line and not as lines that were not used. A row
-  that repeats a paper at another time or of another length is still shown.
+  could not hide a name in them. Each becomes "?" in every kind of document, and a PDF with more than 1 letter in 10 in such words
+  is refused. Bullets and ticks count for nothing. A font that says the wrong letter cannot be noticed.
+- **A level written once at the top.** Each later piece of a table begins "Above this table: ...", until a line speaks of another
+  level or the next table begins. When the titles name one level and nothing else speaks of another ("Secondary Four", "4E" and a
+  level that is not in the timetable do), a row that the reader gives no level gets that one. Otherwise it is shown: "Row 7 has no level."
+- **"2", "P2" and "Paper 2"** are one paper where papers are compared (`exams.papers.paper_key`) and go in as "Paper 2". An exam
+  that already has both keeps both (`steps._finder`: the very name first).
+- **A paper in several rooms** is a row for each: those are counted in one line and not as lines that were not used. A row that
+  repeats a paper at another time or of another length is still shown.

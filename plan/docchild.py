@@ -9,7 +9,9 @@ import sys
 
 NEAR = 3                                                       # points: two edges this close are one
 CODE = re.compile(r"\(cid:\d+\)|[\ue000-\uf8ff\ufffd]")       # a letter whose font does not say which it is
-FEW = 50                                                       # words in such letters are not read when they are more than one letter in so many
+DAY = re.compile(r"[\W\d]*(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun|january|february|march|april|june|july|august|september|october|november|december"
+                 r"|jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)(?:day)?(?![a-z])[\W\d]*)+", re.I)       # words that are only a part of a date
+FEW = 10                                                       # a PDF is not read when more than one of its letters in so many is in a word of them
 
 
 def _at(edges, v):
@@ -29,10 +31,10 @@ def _tidy(text):
     return "\n".join(x for x in (" ".join(line.split()) for line in str(text or "").split("\n")) if x)
 
 
-def _table(found, lines):
+def _table(found, drawn):
     """(the rows, the left edges of the columns) of a table that was found: a merged cell is a wider or taller box, and the
-    places it covers are None; a place without a box is blank. lines: those drawn on the page"""
-    boxes = _whole([(c, text) for row, texts in zip(found.rows, found.extract()) for c, text in zip(row.cells, texts) if c], lines)
+    places it covers are None; a place without a box is blank. drawn: what _drawn says of the page"""
+    boxes = _whole([(c, text) for row, texts in zip(found.rows, found.extract()) for c, text in zip(row.cells, texts) if c], drawn)
     xs, ys = _edges([b[0] for b, _ in boxes] + [b[2] for b, _ in boxes]), _edges([b[1] for b, _ in boxes] + [b[3] for b, _ in boxes])
     rows = [[dict(text="", across=1, down=1) for _ in xs[1:]] for _ in ys[1:]]
     for (x0, y0, x1, y1), text in boxes:
@@ -75,46 +77,85 @@ def _white_box(o):
     return max(c) <= .01 if len(c) == 4 else min(c) >= .99     # four numbers are inks: none is white
 
 
-def _drawn(page):
-    """the level lines of a page that can be seen, as (height, left, right): the edges of all but its white boxes"""
-    seen = page.filter(lambda o: not _white_box(o)) if any(map(_white_box, page.objects.get("rect", ()))) else page
-    return [(e["top"], e["x0"], e["x1"]) for e in seen.edges if e["orientation"] == "h"]
+def _spans(objects):
+    """{height: [(left, right)]} of the level edges of some lines and boxes, for _along"""
+    out = {}
+    for left, right, *heights in objects:
+        for y in heights:
+            out.setdefault(round(y), []).append((left, right))
+    return out
 
 
-def _whole(boxes, lines):
-    """the cells of a table, [(box, words)], with those that only a white box cut in two made one again: one is under the other,
-    and the line that runs between them in other columns is not drawn in theirs"""
-    left, right = min(b[0] for b, _ in boxes), max(b[2] for b, _ in boxes)
-
-    def cut(x0, x1, y):
-        here = [(a, b) for at, a, b in lines if abs(at - y) <= NEAR]
-        inside = max([0] + [min(b, x1) - max(a, x0) for a, b in here])
-        beside = max([0] + [max(min(b, x0) - max(a, left), min(b, right) - max(a, x1)) for a, b in here])
-        return inside < (x1 - x0) / 2 and beside > NEAR * 2
+def _along(spans, y):
+    """the stretches that are drawn at a height, each (left, right): strokes that follow one another are one"""
     out = []
-    for (x0, y0, x1, y1), words in sorted(boxes, key=lambda b: (round(b[0][0]), b[0][1])):
-        at, was = out[-1] if out else ((0, 0, 0, 0), "")
-        if abs(at[0] - x0) <= NEAR and abs(at[2] - x1) <= NEAR and abs(at[3] - y0) <= NEAR and cut(x0, x1, y0):
-            out[-1] = (at[0], at[1], at[2], y1), "\n".join(w for w in (was, words) if w)
+    for a, b in sorted(s for at in range(round(y) - NEAR, round(y) + NEAR + 1) for s in spans.get(at, ())):
+        if out and a <= out[-1][1] + NEAR:
+            out[-1] = out[-1][0], max(out[-1][1], b)
         else:
-            out.append(((x0, y0, x1, y1), words))
+            out.append((a, b))
+    return out
+
+
+def _drawn(page):
+    """(the level edges of a page that can be seen, those of its white boxes), or None when it has no white box"""
+    white = [o for o in page.objects.get("rect", ()) if _white_box(o)]
+    if not white:
+        return None
+    seen = page.filter(lambda o: not _white_box(o))
+    return _spans((e["x0"], e["x1"], e["top"]) for e in seen.edges if e["orientation"] == "h"), _spans((o["x0"], o["x1"], o["top"], o["bottom"]) for o in white)
+
+
+def _whole(boxes, drawn):
+    """the cells of a table, [(box, words)], with those that only a white box cut made one again: they stand under one another,
+    the edge of a white box is between them, the line that runs there in other columns is not drawn in theirs, and only one of
+    them has words, or their words make one date ("29 - Sept" over "(Tue)"); two dates are two cells"""
+    if not drawn:
+        return boxes
+    left, right = min(b[0] for b, _ in boxes), max(b[2] for b, _ in boxes)
+    heights = {}
+
+    def joined(x0, x1, y):
+        if y not in heights:
+            heights[y] = [_along(spans, y) for spans in drawn]
+        lines, white = heights[y]
+        over = lambda some: sum(max(0, min(b, x1) - max(a, x0)) for a, b in some)
+        beside = max([0] + [max(min(b, x0) - max(a, left), min(b, right) - max(a, x1)) for a, b in lines])
+        return over(lines) < (x1 - x0) / 2 <= over(white) and beside > NEAR * 2
+    runs = []
+    for box, words in sorted(boxes, key=lambda b: (round(b[0][0]), b[0][1])):
+        x0, y0, x1, _ = box
+        at = runs[-1][-1][0] if runs else (0, 0, 0, 0)
+        if abs(at[0] - x0) <= NEAR and abs(at[2] - x1) <= NEAR and abs(at[3] - y0) <= NEAR and joined(x0, x1, y0):
+            runs[-1].append((box, words))
+        else:
+            runs.append([(box, words)])
+    out = []
+    for run in runs:
+        said = [w for _, w in run if _tidy(w)]
+        one = len(said) < 2 or (all(DAY.fullmatch(w) for w in said) and sum(1 for w in said if re.search(r"\d", w)) == 1)
+        out += [((*run[0][0][:3], run[-1][0][3]), "\n".join(said))] if len(run) > 1 and one else run
     return out
 
 
 def _uncoded(chars):
     """every letter that is only a code becomes "?": a name in codes is still a name to who can work them out -> (the letters of a
-    page, how many of the codes stood side by side as in a word; one alone is a bullet or a sign)"""
-    letters, in_words, run = 0, 0, 0
+    page, how many of the codes stood side by side as in a word). One alone, or the same one again, is a bullet or a tick"""
+    letters, in_words, word, last = 0, 0, [], None
+
+    def over():
+        return len(word) if len(set(word)) > 1 else 0
     for c in chars:
-        coded = bool(CODE.search(c["text"]))
-        if coded:
+        beside = last is not None and abs(c["top"] - last["top"]) <= NEAR and -NEAR <= c["x0"] - last["x1"] <= NEAR
+        if not beside or not CODE.search(c["text"]):
+            in_words += over()
+            word = []
+        if CODE.search(c["text"]):
+            word.append(c["text"])
             c["text"] = "?"
-            run += 1
-            in_words += 0 if run == 1 else 2 if run == 2 else 1
-        else:
-            run = 0
         letters += not c["text"].isspace()
-    return letters, in_words
+        last = c
+    return letters, in_words + over()
 
 
 def _words_of(row):
@@ -125,7 +166,7 @@ def _page(page):
     """(blocks of a page in their order from the top, whether it holds only a picture); a table has its column edges in "x" """
     page = page.filter(_once())
     found = [f for f in page.find_tables() if f.cells]
-    boxes, lines = [f.bbox for f in found], _drawn(page) if found else []
+    boxes, drawn = [f.bbox for f in found], _drawn(page) if found else None
 
     def outside(o):
         if o["object_type"] != "char":
@@ -137,7 +178,7 @@ def _page(page):
         if _tidy(line["text"]):
             out.append((line["top"], dict(text=_tidy(line["text"]))))
     for f in found:
-        rows, xs = _table(f, lines)
+        rows, xs = _table(f, drawn)
         if not any(c and c["text"] for row in rows for c in row):
             continue
         if sum(1 for row in rows for c in row if c) == 1:      # a box drawn around some words

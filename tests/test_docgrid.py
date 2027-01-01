@@ -131,9 +131,26 @@ def every_piece_of_a_table_says_what_level_the_words_over_it_gave():
     assert not any("Above" in p for p in G.pieces(G.lines([dict(text="For Sec 1, Sec 2 and Sec 3")] + [dict(rows=E.blocks_of(grid))], LV)))
 
 @t
-def the_one_level_of_a_document_is_known():
-    of_ = lambda *texts: G.only_level(G.lines([dict(text=x) for x in texts], LV), LV)
-    same((of_("SEC 3 TIMETABLE", "3 May | Art", "Secondary 3"), of_("Sec 3", "Sec 2 is at camp"), of_("3 May | Art | 3EMK | B3-3")), ("Sec 3", "", ""))
+def an_old_level_never_stands_over_the_next_table():
+    rows = lambda n: [["Date", "Start", "Subject"]] + [["%d May" % (i % 28 + 1), "8.00 am", "Art%d" % i] for i in range(n)]
+    def last(title, again=()):
+        ps = G.pieces(G.lines([dict(text="SEC 3 EXAMINATION"), dict(rows=E.blocks_of(rows(50))), dict(text=title), dict(rows=E.blocks_of(rows(60) + list(again)))], LV)); return ps[-1].split("\n")[0]
+    same(last("SEC 2 EXAMINATION 5 Oct - 9 Oct"), "Above this table: SEC 2 EXAMINATION 5 Oct - 9 Oct")
+    for title in ("SECONDARY FOUR EXAMINATION", "4E and 4NA EXAMINATION", "Another exam"): assert "SEC 3" not in last(title), last(title)
+    inside = rows(30) + [[("SEC 2", 3, 1), None, None]] + rows(60)[1:]                    # the level as a row of the table itself
+    ps = G.pieces(G.lines([dict(text="SEC 3 EXAMINATION"), dict(rows=E.blocks_of(inside))], LV)); same(ps[-1].split("\n")[0], "Above this table: SEC 2")
+    inside[31] = [("SECONDARY TWO", 3, 1), None, None]
+    ps = G.pieces(G.lines([dict(text="SEC 3 EXAMINATION"), dict(rows=E.blocks_of(inside))], LV)); assert "SEC 3" not in ps[-1], ps[-1][:80]
+    own = [["Level", "Subject", "Start"]] + [["Sec 2" if i % 5 == 0 else "", "Art%d" % i, "8.00 am"] for i in range(50)]                # a table with its own level column
+    assert "Above" not in G.pieces(G.lines([dict(text="SEC 3 EXAMINATION"), dict(rows=E.blocks_of(own))], LV))[-1]
+
+@t
+def the_one_level_of_a_document_is_known_only_when_nothing_speaks_of_another():
+    of_ = lambda *texts, **kw: G.only_level(G.lines([dict(text=x) for x in texts], LV), LV, **kw)
+    for texts, want in ((("SEC 3 TIMETABLE", "3 May | Art | 3EMK | B3-3", "Secondary 3"), "Sec 3"), (("Sec 3", "Sec 2 is at camp"), ""), (("3 May | Art | 3EMK | B3-3",), ""), (("SEC 3 EXAM", "SECONDARY FOUR EXAM"), ""),
+                        (("SEC 3 EXAM", "4E / 4NA"), ""), (("Sec 3 and Sec 5",), ""), (("Sec 3 EXAM", "5N(A) too"), ""), (("SECONDARY THREE EXAM",), "Sec 3")): same((texts, of_(*texts)), (texts, want))
+    room = G.lines([dict(text="Exam"), dict(rows=E.blocks_of([["Date", "Subject", "Room"], ["3 May", "Art", "S1"], ["4 May", "Music", "S1"]]))], LV); same(G.only_level(room, LV), "")       # a room is not a title
+    same((of_("3 May | Art", exam=["Sec 2"]), of_("Sec 3 and Sec 2", exam=["Sec 2"]), of_("Secondary Four", exam=["Sec 2"]), of_("3 May | Art", exam=["Sec 1", "Sec 2"])), ("Sec 2", "", "", ""))
 
 @t
 def likely_finds_a_paper_and_not_a_remark():

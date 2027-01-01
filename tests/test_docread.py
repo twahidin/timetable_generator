@@ -82,6 +82,35 @@ def white_boxes_behind_a_merged_date_do_not_cut_it():
     two = [["Date", "Subject"], [("29 - Sept\n(Tue)", 1, 4), "Art"], [None, "Music"], [None, "Drama"], [None, "Dance"]]      # its two lines in two boxes
     same(tables(D.read("rough.pdf", E.painted_pdf(two, [(1, 2), (3, 4)]))), [E.blocks_of(two)])
 
+def drawn(draw):
+    from reportlab.pdfgen import canvas
+    import io
+    b = io.BytesIO(); c = canvas.Canvas(b); draw(c); c.save(); return tables(D.read("rough.pdf", b.getvalue()))
+
+@t
+def cells_that_are_apart_stay_apart():
+    words = [["%d May" % (r + 3), ("Art", "Music", "Drama", "Dance")[r], "B%d" % r] for r in range(4)]; want = [E.blocks_of(words)]
+    def say(c):
+        c.setFillColorRGB(0, 0, 0)
+        for r in range(4):
+            for k in range(3): c.drawString(70 + 150 * k, 660 - 50 * r, words[r][k])
+    def bands(c):                                               # no line at all: a white first column, the others in bands of colour
+        for r in range(4):
+            for k in range(3): c.setFillColorRGB(*((1, 1, 1) if k == 0 else (.8, .9, 1) if r % 2 else (1, .9, .8))); c.rect(60 + 150 * k, 640 - 50 * r, 150, 50, fill=1, stroke=0)
+        say(c)
+    def dashes(c):                                              # each line is a row of short strokes
+        for r in range(5):
+            for x in range(60, 510, 12): c.line(x, 690 - 50 * r, min(x + 9, 510), 690 - 50 * r)
+        for k in range(4): c.line(60 + 150 * k, 490, 60 + 150 * k, 690)
+        say(c)
+    def half(c):                                                # white boxes, and lines that stop before the first column: two dates are two cells
+        c.setFillColorRGB(1, 1, 1)
+        for r in range(4): c.rect(60, 640 - 50 * r, 150, 50, fill=1, stroke=0)
+        for r in range(5): c.line(60 if r in (0, 4) else 210, 690 - 50 * r, 510, 690 - 50 * r)
+        for k in range(4): c.line(60 + 150 * k, 490, 60 + 150 * k, 690)
+        say(c)
+    for draw in (bands, dashes, half): same((draw.__name__, drawn(draw)), (draw.__name__, want))
+
 @t
 def a_table_that_only_its_painted_boxes_show_is_still_a_table():
     from reportlab.pdfgen import canvas
@@ -102,6 +131,8 @@ def a_pdf_whose_letters_are_only_codes_is_refused():
 def a_letter_or_two_that_cannot_be_read_show_as_a_question_mark():
     lines = ["Sec 3 Art on 3 May at 8.00 am for 1 h in the hall"] * 8
     got = texts(D.read("rough.pdf", E.coded_pdf(lines + ["x"], bad=[8]))); same(got, lines + ["?"])
+    ticks = ["x"] * 25 + ["xxx"] * 6                            # a column of ticks, drawn one after the other, is no word either
+    same(texts(D.read("rough.pdf", E.coded_pdf(lines + ticks, bad=range(8, 39)))), lines + ["?"] * 25 + ["???"] * 6)
     signs = ["x", "Bring a pen"] * 6                            # the dots of a short list are signs, not words
     same(texts(D.read("rough.pdf", E.coded_pdf(signs, bad=range(0, 12, 2)))), ["?", "Bring a pen"] * 6)
 

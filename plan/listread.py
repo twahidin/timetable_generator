@@ -9,7 +9,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 from exams import papers as _papers
-from plan.steps import Refused, LONGEST, MAX_PAPERS, WRONG, _date, _fold, _key3, _short, _time, differs
+from plan.steps import Refused, LONGEST, MAX_PAPERS, WRONG, _date, _finder, _fold, _short, _time, differs
 
 BAD_FILE = "Give a PDF, Word or Excel file, or paste the list."
 LONG_LIST = "Keep the list under 20,000 characters."
@@ -375,10 +375,11 @@ def _text(v, blank_ok=False) -> str:
 
 
 def _paper(text) -> str:
-    """a paper's name as the exam writes it: a number alone ("2" under Paper No.) is "Paper 2", and a dash is no name"""
+    """a paper's name as the exam writes it: "2" and "P2" are "Paper 2", and a dash is no name"""
     if re.fullmatch(r"[-–—]+", text):
         return ""
-    return "Paper %d" % int(text) if re.fullmatch(r"0?[1-9]\d?", text) else text
+    key = _papers.paper_key(text)
+    return key.capitalize() if re.fullmatch(r"paper \d+", key) else text
 
 
 def _time_of(e) -> tuple:
@@ -548,11 +549,9 @@ PUT = ("level", "subject", "paper", "minutes", "date", "start", "who", "together
 def fixed_first(entries, sched) -> tuple:
     """(go, ask): ask has the entries whose time is not the one that was fixed for that paper, each with over: [date, start], its
     time now; go has all entries, those without their date and start, so that the rest of the line still goes in"""
-    have, go, ask = {}, [], []
-    for p in sched.get("papers") or []:
-        have.setdefault(_key3(p), p)
+    have, go, ask = _finder(sched.get("papers") or []), [], []
     for e in entries:
-        p = have.get(_key3(e))
+        p = have(e)
         if p is not None and differs(sched, p, e["date"], e["start"]):
             ask.append(dict(e, over=[p.get("date") or None, p.get("start") or None]))
             e = dict(e, date=None, start=None)

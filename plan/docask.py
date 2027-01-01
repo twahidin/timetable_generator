@@ -129,9 +129,9 @@ def fill(talk, env, doc, state) -> str:
     m = _listread.match(doc["rows"], model, levels, {x["n"]: x["levels"] for x in lines if x["levels"]})
     rec = dict(what=what, settle=None, set={})
     entries = sorted([dict(e, sure=True) for e in m["plain"]] + [dict(e, sure=False) for e in m["other"]] + [dict(e, sure=e["plain"]) for e in m["lengths"]], key=lambda e: e["line"])
-    have = {_steps._key3(p): p.get("minutes") for p in s.get("papers") or []}
+    have = _steps._finder(s.get("papers") or [])
     for e in entries:                                       # a paper of the exam keeps its length when the document gives none
-        e.update(rec=rec, no=None, minutes=e["minutes"] or have.get(_steps._key3(e)))
+        e.update(rec=rec, no=None, minutes=e["minutes"] or (have(e) or {}).get("minutes"))
     dated = sum(1 for e in entries if e["date"])
     told = [_about(talk, env, doc, _whole(doc, model)), _times(talk, env, doc["about"], what)]
     kept = _carry(talk.wait, entries)
@@ -299,8 +299,8 @@ def _change(talk, env, yes) -> str:
         said = "The person said Leave them: the fixed times stay as they are."
     else:
         got = _put(talk, env, mine, lambda n: f"Changed the time of {_n(n, 'paper', 'papers')}, as in the document", over=True)
-        now = {_steps._key3(p): p["id"] for p in (T._exam_of(env, talk.exam) or {}).get("papers") or []}
-        kept = [_label(e) for e in mine if now.get(_steps._key3(e)) not in got["moved"]]
+        now = _steps._finder((T._exam_of(env, talk.exam) or {}).get("papers") or [])
+        kept = [_label(e) for e in mine if (now(e) or {}).get("id") not in got["moved"]]
         said = " ".join(x for x in ("The person said Yes, change them.", got["changed"]) if x)
         if kept:
             text = f"Changed since you were asked, so {'it keeps its' if len(kept) == 1 else 'they keep their'} time: {'; '.join(kept)}."
