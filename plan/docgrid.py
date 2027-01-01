@@ -257,10 +257,24 @@ def _under(line):
     return "level" if _LEVEL.search(line["text"]) else None
 
 
+def only_level(lines, levels) -> str:
+    """the level a whole document is for: the one it names when it names no other, else """""
+    got = {lv for x in lines for lv in levels_in(x["text"] + " | " + x["heading"], levels)}
+    return got.pop() if len(got) == 1 else ""
+
+
+def _of_level(line) -> list:
+    """the parts of a line that name a level and are no paper: "SEC 3, EXAMINATION TIMETABLE FOR SECONDARY 3" of a title"""
+    some = re.split(r", | \| ", line["text"])
+    return [p for p in some if len(p) <= 120 and _LEVEL.search(p) and not (dates_in(p) or _TIME.search(p) or _LENGTH.search(p))]
+
+
 def pieces(lines, size=SIZE) -> list:
     """the lines for a reader, at most size of them each, as "12: words" under their table's "Heading: ..."; a piece that
-    begins in the middle of a list also says the level and the date its first lines stand under"""
+    begins in the middle of a list also says the level and the date its first lines stand under, and one that begins with rows of
+    a table whose heading names no level says what the words over the table gave as its level"""
     out, now, count, heading, above = [], [], 0, "", {}
+    over, new = [], False                                      # what gave the level over the last table, and whether its rows began
     for x in lines:
         if x["why"]:
             continue
@@ -270,6 +284,8 @@ def pieces(lines, size=SIZE) -> list:
             now, count, heading = [], 0, ""
         if not now and out and not x["heading"] and not _under(x) and above:
             now.append("Above these lines: " + " | ".join(above[k] for k in sorted(above, reverse=True)))
+        if not now and out and x["heading"] and over and not _LEVEL.search(x["heading"]):
+            now.append("Above this table: " + ", ".join(list(dict.fromkeys(over))[-5:]))
         if x["heading"] != heading:
             now.append("Heading: " + x["heading"] if x["heading"] else "")
             heading = x["heading"]
@@ -279,7 +295,9 @@ def pieces(lines, size=SIZE) -> list:
         if kind:
             above[kind] = x["text"]
         elif x["heading"]:
-            above = {}
+            above, new = {}, True
+        if not x["heading"] and _of_level(x):
+            over, new = ([] if new else over) + _of_level(x), False
     if now:
         out.append("\n".join(now))
     return out

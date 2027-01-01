@@ -195,6 +195,10 @@ def _run(talk, env, halt, deadline, given, call, state):
         facts = dict(levels=levels, subjects={lv: sorted(_listread._subjects(model, lv)) for lv in levels},
                      year=int(year) if year.isdigit() else _docgrid.year_of(doc["lines"], env.today()))
         doc.update(_read(talk, env, halt, deadline, doc["lines"], facts, call, what, state))
+        one = _docgrid.only_level(doc["lines"], published) or (levels[0] if s is not None and len(levels) == 1 else "")
+        for r in doc["rows"]:                               # a level written once at the top, or the exam's only one, holds for every row
+            if r["level"].strip() == "":
+                r["level"] = one
     _over(halt, deadline, what)
     if s is None:
         with talk.lock:

@@ -119,6 +119,23 @@ def a_piece_says_which_level_and_date_its_first_lines_are_under():
     ps = G.pieces(ls); assert ps[1].startswith("Above these lines: Sec 2 papers | Mon 3 May\n41: "), ps[1][:90]; assert "Above" not in ps[0]
 
 @t
+def every_piece_of_a_table_says_what_level_the_words_over_it_gave():
+    rows = lambda a, n: [["Date", "Start", "Subject"]] + [["%d May" % (i % 28 + 1), "8.00 am", "Art%d" % i] for i in range(a, a + n)]
+    ls = G.lines([dict(text="Made Up School"), dict(text="2026 Exam, SEC 3, EXAMINATION TIMETABLE FOR SECONDARY 3, Be seated 15 minutes before, 3 May - 9 May"), dict(rows=E.blocks_of(rows(0, 90)))], LV)
+    ps = G.pieces(ls); same(len(ps), 3); assert "Above" not in ps[0]
+    for p in ps[1:]: assert p.startswith("Above this table: SEC 3, EXAMINATION TIMETABLE FOR SECONDARY 3\nHeading: Date | Start | Subject\n"), p[:140]
+    two = [dict(text="Timetable for the whole of Secondary 1 (draft)"), dict(rows=E.blocks_of(rows(0, 50))), dict(text="Page 2"), dict(text="Timetable for the whole of Secondary 2 (draft)"), dict(rows=E.blocks_of(rows(50, 50)))]
+    ps = G.pieces(G.lines(two, LV)); same(len(ps), 3); assert ps[1].startswith("Above this table: Timetable for the whole of Secondary 1 (draft)\n") and "Secondary 2 (draft)" in ps[1], ps[1][:90]
+    assert ps[2].startswith("Above this table: Timetable for the whole of Secondary 2 (draft)\n"), ps[2][:90]
+    grid = [E.GRID[0]] + [["%d May" % (i + 1)] + ["Paper %d" % i] * 3 for i in range(30)]            # its own heading names the levels
+    assert not any("Above" in p for p in G.pieces(G.lines([dict(text="For Sec 1, Sec 2 and Sec 3")] + [dict(rows=E.blocks_of(grid))], LV)))
+
+@t
+def the_one_level_of_a_document_is_known():
+    of_ = lambda *texts: G.only_level(G.lines([dict(text=x) for x in texts], LV), LV)
+    same((of_("SEC 3 TIMETABLE", "3 May | Art", "Secondary 3"), of_("Sec 3", "Sec 2 is at camp"), of_("3 May | Art | 3EMK | B3-3")), ("Sec 3", "", ""))
+
+@t
 def likely_finds_a_paper_and_not_a_remark():
     pub = F.sample_pub(); m = pub["model"]; m["lessons"].append(dict(m["lessons"][0], id=99, subject="Art")); m["setup"]["subjects"] = [dict(subject="Literature", code="LIT")]
     for text, want in (("Sec 3 Art 1 h", True), ("Students report by 7.40 am", False), ("Art Room is closed", False), ("LIT 8.00 am", True), ("Maths on 3 May", True), ("Combined Science, 50 min", True), ("3 May is a holiday", False), ("", False)): same((text, G.likely(dict(text=text), m)), (text, want))

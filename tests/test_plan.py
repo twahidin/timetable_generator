@@ -4251,6 +4251,18 @@ def a_whole_document_starts_the_exam_and_fills_it():
     step = next(l for l in talk.lines if l["text"].startswith("Put 5 papers")); T.undo(talk, env, step["step"]); same(list(look_at(talk, env)), [("Sec 4", "Literature", "")])
 
 @t
+def a_level_written_once_at_the_top_holds_for_every_row():
+    table = [["Date", "Start", "Subject", "Paper"]] + [["%d Oct" % (5 + i // 20), "8.00", "English Language G3", "Paper %d" % (i + 1)] for i in range(60)]
+    def call(text, facts_):                                    # a reader that gives a level only where its piece has the words
+        lv = "Sec 3" if "SECONDARY 3" in text and not forget else ""
+        return dict(rows=[dict(line=int(n), level=lv, subject="English Language G3", paper="Paper %s" % k, minutes=60, date="2026-10-%02d" % int(d), start="08:00", end=None, all=False, subjects=[])
+                          for n, d, k in re.findall(r"(?m)^(\d+): (\d+) Oct .*Paper (\d+)$", text)], about=dict(ABOUT, levels=["Sec 3"]) if re.search(r"(?m)^1: ", text) else {}, wishes=[])
+    for forget in (False, True):                               # and one that gives none: the document names one level, so the app knows it
+        env, talk = doc_talk(); gave(talk, env, data=a_doc(table, ["EXAMINATION TIMETABLE FOR SECONDARY 3, Mid-Year 2026"]), call=call); same(len(look_at(talk, env)), 60)
+    env, talk = doc_talk(); gave(talk, env, data=a_doc(table, ["EXAMINATION TIMETABLE FOR SECONDARY 3, Mid-Year 2026", "Sec 4 is at camp"]), call=call)
+    same(look_at(talk, env), {}); assert [u["text"] for u in not_used(talk)][0].endswith("has no level."), not_used(talk)[:2]      # two levels named: never guessed
+
+@t
 def a_document_without_its_last_day_waits_and_goes_in_when_it_is_said():
     env, talk = doc_talk(); about = dict(ABOUT, end="", levels=[])
     last = gave(talk, env, call=grid_reader(about, [a_wish_of()])); same((talk.exam, env.all_saved()), (None, []))

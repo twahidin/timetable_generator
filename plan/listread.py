@@ -502,8 +502,12 @@ def match(rows, model, levels, spans=None) -> dict:
         try:
             if at is None:
                 raise _Odd
+            if r.get("level") == "" and _text(r.get("subject")):
+                raise Refused(f"Row {at} has no level.")
             r = dict(r, level=_text(r.get("level")), subject=_text(r.get("subject")), paper=_text(r.get("paper"), blank_ok=True))
             got, how = _row(r, at, model, levels)
+        except Refused as e:
+            got, how = None, str(e)
         except _Odd:
             got, how = None, f"Row {at} could not be read." if at else "A row could not be read."
         keys = [(e["level"], e["subject"], _fold(e["paper"])) for e in got or []]
