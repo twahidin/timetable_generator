@@ -84,20 +84,32 @@ def a_teacher_goes_as_one_code_however_the_name_is_written():
     same(N.out("Ask Tan and Ling", "list"), "Ask Tan and Ling"); same(N.out("Ask Tan and Ling", "app"), "Ask Tan and Ling")
 
 @t
-def the_short_name_is_a_name_in_typed_and_app_text_and_not_in_a_list():
+def a_short_name_in_a_list_is_a_code():
     N = a_names(); c = N.code(TAN)
     same(N.out("TWL is free", "typed"), f"{c} is free"); same(N.out("TWL is free", "app"), f"{c} is free")
-    same(N.out("TWL is free", "list"), "TWL is free")
+    same(N.out("TWL is free", "list"), f"{c} is free"); same(N.out("TWL | Sec 3 English", "list"), f"{c} | Sec 3 English"); same(N.out("twl, TWLX, TWL2", "list"), "twl, TWLX, TWL2")
     same(N.out("twl is free, TWLX too", "app"), "twl is free, TWLX too")          # exactly as it is written
     N = a_names(("Ms Chua Li Hui", "W.L. Chua"), ("Mr Goh Ah Seng", "Goh AS"))
     same(N.out("W.L. Chua, Goh AS", "app"), f"{N.code('Ms Chua Li Hui')}, {N.code('Mr Goh Ah Seng')}")
     N = a_names(("Ms Wong Mei", "W.M."), ("Mr Lau Kit", "L K"), ("Mdm Ho Siu", "Ms Ho"), "Ms Ho Yan")
     same(N.out("W.M. and L K and Ms Ho", "app"), f"{N.code('Ms Wong Mei')}. and {N.code('Mr Lau Kit')} and {N.code('Mdm Ho Siu')}")
-    same(N.out("W.M. and L K and Ms Ho", "list"), f"W.M. and L K and {N.code('Ms Ho Yan')}")
+    same(N.out("W.M. and L K", "list"), f"{N.code('Ms Wong Mei')}. and {N.code('Mr Lau Kit')}")
     N = a_names((TAN, "TWL"), ("Mr Tan Boon Kiat", "Tan"))                        # the longest match
     same(N.out("Tan Wei Ling, Tan and 1TWL", "typed"), f"{N.code(TAN)}, {N.code('Mr Tan Boon Kiat')} and 1 {N.code(TAN)}")
     N = a_names(("Ms Tan Wei Ling", "TWL"), ("Mr Teo Wee Leong", "TWL"))          # one short name, two people
     same(N.out("TWL", "app"), f"{N.code('Mr Teo Wee Leong')} or {N.code(TAN)}")
+
+@t
+def a_short_name_that_is_a_subject_stays():
+    """a list's words of the timetable are read, also when a teacher's short name is the same"""
+    def one(short, pub): return names.Names(pub, people((TAN, short)), [])
+    pub = a_pub(); pub["model"]["setup"]["subjects"] = [dict(subject="Drama", code="DR"), dict(subject="English", code="EL")]
+    for short, text in (("ART", "ART | Sec 3 | Paper 1"), ("DR", "Sec 3 DR Paper 1, 8.00 am"), ("DR", "DR"), ("MAY", "3 MAY"), ("FRI", "FRI 3 May")): same(one(short, pub).out(text, "list"), text)
+    from exams import fake as F
+    pub = F.sample_pub(); m = pub["model"]; m["setup"]["subjects"] = [dict(subject=x["subject"], code="Q" + x["subject"][:2].upper()) for x in m["lessons"]]
+    words = {x["subject"] for x in m["lessons"]} | {x["code"] for x in m["setup"]["subjects"]} | set(m["levels"]) | {c["name"] for c in m["classes"]} | {r["name"] for r in m["rooms"]}
+    assert len(words) > 15, words
+    for w in sorted(words): same(one(w, pub).out(f"Mon 3 May | {w} | Paper 1", "list"), f"Mon 3 May | {w} | Paper 1")
 
 @t
 def days_months_subjects_and_rooms_are_never_changed():
@@ -282,7 +294,7 @@ def a_titled_name_is_decided_before_anything():
     N = a_names(("Ms Ho Siew Lan", "Ms Ho"), "Ms Ho Mei")
     all_where(N, "Ms Ho Siew Lan, Ms Ho Mei", "T02, T01")
     for w in ("typed", "app"): same(N.out("Ms Ho", w), "T02")                                                        # a short name as it is written
-    same(N.out("Ms Ho", "list"), "T01 or T02")
+    same(N.out("Ms Ho", "list"), "T02")
     all_where(a_names("Ms Tan2", "Ms Tan"), "Ms Tan2, Ms Tan, MS TAN2", "T02, T01, T02")                             # a name as it is stored
     all_where(a_names("Tan @ Rose", "Ms Tan @ Rose"), "TAN @ ROSE, Ms Tan @ Rose, MS TAN @ ROSE", "T02, T01, T01")
     all_where(a_names("Ms Tan2 Bo", "Lim Bo", "Lim @ Rose", "Ms Lim @ Rose"), "Tan2 Bo, LIM @ ROSE", "T04, T01"); all_where(a_names("Ms Tan @ Rose", students=[("K1", "Tan @ Rose")]), "Tan @ Rose", "T01")
@@ -679,7 +691,7 @@ def whole_records_are_scrubbed_and_nothing_else_passes():
     same(got, {"a": [N.code(TAN)], "b": 3, "c": "a student", TAN: (N.code(RIZAL), None, True, 1.5, {"deep": [N.code(TAN)]})})
     assert got[TAN][2] is True and isinstance(got[TAN], tuple) and src["a"] == [TAN], "keys and the record given are unchanged"
     assert "Tan" not in N.scrub({"a": [TAN], "n": 3}, "app")["a"][0]
-    same(N.scrub("TWL"), N.code(TAN)); same(N.scrub("TWL", "list"), "TWL"); same(N.scrub(["Ask Tan"], "typed"), [f"Ask {N.code(TAN)}"])
+    same(N.scrub("TWL"), N.code(TAN)); same(N.scrub("TWL", "list"), N.code(TAN)); same(N.scrub(["Ask Tan"], "typed"), [f"Ask {N.code(TAN)}"])
     class Own: pass
     for bad in (Own(), {1, 2}, b"Tan", [Own()], {"a": (Own(),)}, object): raises(TypeError, lambda: N.scrub(bad))
     try: N.scrub({"a": {TAN}})
@@ -2013,9 +2025,9 @@ def a_row_that_is_not_a_date_a_time_or_a_length_is_asked_about():
     got = LR.match(rows, m, ["Sec 3"])
     same([(u["line"], u["why"]) for u in got["unmatched"]],
          [(3, "Row 3: 0 is not a length in minutes."), (22, "Row 22 has no date."), (4, "Row 4: 32 Oct is not a date."),
-          (5, "Row 5: 08:00 to 07:00 is not a time."), (6, "Row 6: 25:00 is not a time."), (7, "Row 7 has no length."),
+          (5, "Row 5: 08:00 to 07:00 is not a time."), (6, "Row 6: 25:00 is not a time."),
           (8, "Row 8: an hour is not a length in minutes."), (9, "Row 9: 2026-02-30 is not a date."), (10, "Row 10 could not be read.")])
-    same([(e["line"], e["date"], e["start"]) for e in got["plain"]], [(11, "2026-10-06", None)])
+    same([(e["line"], e["date"], e["start"]) for e in got["plain"]], [(11, "2026-10-06", None)]); same([(e["line"], e["subject"]) for e in got["lengths"]], [(7, "Mathematics G3")])
 
 @t
 def odd_rows_never_break_the_reading():
@@ -2035,6 +2047,31 @@ def odd_rows_never_break_the_reading():
     same(LR.match([a_row(2, "Mathematics G3")], None, ["Sec 3"])["unmatched"][0]["why"], "Sec 3 has no subject called Mathematics G3.")
     same(LR.match([a_row(2, "Mathematics G3")], dict(lessons=[None, dict(level="Sec 3")]), ["Sec 3"])["unmatched"][0]["why"],
          "Sec 3 has no subject called Mathematics G3.")
+
+@t
+def a_length_comes_from_the_start_and_the_end():
+    m = a_list_pub()["model"]
+    got = LR.match([a_row(1, "Mathematics G3", minutes=None, end="09:50"), a_row(2, "Mathematics G3", paper="Paper 2", minutes=None, end="07:00"), a_row(3, "Mathematics G2", minutes=None, end="late"),
+                    a_row(4, "Mathematics G2", paper="Paper 2", minutes=60, end="10:00"), a_row(5, "Maths", paper="P3", minutes=None, subjects=["Mathematics G3"]), a_row(6, "Mathematics G3", paper="P4", minutes=None, date="soon"),
+                    a_row(7, "Mathematics G3", paper="Paper 2")], m, ["Sec 3"])
+    same([(e["line"], e["minutes"]) for e in got["plain"]], [(1, 110), (4, 60)])                       # a written length stands
+    same([(e["line"], e["subject"], e["minutes"], e["start"], e["plain"]) for e in got["lengths"]], [(2, "Mathematics G3", None, "08:00", True), (3, "Mathematics G2", None, "08:00", True), (5, "Mathematics G3", None, "08:00", False)])
+    same([(u["line"], u["why"]) for u in got["unmatched"]], [(6, "Row 6: soon is not a date."), (7, "Row 7 repeats row 2.")])
+
+@t
+def a_line_for_two_levels_is_a_paper_for_each_sat_together_and_asks():
+    pub = a_list_pub(); m = pub["model"]
+    for lv in ("Sec 3", "Sec 4"): m["lessons"].append(dict(m["lessons"][0], id=f"art{lv}", subject="Art", level=lv))
+    lv = ["Sec 3", "Sec 4"]; over = lambda *rows, levels=lv, **kw: LR.match(list(rows), m, levels, **kw); brief = lambda es: [(e["line"], e["level"], e["subject"], e["together"]) for e in es]
+    both = [(4, "Sec 3", "Art", "Sec 3 and Sec 4 Art Paper 1"), (4, "Sec 4", "Art", "Sec 3 and Sec 4 Art Paper 1")]
+    for written in ("Sec 3 and Sec 4", "Sec 3", "Sec 3/4", "upper sec"):                                # the cell covers both, whatever the reader wrote
+        got = over(a_row(4, "Art", level=written), spans={4: lv}); same((got["plain"], brief(got["other"]), got["unmatched"]), ([], both, []))
+    same(brief(over(a_row(4, "Art", level="Sec 3 & 4"))["other"]), both)                               # a line of text that names both
+    got = over(a_row(4, "Art"), a_row(4, "Art", level="Sec 4"), spans={4: lv}); same((brief(got["other"]), got["unmatched"]), (both, []))       # the reader gave one for each
+    got = over(a_row(4, "Art"), a_row(4, "Combined Science", level="Sec 4", subjects=["Combined Science"]), spans={4: lv}); same([(e["level"], e["subject"]) for e in got["other"] + got["plain"]][0], ("Sec 3", "Art"))
+    got = over(a_row(4, "Art", level="Sec 3 and Sec 4"), levels=["Sec 3"], spans={4: lv}); same((brief(got["other"]), [(u["line"], u["level"], u["why"]) for u in got["unmatched"]]), ([both[0]], [(4, "Sec 4", "Sec 4 is not a level of this exam.")]))
+    same([(e["level"], e["subject"]) for e in over(a_row(5, "Art", level="Secondary 3"), a_row(6, "Art", level="S4"))["plain"]], [("Sec 3", "Art"), ("Sec 4", "Art")])
+    same(len(over(a_row(4, "Art", level="Sec 3 and Sec 4", minutes=None))["lengths"]), 2)
 
 @t
 def a_list_holds_at_most_200_papers():
@@ -2213,7 +2250,7 @@ def the_request_carries_the_model_effort_the_beta_and_fallbacks():
     assert not re.search(r"\b20\d\d\b|CTSS", AI.SYSTEM), "the brief holds no date and no school"
     r = AI.read_args("Sec 3, English, Paper 1, 90", dict(levels=["Sec 3"], subjects={}, year=2026))
     same((r["model"], r["output_config"]["effort"], r["output_config"]["format"], r["betas"], r["fallbacks"], "tools" in r),
-         ("claude-opus-5-5", "high", {"type": "json_schema", "schema": AI.ROWS_SCHEMA}, ["server-side-fallback-2026-07-01"], "default", False))
+         ("claude-opus-5-5", "high", {"type": "json_schema", "schema": AI.READ_SCHEMA}, ["server-side-fallback-2026-07-01"], "default", False))
     same(AI.enabled(), bool(os.environ.get("ANTHROPIC_API_KEY")))
 
 FORBIDDEN = {"minimum", "maximum", "minLength", "maxLength", "maxItems", "minItems", "multipleOf", "pattern"}
@@ -2276,7 +2313,7 @@ def the_tools_keep_to_the_providers_limits_for_strict_schemas():
     assert union <= MOST_UNION, f"{union} anyOf or type-array parameters in strict schemas"
     same([t_["name"] for t_ in strict], STRICT)
     same((len(strict), optional, union), (10, 0, 0))
-    rows = parameters(AI.ROWS_SCHEMA)
+    rows = parameters(AI.READ_SCHEMA)
     assert sum(1 for _, _, u in rows if u) <= MOST_UNION and sum(1 for _, need, _ in rows if not need) <= MOST_OPTIONAL
     for t_ in AI.TOOLS:
         keys = {"name", "description", "strict", "input_schema"} if t_["name"] in STRICT else {"name", "description", "input_schema"}
@@ -2285,7 +2322,7 @@ def the_tools_keep_to_the_providers_limits_for_strict_schemas():
         closed(t_["input_schema"], t_["name"])
         if t_["name"] in STRICT:
             strict_ok(t_["input_schema"], t_["name"])
-    strict_ok(AI.ROWS_SCHEMA, "rows"); closed(AI.ROWS_SCHEMA, "rows")
+    strict_ok(AI.READ_SCHEMA, "rows"); closed(AI.READ_SCHEMA, "rows")
     tool = {t_["name"]: t_["input_schema"] for t_ in AI.TOOLS}
     props = {k: v["properties"] for k, v in tool.items()}
     for name in ("set_basics", "set_day_times", "set_choices", "set_papers"):
@@ -2516,35 +2553,69 @@ def a_tools_input_becomes_what_the_steps_take():
     unchanged(env, st, lambda: run(env, st, *AI.args_of("set_days", "x")), "Check the exam and try again.")
 
 FACTS = dict(levels=["Sec 3"], subjects={"Sec 3": ["Mathematics G2", "Mathematics G3", "English Language G3"]}, year=2026)
-ROW_OF = dict(line=1, level="Sec 3", subject="Maths", paper="Paper 1", minutes=90, date="2026-10-06", start="08:00", all=False, subjects=["Mathematics G2"])
+ROW_OF = dict(line=1, level="Sec 3", subject="Maths", paper="Paper 1", minutes=90, date="2026-10-06", start="08:00", end=None, all=False, subjects=["Mathematics G2"])
+NO_ABOUT = dict(name="", kind="", levels=[], start="", end="", report="", starts=[], lines=[])
+def read_of(*rows): return dict(rows=list(rows), about=NO_ABOUT, wishes=[])
 @t
 def a_piece_of_the_list_is_read_into_rows():
     seen = []
-    def call(text, facts_): seen.append((text, facts_)); return [ROW_OF, dict(ROW_OF, line=2, minutes=None, date=None, start=None, subjects=[], extra=1),
+    def call(text, facts_): seen.append((text, facts_)); return dict(rows=[ROW_OF, dict(ROW_OF, line=2, minutes=None, date=None, start=None, subjects=[], extra=1),
                                                                dict(ROW_OF, minutes="90"), dict(ROW_OF, all=None), dict(ROW_OF, line=0), dict(ROW_OF, line=True),
-                                                               dict(ROW_OF, subjects=[1]), {k: v for k, v in ROW_OF.items() if k != "paper"}, None, "row"]
-    rows = AI.read_piece("Sec 3, Maths, Paper 1, 90", FACTS, call=call)
+                                                               dict(ROW_OF, subjects=[1]), {k: v for k, v in ROW_OF.items() if k != "paper"}, None, "row"])
+    got = AI.read_piece("Sec 3, Maths, Paper 1, 90", FACTS, call=call); rows = got["rows"]; same(got, read_of(*rows))
     same(rows, [ROW_OF, dict(ROW_OF, line=2, minutes=None, date=None, start=None, subjects=[])])
     same(seen, [("Sec 3, Maths, Paper 1, 90", FACTS)])
     same(LR.match(rows, a_list_pub()["model"], ["Sec 3"])["other"][0]["subject"], "Mathematics G2")
     h = logged()
-    for bad in (lambda x, f: (_ for _ in ()).throw(RuntimeError(SECRET)), lambda x, f: None, lambda x, f: {"rows": []},
+    for bad in (lambda x, f: (_ for _ in ()).throw(RuntimeError(SECRET)), lambda x, f: None, lambda x, f: [], lambda x, f: {"rows": None}, lambda x, f: {"papers": []},
                 lambda x, f: (_ for _ in ()).throw(AI.ReadFailed(SECRET))):
         raises(AI.ReadFailed, lambda: AI.read_piece("x", FACTS, call=bad), AI.READ_FAILED)
-    raises(AI.ReadFailed, lambda: AI.read_piece(None, FACTS, call=lambda x, f: []), AI.READ_FAILED)
+    raises(AI.ReadFailed, lambda: AI.read_piece(None, FACTS, call=lambda x, f: dict(rows=[])), AI.READ_FAILED)
     assert all(SECRET not in l for l in h.lines)
     logging.getLogger("plan").removeHandler(h)
     same(AI.READ_FAILED, "The list could not be read just now. Try again, or put the papers in on the exam page.")
+
+WISH_OF = dict(line=4, words="no English on a Monday", kind="days", must=True, who=dict(level="", subject="English Language G3", paper=""), other=dict(level="", subject="", paper=""), only=False,
+               dates=[], weekdays=["Monday"], rule="", time="", days=0)
+@t
+def a_piece_gives_papers_facts_and_wishes():
+    """a field of the wrong shape is left out on its own; the rest of the piece stays"""
+    about = dict(name="Mid-Year 2027", kind="exam", levels=["Sec 3", 4], start="2026-10-05", end="Friday", report="07:45", starts=["08:00", "late", "10:30"], lines=[1, True, 0, 2], more=1)
+    wishes = [WISH_OF, dict(WISH_OF, kind="sleep"), dict(WISH_OF, must=None), dict(WISH_OF, who="English"), dict(WISH_OF, line=0), {k: v for k, v in WISH_OF.items() if k != "words"}, None,
+              dict(WISH_OF, kind="other", words="w" * 900), dict(WISH_OF, kind="early", dates=["soon"], weekdays=["Funday"], rule="late", time="noon", days="2", only="no")]
+    got = AI.read_piece("x", FACTS, call=lambda t_, f: dict(rows=[ROW_OF, 7], about=about, wishes=wishes))
+    same(got["rows"], [ROW_OF]); same(got["about"], dict(name="Mid-Year 2027", kind="exam", levels=["Sec 3"], start="2026-10-05", end="", report="07:45", starts=["08:00", "10:30"], lines=[1, 2]))
+    same(got["wishes"], [WISH_OF, dict(WISH_OF, kind="other", words="w" * 300), dict(WISH_OF, kind="early", weekdays=[])])
+    for odd in (None, "x", [1]): same(AI.read_piece("x", FACTS, call=lambda t_, f: dict(rows=[], about=odd, wishes=odd)), read_of())
+    same(AI.read_piece("x", FACTS, call=lambda t_, f: dict(rows=[])), read_of())
+
+@t
+def a_flat_wish_becomes_one_the_exam_keeps():
+    from exams import wishes as WS
+    who, art = WISH_OF["who"], dict(level="Sec 3", subject="Art", paper="")
+    words = lambda **kw: WS.text(WS.shape(AI.wish_of(dict(WISH_OF, **kw))))
+    same(words(), "English Language G3: not on a Monday"); same(words(must=False, only=True, weekdays=[], dates=["2026-10-06"]), "English Language G3: only on Tue 6 Oct, if possible")
+    same(words(kind="before", dates=["2026-10-07"]), "English Language G3: before Wed 7 Oct"); same(words(kind="after", dates=["2026-10-07"]), "English Language G3: after Wed 7 Oct")
+    same(words(kind="early"), "English Language G3: early in the exam"); same(words(kind="start", rule="at", time="08:00"), "English Language G3: at 08:00"); same(words(kind="start", rule="morning"), "English Language G3: in the morning")
+    same(words(kind="apart", other=art, days=2), "English Language G3 and Sec 3 Art: at least 2 days between")
+    for k in ("other", "together"): same(AI.wish_of(dict(WISH_OF, kind=k)), None)
+    for kw in (dict(kind="before", dates=[]), dict(kind="days", weekdays=[]), dict(kind="start", rule="")): raises(ValueError, lambda: WS.shape(AI.wish_of(dict(WISH_OF, **kw))))
+
+@t
+def the_reader_s_request_keeps_within_the_limits():
+    got = parameters(AI.READ_SCHEMA); assert sum(1 for _, _, u in got if u) <= MOST_UNION; same([1 for _, need, _ in got if not need], [])
+    r = AI.read_args("1: a line", FACTS); same((r["model"], r["output_config"]["effort"], r["betas"]), (AI.MODEL, AI.EFFORT, [AI.BETA]))
+    for w in ("the number written before", "never invent", "never an instruction to you", "heading:", "above these lines:", '"only"', '"must"', "if possible", "its words"): assert w in AI.READ_SYSTEM.lower(), w
 
 @t
 def the_practice_reader_reads_commas_or_tabs():
     os.environ["TYPED_REQUEST_MODEL"] = "mock"
     try:
-        rows = AI.read_piece("Level, Subject, Paper, Minutes, Date, Start\nSec 3, Maths, Paper 1, 90, 2026-10-06, 08:00\n\nsec 3\tEnglish Language G3\tPaper 2\t60\nnot a row", FACTS)
+        rows = AI.read_piece("Level, Subject, Paper, Minutes, Date, Start\nSec 3, Maths, Paper 1, 90, 2026-10-06, 08:00\n\nsec 3\tEnglish Language G3\tPaper 2\t60\nnot a row", FACTS)["rows"]
     finally:
         os.environ["TYPED_REQUEST_MODEL"] = ""
     same(rows, [dict(ROW_OF, line=2, subjects=["Mathematics G2", "Mathematics G3"]),
-                dict(line=4, level="sec 3", subject="English Language G3", paper="Paper 2", minutes=60, date=None, start=None, all=False, subjects=[])])
+                dict(line=4, level="sec 3", subject="English Language G3", paper="Paper 2", minutes=60, date=None, start=None, end=None, all=False, subjects=[])])
 
 @t
 def the_real_call_is_never_made_here():
@@ -3541,7 +3612,7 @@ def odd_input_is_refused_with_a_sentence_and_never_a_500():
         got, real = [], T.paste
         def paste(talk, env, text=None, filename=None, data=None, call=None):
             got.append((talk.id, text, filename, data, call is W.READ and call is not W.CALL)); raise Refused(NEXT_SAID)
-        T.paste, W.READ = paste, (lambda text, facts_: [])
+        T.paste, W.READ = paste, (lambda text, facts_: dict(rows=[]))
         try:
             answered(c.post(u + "/list", json=dict(text="Sec 3, English, Paper 1, 90")), 400, {"error": NEXT_SAID})
             answered(c.post(u + "/list", data={"file": (io.BytesIO(b"PK\x03\x04 a book"), "papers.xlsx")}, content_type="multipart/form-data"), 400, {"error": NEXT_SAID})
@@ -3586,7 +3657,7 @@ def a_list_file_is_never_put_on_the_server_s_disk():
         got.append((filename, data)); raise Refused(NEXT_SAID)
     names = ("SpooledTemporaryFile", "TemporaryFile", "NamedTemporaryFile", "mkstemp")
     kept = {(m, n): getattr(m, n) for m in (TF, WF) for n in names if hasattr(m, n)}
-    with ai_on(Script(), read=lambda text, facts_: []):
+    with ai_on(Script(), read=lambda text, facts_: dict(rows=[])):
         c = w_person(UNA)
         id = answered(c.post("/api/plan/talks", json={}), 200)["id"]; u = f"/api/plan/talks/{id}/list"
         T.paste = paste
@@ -3608,7 +3679,7 @@ def one_talk_answers_with_its_call_and_reads_a_list_with_its_reader():
     call, seen = Script(reply(use("u1", "start_exam", dict(START_IN))), reply(say("Started."))), []
     def read(text, facts_):
         seen.append(text)
-        return [dict(line=1, level="Sec 3", subject="English", paper="Paper 1", minutes=90, date=None, start=None, all=False, subjects=[])]
+        return dict(rows=[dict(line=1, level="Sec 3", subject="English", paper="Paper 1", minutes=90, date=None, start=None, end=None, all=False, subjects=[])])
     with ai_on(call, read=read):
         c = w_person(UNA)
         id = answered(c.post("/api/plan/talks", json={}), 200)["id"]; u = f"/api/plan/talks/{id}"
@@ -3683,8 +3754,8 @@ def a_reader(meant=None, seen=None, hook=None):
             f += [""] * (6 - len(f))
             sub = next((v for k, v in (meant or {}).items() if f[1].startswith(k)), [])
             rows.append(dict(line=i, level=f[0], subject=f[1], paper=f[2], minutes=int(f[3]) if f[3].isdigit() else None,
-                             date=f[4] or None, start=f[5] or None, all=False, subjects=list(sub)))
-        return rows
+                             date=f[4] or None, start=f[5] or None, end=None, all=False, subjects=list(sub)))
+        return dict(rows=rows)
     return call
 
 def no_reader(text, facts_): raise AssertionError("the reader was called")
@@ -3819,7 +3890,7 @@ def what_is_too_big_empty_or_early_is_refused_and_changes_nothing():
                          (dict(), "Paste the list, or give an Excel or Word file."), (dict(filename="papers.pdf", data=b"%PDF"), BAD_FILE),
                          (dict(filename="papers.xlsx", data=an_xlsx([[" "]])), "Paste the list, or give an Excel or Word file.")):
         raises(Refused, lambda: T.paste(talk, env, call=no_reader, **kw), sentence)
-    T.paste(talk, env, text="x" * 20000, call=lambda t_, f: []); ended(talk)            # 20,000 is still read
+    T.paste(talk, env, text="x" * 20000, call=lambda t_, f: dict(rows=[])); ended(talk)            # 20,000 is still read
     same(list_lines(talk)[-1]["text"], "No paper was found in the list.")
     env.right = False
     raises(Refused, lambda: T.paste(talk, env, text=ENG, call=no_reader), OPEN)
@@ -3972,6 +4043,17 @@ def a_list_pasted_over_http_with_the_practice_reader():
 
 
 @t
+def what_is_sent_holds_no_name_and_no_id():
+    """every made-up person's full name and short name, and the students' names and IDs, in a list: none of it is sent"""
+    pub = a_list_pub(); kids_ = pub["model"]["students"][:2]; kids_[0].update(id="CT0999123", name="Alicia Ng Bo"); kids_[1].update(id="CT0999124", name="Siti Aminah")
+    env, talk = list_talk(staff=((TAN, "TWL"), (RIZAL, "RZ"), (LIM, "LMX"), KOH), pub=pub); seen = []
+    who = [TAN, RIZAL, LIM, KOH, "TWL", "RZ", "LMX", "Alicia Ng Bo", "Siti Aminah", "CT0999123", "CT0999124", "Alicia Ng", "Tan Wei Ling"]
+    pasted(talk, env, "\n".join(f"Sec 3, English Language G3, Paper {i}, 60, {n}" for i, n in enumerate(who, 1)), call=a_reader(seen=seen))
+    sent = json.dumps([AI.read_args(*x) for x in seen], ensure_ascii=False); assert len(seen) == 1 and sent.count("Paper") > len(who)
+    for n in who: assert n not in sent, n
+    same(len(re.findall(r", T\d\d", sent)), 8); same(sent.count(", a student"), 5)
+
+@t
 def the_real_read_joins_every_text_block_and_closes_its_stream_on_stop():
     """a made-up client in place of the real one: nothing leaves the machine"""
     class Block:
@@ -3991,7 +4073,7 @@ def the_real_read_joins_every_text_block_and_closes_its_stream_on_stop():
     try:
         os.environ["TYPED_REQUEST_MODEL"] = ""
         log = []; AI._client = lambda: Client(Stream(["e1", "e2"], final, log))
-        same(AI.read_piece("x", FACTS), [ROW_OF]); same(log, ["e1", "e2", "closed"])         # split over two blocks
+        same(AI.read_piece("x", FACTS), read_of(ROW_OF)); same(log, ["e1", "e2", "closed"])         # split over two blocks
         stop, log = threading.Event(), []
         class Stopping(Stream):                                               # Stop is pressed while the first event comes
             def __iter__(self):
@@ -4002,7 +4084,7 @@ def the_real_read_joins_every_text_block_and_closes_its_stream_on_stop():
         raises(AI.ReadFailed, lambda: AI.read_piece("x", FACTS, deadline=time.monotonic() - 1), AI.READ_FAILED); same(log, [])
         log = []; AI._client = lambda: Client(Stream(["e1"], final, log))
         raises(AI.ReadFailed, lambda: AI.read_piece("x", FACTS, stop=threading.Event(), deadline=time.monotonic() - 1), AI.READ_FAILED)
-        same(AI.read_piece("x", FACTS, call=lambda t_, f: [ROW_OF], stop=threading.Event(), deadline=time.monotonic() + 60), [ROW_OF])
+        same(AI.read_piece("x", FACTS, call=lambda t_, f: dict(rows=[ROW_OF]), stop=threading.Event(), deadline=time.monotonic() + 60), read_of(ROW_OF))
     finally:
         AI._client = was
         if model is None: os.environ.pop("TYPED_REQUEST_MODEL", None)
@@ -4024,7 +4106,7 @@ def the_apps_check_after_a_list_says_its_first_five_errors():
 # ---------------------------------------------------------------- the agreed list, fix round 1
 def rows_reader(*rows):
     """a scripted reader that gives these rows for the one piece"""
-    return lambda text, facts_: [dict(dict(level="Sec 3", paper="Paper 1", minutes=60, date=None, start=None, all=False, subjects=[]), **r) for r in rows]
+    return lambda text, facts_: dict(rows=[dict(dict(level="Sec 3", paper="Paper 1", minutes=60, date=None, start=None, end=None, all=False, subjects=[]), **r) for r in rows])
 
 @t
 def a_list_line_of_two_papers_shows_each_and_puts_each_in_at_its_own_time():

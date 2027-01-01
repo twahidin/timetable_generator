@@ -171,6 +171,7 @@ def _run(talk, env, halt, deadline, given, call, state):
     given[0] = None
     _over(halt, deadline)
     m = _listread.match(rows, model, levels)
+    m["unmatched"] += [dict(e, why=f"Row {e['line']} has no length.") for e in m["lengths"]]
     a, changed = _put_plain(talk, env, halt, m["plain"], state)
     groups = _groups(m["other"])
     with talk.lock:
@@ -207,7 +208,7 @@ def _read(talk, env, halt, deadline, text, s, levels, model, call, state) -> lis
         except _ai.ReadFailed as e:
             _over(halt, deadline)
             raise _End(str(e)) from None
-        for r in got:
+        for r in got["rows"]:
             r = T._back(names, r)
             r["line"] += k * LINES + lead
             rows.append(r)

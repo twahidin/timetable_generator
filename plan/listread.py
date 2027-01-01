@@ -322,6 +322,31 @@ def names_of(model, lv) -> dict:
     return out
 
 
+LEVEL = re.compile(r"(?<!\w)(?:secondary|sec\.?|s) *(?P<first>\d)(?P<on>[a-z]{0,2}(?![a-z\d]))(?P<more>(?: *(?:,|&|/|and\b|-|–|to\b) *(?:(?:secondary|sec\.?|s) *)?\d[a-z]{0,2}(?![\w:]|\.\d)(?! *(?:h|hrs?|hours?|mins?|minutes?|am|pm)\b))*)", re.I)
+_MORE = re.compile(r"(,|&|/|and\b|-|–|to\b) *(?:(?:secondary|sec\.?|s) *)?(\d)", re.I)
+
+
+def levels_in(text, levels) -> list:
+    """the published levels a text names, in their order: "Sec 3", "Secondary 3", "S3", "Sec 3 & 4", "Sec 1-3", or as written"""
+    by_digit = {}
+    for lv in levels:
+        m = re.fullmatch(r"(?:secondary|sec|s)\.? *(\d)", lv.strip(), re.I)
+        if m:
+            by_digit[int(m.group(1))] = lv
+    got = set()
+    for m in LEVEL.finditer(text):
+        last = int(m.group("first"))
+        some = {last}
+        for how, d in _MORE.findall(m.group("more")):
+            some |= set(range(last, int(d) + 1)) if how.lower() in ("-", "–", "to") else {int(d)}
+            last = int(d)
+        got |= {by_digit[d] for d in some if d in by_digit}
+    for lv in levels:
+        if lv not in by_digit.values() and re.search(r"(?<!\w)%s(?!\w)" % re.escape(lv), text, re.I):
+            got.add(lv)
+    return [lv for lv in levels if lv in got]
+
+
 def _subjects(model, lv) -> dict:
     """{subject as the timetable writes it: its keys} of the subjects with lessons at the level lv"""
     return {s: {_key(w) for w in [s] + words if _key(w)} for s, words in names_of(model, lv).items()}
@@ -350,8 +375,6 @@ def _text(v, blank_ok=False) -> str:
 
 
 def _minutes(v, n):
-    if v is None or v == "":
-        return None, f"Row {n} has no length."
     if isinstance(v, bool) or not isinstance(v, (int, float, str)):
         raise _Odd
     m = v.strip() if isinstance(v, str) else v
@@ -375,11 +398,32 @@ def _when(v, read, what, n):
         return None, f"Row {n}: {_short(v.strip())} is not a {what}."
 
 
+def _level(text, levels):
+    """the exam's level the words are, as it is written or as "Secondary 3" or "S3" for "Sec 3", else None"""
+    bare = lambda t: "".join(_fold(t).split())
+    level = next((x for x in levels if isinstance(x, str) and bare(x) == bare(text)), None)
+    if level is None and re.fullmatch(r"(?:secondary|sec\.?|s) *\d", text, re.I):
+        level = next(iter(levels_in(text, [x for x in levels if isinstance(x, str)])), None)
+    return level
+
+
+def _length(r, at, start):
+    """(minutes or None, why): the length written, else from the start to the end when that is one"""
+    minutes, why = r.get("minutes"), ""
+    if minutes is not None and minutes != "":
+        return _minutes(minutes, at)
+    try:
+        end = _time(r["end"]) if isinstance(r.get("end"), str) else None
+    except Refused:
+        end = None
+    clock = lambda t: int(t[:2]) * 60 + int(t[3:])
+    return (clock(end) - clock(start) if start and end and end > start else None), ""
+
+
 def _row(r, at, model, levels):
     """(entries, "plain" or "other") of a row whose level, subject and paper are texts already, or (None, why); _Odd when a
     field is not of its kind"""
-    bare = lambda t: "".join(_fold(t).split())
-    level = next((x for x in levels if isinstance(x, str) and bare(x) == bare(r["level"])), None)
+    level = _level(r["level"], levels)
     if level is None:
         return None, f"{r['level']} is not a level of this exam."
     subjects = _subjects(model, level)
@@ -392,11 +436,14 @@ def _row(r, at, model, levels):
     else:
         by_fold = {_fold(s): s for s in subjects}
         read_as = list(dict.fromkeys(by_fold.get(_fold(x)) for x in meant or []))
+        if r.get("shared"):                                     # the reader named the subjects of more than one level
+            read_as = [x for x in read_as if x]
         if not read_as or None in read_as:
             return None, f"{level} has no subject called {r['subject']}."
-    minutes, why = _minutes(r.get("minutes"), at)
-    date, why = (None, why) if why else _when(r.get("date"), _date, "date", at)
+    date, why = _when(r.get("date"), _date, "date", at)
     start, why = (None, why) if why else _when(r.get("start"), _time, "time", at)
+    minutes, short = _length(r, at, start)
+    why = short or why
     if not why and start and not date:
         why = f"Row {at} has no date."
     if why:
@@ -408,20 +455,48 @@ def _row(r, at, model, levels):
     if len(read_as) > 1:                                        # one line's papers are tied, never two lines'
         together = together or " ".join(x for x in (level, r["subject"], r["paper"]) if x)[:LONGEST].strip()
     return [dict(line=at, written=r["subject"], level=level, subject=s, paper=r["paper"], minutes=minutes, date=date, start=start,
-                 who="level" if all_ else "groups", together=together) for s in read_as], "plain" if plain else "other"
+                 who="level" if all_ else "groups", together=together) for s in read_as], "plain" if plain and not r.get("shared") else "other"
 
 
-def match(rows, model, levels) -> dict:
-    """rows (dicts of line, level, subject, paper, minutes, date, start, all, subjects and, from the app's own layout, together)
-    -> dict(plain, other, unmatched): plain and other are entries for to_papers, each with the line and the words as written;
-    unmatched are dict(line, level, subject, paper, why), line None when it cannot be read. A row that repeats an earlier
-    one's level, subject and paper is unmatched (the earlier one stays). At most MAX_PAPERS papers go in; a row past them
-    is unmatched"""
+def _spread(rows, model, levels, spans) -> list:
+    """the rows, one that is for several levels (its line's cell covers them, or its own words name them) as one for each level,
+    tied by one Sits with name. Where a line's rows already name each of its levels, they are only tied"""
+    known = list(dict.fromkeys(x for x in levels + list(model.get("levels") or []) if isinstance(x, str)))
+    text = lambda r, k: r[k].strip() if isinstance(r, dict) and isinstance(r.get(k), str) else ""
+    named = {}
+    for r in rows:
+        if isinstance(r, dict) and r.get("line") in spans and not isinstance(r["line"], bool):
+            named.setdefault(r["line"], set()).update([_level(text(r, "level"), known)])
+    out, done = [], set()
+    for r in rows:
+        line = r.get("line") if isinstance(r, dict) and isinstance(r.get("line"), int) and not isinstance(r.get("line"), bool) else None
+        over = list(spans.get(line) or [])
+        each = over and set(over) <= named[line]
+        some = over or (levels_in(text(r, "level"), known) if _level(text(r, "level"), known) is None else [])
+        if line is None or len(some) < 2:
+            out.append(r)
+            continue
+        tie = " ".join(x for x in (" and ".join(some), text(r, "subject"), text(r, "paper")) if x)[:LONGEST].strip()
+        for lv in [_level(text(r, "level"), known)] if each else some:
+            key = (line, lv, _fold(text(r, "subject")), _fold(text(r, "paper")))
+            if key not in done:
+                done.add(key)
+                out.append(dict(r, level=lv, together=tie, shared=True))
+    return out
+
+
+def match(rows, model, levels, spans=None) -> dict:
+    """rows (dicts of line, level, subject, paper, minutes, date, start, end, all, subjects and, from the app's own layout,
+    together) -> dict(plain, other, lengths, unmatched): plain and other are entries for to_papers, each with the line and the
+    words as written; lengths are entries that lack only a length, with plain=True when their words need no yes; unmatched are
+    dict(line, level, subject, paper, why), line None when it cannot be read. spans: {line: [levels]} of the lines whose cell
+    covers several levels. A row that repeats an earlier one's level, subject and paper is unmatched (the earlier one stays).
+    At most MAX_PAPERS papers go in; a row past them is unmatched"""
     if not isinstance(rows, list) or not isinstance(levels, list):
         raise Refused(WRONG)
     model = model if isinstance(model, dict) else {}
-    out, count, seen = dict(plain=[], other=[], unmatched=[]), 0, {}
-    for r in rows:
+    out, count, seen = dict(plain=[], other=[], lengths=[], unmatched=[]), 0, {}
+    for r in _spread(rows, model, levels, spans or {}):
         line = r.get("line") if isinstance(r, dict) else None
         at = line if isinstance(line, int) and not isinstance(line, bool) and line >= 1 else None
         try:
@@ -439,7 +514,10 @@ def match(rows, model, levels) -> dict:
             got, how = None, f"Row {at} is over {MAX_PAPERS} papers."
         if got:
             count += len(got)
-            out[how] += got
+            if got[0]["minutes"] is None:
+                out["lengths"] += [dict(e, plain=how == "plain") for e in got]
+            else:
+                out[how] += got
             seen.update((k, at) for k in keys)
             continue
         words = {k: (r.get(k) if isinstance(r, dict) and isinstance(r.get(k), str) else "") for k in ("level", "subject", "paper")}

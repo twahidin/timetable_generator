@@ -12,8 +12,7 @@ SIZE, LONGEST_PIECE = 40, 6000                                 # lines and (but 
 MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
 _DATE = re.compile(r"(?<![\w./-])(?:(?P<iso>\d{4}-\d\d?-\d\d?)|(?P<d>\d\d?)(?:st|nd|rd|th)?[ -]*(?:of )?(?P<m>%s)\b|(?P<m2>%s)\.? (?P<d2>\d\d?)(?:st|nd|rd|th)?(?![\w:]|\.\d)"
                    r"|(?P<d3>\d\d?)/(?P<m3>\d\d?)(?:/(?:\d{4}|\d\d))?(?![\w/])(?! *(?:h|hr|hrs|hours?)\b)|(?P<d4>\d\d?)[.-](?P<m4>\d\d?)[.-](?:\d{4}|\d\d)(?![\w.]))" % (MONTHS, MONTHS), re.I)
-_LEVEL = re.compile(r"(?<!\w)(?:secondary|sec\.?|s) *(?P<first>\d)(?P<on>[a-z]{0,2}(?![a-z\d]))(?P<more>(?: *(?:,|&|/|and\b|-|–|to\b) *(?:(?:secondary|sec\.?|s) *)?\d[a-z]{0,2}(?![\w:]|\.\d)(?! *(?:h|hrs?|hours?|mins?|minutes?|am|pm)\b))*)", re.I)
-_MORE = re.compile(r"(,|&|/|and\b|-|–|to\b) *(?:(?:secondary|sec\.?|s) *)?(\d)", re.I)
+_LEVEL, levels_in = _list.LEVEL, _list.levels_in
 _TIME = re.compile(r"\b\d{1,2}[.:]\d\d\b|\b\d{1,2} ?(?:am|pm)\b", re.I)
 _LENGTH = re.compile(r"\b\d+(?:\.\d+)? ?(?:h|hrs?|hours?|mins?|minutes?)\b", re.I)
 _DAY = re.compile(r"\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b\.?|\b(?:odd|even) week\b|\b20\d\d\b", re.I)
@@ -21,27 +20,6 @@ ON = re.compile(r"(?:\b(?:and|of|for|the|in|to|with|paper|level|design)|[&/,(–
 
 
 # ---------------------------------------------------------------- what words name
-def levels_in(text, levels) -> list:
-    """the published levels a text names, in their order: "Sec 3", "Secondary 3", "S3", "Sec 3 & 4", "Sec 1-3", or as written"""
-    by_digit = {}
-    for lv in levels:
-        m = re.fullmatch(r"(?:secondary|sec|s)\.? *(\d)", lv.strip(), re.I)
-        if m:
-            by_digit[int(m.group(1))] = lv
-    got = set()
-    for m in _LEVEL.finditer(text):
-        last = int(m.group("first"))
-        some = {last}
-        for how, d in _MORE.findall(m.group("more")):
-            some |= set(range(last, int(d) + 1)) if how.lower() in ("-", "–", "to") else {int(d)}
-            last = int(d)
-        got |= {by_digit[d] for d in some if d in by_digit}
-    for lv in levels:
-        if lv not in by_digit.values() and re.search(r"(?<!\w)%s(?!\w)" % re.escape(lv), text, re.I):
-            got.add(lv)
-    return [lv for lv in levels if lv in got]
-
-
 def dates_in(text) -> list:
     """the dates written in a text, as written; a weekday alone, a time or a number with a point is not one"""
     out = []

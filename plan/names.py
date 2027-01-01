@@ -26,9 +26,10 @@ among them. The words of a name that are outside its brackets are a whole name o
 
 4. THE REST, from left to right and the longest first, where the text is from decides:
 - everywhere: two or more words of one name side by side, in any order; a student's ID; a stored name of one word, as written or in capitals;
-- "typed" (a person's own words) and "app" (the app's own sentences and records): also the short name exactly as it is written;
+  the short name exactly as it is written, unless it is a protected word (below) or, in a list, a subject's code as it is written ("DR");
 - "typed": also one word that starts with a capital letter and is in a teacher's name (not one in capitals with a digit: "WA2");
-- "list" (the agreed list): nothing more: its single words and short names are left alone. Any other place counts as "typed".
+- "app" (the app's own sentences and records) and "list" (a document or a pasted list): nothing more: a single word of a name is left
+  alone. Any other place counts as "typed".
 
 Never a code: a protected word on its own (a day or month, or a word of a level, class, subject, short subject, setup code or room of
 the published timetable), or several that all are; a link of names (bin, s/o, and) or one letter on its own; small words in small
@@ -656,7 +657,7 @@ class Names:
         for e in range(min(i + self._longest, t.n), i, -1):
             if t.taken[e - 1]: continue
             s = self._cell(t, i, e)
-            if where != "list" and s in self._shorts and not t.glued(e) and not t.off[i] and not t.unit[i] and not (s in ("AM", "PM") and i and t.digit[i - 1]): out.append((e, 3, self._shorts[s]))
+            if s in self._shorts and not (where == "list" and s in self._signs) and not t.glued(e) and not t.off[i] and not t.unit[i] and not (s in ("AM", "PM") and i and t.digit[i - 1]): out.append((e, 3, self._shorts[s]))
             if s.casefold() in self._ids or s in self._written: ok = not (t.glued(e) and t.digit[e]) and (not t.glued(i) or t.digit[i - 1] or len(t.key[i - 1]) != 1 and (t.key[i - 1] in self._known or not t.key[i - 1]))
             else: ok = s in self._bare and self._counted(t)[i]
             if ok: out.append((e, 1, 0))

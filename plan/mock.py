@@ -12,7 +12,7 @@ def _fold(s) -> str:
     return " ".join(str(s).lower().split())
 
 
-def read(text, facts) -> list:
+def read(text, facts) -> dict:
     """the practice reader: each line "level, subject, paper, minutes, date, start" (commas or tabs) is a row"""
     subjects = (facts or {}).get("subjects") or {}
     rows = []
@@ -25,8 +25,8 @@ def read(text, facts) -> list:
         named = next((v for k, v in subjects.items() if _fold(k) == _fold(level)), []) or []
         meant = [s for s in named if str(s).lower().startswith("math")] if _fold(subject) == "maths" else []
         rows.append(dict(line=i, level=level, subject=subject, paper=f[2], minutes=int(f[3]) if f[3].isdigit() else None,
-                         date=f[4] or None, start=f[5] or None, all=False, subjects=meant))
-    return rows
+                         date=f[4] or None, start=f[5] or None, end=None, all=False, subjects=meant))
+    return dict(rows=rows)
 
 
 # ---------------------------------------------------------------- the practice stand-in
