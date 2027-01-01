@@ -2,7 +2,7 @@
 const assert = require("assert");
 const { open, run } = require("./dom.js");
 const MAYA = "Ms Maya Lee", SAM = "Mr Sam Tan", API = "/api/relief/email";
-const ok = data => ({ status: 200, data }), IS = { on: false, at: "08:00", ros: false, reliefs: false, saved_by: null, saved_at: null, result: null, set_up: true, readers: 9 };
+const ok = data => ({ status: 200, data }), IS = { on: false, at: "08:00", ros: false, reliefs: false, saved_by: null, saved_at: null, result: null, set_up: true, to: [], gone: [], staff: [{ name: SAM, role: "HOD" }, { name: MAYA, role: "Executive" }] };
 async function opened(is, answer = () => null, more = {}) {
   const p = open("relief-settings.html", { ...more, server: c => answer(c) || (is.status ? is : ok(Object.assign({}, IS, is))) });
   p.run("relief-mail.js"); await p.settle(); p.card = () => p.text("#emails"); p.sent = () => p.calls.filter(c => c.method && c.method !== "GET").map(c => [c.method, c.url, c.body]);
@@ -17,10 +17,20 @@ t("nothing for whoever may not, and a shared code is told why", async () => {
 });
 t("both are off at first; a switch is saved by the card's own Save", async () => {
   const p = await opened({}, c => c.method === "PUT" ? ok(Object.assign({}, IS, c.body, { saved_by: MAYA, saved_at: "2026-10-12T09:00" })) : null);
-  assert.ok(!p.$("#emOn").checked && !p.$("#emRo").checked && p.$("#emSave").disabled); assert.ok(p.card().includes("SHs (9)") && p.card().includes("None sent yet."), p.card());
+  assert.ok(!p.$("#emOn").checked && !p.$("#emRo").checked && p.$("#emSave").disabled); assert.ok(p.card().includes("Nobody chosen yet.") && p.card().includes("None sent yet."), p.card());
   await p.set("#emOn", true); assert.ok(p.card().includes("Changes not saved.") && !p.$("#emSave").disabled); await p.change("#emAt", "07:45"); await p.click("#emSave");
-  assert.deepStrictEqual(p.sent(), [["PUT", API, { on: true, at: "07:45", ros: false, reliefs: false }]]); assert.ok(p.card().includes("Saved.") && p.card().includes(`Saved by ${MAYA}, Mon 12 Oct`) && p.$("#emSave").disabled, p.card());
+  assert.deepStrictEqual(p.sent(), [["PUT", API, { on: true, at: "07:45", ros: false, reliefs: false, to: [] }]]); assert.ok(p.card().includes("Saved.") && p.card().includes(`Saved by ${MAYA}, Mon 12 Oct`) && p.$("#emSave").disabled, p.card());
 });
+t("who gets the daily email is chosen by name, and taken off", async () => {
+  const p = await opened({ to: [SAM] }, c => c.method === "PUT" ? ok(Object.assign({}, IS, c.body)) : null);
+  assert.ok(p.card().includes("Who gets it (1)") && p.$("#emAdd").disabled); assert.deepStrictEqual(p.all("#emPick option").map(o => o.value), ["", MAYA]); assert.ok(p.text("#emPick").includes("Ms Maya Lee · Executive"));
+  await p.change("#emPick", MAYA); assert.ok(!p.$("#emAdd").disabled && p.$("#emSave").disabled, "choosing is not adding"); await p.click("#emAdd"); assert.ok(p.card().includes("Who gets it (2)") && p.card().includes("Changes not saved."));
+  await p.click(`[data-untake="${SAM}"]`); assert.ok(p.card().includes("Who gets it (1)")); await p.click("#emSave"); assert.deepStrictEqual(p.sent()[0][2].to, [MAYA]);
+});
+t("a name picked and not added is not lost at Save", async () => {
+  const p = await opened({ to: [SAM] }); await p.change("#emPick", MAYA); await p.set("#emOn", true); assert.strictEqual(p.$("#emPick").value, MAYA); await p.click("#emSave"); assert.deepStrictEqual(p.sent()[0][2].to, [MAYA, SAM].sort());
+});
+t("one who left is said", async () => { const p = await opened({ to: [SAM, "Mx Gone"], gone: ["Mx Gone"] }); assert.ok(p.card().includes("Mx Gone can no longer get it: they have left or are switched off."), p.card()); });
 t("a refusal keeps what was chosen", async () => {
   const p = await opened({}, c => c.method === "PUT" ? { status: 400, data: { error: "Choose a time from 06:00 to 11:55." } } : null); await p.set("#emRo", true); await p.click("#emSave");
   assert.strictEqual(p.text("#emMsg"), "Choose a time from 06:00 to 11:55."); assert.ok(p.$("#emRo").checked && !p.$("#emSave").disabled);
@@ -33,7 +43,7 @@ t("how the last one went", async () => {
 t("a test, and who has no address", async () => {
   const p = await opened({}, c => c.url === API + "/test" ? ok({ said: "Sent. Look in your inbox, and in Spam." }) : c.url === API + "/who" ? ok({ readers: [SAM], officers: [], teachers: [MAYA] }) : null);
   await p.click("#emTest"); assert.strictEqual(p.text("#emMsg"), "Sent. Look in your inbox, and in Spam."); await p.click("#emWho");
-  assert.ok(p.card().includes("Leaders, HODs and SHs the hub has no address for: Mr Sam Tan.") && p.card().includes("Reporting officers not on Telegram: the hub has an address for everybody.") && p.card().includes("Teachers not on Telegram the hub has no address for: Ms Maya Lee."), p.card());
+  assert.ok(p.card().includes("Chosen for the daily email the hub has no address for: Mr Sam Tan.") && p.card().includes("Reporting officers not on Telegram: the hub has an address for everybody.") && p.card().includes("Teachers not on Telegram the hub has no address for: Ms Maya Lee."), p.card());
 });
 t("an officer who could not be emailed is named", async () => { const p = await opened({ ro_failed: [{ name: SAM, day: "2026-10-12" }] }); assert.ok(p.card().includes("could not be emailed about an absence: Mr Sam Tan (Mon 12 Oct). Please tell them yourself."), p.card()); });
 const TODAY = "Staff absences · Tue 13 Oct · 1 away\n\nTEACHERS (1)\nMr Sam Tan · whole day", report = c => c.url === API + "/today" ? ok({ day: "2026-10-13", text: TODAY }) : null;

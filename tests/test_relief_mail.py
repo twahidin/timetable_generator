@@ -9,7 +9,7 @@ os.environ.update(DATA_DIR=DATA, SECRET_KEY=secrets.token_hex(16), AI_PROVIDER="
 sys.path.insert(0, ROOT)
 import app as A, store, student_names as SN  # noqa: E402
 from accounts import people as AP  # noqa: E402
-from relief import absences as AB, away as AW, cover as CO, dayreport as DR, heads as HD, lessons as LS, mail as M, people as P, settings as RS, links as LK, outbox as OB, tell as TE, tg, tgdb  # noqa: E402
+from relief import absences as AB, away as AW, cover as CO, dayreport as DR, heads as HD, lessons as LS, mail as M, people as P, settings as RS, links as LK, mailweb as MW, outbox as OB, tell as TE, tg, tgdb  # noqa: E402
 from ttgen.spec import day_names  # noqa: E402
 
 COUNT = 0
@@ -67,7 +67,7 @@ WHY, NOTE = "Made-up typed reason", "Made-up remark"
 def ask(name=EVE, day=TUE13, periods=None, **k): return AB.new(dict(dict(teacher=name, dates=[day], periods=periods, reason="Other", reason_text=WHY, remarks=NOTE, reporting_officer=QUIN, lessons=[]), **k), PUB, name, "asked")
 def away(name=OLA, days=(TUE13,), **k): return AW.new(dict(dict(dates=list(days), reason="Other", reason_text=WHY, remarks=NOTE, reporting_officer=QUIN), **k), PUB, HD.Who(PUB, RS.load(PUB), name, False))
 def report(day=TUE13, **k): return DR.make(PUB, RS.load(PUB), None, AB.all_records(), AW.all_records(), day, **k)
-def on(**k): return M.save(dict(dict(on=True, at="08:00", ros=False), **k), TIM, "https://app.example")
+def on(**k): return M.save(dict(dict(on=True, at="08:00", ros=False, to=[HAL, LEE, UNA, NIC]), **k), TIM, "https://app.example")
 def as_(name):
     c = A.app.test_client()
     with c.session_transaction() as s: s["who"] = name; s["via"] = "code"; s["n"] = AP.record(AP.load(), name)["n"]
@@ -88,7 +88,7 @@ Uma Teacher · 11:30 to 12:30 · relief arranged for 0 of 1 lesson
 EAS (1)
 Ola Office · 14:00 to 17:00
 
-Open All Relief Requests: https://app.example/relief#inbox""", got["text"]
+For school leaders, HODs, SHs and the relief team, All Relief Requests: https://app.example/relief#inbox""", got["text"]
 
 @t
 def nothing_of_why_is_in_it():
@@ -120,14 +120,54 @@ def lessons_that_came_up_are_said():
     try: assert "Sam Teacher · whole day · has lessons now, no relief asked for" in report()["text"]
     finally: PUB["model"]["lessons"].remove(x)
 
+API = "/api/relief/email"
 # ---- when it goes
 @t
-def it_goes_once_at_its_time_to_the_leaders_and_smc():
+def it_goes_once_at_its_time_to_those_chosen():
     on(); at("2026-10-13T07:59"); ask(); M.tick(); assert not SENT
     at("2026-10-13T08:00"); M.tick(); assert sorted(x[3] for x in SENT) == ["hub-hal", "hub-lee", "hub-una"] and {x[0] for x in SENT} == {"absences:" + TUE13}
     for when in ("08:01", "08:30", "11:00"): at("2026-10-13T" + when); M.tick()
     assert len(SENT) == 3; s = M.load(); assert (s["done"], s["result"]["sent"], s["result"]["none"], s["result"]["failed"]) == (TUE13, 3, [NIC], [])
     kept = open(M.PATH).read(); assert not any(w in kept for w in (EVE, WHY, "relief arranged", "@")), kept
+
+@t
+def only_those_chosen_get_it_whatever_their_role():
+    on(to=[OLA, LEE]); AP.update(lambda d: d["people"][OLA].update(hub="hub-ola"))
+    try: at("2026-10-13T08:00"); M.tick(); assert sorted(x[3] for x in SENT) == ["hub-lee", "hub-ola"], SENT
+    finally: AP.update(lambda d: d["people"][OLA].pop("hub"))
+
+@t
+def it_is_not_switched_on_for_nobody():
+    refused(lambda: on(to=[]), M.NOBODY); refused(lambda: M.save(dict(on=True, at="08:00", ros=False), TIM, ""), M.NOBODY); assert not M.load()["on"]
+    M.save(dict(on=False, at="08:00", ros=True), TIM, ""); assert M.load()["ros"]
+    on(to=[LEE]); refused(lambda: on(to=[]), M.NOBODY); refused(lambda: on(to=[MAX]), f"{MAX} is not on the staff list, or is switched off."); assert M.load()["to"] == [LEE]
+
+@t
+def only_staff_can_be_chosen_and_an_older_page_leaves_them():
+    refused(lambda: on(to=["Nobody Here"]), "Nobody Here is not on the staff list, or is switched off.")
+    for bad in ("all", [1], {}, None): refused(lambda: on(to=bad), M.WRONG)
+    on(to=[UNA, HAL, UNA]); assert M.load()["to"] == [HAL, UNA]; M.save(dict(on=True, at="09:00", ros=False), TIM, ""); assert M.load()["to"] == [HAL, UNA]
+
+@t
+def one_who_left_stays_listed_until_taken_off_and_gets_none():
+    on(to=[HAL, UNA]); AP.update(lambda d: d["people"][UNA].update(off=True))
+    try:
+        d = ok(as_(TIM).get(API)); assert (d["to"], d["gone"]) == ([HAL, UNA], [UNA]) and UNA not in [p["name"] for p in d["staff"]]; on(to=[HAL, UNA], at="08:30"); assert M.load()["at"] == "08:30"
+        refused(lambda: on(to=[UNA]), M.NOBODY); at("2026-10-13T08:30"); M.tick(); assert [x[3] for x in SENT] == ["hub-hal"]
+    finally: AP.update(lambda d: d["people"][UNA].pop("off"))
+
+@t
+def a_new_name_keeps_its_place():
+    on(to=[HAL, UNA]); M.rename({HAL: "Zed Hod", EVE: "Eve New"}); assert M.load()["to"] == [UNA, "Zed Hod"]; M.rename({}); assert M.load()["to"] == [UNA, "Zed Hod"]
+
+@t
+def who_can_be_chosen_has_their_role_and_the_history_says_who_was():
+    notes, was = [], MW._note; MW._note = lambda kind, text: notes.append(text)
+    try:
+        c = as_(TIM); got = {p["name"]: p["role"] for p in ok(c.get(API))["staff"]}; assert got[OLA] == "Executive" and got[LEE] == "School leader" and got[EVE] == "Teacher" and MAX not in got, got
+        ok(c.put(API, json=dict(on=True, at="08:00", ros=False, to=[LEE, OLA]))); ok(c.put(API, json=dict(on=True, at="08:00", ros=False, to=[OLA, UNA])))
+    finally: MW._note = was
+    assert f"Added to the daily absence email: {LEE}, {OLA}" in notes[0] and f"Added to the daily absence email: {UNA}. Taken off the daily absence email: {LEE}" in notes[1], notes
 
 @t
 def off_nothing_goes():
@@ -308,7 +348,6 @@ def an_officers_email_that_fails_is_asked_again_for_an_hour():
     n = len(CALLS); assert n == 13, n; HUB["up"] = True; at("2026-10-12T11:00"); M.officers(); assert not SENT and len(CALLS) == n
 
 # ---- the page
-API = "/api/relief/email"
 @t
 def only_who_saves_relief_settings_may():
     for n in (EVE, LEE, HAL, OLA):
@@ -317,15 +356,15 @@ def only_who_saves_relief_settings_may():
 
 @t
 def the_switches_are_kept_and_said_in_the_history():
-    c = as_(TIM); d = ok(c.get(API)); assert (d["on"], d["at"], d["ros"], d["result"], d["readers"]) == (False, "08:00", False, None, 4)
-    d = ok(c.put(API, json=dict(on=True, at="07:45", ros=True))); assert (d["on"], d["at"], d["ros"], d["saved_by"]) == (True, "07:45", True, TIM)
+    c = as_(TIM); d = ok(c.get(API)); assert (d["on"], d["at"], d["ros"], d["result"], d["to"], d["gone"]) == (False, "08:00", False, None, [], [])
+    d = ok(c.put(API, json=dict(on=True, at="07:45", ros=True, to=[LEE]))); assert (d["on"], d["at"], d["ros"], d["saved_by"]) == (True, "07:45", True, TIM)
     for bad in ("12:00", "11:56", "05:59", "8:00", None, 8): r = c.put(API, json=dict(on=True, at=bad, ros=False)); assert r.status_code == 400 and r.get_json()["error"] == M.WHEN
     for bad in (None, [], dict(on="yes", at="08:00", ros=False)): assert c.put(API, json=bad).status_code == 400
     assert ok(c.get(API))["at"] == "07:45"
 
 @t
 def who_gets_none_is_said_by_name():
-    HUB["none"] = {"hub-una", "hub-quin"}; d = ok(as_(TIM).get(API + "/who")); assert d == dict(readers=[NIC, UNA], officers=[QUIN], teachers=[NIC, SAM, UMA, UNA]), d
+    on(on=False); HUB["none"] = {"hub-una", "hub-quin"}; d = ok(as_(TIM).get(API + "/who")); assert d == dict(readers=[NIC, UNA], officers=[QUIN], teachers=[NIC, SAM, UMA, UNA]), d
     HUB["up"] = False; r = as_(TIM).get(API + "/who"); assert r.status_code == 502 and r.get_json()["error"] == SN.UNREACHABLE
 
 @t
@@ -367,9 +406,9 @@ def the_form_does_not_say_to_tell_an_officer_who_is_emailed():
 
 @t
 def a_spoiled_file_is_the_first_settings():
-    for bad in ("x", "[]", json.dumps(dict(on="yes", at=5, last=[], told=7, run="x"))):
+    for bad in ("x", "[]", json.dumps(dict(on="yes", at=5, last=[], told=7, run="x", to="all"))):
         with open(M.PATH, "w") as f: f.write(bad)
-        s = M.load(); assert (s["on"], s["at"], s["last"], s["told"], s["run"]) == (False, "08:00", None, {}, None)
+        s = M.load(); assert (s["on"], s["at"], s["last"], s["told"], s["run"], s["to"]) == (False, "08:00", None, {}, None, [])
 
 @t
 def the_call_itself_carries_the_key_and_follows_no_redirect():

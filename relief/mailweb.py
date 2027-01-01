@@ -26,8 +26,9 @@ def init(me, note):
 
 
 def _now(**more):
-    s = _mail.load()
-    return jsonify(**{k: s[k] for k in ("on", "at", "ros", "reliefs", "saved_by", "saved_at", "result")}, ro_failed=[x for x in s["ro_failed"] if x.get("day", "") >= (_fill._when(None).date() - datetime.timedelta(days=7)).isoformat()], set_up=_hub._set_up(), readers=len(_mail.readers(store.published())), **more)
+    s, staff = _mail.load(), [dict(name=p["name"], role=_accounts.LABELS.get(p["group"], "")) for p in _mail._staff(store.published())]
+    here = {p["name"] for p in staff}
+    return jsonify(**{k: s[k] for k in ("on", "at", "ros", "reliefs", "to", "saved_by", "saved_at", "result")}, ro_failed=[x for x in s["ro_failed"] if x.get("day", "") >= (_fill._when(None).date() - datetime.timedelta(days=7)).isoformat()], set_up=_hub._set_up(), staff=sorted(staff, key=lambda p: p["name"]), gone=[n for n in s["to"] if n not in here], **more)
 
 
 @bp.get("/api/relief/email")
@@ -45,6 +46,9 @@ def email_put():
     except ValueError as e: return {"error": str(e)}, 400
     did = [f"{what} switched {'on' if s[k] else 'off'}" for k, what in (("on", "The daily absence email"), ("ros", "Emails to reporting officers"), ("reliefs", "Emails to relief teachers")) if s[k] != was[k]]
     if s["at"] != was["at"]: did.append(f"The daily absence email goes at {s['at']}")
+    for what, a, b in (("Added to", s["to"], was["to"]), ("Taken off", was["to"], s["to"])):
+        names = [n for n in a if n not in b]
+        if names: did.append(f"{what} the daily absence email: {', '.join(names)}")
     if did: _note("emails", ". ".join(did))
     return _now()
 
