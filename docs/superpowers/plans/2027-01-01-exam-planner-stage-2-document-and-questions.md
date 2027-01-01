@@ -163,7 +163,7 @@ def likely_finds_a_paper_and_not_a_remark():             # "Sec 3 Art 1 h" True;
 **Produces:**
 - `read_piece(text, facts, call=None, stop=None, deadline=None) -> dict(rows, about, wishes)`.
   - `rows`: as today plus `end` ("HH:MM" or null); `line` is the number written before the line.
-  - `about`: `name, kind, levels, start, end, report, starts`, each null or `[]` when not written.
+  - `about`: `name, kind, levels, start, end, report, starts`, each null or `[]` when not written, and `lines`, the numbers of the lines they came from. A line that gave a fact or a wish is used, so it is never under "Not used".
   - `wishes`: flat rows with every key always there: `line, words, kind, must, who, other, only, dates, weekdays, rule, time, days`, `kind` one of `wishes.KINDS`, `together` or `other` (a requirement the app has no wish for).
 - `facts` has `year`, and `levels` and `subjects` of the whole published timetable when there is no exam yet.
 - `wish_of(flat) -> dict | None`: the wish as `wishes.shape` takes it; None for `other`. `together` is not a wish: Task 7 turns it into the Sits with step.
@@ -225,7 +225,7 @@ def odd_rough_values_are_refused():
 **Produces:**
 - `put_list` rows may carry `over: [date, start]`. A paper whose time is fixed keeps it when the row's time differs, unless `over` is exactly its time now. A row with only a date that is the paper's own date changes nothing. Lengths, Sits with and who stay as today.
 - `listread.fixed_first(entries, sched) -> (go, ask)`: `ask` has the entries whose time differs from a fixed paper's, each with `over`.
-- a step `loosen`, args `{items: {id: [date, start]}}`: each paper still fixed at exactly that time becomes suggested with `rough` set; one with only a date loses the date and keeps it in `rough`; any other is left alone. None left: `"Those papers were changed since. Nothing was done."` Text: "31 papers may move".
+- a step `loosen`, args `{items: {id: [date, start]}}`: each paper still fixed at exactly that time becomes suggested with `rough` set; one with only a date loses the date and keeps it in `rough`; one whose settled date a draft has since kept (`given` has that date, its start only suggested) stays where it is, and its `given` becomes `rough`; any other is left alone. None left: `"Those papers were changed since. Nothing was done."` Text: "31 papers may move".
 - `start` unchanged. `wishes` and `starts` leave `HAND` (the chat gets them in Task 7); `move`, `agree`, `fill`, `loosen`, `together` and `draft` are never an action the AI names itself: the app runs them for what the person pressed or said.
 
 - [ ] **Step 1: write the failing tests:**
@@ -234,6 +234,7 @@ def odd_rough_values_are_refused():
 def a_list_never_moves_a_fixed_time_by_itself():         # Review focus 1: fixed before; fixed between reading and the yes; then with the right `over`; then with an old one
 def a_list_moves_a_suggested_time_and_fixes_it():
 def may_move_leaves_what_the_person_touched():           # Review focus 2: three papers, one dragged meanwhile: two suggested with rough, the dragged one fixed
+def may_move_after_a_draft_frees_the_dates_it_kept():     # a date only, settled; drafted; then may move: still at its place, suggested, rough has the date, given is gone
 def may_move_and_undo_are_each_one_step():
 ```
 
@@ -290,7 +291,7 @@ def a_right_that_ends_while_reading_sends_nothing_more():
 
 **Files:** modify `plan/ai.py`, `plan/mock.py`, `plan/talk.py`, `plan/draftjob.py`, `plan/facts.py` (`overview`), `exams/drafting_why.py`; test `tests/test_plan.py`, `tests/test_exam_board.py`.
 
-**Produces:** these actions of the AI:
+**Produces:** these actions of the AI (16 tools today, 10 of them strict; with these at most 15 strict):
 
 | Action | Input | Does |
 |---|---|---|
