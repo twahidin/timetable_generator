@@ -27,7 +27,7 @@
   const MOST_BYTES = 5 * 1024 * 1024, COUNT_FROM = 1800;
   const KEEP = "plan.talk";       /* sessionStorage: {id, exam} of the talk this tab is in, and nothing else of a talk */
   const P = {
-    start: null, exam: null, steps: null, quiet: false, shown: 0, id: null, lines: [], view: null, last: 0, tok: 0, timer: null, fails: 0, needFull: false, sending: false,
+    start: null, exam: null, steps: null, quiet: false, shown: 0, answered: false, id: null, lines: [], view: null, last: 0, tok: 0, timer: null, fails: 0, needFull: false, sending: false,
     alert: "", alertTimer: null, file: "", touch: false, drawn: new WeakMap()
   };
 
@@ -331,7 +331,7 @@
     const now = P.lines.filter(l => l.kind === "did").map(l => `${l.n} ${l.undo}`).join();
     if (v.exam && v.exam.id && !P.exam) {
       const text = $("#box") ? $("#box").value : "";
-      showExam(v.exam.id); remember(P.id); paint(); if ($("#box")) $("#box").value = text;
+      showExam(v.exam.id); remember(P.id); P.shown = 0; paint(); if ($("#box")) $("#box").value = text;
       if ($("#chat")) $("#chat").open = true;                 /* on a phone too: the talk that brought the exam goes on */
       try { history.replaceState(null, "", `/plan?exam=${encodeURIComponent(P.exam)}`); } catch (e) { /* the address stays */ }
     } else if (P.exam && P.steps !== null && P.steps !== now && !P.quiet) ExamBoard.reload();
@@ -394,7 +394,11 @@
       if (log.children[i] !== el) log.insertBefore(el, log.children[i] || null);
     });
     have.forEach(el => el.remove());
-    if (P.lines.length !== P.shown) { P.shown = P.lines.length; log.scrollTop = log.scrollHeight; }     /* the newest line is in sight */
+    if (P.lines.length !== P.shown) {       /* the newest line is in sight; or the first question that waits: of those that just came, or, when one was answered, of all since anyone spoke */
+      const from = P.answered ? 0 : P.shown; P.shown = P.lines.length; P.answered = false;
+      const spoke = P.lines.reduce((at, l, i) => (l.kind === "me" || l.kind === "ai" ? i : at), -1), q = P.lines.findIndex((l, i) => i >= from && i > spoke && l.ask);
+      log.scrollTop = q < 0 ? log.scrollHeight : log.children[q].offsetTop - log.children[0].offsetTop;
+    }
   }
 
   function setText(sel, text) { const el = $(sel); if (el && el.textContent !== text) el.textContent = text; }
@@ -528,7 +532,7 @@
     else if (a === "make") make();
     else if (a === "pick") act("/say", { pick: v, after: P.last }, false);
     else if (a === "undo") act("/undo", { step: v, after: 0 }, true);
-    else if (a === "ask") act(`/ask/${encodeURIComponent(v)}`, { answer: b.dataset.b, after: 0 }, true);
+    else if (a === "ask") { P.answered = true; act(`/ask/${encodeURIComponent(v)}`, { answer: b.dataset.b, after: 0 }, true); }
     else if (a === "stop") act("/stop?after=0", undefined, true);
     else if (a === "newtalk") newTalk();
     else if (a === "pasteopen") pasteBox($("#pastebox").hidden, true);
