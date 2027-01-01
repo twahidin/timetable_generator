@@ -3358,6 +3358,26 @@ def words_from_long_ago_or_before_the_persons_own_change_do_not_set_a_time():
     env, talk, eng, _ = two_untimed()
     answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?"))); T.undo(talk, env, next(l["step"] for l in reversed(talk.lines) if l["step"]))
     assert not talk.earlier
+    env, talk, eng, _ = two_untimed()                                        # the change by hand comes while the AI still answers
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?")), before=lambda m, s: T.tell("p1", talk.exam, "Sec 3 English Paper 1 moved"))
+    same(late(talk, env, eng), ST.NEED_SAID)
+    env, talk, eng, _ = two_untimed()                                        # and one saved on the exam page, which does not tell the talk
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?"))); env.by_hand(talk.exam, scripts="the staff room")
+    same(late(talk, env, eng), ST.NEED_SAID)
+
+@t
+def a_used_time_takes_its_whole_clause_with_it():
+    env, talk, eng, maths = two_untimed()
+    later = lambda said: results(answer(talk, env, "and now?", reply(put(maths, "2026-10-06", "08:00", said)), reply(say("No."))).sent[-1])["t9"]
+    answer(talk, env, "English on 6 Oct at 8 am", reply(put(eng, "2026-10-06", "08:00", "6 Oct")), reply(say("Put.")))
+    same(later("at 8 am"), ST.NEED_SAID); same(timed(talk, env, maths), (None, None))
+    un = ST.unused
+    same(un("English on 6 Oct at 8.30 am, Maths on 7 Oct", ["6 Oct"]), ["Maths on 7 Oct"])                                  # a dot inside a time ends no clause
+    same(un("English on 6 Oct at 8 am and Maths on 7 Oct at 9 am", ["ENGLISH  on 6 oct"]), ["Maths on 7 Oct at 9 am"])
+    same(un("English on 6 Oct\nMaths on 7 Oct\nArt on 8 Oct", ["Maths on 7 Oct"]), ["English on 6 Oct", "Art on 8 Oct"])
+    same(un("English on 6 Oct\nMaths on 7 Oct\nArt on 8 Oct", ["English on 6 Oct Maths on 7 Oct"]), ["Art on 8 Oct"])     # quoted over two lines
+    same(un("English on 6 Oct, Maths on 7 Oct", ["Art on 8 Oct"]), ["English on 6 Oct, Maths on 7 Oct"])                     # what was not used stays whole
+    same(un("Gro\u00df on 6 Oct, Maths on 7 Oct", ["gross on 6 Oct"]), [])                                                 # found only when folded: all of it is used
 
 @t
 def quick_answers_are_never_shown_without_their_question():
@@ -3371,6 +3391,11 @@ def quick_answers_are_never_shown_without_their_question():
     same(shown(last(reply(ask("Whole days?")), reply(say("Added. Is each a whole day?")))), ("ai", "Added. Is each a whole day?", both))     # it asked in its own text: once is enough
     same(shown(last(reply(ask("Press the one you want.")), reply(say("Added. Press the one you want.")))), ("ai", "Added. Press the one you want.", both))
     same(shown(last(reply(ask("w" * 900)), reply(say("")))), ("ai", "w" * 300, both))
+    same(shown(last(reply(say("You asked: why the 5th? It is a Monday."), ask("Whole days?")), reply(say("Added.")))),
+         ("ai", "You asked: why the 5th? It is a Monday.\n\nAdded.\n\nWhole days?", both))                       # a question mark further up asks nothing now
+    for none in ([], ["", "  "], "Yes", None):
+        call = Script(reply(use("t1", "offer_answers", dict(question="Whole days?", answers=none))), reply(say("Hm."))); T.say(talk, env, "hello", call=call); ended(talk)
+        same((results(call.sent[-1])["t1"], talk.lines[-1]["quick"]), (T.NO_ANSWERS, []))
     for none in ("", "   ", None, 7):
         call = Script(reply(ask(none)), reply(say("Hm."))); T.say(talk, env, "hello", call=call); ended(talk)
         same((results(call.sent[-1])["t1"], talk.lines[-1]["quick"]), (T.NO_QUESTION, []))
@@ -3380,6 +3405,15 @@ def a_question_of_quick_answers_gives_codes_back_as_names():
     fresh(); env, talk = a_talk(staff=STAFF); tan = talk.names.code(TAN)
     answer(talk, env, "hello", reply(use("t1", "offer_answers", dict(question=f"Is {tan} a chief?", answers=["Yes", "No"]))), reply(say("")))
     same(talk.lines[-1]["text"], f"Is {TAN} a chief?")
+    answer(talk, env, "hello", reply(use("t1", "offer_answers", dict(question="w" * 297 + " " + tan, answers=["Yes", "No"]))), reply(say("")))
+    same(talk.lines[-1]["text"], ("w" * 297 + " " + TAN)[:300])              # cut as a name: never a cut code, which could be another's
+
+@t
+def an_exam_that_cannot_be_read_as_an_answer_ends_does_not_lose_the_answer():
+    env, talk, eng, _ = two_untimed()
+    def broken(messages, stop): env.load = lambda id: 1 / 0
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which English?")), before=broken)
+    same((talk.lines[-1]["kind"], talk.lines[-1]["text"], talk.working), ("ai", "Which English?", False))
 
 @t
 def an_old_quick_answer_cannot_be_pressed_after_another_message():

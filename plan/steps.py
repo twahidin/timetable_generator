@@ -513,10 +513,10 @@ def _papers_of(env, st, a, said):
 
 
 def _as_words(said):
-    """the pattern that finds said in a folded text as whole words, in order (never inside a word: "eas" is not in "please");
+    """the pattern that finds said in a text as whole words, in order (never inside a word: "eas" is not in "please");
     None when it has under 3 characters"""
     s = _fold(said) if isinstance(said, str) else ""
-    return re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, s.split())) + r"(?!\w)") if len(s) >= 3 else None
+    return re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, s.split())) + r"(?!\w)", re.I) if len(s) >= 3 else None
 
 
 def _said_ok(st, said, earlier=False) -> bool:
@@ -527,12 +527,33 @@ def _said_ok(st, said, earlier=False) -> bool:
     return whole is not None and any(whole.search(_fold(w)) for w in texts if isinstance(w, str))
 
 
+# where a clause ends: a line, a full stop (not in 8.30 or a.m.), or a comma or an "and" that no date or time follows
+_CLAUSE = re.compile(r"\n|(?<!\.\w)\.(?=\s|$)|(?:[,;]|\band\b|\bthen\b)\s*(?=[^\W\d])(?!(?:at|on|from|to|in)\b)", re.I)
+
+
 def unused(text, spent) -> list:
-    """the parts of a text the person sent that are in none of the words already used for a time"""
-    left = [_fold(text)]
+    """what is left of a text the person sent when the clauses that words already used for a time are in are taken out: the
+    rest of such a clause was said of that paper, and is no other's"""
+    ends = [m.span() for m in _CLAUSE.finditer(text)] + [(len(text), len(text))]
+    clauses, at, used = [], 0, []
+    for start, end in ends:
+        clauses.append((at, start))
+        at = end
     for whole in filter(None, map(_as_words, spent)):
-        left = [x.strip() for part in left for x in whole.split(part) if x.strip()]
-    return left
+        here = [m.span() for m in whole.finditer(text)]
+        if not here and whole.search(_fold(text)):              # found only when folded: where it stands is not known
+            return []
+        used += here
+    left, run = [], None
+    for a, b in clauses:
+        if any(s < b and e > a for s, e in used):
+            run = None
+        elif run is None:
+            run = len(left)
+            left.append((a, b))
+        else:
+            left[run] = (left[run][0], b)
+    return [x for x in (text[a:b].strip() for a, b in left) if x]
 
 
 def _times_of(env, st, a, said):
