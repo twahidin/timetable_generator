@@ -74,6 +74,8 @@ def mark(sched, pub, cal, xset) -> str:
     """a hash of all a draft reads: the same after a draft means that nothing changed since"""
     model = pub["model"]
     used = {k: sched.get(k) for k in ("papers", "days", "start", "end", "levels", "classes")}
+    if sched.get("rough"):                                      # only when there is one: the hash stored with every exam from before stays as it was
+        used["rough"] = sched["rough"]
     used.update(suggested=sorted(sched.get("suggested") or []), given=sched.get("given") or {}, wishes=sched.get("wishes") or [],
                 times={k: v for k, v in (sched.get("times") or {}).items() if k != "report"},
                 access=sorted((a.get("student"), a.get("extra") or 0) for a in sched.get("access") or []), rules=rules_of(xset),
@@ -93,7 +95,8 @@ def need(sched, pub) -> str:
 
 # ---------------------------------------------------------------- the solver
 def _greedy(board, items, now, rnd=None, loose=()) -> dict:
-    """a first draft without the solver: what stands stays where it can, the rest at the first place that takes it, largest first.
+    """a first draft without the solver: what stands stays where it can, the rest at the first place that takes it, nearest to
+    what a document gave it, largest first.
     rnd: those in loose do not stay but go to any place that takes them, another than now where there is one. The board is left with it"""
     got, order = {}, sorted(range(len(items)), key=lambda i: -_size(items[i]))
     if rnd:
@@ -107,7 +110,7 @@ def _greedy(board, items, now, rnd=None, loose=()) -> dict:
             continue
         fits = [c for c in (rnd.sample(items[i].places, len(items[i].places)) if rnd else items[i].places) if board.why_not(items[i], c) is None]
         if fits:
-            got[i] = next((c for c in fits if c != now[i]), fits[0]) if rnd else fits[0]
+            got[i] = next((c for c in fits if c != now[i]), fits[0]) if rnd else max(fits, key=lambda c: board.as_written(items[i], c))
             board.place(items[i], got[i])
     return got
 
@@ -115,9 +118,13 @@ def _greedy(board, items, now, rnd=None, loose=()) -> dict:
 def _other(board, items, now, rnd, least, differ) -> dict:
     """a start for another draft: as many papers moved as still leaves at least `least` with a time and moves at least `differ`,
     so that the solver begins with a whole draft and never ends with less; {} when no try gave one. board(): a fresh Board"""
-    have = [i for i, c in enumerate(now) if c]
+    have, fresh = [i for i, c in enumerate(now) if c], board()
+    there = [i for i in have if fresh.as_written(items[i], now[i])]                                 # these move only when the others are too few
     for share in (1, .8, .6, .4, .3, .25):
-        loose = set(rnd.sample(have, min(len(have), max(differ, int(len(have) * share)))))
+        most = min(len(have), max(differ, int(len(have) * share)))
+        rest = [i for i in have if i not in there]
+        loose = set(rnd.sample(rest, min(len(rest), most)))
+        loose |= set(rnd.sample(there, max(0, min(differ, len(have)) - len(loose))))
         got = _greedy(board(), items, now, rnd, loose)
         if sum(len(items[i].papers) for i in got) >= least and sum(got.get(i) != now[i] for i in have) >= differ:
             return got
@@ -144,8 +151,8 @@ def _pairs_apart(board, items):
 def _solve(board, items, now, hint, halt, until, seed, moving, differ, least):
     """(the solver, {item index: place}) of the best draft found before `until` with at least `least` papers placed, None when there
     is none, or LATE. The order of what counts: papers placed, wishes
-    if possible, papers left where they are (moving: this does not count, and at least `differ` of them must move), students
-    with two papers in a day; then, all that held, large papers early, and last each start as early in its day as it can be"""
+    if possible, papers where a document has them, papers left where they are (moving: this does not count, and at least
+    `differ` of them must move), students with two papers in a day; then, all that held, large papers early, and last each start as early in its day as it can be"""
     from ortools.sat.python import cp_model
     m = cp_model.CpModel()
     x = {(i, c): m.NewBoolVar("") for i, it in enumerate(items) for c in it.places if board.why_not(it, c) is None}
@@ -157,6 +164,8 @@ def _solve(board, items, now, hint, halt, until, seed, moving, differ, least):
     for i in mine:
         m.AddAtMostOne(x[i, c] for c in mine[i])
     for i, j in itertools.combinations(sorted(mine), 2):
+        if halt.stopped():                                      # a big exam takes a while to set up, too
+            return None
         both = items[i].who.keys() & items[j].who.keys()
         if both:
             after_i, after_j = max(items[i].who[s] for s in both) + board.min_break, max(items[j].who[s] for s in both) + board.min_break
@@ -184,6 +193,8 @@ def _solve(board, items, now, hint, halt, until, seed, moving, differ, least):
         alike[tuple(its), tuple(len(board.busy[d["date"]].get(s, ())) for d in board.days)] += 1
     two = []
     for (its, stand), n in alike.items():
+        if halt.stopped():
+            return None
         for k, f in enumerate(stand):
             here = [v for i in its for v in on_day.get((i, k), ())]
             room = board.most - f
@@ -205,9 +216,11 @@ def _solve(board, items, now, hint, halt, until, seed, moving, differ, least):
     if moving and stays:
         m.Add(sum(x[i, now[i]] for i in stays) <= len(stays) - differ)
     w_kept = 1 + len(sat) * len(board.days)
-    w_soft = w_kept * (1 + (0 if moving else sum(len(items[i].papers) for i in stays)))
+    near = [board.as_written(items[i], c) * v for (i, c), v in x.items() if board.as_written(items[i], c)]
+    w_near = w_kept * (1 + (0 if moving else sum(len(items[i].papers) for i in stays)))
+    w_soft = w_near * (1 + 2 * sum(len(items[i].rough) for i in mine))
     w_placed = w_soft * (1 + sum(len(board.wishes) * len(it.papers) for it in items) + len(soft))
-    m.Maximize(w_placed * placed - w_soft * sum(soft) + (0 if moving else w_kept * kept) - sum(two))
+    m.Maximize(w_placed * placed - w_soft * sum(soft) + w_near * sum(near) + (0 if moving else w_kept * kept) - sum(two))
     for (i, c), v in x.items():
         m.AddHint(v, int(hint.get(i) == c))
     got = _run(m, x, halt, time.monotonic() + (until - time.monotonic()) * .75, seed)
@@ -215,7 +228,7 @@ def _solve(board, items, now, hint, halt, until, seed, moving, differ, least):
         return got
     val = lambda terms: sum(terms) if terms else 0
     sol, best = got
-    for part, up in ((placed, True), (val(soft), False), (0 if moving else kept, True), (val(two), False)):
+    for part, up in ((placed, True), (val(soft), False), (val(near), True), (0 if moving else kept, True), (val(two), False)):
         if not isinstance(part, int):
             v = sol.Value(part)
             m.Add(part >= v) if up else m.Add(part <= v)
@@ -292,8 +305,9 @@ def draft(sched, pub, cal, xset, another=False, halt=None, seconds=12.0) -> dict
         full.place(items[i], got[i])
     for i, it in enumerate(items):
         if i not in got and not it.never:
-            fit = next((c for c in it.places if full.why_not(it, c) is None), None)
-            if fit:
+            fits = [c for c in it.places if full.why_not(it, c) is None]
+            if fits:
+                fit = max(fits, key=lambda c: full.as_written(it, c))
                 got[i] = fit
                 full.place(it, fit)
     if another and count(got) < was:

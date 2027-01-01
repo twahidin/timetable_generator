@@ -23,7 +23,7 @@ async function page(o = {}) {
     if (u === "/api/plan/talks") return ok({ id: "T1", view: p.talk });
     if (call.method === "DELETE") return ok({ ok: true });
     return p.talk.status ? p.talk : ok(p.talk);
-  }, more: { sessionStorage: { getItem: k => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = String(v); }, removeItem: k => { delete kept[k]; } } } });
+  }, more: { FormData, sessionStorage: { getItem: k => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = String(v); }, removeItem: k => { delete kept[k]; } } } });
   Object.assign(p, { start: START, board: boardOf(), talk: talkOf(), kept }, o.with);
   p.document.elementFromPoint = () => null; p.window.scrollBy = () => {}; p.window.innerHeight = 800; p.window.innerWidth = o.wide || 1200; p.window.confirm = () => true;
   p.run(...[...read("plan.html").matchAll(/<script src="\/static\/([\w-]+\.js)"/g)].map(m => m[1]).filter(f => f !== "topbar.js"));
@@ -36,10 +36,10 @@ async function page(o = {}) {
 const T = [];
 const t = (name, f) => T.push([name, f]);
 
-t("the start: two cards and Carry on; without an AI only the form and Carry on", async () => {
-  const p = await page(); for (const s of ["Answer a few questions", "Fill it in myself", "Carry on", "Mid-Year", "Withdrawn"]) assert(p.text("#main").includes(s), s);
+t("the start: three cards and Carry on; without an AI only the form and Carry on", async () => {
+  const p = await page(); same(p.all("#main h2").map(h => p.text(h)), ["Start from a document", "Answer a few questions", "Fill it in myself", "Carry on"]); for (const s of ["PDF, Word or Excel. Not a photo or a scan.", "Answer a few questions", "Fill it in myself", "Carry on", "Mid-Year", "Withdrawn"]) assert(p.text("#main").includes(s), s);
   same(p.all("#main a").map(a => a.getAttribute("href")).filter(h => h.startsWith("/plan")), [`/plan?exam=${EXAM}`, "/plan?exam=ff00ff00"]); same(p.sent(), []);
-  const q = await page({ with: { start: Object.assign({}, START, { enabled: false }) } }); assert(!q.text("#main").includes("Answer a few questions") && q.text("#main").includes("Fill it in myself") && q.text("#main").includes("Carry on")); assert(!q.$("#box"));
+  const q = await page({ with: { start: Object.assign({}, START, { enabled: false }) } }); assert(!q.text("#main").includes("Answer a few questions") && !q.text("#main").includes("Start from a document") && !q.$("#file") && q.text("#main").includes("Fill it in myself") && q.text("#main").includes("Carry on")); assert(!q.$("#box"));
 });
 t("what is missing is said, and stops both cards", async () => {
   const p = await page({ with: { start: Object.assign({}, START, { missing: [{ text: "No timetable is published yet.", link: "/", stops: true }] }) } }); assert(p.text("#main").includes("No timetable is published yet.")); assert(!p.$("#box") && !p.$("#nf-name"));
@@ -107,8 +107,70 @@ t("the AI taken off the server while the page is open: the calendar stays", asyn
 });
 t("on a phone the chat is folded", async () => { const p = await page({ search: `?exam=${EXAM}`, wide: 390 }); assert(!p.$("#chat").open); assert((await page({ search: `?exam=${EXAM}` })).$("#chat").open); });
 t("coming back to the page reads the calendar again", async () => { const p = await page({ search: `?exam=${EXAM}` }), n = p.boards(); await p.show(false); await p.show(true); same(p.boards(), n + 1); });
+const PDF = () => new File(["%PDF"], "rough.pdf"), JPG = () => new File(["x"], "photo.jpg"), DOCS = "Give a PDF, Word or Excel file, or paste the list.";
+const READING = talkOf({ lines: [{ n: 1, kind: "me", text: "Gave the file rough.pdf." }], working: true, progress: "Reading the document: 80 of 214 lines", can: { say: false, list: false, stop: true, why: "" }, last: 1 });
+t("a PDF dropped on the card opens a talk and is sent; while it is read, how far it is and Stop", async () => {
+  const p = await page(); p.answer = c => c.url.startsWith("/api/plan/talks/T1/list") ? ok(READING) : null; const over = await p.drag("dragover", "#drop"); assert(over.defaultPrevented && p.$("#drop").classList.contains("over")); await p.drag("dragleave", "#drop"); assert(!p.$("#drop").classList.contains("over"));
+  const e = await p.drag("drop", "#drop", [PDF()]); assert(e.defaultPrevented); same(p.sent().map(x => x.slice(0, 2)), [["POST", "talks"], ["POST", "talks/T1/list"]]); same(p.sent()[1][2].get("file").name, "rough.pdf"); same(p.talkKept(), { id: "T1", exam: null });
+  same(p.text("#progress"), "Reading the document: 80 of 214 lines"); assert(!p.$("#stop").hidden); assert(p.text("#log").includes("Gave the file rough.pdf."));
+});
+t("a picture, or two files, are not sent and it says why, on the card and in the chat", async () => {
+  const p = await page(); await p.drag("drop", "#drop", [JPG()]); await p.tick(100); same(p.sent(), []); same(p.text("#docalert"), DOCS); await p.drag("drop", "#drop", [PDF(), PDF()]); await p.tick(100); same(p.sent(), []); same(p.text("#docalert"), "Give one file at a time.");
+  const q = await page({ search: `?exam=${EXAM}` }); await q.give("#file", JPG()); await q.tick(100); same(q.sent(), []); same(q.text("#alert"), DOCS);
+});
+t("a file is chosen with the keyboard too, and its box takes the three kinds", async () => {
+  const p = await page(); same(p.$("#file").getAttribute("accept"), ".pdf,.docx,.xlsx"); await p.click("#main button", "Choose a file"); same(p.pressed.length, 1); await p.give("#file", PDF()); same(p.sent().map(x => x[1]), ["talks", "talks/T1/list"]);
+});
+t("the text pasted on the card opens a talk; refused, it is kept for another try", async () => {
+  const p = await page(); await p.click("#main button", "Paste the text"); await p.click("#readlist"); await p.tick(100); same(p.sent(), []); same(p.text("#docalert"), "Paste the list, or give a PDF, Word or Excel file.");
+  p.answer = c => c.url.includes("/T1/list") ? no(400, "Too long.") : null; await p.type("#pastetext", "Sec 3 English 1h"); await p.click("#readlist"); await p.tick(100); same(p.sent().slice(-1), [["POST", "talks/T1/list", { text: "Sec 3 English 1h", after: 0 }]]); same([p.find("#pastetext").value, p.$("#pastebox").hidden, p.text("#alert")], ["Sec 3 English 1h", false, "Too long."]);
+  p.answer = null; await p.click("#readlist"); same([p.find("#pastetext").value, p.$("#pastebox").hidden], ["", true]);
+});
+t("no talk can be opened: the card says why, and its buttons work again", async () => {
+  const p = await page(); p.answer = c => c.url === "/api/plan/talks" ? no(400, "Plan with AI cannot start now.") : null; await p.drag("drop", "#drop", [PDF()]); await p.tick(100); same(p.text("#docalert"), "Plan with AI cannot start now."); assert(!p.find("#main button", "Choose a file").disabled); same(p.sent().length, 1);
+});
+t("a file dropped on the chat is sent; beside it nothing happens and the page stays; while the AI works it waits", async () => {
+  const p = await page({ search: `?exam=${EXAM}` }); const e = await p.drag("drop", "#board", [PDF()]); assert(e.defaultPrevented, "the browser does not open it"); same(p.sent(), []); const words = await p.drag("drop", "#box", [], ["text/plain"]); assert(!words.defaultPrevented, "words dragged into the box are the browser's");
+  p.answer = c => c.url.startsWith("/api/plan/talks/T1/list") ? ok(Object.assign({}, READING, { exam: ONIT })) : null; await p.drag("drop", "#log", [PDF()]); same(p.sent().map(x => x[1]), ["talks", "talks/T1/list"]); await p.drag("drop", "#log", [PDF()]); await p.tick(100); same(p.sent().length, 2); same(p.text("#alert"), "Wait for the answer, or press Stop.");
+});
+t("a document that starts an exam brings up its calendar once, with the talk beside it and open on a phone", async () => {
+  const p = await page({ wide: 390 }); p.answer = c => c.url.startsWith("/api/plan/talks/T1/list") ? ok(READING) : null; await p.drag("drop", "#drop", [PDF()]); same(p.location.hash, ""); p.eval("globalThis.moved = []; history.replaceState = (a, b, to) => moved.push(to);");
+  p.talk = Object.assign({}, READING, { exam: ONIT, lines: [{ n: 2, kind: "did", text: "Started the exam Mid-Year", step: "s1", undo: null }], last: 2 }); await p.tick(1000); p.talk = Object.assign({}, p.talk, { lines: [{ n: 3, kind: "list", text: "26 papers are in." }], last: 3 }); await p.tick(1000);
+  same(JSON.parse(p.eval("JSON.stringify(moved)")), [`/plan?exam=${EXAM}`]); assert(p.$('#board [data-p="p1"]')); assert(p.text("#log").includes("Gave the file") && p.text("#log").includes("26 papers are in.")); assert(p.$("#chat").open, "its questions are in sight"); same(p.talkKept(), { id: "T1", exam: EXAM });
+});
+t("what came last is in sight, or the first question that waits when it just came, also when the calendar comes up", async () => {
+  const ASK = (n, q) => ({ n, kind: "ask", q, ask: "ab" + n, text: q, buttons: ["Yes", "No"] }), did = n => ({ n, kind: "did", text: "Put 3 papers in", step: null, undo: null }), at = p => { const log = p.$("#log"); return log.scrollTop === log.scrollHeight ? "end" : log.kids.filter(k => k.tag)[log.scrollTop / 100].dataset.n; };
+  p_: { const p = await page(); p.answer = c => c.url.startsWith("/api/plan/talks/T1/list") ? ok(Object.assign({}, READING, { lines: [1, 2, 3].map(n => ({ n, kind: "sys", text: "x" })), last: 3 })) : null; await p.drag("drop", "#drop", [PDF()]); same(at(p), "end");
+    p.talk = talkOf({ exam: ONIT, lines: [did(4), ASK(5, "words"), ASK(6, "dates"), { n: 7, kind: "unused", text: "Not used", left: [] }], last: 7 }); const was = [1, 2, 3].map(n => ({ n, kind: "sys", text: "x" })); p.answer = c => c.url.endsWith("after=0") || c.method === "POST" ? ok(Object.assign({}, p.talk, { lines: was.concat(p.talk.lines) })) : null; await p.tick(1000); same(at(p), "5");
+    p.talk.lines = [did(4), Object.assign(ASK(5, "words"), { ask: null, buttons: [] }), p.talk.lines[2], p.talk.lines[3], Object.assign(did(8), { step: "s1", undo: true })]; await p.click(p.all("#log button")[0]); same(at(p), "6", "one answered: on to the next");
+    p.talk.lines = p.talk.lines.slice(0, 4).concat(Object.assign(did(8), { step: "s1", undo: false }), did(9)); await p.click("#log button", "Take it back"); same(at(p), "end", "anything else: its own line"); }
+  const q = await page({ search: `?exam=${EXAM}`, kept: { id: "T1", exam: EXAM }, with: { talk: talkOf({ exam: ONIT, lines: [did(1), ASK(2, "dates"), { n: 3, kind: "me", text: "Move Art" }, { n: 4, kind: "ai", text: "Where to?" }], last: 4 }) } }); same(at(q), "end", "a question left behind is not gone back to");
+});
+t("the settled question's buttons send its own id and the answer, and go after it", async () => {
+  const Q = { n: 1, kind: "ask", q: "dates", ask: "ab12", text: "Are those settled, or may they move?", buttons: ["Settled", "They may move"] }, p = await page({ search: `?exam=${EXAM}`, kept: { id: "T1", exam: EXAM }, with: { talk: talkOf({ exam: ONIT, lines: [Q], last: 1 }) } });
+  p.talk = talkOf({ exam: ONIT, lines: [Object.assign({}, Q, { ask: null, buttons: [] })], last: 1 }); await p.click("#log button", "They may move"); same(p.sent(), [["POST", "talks/T1/ask/ab12", { answer: "no", after: 0 }]]); same(p.all("#log button").length, 0); assert(p.text("#log").includes("may they move?"));
+});
 t("a script tag in any answer is only words", async () => {
   const BAD = "<script>alert(1)</script>", p = await page({ with: { start: { enabled: true, levels: [BAD], classes: [{ name: BAD, level: BAD }], missing: [{ text: BAD, link: "javascript:x", stops: false }], exams: [{ id: BAD, name: BAD, status: BAD }] } } }); same(p.all("script").length, 0); assert(p.text("#main").includes(BAD));
   const q = await page({ search: `?exam=${EXAM}`, with: { board: boardOf({ todo: [{ key: BAD, title: BAD, state: BAD, text: BAD, link: BAD }] }) } }); same(q.all("script").length, 0);
+});
+t("the start of the exam taken back, then the right document: its calendar comes up, and the words typed stay", async () => {
+  const DID = [{ n: 1, kind: "me", text: "Gave the file" }, { n: 2, kind: "did", text: "Started the exam", step: "s1", undo: true }];
+  const p = await page({ search: `?exam=${EXAM}`, kept: { id: "T1", exam: EXAM }, with: { talk: talkOf({ exam: ONIT, lines: DID, last: 2 }) } }); assert(p.$("#board")); await p.type("#box", "half a sentence");
+  p.talk = talkOf({ lines: [DID[0], Object.assign({}, DID[1], { undo: false }), { n: 3, kind: "did", text: "Taken back" }], last: 3 }); p.board = no(400, "That exam is not there any more.");
+  await p.click("#log button", "Take it back"); await p.tick(50);
+  assert(!p.$("#board") && p.text("#log").includes("Taken back"), "the chat goes on alone"); same([p.find("#box").value, p.talkKept(), p.find("#addfile").disabled, p.location.hash], ["half a sentence", { id: "T1", exam: null }, false, "/plan"]);
+  const NEW = { id: "99887766", name: "Right exam", status: "Draft", link: "/exams/99887766" }; p.answer = c => c.url.startsWith("/api/plan/exams/99887766") ? ok(boardOf({ exam: Object.assign({}, boardOf().exam, NEW) })) : null;
+  p.talk = talkOf({ exam: NEW, lines: [{ n: 4, kind: "me", text: "again" }, { n: 5, kind: "did", text: "Started the exam Right exam", step: "s9", undo: true }], last: 5 }); await p.click("#send"); await p.tick(1500);
+  assert(p.text("#board").includes("Right exam"), p.text("#main").slice(0, 200)); same([p.talkKept(), p.location.hash], [{ id: "T1", exam: "99887766" }, "/plan?exam=99887766"]);
+});
+t("a talk that is already on another exam brings that one up", async () => {
+  const NEW = { id: "99887766", name: "Right exam", status: "Draft", link: "/exams/99887766" }, p = await page({ search: `?exam=${EXAM}`, kept: { id: "T1", exam: EXAM }, with: { talk: talkOf({ exam: ONIT, lines: [{ n: 1, kind: "me", text: "x" }], last: 1 }) } });
+  p.answer = c => c.url.startsWith("/api/plan/exams/99887766") ? ok(boardOf({ exam: Object.assign({}, boardOf().exam, NEW) })) : null; p.talk = talkOf({ exam: NEW, lines: [{ n: 2, kind: "me", text: "y" }], last: 2 }); await p.type("#box", "y"); await p.click("#send"); await p.tick(1500); assert(p.text("#board").includes("Right exam"));
+});
+t("an exam that someone else deleted: the chat says so alone, and New talk goes back to the start", async () => {
+  const p = await page({ search: `?exam=${EXAM}`, kept: { id: "T1", exam: EXAM }, with: { talk: talkOf({ exam: ONIT, lines: [{ n: 1, kind: "me", text: "x" }], last: 1 }) } });
+  p.talk = talkOf({ lines: [{ n: 2, kind: "me", text: "y" }, { n: 3, kind: "sys", text: "That exam is not there any more." }], last: 3 }); p.board = no(400, "That exam is not there any more."); await p.type("#box", "y"); await p.click("#send"); await p.tick(1500);
+  assert(!p.$("#board") && p.text("#log").includes("That exam is not there any more.")); await p.click("#newtalk"); await p.tick(50); assert(p.text("#main").includes("Start from a document"), p.text("#main").slice(0, 200));
 });
 run(T);

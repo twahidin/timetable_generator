@@ -199,6 +199,35 @@ def what_the_person_gave_goes_when_the_paper_is_no_longer_suggested():
     s = an_exam([a_paper("a", date=MON, start="08:00"), a_paper("b", date=MON, start="10:00")], suggested=["a"], given={"a": dict(date=MON, start=None), "b": dict(date=MON, start=None)}, saved=True)
     same(s["given"], {"a": dict(date=MON, start=None)})
 
+R_ = lambda d=MON, s="08:00": dict(date=d, start=s)
+@t
+def rough_times_are_kept_only_while_the_paper_may_move():
+    ps = [a_paper("a", date=MON, start="08:00"), a_paper("b", date=MON, start="10:00"), a_paper("c"), a_paper("d", date=TUE)]
+    s = an_exam(ps, suggested=["a"], rough={"a": R_(), "b": R_(), "c": R_(WED, None), "gone": R_()}, saved=True); same(s["rough"], {"a": R_(), "c": R_(WED, None)})      # b is fixed, by the person
+    assert "rough" not in an_exam(ps, saved=True) and "rough" not in an_exam(ps, suggested=["a"], rough={"b": R_()}, saved=True) and "rough" not in an_exam(ps, rough=None, saved=True)
+    same(an_exam([a_paper("c")], rough={"c": dict(date=MON, start="8:00", x=1)}, saved=True)["rough"], {"c": R_()})
+
+@t
+def odd_rough_values_are_refused():
+    for odd in ([], "x", {"c": 3}, {"c": {}}, {"c": dict(date=None, start=None)}, {"c": dict(date="soon", start=None)}, {"c": dict(date=MON, start="late")}, {"c": dict(date=5, start=None)}):
+        raises(ValueError, lambda: an_exam([a_paper("c")], rough=odd, saved=True))
+
+@t
+def an_old_page_keeps_rough_and_make_s_seats_stay_fresh():
+    from exams import make as MK
+    c = committee(); s = an_exam([a_paper("a", date=MON, start="08:00"), a_paper("b", subject="Mathematics", date=MON, start="10:00"), a_paper("c", subject="Art")], suggested=["a", "b"], rough=dict(a=R_(), b=R_(), c=R_()), saved=True)
+    assert "rough" not in MK._USED
+    r = c.put("/api/exams/" + s["id"], json={k: v for k, v in s.items() if k != "rough"}); same((r.status_code, XS.load(s["id"])["rough"]), (200, s["rough"]))
+    now = XS.load(s["id"]); now["papers"][0]["date"] = TUE; now["papers"][2]["date"] = TUE
+    r = c.put("/api/exams/" + s["id"], json=now); same((r.status_code, XS.load(s["id"])["rough"]), (200, dict(b=R_())))                                    # typed on the exam page: the person's own now
+
+@t
+def an_uploaded_list_keeps_rough_times_as_it_keeps_suggested_ones():
+    c = committee(); ps = [a_paper("a", date=MON, start="08:00"), a_paper("b", subject="Mathematics", date=MON, start="10:00"), a_paper("c", subject="Art")]
+    s = an_exam(ps, suggested=["a", "b"], rough=dict(a=R_(), b=R_(), c=R_()), saved=True); new = [dict(p) for p in ps]; new[1]["start"] = "11:00"
+    r = c.post("/api/exams/%s/papers.xlsx" % s["id"], data=dict(file=(io.BytesIO(P.paper_list_xlsx(an_exam(new))), "p.xlsx"))); same(r.status_code, 200)
+    now = XS.load(s["id"]); same({p["subject"]: now["rough"].get(p["id"]) for p in now["papers"]}, {"English": R_(), "Mathematics": None, "Art": R_()})
+
 @t
 def an_exam_page_from_before_keeps_the_new_fields():
     c, w = committee(), wish("early", subject="Drama")                       # no paper of that name
@@ -252,6 +281,18 @@ def by_hand(papers=(), **kw):
     return env, s["id"], do
 def at(env, ex): return {p["id"]: (p["date"], p["start"]) for p in env.load(ex)["papers"]}
 def bare(s): return {k: v for k, v in s.items() if k not in ("rev", "saved_at", "saved_by")}
+
+@t
+def rough_goes_when_the_person_moves_agrees_or_takes_out():
+    ps = [a_paper(i, subject=sb, date=MON, start=st) for i, sb, st in (("a", "English", "08:00"), ("b", "Mathematics", "10:30"), ("c", "Art", "13:00"))] + [a_paper("d", "Drama")]
+    keep = dict(a=R_(), b=R_(TUE), c=R_(WED, None), d=R_(THU))
+    for action, args, left in (("move", dict(id="a", date=TUE, start="08:00", was=[MON, "08:00"]), "bcd"), ("agree", dict(ids=["b"], was=[[MON, "10:30"]]), "acd"), ("move", dict(id="c", date=None, start=None, was=[MON, "13:00"]), "abd"),
+                               ("move", dict(id="d", date=TUE, start="08:00", was=[None, None]), "abc")):
+        env, ex, do = by_hand(ps, suggested=["a", "b", "c"], rough=keep); before = env.load(ex)
+        step = do(action, args); same(sorted(env.load(ex)["rough"]), list(left))
+        ST.undo(env, step); now = env.load(ex); same((now["rough"], sorted(now["suggested"]), now["papers"]), (keep, sorted(before["suggested"]), before["papers"]))
+    env, ex, do = by_hand(ps[:1], suggested=["a"], rough=dict(a=R_())); step = do("agree", dict(ids=["a"], was=[[MON, "08:00"]])); assert "rough" not in env.load(ex)
+    ST.undo(env, step); same(env.load(ex)["rough"], dict(a=R_()))
 
 @t
 def a_paper_moved_by_hand_is_fixed_and_takes_its_partners_along():
@@ -422,6 +463,11 @@ def view(s, pub=PUB): return B.view(s, pub, CAL, XS_, TODAY)
 def cards(v): return {p["id"]: p for p in v["papers"]}
 
 @t
+def the_calendar_says_what_the_document_says():
+    s = an_exam([a_paper("a", date=MON, start="08:00"), a_paper("b", subject="Mathematics"), a_paper("c", subject="Art")], suggested=["a"], rough=dict(a=R_(TUE), b=R_(WED, None)), saved=True)
+    same([p["rough"] for p in view(s)["papers"]], ["The document says Tue 6 Oct, 8.00", "The document says Wed 7 Oct", ""])
+
+@t
 def the_calendar_says_where_everything_is():
     s = an_exam([a_paper("a", who="level", date=MON, start="08:00"), a_paper("b", "Sec 4", "Art", who="level", date=MON, start="09:15", together="Art"), a_paper("c", subject="Art", who="level", date=WED, together="Art"),
                  a_paper("d", subject="Latin"), a_paper("m", who="students", students=["3A-01", "3A-02"], date="2026-10-13", start="11:00")], starts=["08:00", "10:30"], suggested=["a"],
@@ -537,6 +583,29 @@ def the_page_names_extra_time_and_the_ai_never_hears_of_it():
     do("move", dict(id="b", date=MON, start="07:40", was=[None, None])); T.tell("p:1", ex, env.history[-1]["text"]); J.start("p:1", env, ex, False); wait_done("p:1", ex)
     heard = json.dumps([talk.notes] + [T._handle(talk, env, x, dict(paper="a"), [], {}) for x in ("read_exam", "read_checks", "offer_slots")], default=str)
     assert "Mid-Year" in heard and "student's extra time" not in heard and one not in heard, heard
+
+@t
+def the_ai_never_hears_of_extra_time_after_a_draft():
+    env, ex, do = by_hand([a_paper("a", minutes=90), a_paper("b", "Sec 4", "Literature")], starts=["07:40"], end=MON, days={MON: {"levels": None, "whole": False, "from": "07:40", "to": "09:20"}})
+    one = min(P.who_sits(a_paper("a"), MODEL)); env.by_hand(ex, access=[dict(student=one, extra=50, own_room=False, reader=False, scribe=False, note="")]); talk = a_talk(env, ex); talk.words = ["draft the rest"]
+    got = T._handle(talk, env, "draft_times", dict(another=False, said="draft the rest"), [], {}); same(got["text"], "Gave 1 paper a time. 1 has none yet.")
+    same([(x["id"], x["why"]) for x in got["no_time"]], [("a", "There is a reason the app does not show you.")]); assert view(env.load(ex))["waiting"]["a"]["why"].startswith("With a student's extra time")
+    heard = json.dumps([got, talk.notes] + [T._handle(talk, env, x, {}, [], {}) for x in ("read_exam", "read_checks")], default=str); assert "extra" not in heard.replace("extra time, ", "") and one not in heard, heard
+
+@t
+def stop_ends_a_draft_asked_for_in_the_chat():
+    env, ex, do = by_hand(FIVE, starts=["08:00", "10:30"]); was = env.load(ex); talk = a_talk(env, ex); calls = []
+    def call(messages, stop, deadline):
+        calls.append(1); return dict(stop_reason="tool_use", usage={}, content=[dict(type="tool_use", id="t1", name="draft_times", input=dict(another=False, said="draft the rest"))])
+    with slow():
+        for stop in (lambda: T.stop(talk), lambda: J.stop("p:1", ex)):
+            T.say(talk, env, "draft the rest", call=call if stop.__code__.co_names[0] == "T" else lambda m, s, d: call(m, s, d) if len(calls) < 2 else dict(stop_reason="end_turn", usage={}, content=[dict(type="text", text="ok")]))
+            end = time.time() + 20
+            while J.state("p:1", ex)["state"] != "working" and time.time() < end: time.sleep(.01)
+            same((J.state("p:1", ex)["state"], T.view(talk, env)["progress"]), ("working", "Working out the times"))
+            raises(Refused, lambda: J.start("p:2", env, ex, False), J.BUSY); at = time.time(); stop(); assert T.wait(talk, 20); assert time.time() - at < 3, time.time() - at
+            same(J.state("p:1", ex), dict(state="failed", text="Stopped. Nothing was changed.")); same(env.load(ex), was)
+    same(len(calls), 2); assert not J.busy()
 
 @t
 def a_draft_that_meets_a_change_puts_nothing_in():

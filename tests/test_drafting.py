@@ -9,8 +9,11 @@ pub, CAL, XS = F.sample_pub(), F.CAL, XSET.defaults()
 m = pub["model"]
 MON, TUE, WED, THU, FRI = ("2026-10-%02d" % d for d in range(5, 10))
 COUNT = 0
+HALF, SEEN = next((int(a[0]) for a in sys.argv if a in ("1/2", "2/2")), 0), 0
 def t(f):
-    global COUNT
+    global COUNT, SEEN
+    SEEN += 1
+    if HALF and SEEN % 2 != HALF % 2: return f
     a = time.time(); f(); COUNT += 1
     if "-v" in sys.argv: print("%5.1f s %s" % (time.time() - a, f.__name__))
     return f
@@ -62,6 +65,42 @@ def the_hash_moves_with_what_a_draft_reads_and_with_nothing_else():
               dict(days={MON: {"levels": ["Sec 4"], "whole": True}}), dict(access=[dict(student="3A-01", extra=25)])): assert h(**k) != base, k
     pub2 = copy.deepcopy(pub); pub2["model"]["students"].pop(0); assert D.mark(s, pub2, CAL, XS) != base
     assert D.mark(s, pub, CAL, dict(XS, rules=dict(XS["rules"], arrive=30))) != base
+
+@t
+def the_stored_hash_of_an_exam_from_before_rough_times_is_the_same():
+    """live exams hold this hash: a new field must not make each look changed"""
+    s = exam(SIX, suggested=["a"], given={"a": dict(date=MON, start=None)}, wishes=[wish("early", "Art")]); same(D.mark(s, pub, CAL, XS), "f7f64d14a6929c36")
+    same(D.mark(dict(s, rough={}), pub, CAL, XS), "f7f64d14a6929c36"); assert D.mark(dict(s, rough={"b": dict(date=MON, start=None)}), pub, CAL, XS) != "f7f64d14a6929c36"
+
+def rough(**at): return {i: dict(date=d, start=st) for i, (d, st) in at.items()}
+def at_rough(s): return sum(1 for p in s["papers"] if p["id"] in s["rough"] and (p["date"], p["start"]) == tuple(s["rough"][p["id"]].values()))
+
+@t
+def a_rough_time_is_kept_where_it_can_be():
+    want = rough(a=(THU, "10:30"), b=(FRI, "08:00"), c=(FRI, "13:15"))                                    # 13:15 is no usual start, and is kept too
+    a = drafted(exam(SIX, rough=want)); same({i: by(a)[i] for i in "abc"}, {i: tuple(v.values()) for i, v in want.items()}); same(a["rough"], want)
+    a = drafted(exam(SIX[:2], rough=rough(a=(THU, "08:00"), b=(THU, "08:00")))); got = [by(a)[i] for i in "ab"]; same(got.count((THU, "08:00")), 1); same([x[0] for x in got], [THU, THU])      # the other at least on its day
+    a = drafted(exam(SIX[:2], rough=rough(a=(WED, None), b=(None, "10:30")))); same((by(a)["a"][0], by(a)["b"][1]), (WED, "10:30"))
+
+@t
+def a_rough_time_gives_way_to_a_wish_and_not_to_the_last_draft():
+    one = [dict(SIX[0], date=MON, start="08:00")]; r = rough(a=(THU, "10:30"))
+    same(by(drafted(exam(one, suggested=["a"], rough=r)))["a"], (THU, "10:30"))
+    same(by(drafted(exam(one, suggested=["a"], rough=r, wishes=[wish("before", "English", must=False, date=WED)])))["a"], (MON, "08:00"))
+    a = by(drafted(exam(one, suggested=["a"], rough=r, wishes=[wish("days", "English", only=False, dates=[], weekdays=[3])])))["a"]; assert a[0] != THU and a[0]
+
+@t
+def try_another_still_counts_the_rough_times():
+    ps = SIX + [paper(i, sb, "Sec 4") for i, sb in zip("uvwxyz", ("English", "Mathematics", "Art", "History", "Physics", "Drama"))]
+    a = drafted(exam(ps, rough=rough(a=(MON, "10:30"), b=(TUE, "10:30"), c=(WED, "08:00"), u=(THU, "10:30"), v=(FRI, "10:30"), w=(FRI, "08:00")))); same(at_rough(a), 6)
+    b = drafted(a, another=True); assert times(b) != times(a); same(at_rough(b), 6)
+
+@t
+def a_settled_date_is_kept_and_a_rough_one_is_preferred():
+    full = [dict(SIX[1], date=TUE, start="08:00")]
+    same(by(drafted(exam([dict(SIX[0], date=TUE)] + full)))["a"], (TUE, "10:30"))                          # settled: also where another day is emptier
+    same(by(drafted(exam([SIX[0]] + full, rough=rough(a=(TUE, None)))))["a"], (TUE, "10:30"))              # rough: where it can be
+    a = by(drafted(exam([SIX[0]] + full + [dict(SIX[2], date=TUE, start="10:30")], rough=rough(a=(TUE, None)))))["a"]; assert a[0] and a[0] != TUE      # not on a day that is full
 
 @t
 def a_big_school_with_extra_time_and_part_days_is_placed_in_time():
@@ -222,9 +261,11 @@ def a_random_exam(rnd):
     return s
 
 def random_exams(n, seed=11):
-    rnd = random.Random(seed); placed = 0
+    rnd = random.Random(seed); own = random.Random(seed + 1); placed = 0
     for _ in range(n):
-        s = a_random_exam(rnd); got = D.draft(s, pub, CAL, XS, seconds=1); a = judge(s, got); placed += got["placed"]
+        s = a_random_exam(rnd)
+        if own.random() < .6: s["rough"] = {p["id"]: dict(date=own.choice((MON, TUE, THU, "2026-10-17")), start=own.choice((None, "08:00", "09:25"))) for p in s["papers"] if not fixed(s, p) and own.random() < .7}
+        got = D.draft(s, pub, CAL, XS, seconds=1); a = judge(s, got); placed += got["placed"]
         left = D.reasons(a, pub, CAL, XS); free = {p["id"] for p in a["papers"] if p["who"] != "students" and not (p["date"] and p["start"])}
         assert free == set(left), "every paper left out says why, and none that would fit is left: %s %s" % (free, left)
         got = D.draft(a, pub, CAL, XS, another=True, seconds=1); judge(a, got); assert got["same"] or got["placed"] >= sum(1 for p in a["papers"] if p["id"] in a["suggested"])

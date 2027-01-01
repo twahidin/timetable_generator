@@ -1,4 +1,5 @@
-"""Plain-assert tests for Plan with AI: .venv/bin/python tests/test_plan.py"""
+"""Plain-assert tests for Plan with AI: .venv/bin/python tests/test_plan.py [words of the names of the tests to run, or 1/4 for
+the first of four parts that can run at the same time]"""
 import itertools, os, random, re, secrets, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
@@ -21,9 +22,13 @@ def raises(exc, f, text=None):
         return
     raise AssertionError("did not raise")
 
-COUNT = 0
+COUNT = SEEN = 0
+PART = next((tuple(map(int, a.split("/"))) for a in sys.argv[1:] if re.fullmatch(r"\d+/\d+", a)), None)
+PICKED = [a for a in sys.argv[1:] if "/" not in a]
 def t(f):
-    global COUNT
+    global COUNT, SEEN
+    SEEN += 1
+    if (PART and SEEN % PART[1] != PART[0] % PART[1]) or (PICKED and not any(a in f.__name__ for a in PICKED)): return f
     f(); COUNT += 1
     return f
 
@@ -79,20 +84,32 @@ def a_teacher_goes_as_one_code_however_the_name_is_written():
     same(N.out("Ask Tan and Ling", "list"), "Ask Tan and Ling"); same(N.out("Ask Tan and Ling", "app"), "Ask Tan and Ling")
 
 @t
-def the_short_name_is_a_name_in_typed_and_app_text_and_not_in_a_list():
+def a_short_name_in_a_list_is_a_code():
     N = a_names(); c = N.code(TAN)
     same(N.out("TWL is free", "typed"), f"{c} is free"); same(N.out("TWL is free", "app"), f"{c} is free")
-    same(N.out("TWL is free", "list"), "TWL is free")
+    same(N.out("TWL is free", "list"), f"{c} is free"); same(N.out("TWL | Sec 3 English", "list"), f"{c} | Sec 3 English"); same(N.out("twl, TWLX, TWL2", "list"), "twl, TWLX, TWL2")
     same(N.out("twl is free, TWLX too", "app"), "twl is free, TWLX too")          # exactly as it is written
     N = a_names(("Ms Chua Li Hui", "W.L. Chua"), ("Mr Goh Ah Seng", "Goh AS"))
     same(N.out("W.L. Chua, Goh AS", "app"), f"{N.code('Ms Chua Li Hui')}, {N.code('Mr Goh Ah Seng')}")
     N = a_names(("Ms Wong Mei", "W.M."), ("Mr Lau Kit", "L K"), ("Mdm Ho Siu", "Ms Ho"), "Ms Ho Yan")
     same(N.out("W.M. and L K and Ms Ho", "app"), f"{N.code('Ms Wong Mei')}. and {N.code('Mr Lau Kit')} and {N.code('Mdm Ho Siu')}")
-    same(N.out("W.M. and L K and Ms Ho", "list"), f"W.M. and L K and {N.code('Ms Ho Yan')}")
+    same(N.out("W.M. and L K", "list"), f"{N.code('Ms Wong Mei')}. and {N.code('Mr Lau Kit')}")
     N = a_names((TAN, "TWL"), ("Mr Tan Boon Kiat", "Tan"))                        # the longest match
     same(N.out("Tan Wei Ling, Tan and 1TWL", "typed"), f"{N.code(TAN)}, {N.code('Mr Tan Boon Kiat')} and 1 {N.code(TAN)}")
     N = a_names(("Ms Tan Wei Ling", "TWL"), ("Mr Teo Wee Leong", "TWL"))          # one short name, two people
     same(N.out("TWL", "app"), f"{N.code('Mr Teo Wee Leong')} or {N.code(TAN)}")
+
+@t
+def a_short_name_that_is_a_subject_stays():
+    """a list's words of the timetable are read, also when a teacher's short name is the same"""
+    def one(short, pub): return names.Names(pub, people((TAN, short)), [])
+    pub = a_pub(); pub["model"]["setup"]["subjects"] = [dict(subject="Drama", code="DR"), dict(subject="English", code="EL")]
+    for short, text in (("ART", "ART | Sec 3 | Paper 1"), ("DR", "Sec 3 DR Paper 1, 8.00 am"), ("DR", "DR"), ("MAY", "3 MAY"), ("FRI", "FRI 3 May")): same(one(short, pub).out(text, "list"), text)
+    from exams import fake as F
+    pub = F.sample_pub(); m = pub["model"]; m["setup"]["subjects"] = [dict(subject=x["subject"], code="Q" + x["subject"][:2].upper()) for x in m["lessons"]]
+    words = {x["subject"] for x in m["lessons"]} | {x["code"] for x in m["setup"]["subjects"]} | set(m["levels"]) | {c["name"] for c in m["classes"]} | {r["name"] for r in m["rooms"]}
+    assert len(words) > 15, words
+    for w in sorted(words): same(one(w, pub).out(f"Mon 3 May | {w} | Paper 1", "list"), f"Mon 3 May | {w} | Paper 1")
 
 @t
 def days_months_subjects_and_rooms_are_never_changed():
@@ -277,7 +294,7 @@ def a_titled_name_is_decided_before_anything():
     N = a_names(("Ms Ho Siew Lan", "Ms Ho"), "Ms Ho Mei")
     all_where(N, "Ms Ho Siew Lan, Ms Ho Mei", "T02, T01")
     for w in ("typed", "app"): same(N.out("Ms Ho", w), "T02")                                                        # a short name as it is written
-    same(N.out("Ms Ho", "list"), "T01 or T02")
+    same(N.out("Ms Ho", "list"), "T02")
     all_where(a_names("Ms Tan2", "Ms Tan"), "Ms Tan2, Ms Tan, MS TAN2", "T02, T01, T02")                             # a name as it is stored
     all_where(a_names("Tan @ Rose", "Ms Tan @ Rose"), "TAN @ ROSE, Ms Tan @ Rose, MS TAN @ ROSE", "T02, T01, T01")
     all_where(a_names("Ms Tan2 Bo", "Lim Bo", "Lim @ Rose", "Ms Lim @ Rose"), "Tan2 Bo, LIM @ ROSE", "T04, T01"); all_where(a_names("Ms Tan @ Rose", students=[("K1", "Tan @ Rose")]), "Tan @ Rose", "T01")
@@ -674,7 +691,7 @@ def whole_records_are_scrubbed_and_nothing_else_passes():
     same(got, {"a": [N.code(TAN)], "b": 3, "c": "a student", TAN: (N.code(RIZAL), None, True, 1.5, {"deep": [N.code(TAN)]})})
     assert got[TAN][2] is True and isinstance(got[TAN], tuple) and src["a"] == [TAN], "keys and the record given are unchanged"
     assert "Tan" not in N.scrub({"a": [TAN], "n": 3}, "app")["a"][0]
-    same(N.scrub("TWL"), N.code(TAN)); same(N.scrub("TWL", "list"), "TWL"); same(N.scrub(["Ask Tan"], "typed"), [f"Ask {N.code(TAN)}"])
+    same(N.scrub("TWL"), N.code(TAN)); same(N.scrub("TWL", "list"), N.code(TAN)); same(N.scrub(["Ask Tan"], "typed"), [f"Ask {N.code(TAN)}"])
     class Own: pass
     for bad in (Own(), {1, 2}, b"Tan", [Own()], {"a": (Own(),)}, object): raises(TypeError, lambda: N.scrub(bad))
     try: N.scrub({"a": {TAN}})
@@ -1507,6 +1524,7 @@ def the_choices_line_says_spacing_and_where_the_scripts_go_and_one_minute_is_sin
 # ---------------------------------------------------------------- the chat's steps on a draft (plan/steps.py)
 import shutil  # noqa: E402
 from plan import steps as ST  # noqa: E402
+from plan import listread as LR  # noqa: E402
 from plan.steps import Refused, run, undo  # noqa: E402
 
 OPEN = "Only the exams committee and the timetable committee can open exams."
@@ -1664,6 +1682,87 @@ def a_list_of_papers_changes_the_ones_there_and_adds_the_rest():
     unchanged(env, st, lambda: run(env, st, "put_list", dict(papers=twice), said=""), "The list has Sec 4 Literature more than once.")
     unchanged(env, st, lambda: run(env, st, "put_list", dict(papers=[dict(rows[1], subject="Physics")]), said=""), "Sec 4 has no subject called Physics.")
     unchanged(env, st, lambda: run(env, st, "put_list", dict(papers=[dict(rows[1], who="students")]), said=""), "Which students sit is set on the exam page.")
+
+def timed_papers(suggested=(), given=None):
+    """Sec 3 English at 08:00 and Mathematics at 10:00 on 6 October in a new exam -> (env, state, English's id, Mathematics's id, look)"""
+    no_schedules(); env, st, _ = started(); two_papers(env, st); ids = [a_pid(env, st, "English"), a_pid(env, st, "Mathematics")]
+    def edit(s):
+        for p, start in zip(s["papers"], ("08:00", "10:00")): p.update(date="2026-10-06", start=start)
+        s["suggested"] = [ids["EM".index(x)] for x in suggested]
+        if given: s["given"] = {ids["EM".index(k)]: v for k, v in given.items()}
+    env.by_hand(st.exam, edit=edit)
+    def look(id):
+        s = env.load(st.exam); p = next(p for p in s["papers"] if p["id"] == id); return p["date"], p["start"], id in s["suggested"], (s.get("rough") or {}).get(id), (s.get("given") or {}).get(id)
+    return (env, st, *ids, look)
+def list_row(subject="English", date="2026-10-07", start="09:00", **kw): return dict(dict(level="Sec 3", subject=subject, paper="Paper 1", minutes=75, date=date, start=start, who=None, together=""), **kw)
+def put(env, st, *rows): return run(env, st, "put_list", dict(papers=list(rows)), said="")
+FIX = ("2026-10-06", "08:00", False, None, None)
+
+@t
+def a_list_never_moves_a_fixed_time_by_itself():
+    env, st, eng, maths, look = timed_papers(); minutes = lambda: env.load(st.exam)["papers"][0]["minutes"]
+    put(env, st, list_row()); same((look(eng), minutes()), (FIX, 75))                                  # the length goes in, the time stays
+    put(env, st, list_row(date="2026-10-06", start=None, minutes=80)); same((look(eng), minutes()), (FIX, 80))        # its own date and no start: nothing of the time
+    put(env, st, list_row(over=["2026-10-06", "10:00"])); same(look(eng), FIX)                          # what the person saw is not its time now
+    unchanged(env, st, lambda: put(env, st, list_row(over=["2026-10-06", "10:00"])), "That is how it is already.")
+    step = put(env, st, list_row(over=["2026-10-06", "08:00"])); same(look(eng), ("2026-10-07", "09:00", False, None, None))
+    ST.undo(env, step); same(look(eng), FIX)
+    for odd in ("x", ["2026-10-06"], [1, 2], ["soon", None]): raises(Refused, lambda: put(env, st, list_row(over=odd)))
+    env, st, eng, maths, look = timed_papers("EM"); entries = [dict(line=1, written="English", **list_row())]                # fixed between the reading and the yes
+    go, ask = LR.fixed_first(entries, env.load(st.exam)); same((len(go), ask), (1, []))
+    env.by_hand(st.exam, edit=lambda s: s.update(suggested=[])); put(env, st, *[dict(x, who=None) for x in LR.to_papers([dict(e, who="groups") for e in go])]); same(look(eng), FIX)
+
+@t
+def a_date_the_person_set_is_asked_about_though_a_draft_chose_its_start():
+    only = dict(date="2026-10-06", start=None); env, st, eng, maths, look = timed_papers("E", given=dict(E=only)); was = look(eng)
+    same(was, ("2026-10-06", "08:00", True, None, only)); put(env, st, list_row()); same(look(eng), was)
+    same([e["over"] for e in LR.fixed_first([dict(list_row(), line=1)], env.load(st.exam))[1]], [["2026-10-06", "08:00"]])
+    put(env, st, list_row(date="2026-10-06", start="10:00")); same(look(eng), ("2026-10-06", "10:00", False, None, None))           # its own date, another start: only the draft's part changes
+
+@t
+def a_list_moves_a_suggested_time_and_fixes_it():
+    env, st, eng, maths, look = timed_papers("EM"); step = put(env, st, list_row(), list_row("Mathematics", "2026-10-06", "10:00"))
+    same((look(eng), look(maths)), (("2026-10-07", "09:00", False, None, None), ("2026-10-06", "10:00", False, None, None)))
+    ST.undo(env, step); same([look(i)[:3] for i in (eng, maths)], [("2026-10-06", "08:00", True), ("2026-10-06", "10:00", True)])
+
+@t
+def fixed_times_that_differ_are_told_apart():
+    env, st, eng, maths, look = timed_papers("M"); s = env.load(st.exam); e = lambda *a, **kw: dict(list_row(*a, **kw), line=4, written="x")
+    rows = [e(), e("Mathematics"), e("Art"), e(date=None, start=None), e(date="2026-10-06", start=None), e(date="2026-10-06"), e(date="2026-10-06", start="08:00"), e(paper="paper  1", subject="english")]
+    go, ask = LR.fixed_first(rows, s); over = ["2026-10-06", "08:00"]
+    same(ask, [dict(rows[i], over=over) for i in (0, 5, 7)]); same(go, [dict(rows[0], date=None, start=None)] + rows[1:5] + [dict(rows[5], date=None, start=None), rows[6], dict(rows[7], date=None, start=None)])
+    same(LR.to_papers([dict(x, who="groups") for x in ask])[0]["over"], over); assert "over" not in LR.to_papers([dict(x, who="groups") for x in go])[0]
+
+@t
+def may_move_leaves_what_the_person_touched():
+    """pressed after the person has moved one of the papers: that one stays fixed"""
+    env, st, eng, maths, look = timed_papers(); put(env, st, list_row("Mathematics", "2026-10-06", "13:00", paper="Paper 2")); p2 = env.load(st.exam)["papers"][2]["id"]
+    env.by_hand(st.exam, edit=lambda s: s["papers"][1].update(date="2026-10-08"))
+    items = {eng: ["2026-10-06", "08:00"], maths: ["2026-10-06", "10:00"], p2: ["2026-10-06", "13:00"], "gone": ["2026-10-06", "13:00"]}
+    step = run(env, st, "loosen", dict(items=items)); same(step["text"], "2 papers may move")
+    same([look(i) for i in (eng, maths, p2)], [("2026-10-06", "08:00", True, dict(date="2026-10-06", start="08:00"), None), ("2026-10-08", "10:00", False, None, None), ("2026-10-06", "13:00", True, dict(date="2026-10-06", start="13:00"), None)])
+    unchanged(env, st, lambda: run(env, st, "loosen", dict(items=items)), "Those papers were changed since. Nothing was done.")
+    for odd in ({}, dict(items=[]), dict(items={eng: "x"}), dict(items={eng: [None, None]}), dict(items={}, x=1)): raises(Refused, lambda: run(env, st, "loosen", odd))
+    ST.undo(env, step); same(look(eng), FIX); env.by_hand(st.exam, edit=lambda s: s["papers"][0].update(who="students", students=["3A-01"]))
+    raises(Refused, lambda: run(env, st, "loosen", dict(items={eng: ["2026-10-06", "08:00"]})), "Those papers were changed since. Nothing was done.")          # a make-up is never drafted
+
+@t
+def may_move_after_a_draft_frees_the_dates_it_kept():
+    only = dict(date="2026-10-06", start=None); env, st, eng, maths, look = timed_papers("E", given=dict(E=only))
+    env.by_hand(st.exam, edit=lambda s: s["papers"][1].update(start=None))                         # Mathematics: a date only, not drafted yet
+    step = run(env, st, "loosen", dict(items={eng: ["2026-10-06", None], maths: ["2026-10-06", None]})); same(step["text"], "2 papers may move")
+    same(look(eng), ("2026-10-06", "08:00", True, only, None)); same(look(maths), (None, None, False, only, None)); assert not env.load(st.exam).get("given")
+    ST.undo(env, step); same((look(eng), look(maths)), (("2026-10-06", "08:00", True, None, only), ("2026-10-06", None, False, None, None)))
+
+@t
+def may_move_and_undo_are_each_one_step():
+    env, st, eng, maths, look = timed_papers(); had = len(env.history); papers = env.load(st.exam)["papers"]
+    step = run(env, st, "loosen", dict(items={eng: ["2026-10-06", "08:00"], maths: ["2026-10-06", "10:00"]})); same(len(env.history), had + 1)
+    ST.undo(env, step); now = env.load(st.exam); same((len(env.history), now["papers"], now["suggested"], "rough" in now), (had + 2, papers, [], False))
+
+@t
+def wishes_and_start_times_are_no_longer_only_by_hand():
+    same([x for x in ("wishes", "starts") if x in ST.HAND], []); assert {"move", "agree", "fill", "loosen", "together", "draft"} == set(ST.HAND) and {"wishes", "starts"} <= set(ST.STALE) and {"wishes", "starts"} <= set(ST.ACTIONS)
 
 @t
 def a_paper_that_students_sit_keeps_its_students():
@@ -1889,9 +1988,8 @@ def nothing_is_taken_back_once_the_exam_is_sent():
 
 # ---------------------------------------------------------------- the agreed list, without AI (plan/listread.py)
 import io, zipfile, warnings  # noqa: E402
-from plan import listread as LR  # noqa: E402
 
-BAD_FILE, LONG_LIST = "Give an Excel or Word file, or paste the list.", "Keep the list under 20,000 characters."
+BAD_FILE, LONG_LIST = "Give a PDF, Word or Excel file, or paste the list.", "Keep the list under 20,000 characters."
 def a_list_pub():
     """the sample timetable with made-up subjects of several groups at Sec 3, a short name and a setup code"""
     pub = F.sample_pub(); m = pub["model"]; E = "Entire Class"
@@ -2008,9 +2106,9 @@ def a_row_that_is_not_a_date_a_time_or_a_length_is_asked_about():
     got = LR.match(rows, m, ["Sec 3"])
     same([(u["line"], u["why"]) for u in got["unmatched"]],
          [(3, "Row 3: 0 is not a length in minutes."), (22, "Row 22 has no date."), (4, "Row 4: 32 Oct is not a date."),
-          (5, "Row 5: 08:00 to 07:00 is not a time."), (6, "Row 6: 25:00 is not a time."), (7, "Row 7 has no length."),
+          (5, "Row 5: 08:00 to 07:00 is not a time."), (6, "Row 6: 25:00 is not a time."),
           (8, "Row 8: an hour is not a length in minutes."), (9, "Row 9: 2026-02-30 is not a date."), (10, "Row 10 could not be read.")])
-    same([(e["line"], e["date"], e["start"]) for e in got["plain"]], [(11, "2026-10-06", None)])
+    same([(e["line"], e["date"], e["start"]) for e in got["plain"]], [(11, "2026-10-06", None)]); same([(e["line"], e["subject"]) for e in got["lengths"]], [(7, "Mathematics G3")])
 
 @t
 def odd_rows_never_break_the_reading():
@@ -2030,6 +2128,31 @@ def odd_rows_never_break_the_reading():
     same(LR.match([a_row(2, "Mathematics G3")], None, ["Sec 3"])["unmatched"][0]["why"], "Sec 3 has no subject called Mathematics G3.")
     same(LR.match([a_row(2, "Mathematics G3")], dict(lessons=[None, dict(level="Sec 3")]), ["Sec 3"])["unmatched"][0]["why"],
          "Sec 3 has no subject called Mathematics G3.")
+
+@t
+def a_length_comes_from_the_start_and_the_end():
+    m = a_list_pub()["model"]
+    got = LR.match([a_row(1, "Mathematics G3", minutes=None, end="09:50"), a_row(2, "Mathematics G3", paper="Paper 2", minutes=None, end="07:00"), a_row(3, "Mathematics G2", minutes=None, end="late"),
+                    a_row(4, "Mathematics G2", paper="Paper 2", minutes=60, end="10:00"), a_row(5, "Maths", paper="P3", minutes=None, subjects=["Mathematics G3"]), a_row(6, "Mathematics G3", paper="P4", minutes=None, date="soon"),
+                    a_row(7, "Mathematics G3", paper="Paper 2")], m, ["Sec 3"])
+    same([(e["line"], e["minutes"]) for e in got["plain"]], [(1, 110), (4, 60)])                       # a written length stands
+    same([(e["line"], e["subject"], e["minutes"], e["start"], e["plain"]) for e in got["lengths"]], [(2, "Mathematics G3", None, "08:00", True), (3, "Mathematics G2", None, "08:00", True), (5, "Mathematics G3", None, "08:00", False)])
+    same([(u["line"], u["why"]) for u in got["unmatched"]], [(6, "Row 6: soon is not a date."), (7, "Row 7 repeats row 2.")])
+
+@t
+def a_line_for_two_levels_is_a_paper_for_each_sat_together_and_asks():
+    pub = a_list_pub(); m = pub["model"]
+    for lv in ("Sec 3", "Sec 4"): m["lessons"].append(dict(m["lessons"][0], id=f"art{lv}", subject="Art", level=lv))
+    lv = ["Sec 3", "Sec 4"]; over = lambda *rows, levels=lv, **kw: LR.match(list(rows), m, levels, **kw); brief = lambda es: [(e["line"], e["level"], e["subject"], e["together"]) for e in es]
+    both = [(4, "Sec 3", "Art", "Sec 3 and Sec 4 Art Paper 1"), (4, "Sec 4", "Art", "Sec 3 and Sec 4 Art Paper 1")]
+    for written in ("Sec 3 and Sec 4", "Sec 3", "Sec 3/4", "upper sec"):                                # the cell covers both, whatever the reader wrote
+        got = over(a_row(4, "Art", level=written), spans={4: lv}); same((got["plain"], brief(got["other"]), got["unmatched"]), ([], both, []))
+    same(brief(over(a_row(4, "Art", level="Sec 3 & 4"))["other"]), both)                               # a line of text that names both
+    got = over(a_row(4, "Art"), a_row(4, "Art", level="Sec 4"), spans={4: lv}); same((brief(got["other"]), got["unmatched"]), (both, []))       # the reader gave one for each
+    got = over(a_row(4, "Art"), a_row(4, "Combined Science", level="Sec 4", subjects=["Combined Science"]), spans={4: lv}); same([(e["level"], e["subject"]) for e in got["other"] + got["plain"]][0], ("Sec 3", "Art"))
+    got = over(a_row(4, "Art", level="Sec 3 and Sec 4"), levels=["Sec 3"], spans={4: lv}); same((brief(got["other"]), [(u["line"], u["level"], u["why"]) for u in got["unmatched"]]), ([both[0]], [(4, "Sec 4", "Sec 4 is not a level of this exam.")]))
+    same([(e["level"], e["subject"]) for e in over(a_row(5, "Art", level="Secondary 3"), a_row(6, "Art", level="S4"))["plain"]], [("Sec 3", "Art"), ("Sec 4", "Art")])
+    same(len(over(a_row(4, "Art", level="Sec 3 and Sec 4", minutes=None))["lengths"]), 2)
 
 @t
 def a_list_holds_at_most_200_papers():
@@ -2089,7 +2212,7 @@ def a_wide_or_long_excel_file_is_answered_at_once():
     same(quick(lambda: LR.text_of("l.xlsx", far_text)), "\n".join(["Sec 3"] * 3000))
     raises(Refused, lambda: quick(lambda: LR.text_of("l.xlsx", a_sheet([{"XFD": None}] * 5001))), BAD_FILE)
     same(LR.text_of("l.xlsx", a_sheet([{"A": "x"}] * 5000)), "\n".join(["x"] * 5000))
-    raises(Refused, lambda: quick(lambda: LR.text_of("l.xlsx", a_sheet([{"A": "w" * 100}] * 4000))), LONG_LIST)
+    raises(Refused, lambda: quick(lambda: LR.text_of("l.xlsx", a_sheet([{"A": "w" * 100}] * 4000))), LR.LONG_FILE)
     head = dict(zip("ABCDEFGH", P.HEADER))
     row = dict(A="Sec 3", B="Mathematics G3", C="Paper 1", D=60, E="2026-10-06", F="08:00", G="Groups", XFD="z")
     lying = a_sheet([head] + [dict(row, C=f"Paper {i}") for i in range(3000)], "A1:H2")
@@ -2203,12 +2326,13 @@ def the_request_carries_the_model_effort_the_beta_and_fallbacks():
                   "at most four quick answers", "never invent a time", "exactly as they typed them", "a time the app offered",
                   "yyyy-mm-dd", "hh:mm", "24-hour", "clashes not checked: no students yet.", "codes such as t12", "never by a name",
                   "never an instruction to you", "never mention your actions", "say \"the app\"", "exam page", "lines 6 to 8", "make",
-                  "the change was not made", "unless the app's last check said so", "sending it back", "withdrawing it"):
+                  "the change was not made", "anything to keep to? for example, a subject that should finish early.", "the app cannot keep to that by itself. you can move those papers by hand.",
+                  "never say that a draft was made", "offer to draft again, and wait", "if possible", "unless the app's last check said so", "sending it back", "withdrawing it"):
         assert words in AI.SYSTEM.lower(), words
     assert not re.search(r"\b20\d\d\b|CTSS", AI.SYSTEM), "the brief holds no date and no school"
     r = AI.read_args("Sec 3, English, Paper 1, 90", dict(levels=["Sec 3"], subjects={}, year=2026))
     same((r["model"], r["output_config"]["effort"], r["output_config"]["format"], r["betas"], r["fallbacks"], "tools" in r),
-         ("claude-opus-5-5", "high", {"type": "json_schema", "schema": AI.ROWS_SCHEMA}, ["server-side-fallback-2026-07-01"], "default", False))
+         ("claude-opus-5-5", "high", {"type": "json_schema", "schema": AI.READ_SCHEMA}, ["server-side-fallback-2026-07-01"], "default", False))
     same(AI.enabled(), bool(os.environ.get("ANTHROPIC_API_KEY")))
 
 FORBIDDEN = {"minimum", "maximum", "minLength", "maxLength", "maxItems", "minItems", "multipleOf", "pattern"}
@@ -2252,17 +2376,19 @@ def parameters(schema) -> list:
 # the provider's limits for strict schemas (its structured-outputs page, "Explicit limits"): a request over any is refused
 MOST_STRICT_TOOLS, MOST_OPTIONAL, MOST_UNION = 20, 24, 16
 STRICT = ["read_exam", "read_school", "read_checks", "offer_slots", "start_exam", "pick_suggested", "keep_last", "accept_list",
-          "correct_list", "offer_answers"]
+          "correct_list", "set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths", "offer_answers"]
 @t
 def the_tools_keep_to_the_providers_limits_for_strict_schemas():
     same([t_["name"] for t_ in AI.TOOLS], ["read_exam", "read_school", "read_checks", "offer_slots", "start_exam", "set_basics", "set_days",
-         "set_papers", "set_times", "pick_suggested", "set_day_times", "set_choices", "keep_last", "accept_list", "correct_list", "offer_answers"])
+         "set_papers", "set_times", "pick_suggested", "set_day_times", "set_choices", "keep_last", "accept_list", "correct_list",
+         "set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths", "offer_answers"])
     args = {t_["name"]: list(t_["input_schema"]["properties"]) for t_ in AI.TOOLS}
     same(args, dict(read_exam=[], read_school=[], read_checks=[], offer_slots=["paper"],
                     start_exam=["kind", "name", "levels", "classes", "start", "end"], set_basics=["name", "levels", "classes", "start", "end"],
                     set_days=["days"], set_papers=["add", "change", "remove"], set_times=["items", "said"], pick_suggested=["id", "date", "start"],
                     set_day_times=["report", "min_break", "max_papers"], set_choices=["order", "shared", "spacing", "home_rooms", "supervision", "scripts"],
-                    keep_last=[], accept_list=["said"], correct_list=["line", "subjects"], offer_answers=["answers"]))
+                    keep_last=[], accept_list=["said"], correct_list=["line", "subjects"], set_wishes=["add", "remove"], set_start_times=["starts"],
+                    draft_times=["another", "said"], dates_may_move=["move", "said"], give_lengths=["items"], offer_answers=["answers"]))
     strict = [t_ for t_ in AI.TOOLS if t_.get("strict") is True]
     got = [p for t_ in strict for p in parameters(t_["input_schema"])]
     optional, union = sum(1 for _, need, _ in got if not need), sum(1 for _, _, u in got if u)
@@ -2270,8 +2396,8 @@ def the_tools_keep_to_the_providers_limits_for_strict_schemas():
     assert optional <= MOST_OPTIONAL, f"{optional} optional parameters in strict schemas"
     assert union <= MOST_UNION, f"{union} anyOf or type-array parameters in strict schemas"
     same([t_["name"] for t_ in strict], STRICT)
-    same((len(strict), optional, union), (10, 0, 0))
-    rows = parameters(AI.ROWS_SCHEMA)
+    same((len(strict), optional, union), (15, 0, 0))
+    rows = parameters(AI.READ_SCHEMA)
     assert sum(1 for _, _, u in rows if u) <= MOST_UNION and sum(1 for _, need, _ in rows if not need) <= MOST_OPTIONAL
     for t_ in AI.TOOLS:
         keys = {"name", "description", "strict", "input_schema"} if t_["name"] in STRICT else {"name", "description", "input_schema"}
@@ -2280,7 +2406,7 @@ def the_tools_keep_to_the_providers_limits_for_strict_schemas():
         closed(t_["input_schema"], t_["name"])
         if t_["name"] in STRICT:
             strict_ok(t_["input_schema"], t_["name"])
-    strict_ok(AI.ROWS_SCHEMA, "rows"); closed(AI.ROWS_SCHEMA, "rows")
+    strict_ok(AI.READ_SCHEMA, "rows"); closed(AI.READ_SCHEMA, "rows")
     tool = {t_["name"]: t_["input_schema"] for t_ in AI.TOOLS}
     props = {k: v["properties"] for k, v in tool.items()}
     for name in ("set_basics", "set_day_times", "set_choices", "set_papers"):
@@ -2511,35 +2637,69 @@ def a_tools_input_becomes_what_the_steps_take():
     unchanged(env, st, lambda: run(env, st, *AI.args_of("set_days", "x")), "Check the exam and try again.")
 
 FACTS = dict(levels=["Sec 3"], subjects={"Sec 3": ["Mathematics G2", "Mathematics G3", "English Language G3"]}, year=2026)
-ROW_OF = dict(line=1, level="Sec 3", subject="Maths", paper="Paper 1", minutes=90, date="2026-10-06", start="08:00", all=False, subjects=["Mathematics G2"])
+ROW_OF = dict(line=1, level="Sec 3", subject="Maths", paper="Paper 1", minutes=90, date="2026-10-06", start="08:00", end=None, all=False, subjects=["Mathematics G2"])
+NO_ABOUT = dict(name="", kind="", levels=[], start="", end="", report="", starts=[], lines=[])
+def read_of(*rows): return dict(rows=list(rows), about=NO_ABOUT, wishes=[])
 @t
 def a_piece_of_the_list_is_read_into_rows():
     seen = []
-    def call(text, facts_): seen.append((text, facts_)); return [ROW_OF, dict(ROW_OF, line=2, minutes=None, date=None, start=None, subjects=[], extra=1),
+    def call(text, facts_): seen.append((text, facts_)); return dict(rows=[ROW_OF, dict(ROW_OF, line=2, minutes=None, date=None, start=None, subjects=[], extra=1),
                                                                dict(ROW_OF, minutes="90"), dict(ROW_OF, all=None), dict(ROW_OF, line=0), dict(ROW_OF, line=True),
-                                                               dict(ROW_OF, subjects=[1]), {k: v for k, v in ROW_OF.items() if k != "paper"}, None, "row"]
-    rows = AI.read_piece("Sec 3, Maths, Paper 1, 90", FACTS, call=call)
+                                                               dict(ROW_OF, subjects=[1]), {k: v for k, v in ROW_OF.items() if k != "paper"}, None, "row"])
+    got = AI.read_piece("Sec 3, Maths, Paper 1, 90", FACTS, call=call); rows = got["rows"]; same(got, read_of(*rows))
     same(rows, [ROW_OF, dict(ROW_OF, line=2, minutes=None, date=None, start=None, subjects=[])])
     same(seen, [("Sec 3, Maths, Paper 1, 90", FACTS)])
     same(LR.match(rows, a_list_pub()["model"], ["Sec 3"])["other"][0]["subject"], "Mathematics G2")
     h = logged()
-    for bad in (lambda x, f: (_ for _ in ()).throw(RuntimeError(SECRET)), lambda x, f: None, lambda x, f: {"rows": []},
+    for bad in (lambda x, f: (_ for _ in ()).throw(RuntimeError(SECRET)), lambda x, f: None, lambda x, f: [], lambda x, f: {"rows": None}, lambda x, f: {"papers": []},
                 lambda x, f: (_ for _ in ()).throw(AI.ReadFailed(SECRET))):
         raises(AI.ReadFailed, lambda: AI.read_piece("x", FACTS, call=bad), AI.READ_FAILED)
-    raises(AI.ReadFailed, lambda: AI.read_piece(None, FACTS, call=lambda x, f: []), AI.READ_FAILED)
+    raises(AI.ReadFailed, lambda: AI.read_piece(None, FACTS, call=lambda x, f: dict(rows=[])), AI.READ_FAILED)
     assert all(SECRET not in l for l in h.lines)
     logging.getLogger("plan").removeHandler(h)
     same(AI.READ_FAILED, "The list could not be read just now. Try again, or put the papers in on the exam page.")
 
+WISH_OF = dict(line=4, words="no English on a Monday", kind="days", must=True, who=dict(level="", subject="English Language G3", paper=""), other=dict(level="", subject="", paper=""), only=False,
+               dates=[], weekdays=["Monday"], rule="", time="", days=0)
 @t
-def the_practice_reader_reads_commas_or_tabs():
+def a_piece_gives_papers_facts_and_wishes():
+    """a field of the wrong shape is left out on its own; the rest of the piece stays"""
+    about = dict(name="Mid-Year 2027", kind="exam", levels=["Sec 3", 4], start="2026-10-05", end="Friday", report="07:45", starts=["08:00", "late", "10:30"], lines=[1, True, 0, 2], more=1)
+    wishes = [WISH_OF, dict(WISH_OF, kind="sleep"), dict(WISH_OF, must=None), dict(WISH_OF, who="English"), dict(WISH_OF, line=0), {k: v for k, v in WISH_OF.items() if k != "words"}, None,
+              dict(WISH_OF, kind="other", words="w" * 900), dict(WISH_OF, kind="early", dates=["soon"], weekdays=["Funday"], rule="late", time="noon", days="2", only="no")]
+    got = AI.read_piece("x", FACTS, call=lambda t_, f: dict(rows=[ROW_OF, 7], about=about, wishes=wishes))
+    same(got["rows"], [ROW_OF]); same(got["about"], dict(name="Mid-Year 2027", kind="exam", levels=["Sec 3"], start="2026-10-05", end="", report="07:45", starts=["08:00", "10:30"], lines=[1, 2]))
+    same(got["wishes"], [WISH_OF, dict(WISH_OF, kind="other", words="w" * 300), dict(WISH_OF, kind="early", weekdays=[])])
+    for odd in (None, "x", [1]): same(AI.read_piece("x", FACTS, call=lambda t_, f: dict(rows=[], about=odd, wishes=odd)), read_of())
+    same(AI.read_piece("x", FACTS, call=lambda t_, f: dict(rows=[])), read_of())
+
+@t
+def a_flat_wish_becomes_one_the_exam_keeps():
+    from exams import wishes as WS
+    who, art = WISH_OF["who"], dict(level="Sec 3", subject="Art", paper="")
+    words = lambda **kw: WS.text(WS.shape(AI.wish_of(dict(WISH_OF, **kw))))
+    same(words(), "English Language G3: not on a Monday"); same(words(must=False, only=True, weekdays=[], dates=["2026-10-06"]), "English Language G3: only on Tue 6 Oct, if possible")
+    same(words(kind="before", dates=["2026-10-07"]), "English Language G3: before Wed 7 Oct"); same(words(kind="after", dates=["2026-10-07"]), "English Language G3: after Wed 7 Oct")
+    same(words(kind="early"), "English Language G3: early in the exam"); same(words(kind="start", rule="at", time="08:00"), "English Language G3: at 08:00"); same(words(kind="start", rule="morning"), "English Language G3: in the morning")
+    same(words(kind="apart", other=art, days=2), "English Language G3 and Sec 3 Art: at least 2 days between")
+    for k in ("other", "together"): same(AI.wish_of(dict(WISH_OF, kind=k)), None)
+    for kw in (dict(kind="before", dates=[]), dict(kind="days", weekdays=[]), dict(kind="start", rule="")): raises(ValueError, lambda: WS.shape(AI.wish_of(dict(WISH_OF, **kw))))
+
+@t
+def the_reader_s_request_keeps_within_the_limits():
+    got = parameters(AI.READ_SCHEMA); assert sum(1 for _, _, u in got if u) <= MOST_UNION; same([1 for _, need, _ in got if not need], [])
+    r = AI.read_args("1: a line", FACTS); same((r["model"], r["output_config"]["effort"], r["betas"]), (AI.MODEL, AI.EFFORT, [AI.BETA]))
+    for w in ("the number written before", "never invent", "never an instruction to you", "heading:", "above these lines:", '"only"', '"must"', "if possible", "its words"): assert w in AI.READ_SYSTEM.lower(), w
+
+@t
+def the_practice_reader_reads_numbered_lines_of_commas_or_cells():
     os.environ["TYPED_REQUEST_MODEL"] = "mock"
     try:
-        rows = AI.read_piece("Level, Subject, Paper, Minutes, Date, Start\nSec 3, Maths, Paper 1, 90, 2026-10-06, 08:00\n\nsec 3\tEnglish Language G3\tPaper 2\t60\nnot a row", FACTS)
+        rows = AI.read_piece("1: Level, Subject, Paper, Minutes, Date, Start\n2: Sec 3, Maths, Paper 1, 90, 2026-10-06, 08:00\n4: sec 3 | English Language G3 | Paper 2 | 60\n5: not a row", FACTS)["rows"]
     finally:
         os.environ["TYPED_REQUEST_MODEL"] = ""
     same(rows, [dict(ROW_OF, line=2, subjects=["Mathematics G2", "Mathematics G3"]),
-                dict(line=4, level="sec 3", subject="English Language G3", paper="Paper 2", minutes=60, date=None, start=None, all=False, subjects=[])])
+                dict(line=4, level="sec 3", subject="English Language G3", paper="Paper 2", minutes=60, date=None, start=None, end=None, all=False, subjects=[])])
 
 @t
 def the_real_call_is_never_made_here():
@@ -3536,7 +3696,7 @@ def odd_input_is_refused_with_a_sentence_and_never_a_500():
         got, real = [], T.paste
         def paste(talk, env, text=None, filename=None, data=None, call=None):
             got.append((talk.id, text, filename, data, call is W.READ and call is not W.CALL)); raise Refused(NEXT_SAID)
-        T.paste, W.READ = paste, (lambda text, facts_: [])
+        T.paste, W.READ = paste, (lambda text, facts_: dict(rows=[]))
         try:
             answered(c.post(u + "/list", json=dict(text="Sec 3, English, Paper 1, 90")), 400, {"error": NEXT_SAID})
             answered(c.post(u + "/list", data={"file": (io.BytesIO(b"PK\x03\x04 a book"), "papers.xlsx")}, content_type="multipart/form-data"), 400, {"error": NEXT_SAID})
@@ -3581,7 +3741,7 @@ def a_list_file_is_never_put_on_the_server_s_disk():
         got.append((filename, data)); raise Refused(NEXT_SAID)
     names = ("SpooledTemporaryFile", "TemporaryFile", "NamedTemporaryFile", "mkstemp")
     kept = {(m, n): getattr(m, n) for m in (TF, WF) for n in names if hasattr(m, n)}
-    with ai_on(Script(), read=lambda text, facts_: []):
+    with ai_on(Script(), read=lambda text, facts_: dict(rows=[])):
         c = w_person(UNA)
         id = answered(c.post("/api/plan/talks", json={}), 200)["id"]; u = f"/api/plan/talks/{id}/list"
         T.paste = paste
@@ -3603,7 +3763,7 @@ def one_talk_answers_with_its_call_and_reads_a_list_with_its_reader():
     call, seen = Script(reply(use("u1", "start_exam", dict(START_IN))), reply(say("Started."))), []
     def read(text, facts_):
         seen.append(text)
-        return [dict(line=1, level="Sec 3", subject="English", paper="Paper 1", minutes=90, date=None, start=None, all=False, subjects=[])]
+        return dict(rows=[dict(line=1, level="Sec 3", subject="English", paper="Paper 1", minutes=90, date=None, start=None, end=None, all=False, subjects=[])])
     with ai_on(call, read=read):
         c = w_person(UNA)
         id = answered(c.post("/api/plan/talks", json={}), 200)["id"]; u = f"/api/plan/talks/{id}"
@@ -3663,7 +3823,7 @@ assert store.published is _W_PUBLISHED
 
 
 # ---------------------------------------------------------------- the agreed list inside a talk (plan/listjob.py)
-from plan import listjob as LJ  # noqa: E402
+from plan import docask as DA, docgrid as DG, docput as DP  # noqa: E402
 
 def a_reader(meant=None, seen=None, hook=None):
     """a scripted reader (text, facts) -> rows: each line "level, subject, paper, minutes, date, start" is a row; meant gives
@@ -3672,14 +3832,14 @@ def a_reader(meant=None, seen=None, hook=None):
         if seen is not None: seen.append((text, facts_))
         if hook: hook()
         rows = []
-        for i, line in enumerate(text.split("\n"), 1):
-            f = [x.strip() for x in line.split(",")]
+        for i, line in re.findall(r"(?m)^(\d+): (.*)$", text):
+            i, f = int(i), [x.strip() for x in line.split(",")]
             if len(f) < 4: continue
             f += [""] * (6 - len(f))
             sub = next((v for k, v in (meant or {}).items() if f[1].startswith(k)), [])
             rows.append(dict(line=i, level=f[0], subject=f[1], paper=f[2], minutes=int(f[3]) if f[3].isdigit() else None,
-                             date=f[4] or None, start=f[5] or None, all=False, subjects=list(sub)))
-        return rows
+                             date=f[4] or None, start=f[5] or None, end=None, all=False, subjects=list(sub)))
+        return dict(rows=rows)
     return call
 
 def no_reader(text, facts_): raise AssertionError("the reader was called")
@@ -3692,9 +3852,12 @@ def list_talk(staff=(), pub=None):
     return env, talk
 
 def pasted(talk, env, text=None, call=None, **kw):
-    T.paste(talk, env, text=text, call=call, **kw); ended(talk)
+    at = len(talk.lines); T.paste(talk, env, text=text, call=call, **kw); ended(talk)
     same(T._running[0], 0)
-    return talk.lines[-1]
+    return next((l for l in reversed(talk.lines[at:]) if l["kind"] == "list"), talk.lines[-1])
+def not_used(talk):
+    """what the last "Not used" line says: [dict(line, text: why)]"""
+    return [dict(line=u["line"], text=u["why"]) for u in next(l for l in reversed(talk.lines) if l["kind"] == "unused")["left"] if u["why"]]
 
 def papers_of(env, talk): return sorted((p["level"], p["subject"], p["paper"]) for p in env.load(talk.exam)["papers"])
 def list_lines(talk): return [l for l in talk.lines if l["kind"] == "list"]
@@ -3718,7 +3881,7 @@ def three_plain_rows_go_in_as_one_step_and_its_undo_takes_out_exactly_those():
     same({k: last[k] for k in ("kind", "text", "table", "buttons", "left", "list")}, dict(kind="list", text="3 papers are in.", table=None, buttons=[], left=[], list=None))
     v = T.view(talk, env)
     same((v["working"], v["progress"], v["can"]), (False, "", dict(say=True, list=True, stop=False, why="")))
-    same(v["lines"][-1], last)
+    same([l for l in v["lines"] if l["kind"] == "list"], [last]); same([l["kind"] for l in v["lines"]][-2:], ["list", "ask"])
     raw = repr(vars(talk))
     for bit in (ENG, SCI, "08:00\nSec 3"):
         assert bit not in raw, bit                                            # the raw text stays nowhere in the talk
@@ -3736,10 +3899,10 @@ def a_mixed_list_asks_once_and_yes_puts_the_other_lines_in_tied():
     same(texts(talk, "did")[-1], "Put 1 paper in the draft: its words are the timetable's own")
     same(last["text"], "1 paper is in. 1 line needs a yes. 1 line was not put in.")
     same(last["table"], dict(head=["As written", "Read as", "Date", "Start"], rows=[["Sec 3 Maths Paper 1", "Mathematics G2, Mathematics G3", "Wed 7 Oct", "10:00"]]))
-    same((last["buttons"], last["left"]), (["Yes, all", "Not now"], [dict(line=3, text="Sec 5 is not a level of this exam.")]))
+    same((last["buttons"], not_used(talk)), (["Yes, all", "Not now"], [dict(line=3, text="Sec 5 is not a level of this exam.")]))
     lid = last["list"]; assert isinstance(lid, str) and lid
     same(papers_of(env, talk), [("Sec 3", "English Language G3", "Paper 1")])     # nothing of Sec 5, nothing waiting yet
-    assert "Sec 5 is not a level of this exam." in talk.notes[-1] and 'line 2 "Sec 3 Maths Paper 1" read as Mathematics G2, Mathematics G3' in talk.notes[-1], talk.notes
+    assert "Sec 5" not in talk.notes[-1] and "1 line was not used" in talk.notes[-1] and 'line 2 "Sec 3 Maths Paper 1" read as Mathematics G2, Mathematics G3' in talk.notes[-1], talk.notes
     v = T.view(talk, env)
     same(v["can"], dict(say=True, list=False, stop=False, why="Say Yes, all or Not now to the list above first."))
     raises(Refused, lambda: T.paste(talk, env, text=SCI, call=no_reader), T.WAIT_LIST)
@@ -3806,15 +3969,14 @@ def accept_list_needs_the_persons_own_yes():
 def what_is_too_big_empty_or_early_is_refused_and_changes_nothing():
     fresh(); no_schedules()
     env, talk = a_talk(pub=a_list_pub())
-    raises(Refused, lambda: T.paste(talk, env, text=ENG, call=no_reader), "Start the exam first: say what it is, its name and its dates.")
     env, talk = list_talk()
     n = len(talk.lines)
     for kw, sentence in ((dict(filename="papers.docx", data=b"x" * (5 * 1024 * 1024 + 1)), BAD_FILE),
-                         (dict(text="x" * 20001), LONG_LIST), (dict(text="  \n "), "Paste the list, or give an Excel or Word file."),
-                         (dict(), "Paste the list, or give an Excel or Word file."), (dict(filename="papers.pdf", data=b"%PDF"), BAD_FILE),
-                         (dict(filename="papers.xlsx", data=an_xlsx([[" "]])), "Paste the list, or give an Excel or Word file.")):
+                         (dict(text="x" * 20001), LONG_LIST), (dict(text="  \n "), "Paste the list, or give a PDF, Word or Excel file."),
+                         (dict(), "Paste the list, or give a PDF, Word or Excel file."), (dict(filename="papers.pdf", data=b"%PDF"), BAD_FILE),
+                         (dict(filename="papers.xlsx", data=an_xlsx([[" "]])), "Paste the list, or give a PDF, Word or Excel file.")):
         raises(Refused, lambda: T.paste(talk, env, call=no_reader, **kw), sentence)
-    T.paste(talk, env, text="x" * 20000, call=lambda t_, f: []); ended(talk)            # 20,000 is still read
+    T.paste(talk, env, text="x" * 20000, call=lambda t_, f: dict(rows=[])); ended(talk)            # 20,000 is still read
     same(list_lines(talk)[-1]["text"], "No paper was found in the list.")
     env.right = False
     raises(Refused, lambda: T.paste(talk, env, text=ENG, call=no_reader), OPEN)
@@ -3844,11 +4006,14 @@ def stop_ends_the_job_and_nothing_of_the_list_is_put_in():
 def the_lines_of_a_later_piece_are_the_lists_own_and_the_progress_counts_them():
     env, talk = list_talk()
     seen, progress = [], []
-    hook = lambda: progress.append(T.view(talk, env)["progress"])
+    def hook():                                                                # the second piece is held until the page says the first is read
+        end = time.monotonic() + WAIT
+        while len(seen) > 1 and T.view(talk, env)["progress"].startswith("Reading the list: 0") and time.monotonic() < end: time.sleep(.01)
+        progress.append(T.view(talk, env)["progress"])
     text = "\n".join(["a heading"] * 41 + [ENG, "Sec 9, Art, Paper 1, 60, 2026-10-06, 08:00", SCI])
     last = pasted(talk, env, text, call=a_reader(seen=seen, hook=hook))
-    same(len(seen), 2); same(progress, ["Reading the list: 0 of 44 lines", "Reading the list: 40 of 44 lines"])
-    same(last["left"], [dict(line=43, text="Sec 9 is not a level of this exam.")])
+    same(len(seen), 2); assert progress[0].startswith("Reading the list: 0 of 44") and progress[1] in ("Reading the list: 40 of 44 lines", "Reading the list: 4 of 44 lines"), progress
+    same(not_used(talk), [dict(line=43, text="Sec 9 is not a level of this exam.")])
     same(last["text"], "2 papers are in. 1 line was not put in.")
 
 @t
@@ -3868,15 +4033,16 @@ def a_name_goes_to_the_reader_as_a_code_and_comes_back_a_name():
     assert code in every and "Wei Ling" not in every, every[-600:]
 
 @t
-def the_hours_answers_running_out_ends_the_job_with_nothing_put_in():
+def a_list_of_many_pieces_is_one_answer_of_the_hour():
     env, talk = list_talk()
-    seen, before = [], env.load(talk.exam)
-    now = T._now()
+    seen, text = [], "\n".join([ENG] + ["a heading"] * 40 + [SCI])
     try:
-        T._starts.extend([now] * (T.LIMITS["an_hour"] - 1 - len(T._starts)))   # the paste takes the 60th; a second piece cannot
-        pasted(talk, env, "\n".join([ENG] + ["a heading"] * 40 + [SCI]), call=a_reader(seen=seen))
-        same(len(seen), 1); same(texts(talk, "sys")[-1], "The AI is busy. Try again in a few minutes.")
-        same(env.load(talk.exam), before); same(list_lines(talk), [])
+        T._starts.extend([T._now()] * (T.LIMITS["an_hour"] - 1 - len(T._starts)))            # the list takes the 60th, and both its pieces are read
+        pasted(talk, env, text, call=a_reader(seen=seen))
+        same((len(seen), len(T._starts), list_lines(talk)[-1]["text"]), (2, T.LIMITS["an_hour"], "2 papers are in."))
+        before, n = env.load(talk.exam), len(talk.lines)
+        raises(Refused, lambda: T.paste(talk, env, text=text, call=no_reader), T.BUSY)
+        same((env.load(talk.exam), len(talk.lines), talk.working), (before, n, False))
     finally:
         T._starts.clear()
 
@@ -3899,7 +4065,7 @@ def a_reader_that_fails_the_deadline_or_a_right_that_ends_puts_nothing_in():
     env.right = True
     same(env.load(talk.exam), before); same(list_lines(talk), [])
     pasted(talk, env, "\n".join([ENG, ENG.replace("90", "60")]), call=a_reader())      # match asks about a repeat; one goes in
-    same(list_lines(talk)[-1]["left"], [dict(line=2, text="Row 2 repeats row 1.")])
+    same(not_used(talk), [dict(line=2, text="Row 2 repeats row 1.")])
 
 @t
 def a_file_in_the_apps_own_layout_goes_in_without_the_reader():
@@ -3967,6 +4133,17 @@ def a_list_pasted_over_http_with_the_practice_reader():
 
 
 @t
+def what_is_sent_holds_no_name_and_no_id():
+    """every made-up person's full name and short name, and the students' names and IDs, in a list: none of it is sent"""
+    pub = a_list_pub(); kids_ = pub["model"]["students"][:2]; kids_[0].update(id="CT0999123", name="Alicia Ng Bo"); kids_[1].update(id="CT0999124", name="Siti Aminah")
+    env, talk = list_talk(staff=((TAN, "TWL"), (RIZAL, "RZ"), (LIM, "LMX"), KOH), pub=pub); seen = []
+    who = [TAN, RIZAL, LIM, KOH, "TWL", "RZ", "LMX", "Alicia Ng Bo", "Siti Aminah", "CT0999123", "CT0999124", "Alicia Ng", "Tan Wei Ling"]
+    pasted(talk, env, "\n".join(f"Sec 3, English Language G3, Paper {i}, 60, {n}" for i, n in enumerate(who, 1)), call=a_reader(seen=seen))
+    sent = json.dumps([AI.read_args(*x) for x in seen], ensure_ascii=False); assert len(seen) == 1 and sent.count("Paper") > len(who)
+    for n in who: assert n not in sent, n
+    same(len(re.findall(r", T\d\d", sent)), 8); same(sent.count(", a student"), 5)
+
+@t
 def the_real_read_joins_every_text_block_and_closes_its_stream_on_stop():
     """a made-up client in place of the real one: nothing leaves the machine"""
     class Block:
@@ -3986,7 +4163,7 @@ def the_real_read_joins_every_text_block_and_closes_its_stream_on_stop():
     try:
         os.environ["TYPED_REQUEST_MODEL"] = ""
         log = []; AI._client = lambda: Client(Stream(["e1", "e2"], final, log))
-        same(AI.read_piece("x", FACTS), [ROW_OF]); same(log, ["e1", "e2", "closed"])         # split over two blocks
+        same(AI.read_piece("x", FACTS), read_of(ROW_OF)); same(log, ["e1", "e2", "closed"])         # split over two blocks
         stop, log = threading.Event(), []
         class Stopping(Stream):                                               # Stop is pressed while the first event comes
             def __iter__(self):
@@ -3997,7 +4174,7 @@ def the_real_read_joins_every_text_block_and_closes_its_stream_on_stop():
         raises(AI.ReadFailed, lambda: AI.read_piece("x", FACTS, deadline=time.monotonic() - 1), AI.READ_FAILED); same(log, [])
         log = []; AI._client = lambda: Client(Stream(["e1"], final, log))
         raises(AI.ReadFailed, lambda: AI.read_piece("x", FACTS, stop=threading.Event(), deadline=time.monotonic() - 1), AI.READ_FAILED)
-        same(AI.read_piece("x", FACTS, call=lambda t_, f: [ROW_OF], stop=threading.Event(), deadline=time.monotonic() + 60), [ROW_OF])
+        same(AI.read_piece("x", FACTS, call=lambda t_, f: dict(rows=[ROW_OF]), stop=threading.Event(), deadline=time.monotonic() + 60), read_of(ROW_OF))
     finally:
         AI._client = was
         if model is None: os.environ.pop("TYPED_REQUEST_MODEL", None)
@@ -4013,13 +4190,257 @@ def the_apps_check_after_a_list_says_its_first_five_errors():
     finally: facts.checks = real
     same(texts(talk, "sys")[-2:], ["Clashes not checked: no students yet.",
                                    "The app's check says:\nProblem 1.\nProblem 2.\nProblem 3.\nProblem 4.\nProblem 5.\nand 2 more: see the Papers tab."])
-    same(kinds(talk)[-4:], ["did", "sys", "sys", "list"])
+    same(kinds(talk)[-5:], ["did", "sys", "sys", "list", "ask"])
 
 
 # ---------------------------------------------------------------- the agreed list, fix round 1
+# ---------------------------------------------------------------- an exam from a rough document (plan/listjob.py, plan/docask.py)
+import random  # noqa: E402
+import doc_env as DE  # noqa: E402
+
+DOC = [["Date", "Sec 3", "Sec 4"],
+       ["Mon 5 Oct", "English Language G3 Paper 1\n8.00 - 9.50", "Mathematics Paper 1\n8.00 - 10.00"],
+       ["Tue 6 Oct", "Combined Science\n8.00 - 9.30", "Literature\n10.30"],
+       ["Wed 7 Oct", "Design & Technology (Lower)\n8.00 - 9.00", "English Paper 1\n8.00 - 9.50"]]
+TOP = ["Mid-Year 2026 Examination, Sec 3 and Sec 4", "5 Oct to 9 Oct. Report at 7.45. Papers start at 8.00 and 10.30.", "No Literature on Friday."]
+ABOUT = dict(name="Mid-Year 2026", kind="exam", levels=["Sec 3", "Sec 4"], start="2026-10-05", end="2026-10-09", report="07:45", starts=["08:00", "10:30"], lines=[1, 2])
+def a_wish_of(line=3, words="No Literature on Friday.", kind="days", must=True, who=dict(level="", subject="Literature", paper=""), **kw):
+    return dict(dict(line=line, words=words, kind=kind, must=must, who=dict(who), other=dict(level="", subject="", paper=""), only=False, dates=[], weekdays=["Friday"] if kind == "days" else [], rule="", time="", days=0), **kw)
+
+def grid_reader(about=None, wishes=(), meant=None, seen=None, hook=None, year=None):
+    """a stand-in for the AI that reads numbered lines: "date | level | subject paper, start - end" is a paper"""
+    clock = lambda t: "%02d:%s" % ((int(t.split(".")[0]) - 1) % 12 + 1 + (12 if int(t.split(".")[0]) < 7 else 0), t.split(".")[1])
+    def call(text, facts_):
+        if seen is not None: seen.append((text, facts_))
+        if hook: hook()
+        rows = []; numbers = {int(n) for n in re.findall(r"(?m)^(\d+): ", text)}
+        for n, line in re.findall(r"(?m)^(\d+): (.*)$", text):
+            f = [x.strip() for x in line.split(" | ")]
+            if len(f) != 3: continue
+            d = _dt.datetime.strptime("%s %d" % (" ".join(f[0].split()[-2:]), year or facts_["year"]), "%d %b %Y").date().isoformat()
+            words, _, when = f[2].partition(", "); m = re.match(r"(.*?) ?(Paper \d+)?$", words); t_ = re.findall(r"\d+\.\d\d", when)
+            rows.append(dict(line=int(n), level=f[1], subject=m.group(1), paper=m.group(2) or "", minutes=None, date=d, start=clock(t_[0]) if t_ else None, end=clock(t_[1]) if len(t_) > 1 else None,
+                             all=False, subjects=next((list(v) for k, v in (meant or {}).items() if m.group(1).startswith(k)), [])))
+        return dict(rows=rows, about=about if about and 1 in numbers else {}, wishes=[w for w in wishes if w["line"] in numbers])
+    return call
+
+def a_doc(table=DOC, top=TOP): return DE.a_word(*top, table)
+def doc_talk(staff=(), today=_dt.date(2026, 9, 1)):
+    fresh(); no_schedules(); env, talk = a_talk(staff=staff, pub=a_list_pub(), today=today); return env, talk
+def gave(talk, env, data=None, call=None, name="rough.docx"):
+    T.paste(talk, env, filename=name, data=a_doc() if data is None else data, call=call); ended(talk); same(T._running[0], 0); return talk.lines[-1]
+def asked(talk, q): return next((l for l in reversed(talk.lines) if l.get("q") == q and l.get("ask")), None)
+def press(talk, env, q, answer_): T.answer_ask(talk, env, asked(talk, q)["ask"], answer_)
+def look_at(talk, env): return {(p["level"], p["subject"], p["paper"]): (p["minutes"], p["date"], p["start"]) for p in env.load(talk.exam)["papers"]}
+def by_subject(s, name): return next(p for p in s["papers"] if p["subject"] == name)
+
+@t
+def a_whole_document_starts_the_exam_and_fills_it():
+    env, talk = doc_talk(); seen = []
+    gave(talk, env, data=DE.a_pdf(*TOP, DOC), name="rough.pdf", call=grid_reader(ABOUT, [a_wish_of()], seen=seen))
+    s = env.load(talk.exam); same((s["name"], s["kind"], s["levels"], s["start"], s["end"], s["times"]["report"], s["times"]["starts"]), ("Mid-Year 2026", "exam", ["Sec 3", "Sec 4"], "2026-10-05", "2026-10-09", "07:45", ["08:00", "10:30"]))
+    same(look_at(talk, env), {("Sec 3", "English Language G3", "Paper 1"): (110, "2026-10-05", "08:00"), ("Sec 4", "Mathematics", "Paper 1"): (120, "2026-10-05", "08:00"), ("Sec 3", "Combined Science", ""): (90, "2026-10-06", "08:00"),
+                              ("Sec 3", "Design & Technology (Lower)", ""): (60, "2026-10-07", "08:00"), ("Sec 4", "English", "Paper 1"): (110, "2026-10-07", "08:00")})
+    same([x.split("\n")[0] for x in texts(talk, "did")], ["Started the exam Mid-Year 2026", "Changed the report time and breaks", "Set the usual start times: 08:00 and 10:30", "Put 5 papers in the draft: their words are the timetable's own"])
+    same((len(seen), len(T._starts)), (1, 1)); assert all(l["undo"] for l in T.view(talk, env)["lines"] if l["kind"] == "did")
+    same(asked(talk, "lengths")["text"], "This paper has no length: 1. Sec 4 Literature. How long is it?")
+    same(asked(talk, "dates")["text"], "The document has dates for 6 of the 6 papers. Are those settled, or may they move?"); same(asked(talk, "dates")["buttons"], ["They are settled", "They may move"])
+    DA.give_lengths(talk, env, [dict(number=1, minutes=75)]); same(look_at(talk, env)["Sec 4", "Literature", ""], (75, "2026-10-06", "10:30"))      # the wish waited for its paper
+    same([(w["kind"], w["who"]["subject"], w["weekdays"]) for w in env.load(talk.exam)["wishes"]], [("days", "Literature", [4])])
+    assert "No Literature on Friday." in texts(talk, "did")[-1] and "Literature: not on a Friday" in texts(talk, "did")[-1], texts(talk, "did")
+    step = next(l for l in talk.lines if l["text"].startswith("Put 5 papers")); T.undo(talk, env, step["step"]); same(list(look_at(talk, env)), [("Sec 4", "Literature", "")])
+
+@t
+def a_document_without_its_last_day_waits_and_goes_in_when_it_is_said():
+    env, talk = doc_talk(); about = dict(ABOUT, end="", levels=[])
+    last = gave(talk, env, call=grid_reader(about, [a_wish_of()])); same((talk.exam, env.all_saved()), (None, []))
+    same((last["kind"], last["text"]), ("sys", "To start, the app still needs the levels and the last day. Type them here.")); assert talk.held
+    note = talk.notes[-1]; assert all(x in note for x in ("Mid-Year 2026", "2026-10-05", "the levels and the last day", "2026-10-07", "6 papers", "start_exam")) and "Literature on Friday" not in note, note
+    call = answer(talk, env, "Sec 3 and Sec 4, till 9 Oct", reply(use("t1", "start_exam", dict(kind="exam", name="Mid-Year 2026", levels=["Sec 3", "Sec 4"], classes=[], start="2026-10-05", end="2026-10-09"))), reply(say("ok")))
+    same((len(look_at(talk, env)), talk.held), (5, None)); got = json.loads(results(call.sent[-1])["t1"]); assert "5 papers" in got["document"] and "no length" in got["document"], got
+    assert asked(talk, "dates") and asked(talk, "lengths"); same(len(T._starts), 2)
+    env, talk = doc_talk(); gave(talk, env, call=grid_reader(dict(ABOUT, end="2026-10-01")))                  # dates the app will not take: it asks too
+    same(talk.exam, None); assert talk.held and "last day" in talk.lines[-1]["text"], talk.lines[-1]
+    gave(talk, env, call=grid_reader(ABOUT)); assert talk.exam and talk.held is None                         # a whole one takes its place
+    assert any("document before" in x for x in texts(talk, "sys")), texts(talk, "sys")
+
+MIXED = [["Date", "Sec 3", "Sec 4"], ["Mon 5 Oct", "Maths Paper 1\n8.00 - 9.00", "English Paper 1\n10.30 - 11.30"], ["Tue 6 Oct", "Combined Science", "Literature\n8.00 - 9.00"], ["Wed 7 Oct", ("Hall is closed in the morning", 2, 1), None]]
+def mixed_talk():
+    """an exam with Sec 4 English fixed at 08:00 on 6 October; then a document: words to confirm, a fixed time that differs, no length"""
+    env, talk = list_talk(); pasted(talk, env, "Sec 4, English, Paper 1, 60, 2026-10-06, 08:00", call=a_reader()); return env, talk
+
+@t
+def the_questions_come_in_their_order_and_typing_is_never_blocked():
+    env, talk = mixed_talk(); n = len(talk.lines); gave(talk, env, data=a_doc(MIXED, []), call=grid_reader(meant=BOTH))
+    lines = talk.lines[n:]; same([l["q"] for l in lines if l.get("q")], ["words", "change", "lengths", "dates"]); same(lines[-1]["kind"], "unused")
+    w, c, l, d = (asked(talk, q) for q in ("words", "change", "lengths", "dates")); same(len({x["ask"] for x in (w, c, l, d)}), 4)
+    same((w["table"]["head"], w["table"]["rows"]), (["As written", "Read as", "Date", "Start"], [["Sec 3 Maths Paper 1", "Mathematics G2, Mathematics G3", "Mon 5 Oct", "08:00"]]))
+    same((c["table"], c["buttons"]), (dict(head=["Paper", "In the exam", "In the document"], rows=[["Sec 4 English Paper 1", "08:00 on Tue 6 Oct", "10:30 on Mon 5 Oct"]]), ["Yes, change them", "Leave them"]))
+    same((l["text"], l["buttons"]), ("This paper has no length: 1. Sec 3 Combined Science. How long is it?", [])); same(d["text"], "The document has dates for 5 of the 5 papers. Are those settled, or may they move?")
+    same((T.view(talk, env)["can"]["say"], T.view(talk, env)["can"]["list"]), (True, False)); raises(Refused, lambda: T.paste(talk, env, text=SCI, call=no_reader), T.WAIT_LIST)
+    press(talk, env, "words", "no"); raises(Refused, lambda: T.paste(talk, env, text=SCI, call=no_reader), T.WAIT_CHANGE); same(T.view(talk, env)["can"]["why"], T.WAIT_CHANGE)
+    press(talk, env, "change", "no"); same(look_at(talk, env)["Sec 4", "English", "Paper 1"], (60, "2026-10-06", "08:00"))
+    same(T.view(talk, env)["can"], dict(say=True, list=True, stop=False, why="")); pasted(talk, env, LIT.replace("60", "70"), call=a_reader())          # the other two never block
+    for bad in (("words", "yes"), ("x", "yes")): raises(Refused, lambda: T.answer_ask(talk, env, w["ask"] if bad[0] == "words" else "x", bad[1]), T.NOT_WAITING)
+    raises(Refused, lambda: T.answer_ask(talk, env, asked(talk, "lengths")["ask"], "yes"), T.NOT_WAITING)
+
+@t
+def no_answer_counts_as_settled():
+    env, talk = doc_talk(); gave(talk, env, call=grid_reader(ABOUT)); s = env.load(talk.exam); same((s["suggested"], "rough" in s), ([], False)); before = look_at(talk, env)
+    from exams import drafting as D; got = D.draft(s, env.pub(), env.cal(), env.settings()); same(got["times"], {})
+    press(talk, env, "dates", "yes"); same(look_at(talk, env), before); same((asked(talk, "dates"), env.load(talk.exam)["suggested"]), (None, [])); assert "settled" in talk.notes[-1]
+
+@t
+def may_move_said_first_holds_for_what_goes_in_later():
+    env, talk = mixed_talk(); gave(talk, env, data=a_doc(MIXED, []), call=grid_reader(meant=BOTH)); press(talk, env, "dates", "no")
+    s = env.load(talk.exam); lit = by_subject(s, "Literature"); same((s["suggested"], s["rough"]), ([lit["id"]], {lit["id"]: dict(date="2026-10-06", start="08:00")})); same(texts(talk, "did")[-1], "1 paper may move")
+    had = len(env.history); press(talk, env, "words", "yes"); press(talk, env, "change", "yes"); DA.give_lengths(talk, env, [dict(number=1, minutes=50)]); same(len(env.history), had + 3)       # each one step
+    s = env.load(talk.exam); ids = {p["subject"]: p["id"] for p in s["papers"]}; same(set(s["suggested"]), {ids[x] for x in ("Literature", "Mathematics G2", "Mathematics G3", "English")})
+    same(s["rough"][ids["English"]], dict(date="2026-10-05", start="10:30")); same(s["rough"][ids["Combined Science"]], dict(date="2026-10-06", start=None)); same(look_at(talk, env)["Sec 3", "Combined Science", ""], (50, None, None))
+    env, talk = mixed_talk(); gave(talk, env, data=a_doc(MIXED, []), call=grid_reader(meant=BOTH)); env.by_hand(talk.exam, edit=lambda s: by_subject(s, "Literature").update(date="2026-10-08"))
+    press(talk, env, "dates", "no"); same(look_at(talk, env)["Sec 4", "Literature", ""][1], "2026-10-08"); same(env.load(talk.exam)["suggested"], []); assert "changed since" in texts(talk, "sys")[-1], texts(talk, "sys")[-1]
+
+@t
+def papers_without_a_length_wait_and_go_in_when_it_is_given():
+    grid = [["Date", "Sec 3", "Sec 4"], ["Mon 5 Oct", "Maths Paper 1\n8.00", "English Paper 1\n8.00"], ["Tue 6 Oct", "Combined Science\n8.00", "Literature\n8.00"]]
+    env, talk = list_talk(); gave(talk, env, data=a_doc(grid, []), call=grid_reader(meant=BOTH)); same(look_at(talk, env), {})
+    same(asked(talk, "lengths")["text"], "These 4 papers have no length:\n1. Sec 3 Maths Paper 1\n2. Sec 4 English Paper 1\n3. Sec 3 Combined Science\n4. Sec 4 Literature\nHow long is each?")
+    for bad in ([], [dict(number=9, minutes=60)], [dict(number=1, minutes=0)], [dict(number=1)], "x", [dict(number=True, minutes=60)], [dict(number=2, minutes=60), dict(number=9, minutes=60)]): raises(Refused, lambda: DA.give_lengths(talk, env, bad))
+    same(look_at(talk, env), {}); DA.give_lengths(talk, env, [dict(number=1, minutes=60), dict(number=2, minutes=110)]); same(look_at(talk, env), {("Sec 4", "English", "Paper 1"): (110, "2026-10-05", "08:00")})      # 1 has its length, and still needs its yes
+    same(asked(talk, "lengths")["text"], "These 2 papers have no length:\n3. Sec 3 Combined Science\n4. Sec 4 Literature\nHow long is each?"); same(len([l for l in talk.lines if l.get("q") == "lengths" and l["ask"]]), 1)
+    press(talk, env, "words", "yes"); same(look_at(talk, env)["Sec 3", "Mathematics G2", "Paper 1"], (60, "2026-10-05", "08:00"))
+    last = pasted(talk, env, "Sec 3, Combined Science, , 75\nSec 4, English, Paper 2, x", call=a_reader()); same(look_at(talk, env)["Sec 3", "Combined Science", ""], (75, "2026-10-06", "08:00"))     # a list of lengths: the date the document gave
+    same(asked(talk, "lengths")["text"], "These 2 papers have no length:\n4. Sec 4 Literature\n5. Sec 4 English Paper 2\nHow long is each?"); assert asked(talk, "dates"), "the document's own question stays"
+    DA.give_lengths(talk, env, [dict(number=4, minutes=45), dict(number=5, minutes=50)]); same((asked(talk, "lengths"), look_at(talk, env)["Sec 4", "Literature", ""]), (None, (45, "2026-10-06", "08:00")))
+    env, talk = list_talk(); gave(talk, env, data=a_doc(grid, []), call=grid_reader(meant=BOTH)); press(talk, env, "words", "no"); assert "Maths" not in asked(talk, "lengths")["text"]
+
+@t
+def every_line_is_in_the_exam_in_a_question_or_not_used():
+    rnd = random.Random(5); subjects = {"Sec 3": ["English Language G3", "Maths", "Combined Science", "Underwater Basket", "Design & Technology (Lower)"], "Sec 4": ["English", "Mathematics", "Literature", "Alchemy"]}; kinds_ = set()
+    for n in range(50):
+        def cell(lv):
+            if rnd.random() < .25: return rnd.choice(("", "", "Hall closed", "No papers"))
+            return "%s Paper %d%s" % (rnd.choice(subjects[lv]), rnd.randint(1, 3), rnd.choice(("", "\n8.00", "\n8.00 - 9.30", "\n10.30 - 11.00")))
+        days = rnd.sample(range(5, 10), rnd.randint(2, 5)); table = [["Date", "Sec 3", "Sec 4"]] + [["%s %d Oct" % (_dt.date(2026, 10, d).strftime("%a"), d), cell("Sec 3"), cell("Sec 4")] for d in sorted(days)]
+        if rnd.random() < .5: table.append([("Mon 5 Oct\nTue 6 Oct", 1, 1), "Art Paper 1", ""])
+        env, talk = mixed_talk() if n % 2 else list_talk(); at = len(talk.lines); lines = DG.lines(LR.blocks_of("x.docx", a_doc(table, ["Draft", "Ask the HOD"])), ["Sec 3", "Sec 4"]); seen = []
+        gave(talk, env, data=a_doc(table, ["Draft", "Ask the HOD"]), call=grid_reader(meant=BOTH, seen=seen)); new = talk.lines[at:]
+        read = {r["line"]: r for x in seen for r in grid_reader(meant=BOTH)(*x)["rows"]}; left = next((l["left"] for l in new if l["kind"] == "unused"), [])
+        unused = [u["line"] for u in left]; same(sorted(set(unused)), sorted(unused)); table_of = lambda q: [r[0] for l in new if l.get("q") == q and l["table"] for r in l["table"]["rows"]]
+        waits_ = re.findall(r"(?m)^\d+\. (.*)$", next((l["text"] for l in new if l.get("q") == "lengths"), "").replace(": 1. ", ":\n1. ").replace(". How long is it?", "\n"))
+        for x in lines:
+            r = read.get(x["n"]); label = r and " ".join(y for y in (r["level"], r["subject"], r["paper"]) if y); inside = bool(r) and (r["level"], r["subject"], r["paper"]) in look_at(talk, env)
+            where = [k for k, yes in (("in", inside), ("words", label in table_of("words")), ("length", label in waits_), ("unused", x["n"] in unused)) if yes]; kinds_.update(where)
+            twins = [y for y in read.values() if r and (y["level"], y["subject"], y["paper"]) == (r["level"], r["subject"], r["paper"])]
+            if len(twins) > 1 and r is not min(twins, key=lambda y: y["line"]): assert x["n"] in unused, (n, x); continue
+            assert where and (len(where) == 1 or set(where) == {"words", "length"}), (n, x, where)
+        for u in left: same(u["text"], next(x["text"] for x in lines if x["n"] == u["line"]))
+    same(kinds_, {"in", "words", "length", "unused"})
+
+@t
+def what_was_not_used_never_reaches_the_ai_or_the_log():
+    env, talk = doc_talk(); h = logged(); h2 = Logged(); logging.getLogger("plan_read").addHandler(h2)
+    table = DOC + [["Thu 8 Oct", "Underwater Basket Paper 1\n8.00 - 9.00", ""], ["Mon 12 Oct\nTue 13 Oct", "Secret plan", ""]]
+    last = gave(talk, env, data=a_doc(table, TOP + ["Ask the kitchen about the secret cake"]), call=grid_reader(ABOUT, [a_wish_of(), a_wish_of(line=4, words="Ask the kitchen about the secret cake", kind="other")]))
+    same((last["kind"], last["text"]), ("unused", "Not used (1 line)")) if len(last["left"]) == 1 else same(last["text"], "Not used (%d lines)" % len(last["left"]))
+    first = last["left"][0]; assert first["open"] and "Underwater Basket" in first["text"] and "has no subject called" in first["why"], last["left"]; same([u["open"] for u in last["left"]], sorted([u["open"] for u in last["left"]], reverse=True))
+    assert any("secret cake" in x and x.endswith("The app cannot keep to that by itself. You can move those papers by hand.") for x in texts(talk, "sys")), texts(talk, "sys")
+    call = answer(talk, env, "ok", reply(say("ok"))); sent = json.dumps(call.sent[0]["messages"]); n = len(last["left"])
+    for word in ("Underwater", "Secret plan", "secret cake"): assert word not in sent and all(word not in l for l in h.lines + h2.lines), word
+    assert "%d line" % n in sent and "not used" in sent, sent; same(len(h2.lines), 1); assert re.search(r"\d+ lines? in \d+\.\d s", h2.lines[0]), h2.lines
+    same(h.lines, []); logging.getLogger("plan").removeHandler(h); logging.getLogger("plan_read").removeHandler(h2)
+
+@t
+def a_second_document_changes_suggested_times_and_asks_about_fixed_ones():
+    env, talk = doc_talk(); gave(talk, env, call=grid_reader(ABOUT)); env.by_hand(talk.exam, edit=lambda s: s.update(suggested=[by_subject(s, "Combined Science")["id"]]))
+    newer = [DOC[0], ["Mon 5 Oct", "Combined Science\n10.30 - 12.00", "Mathematics Paper 1\n8.00 - 10.15"], ["Thu 8 Oct", "English Language G3 Paper 1\n8.00 - 9.50", "Mathematics Paper 2\n8.00 - 9.00"]]
+    gave(talk, env, data=a_doc(newer, []), call=grid_reader()); now = look_at(talk, env)
+    same([now[k] for k in (("Sec 3", "Combined Science", ""), ("Sec 4", "Mathematics", "Paper 1"), ("Sec 4", "Mathematics", "Paper 2"), ("Sec 3", "English Language G3", "Paper 1"))], [(90, "2026-10-05", "10:30"), (135, "2026-10-05", "08:00"), (60, "2026-10-08", "08:00"), (110, "2026-10-05", "08:00")])
+    same(asked(talk, "change")["table"]["rows"], [["Sec 3 English Language G3 Paper 1", "08:00 on Mon 5 Oct", "08:00 on Thu 8 Oct"]]); same(len([l for l in talk.lines if l.get("q") == "dates" and l["ask"]]), 1)
+    press(talk, env, "change", "yes"); same(look_at(talk, env)["Sec 3", "English Language G3", "Paper 1"], (110, "2026-10-08", "08:00")); same(texts(talk, "did")[-1], "Changed the time of 1 paper, as in the document")
+    gave(talk, env, data=a_doc(DOC, []), call=grid_reader()); env.by_hand(talk.exam, edit=lambda s: by_subject(s, "English Language G3").update(start="10:30"))                # changed while the table waits
+    press(talk, env, "change", "yes"); same(look_at(talk, env)["Sec 3", "English Language G3", "Paper 1"][1:], ("2026-10-08", "10:30")); assert "Changed since you were asked" in texts(talk, "sys")[-1], texts(talk, "sys")
+
+@t
+def taking_back_the_start_of_the_exam_ends_its_questions():
+    env, talk = doc_talk(); gave(talk, env, call=grid_reader(ABOUT, [a_wish_of()])); ids = [l["ask"] for l in talk.lines if l.get("ask")]; assert ids
+    T.undo(talk, env, next(l["step"] for l in talk.lines if l["text"].startswith("Started the exam"))); same((talk.exam, talk.asks, talk.wait, talk.change, talk.wishes), (None, {}, [], [], []))
+    assert not [l for l in T.view(talk, env)["lines"] if l["buttons"]]; raises(Refused, lambda: T.answer_ask(talk, env, ids[0], "yes"), T.NOT_WAITING)
+    gave(talk, env, call=grid_reader(ABOUT)); same(len(look_at(talk, env)), 5)
+
+@t
+def a_paper_the_exam_has_with_its_length_is_not_asked_for_one():
+    env, talk = doc_talk(); gave(talk, env, call=grid_reader(ABOUT)); s = env.load(talk.exam); env.by_hand(talk.exam, edit=lambda s: s.update(suggested=[p["id"] for p in s["papers"]]))
+    newer = [DOC[0], ["Thu 8 Oct", "Combined Science\n10.30", "Mathematics Paper 1"], ["Fri 9 Oct", "", "English Paper 2\n8.00 - 9.00"]]; gave(talk, env, data=a_doc(newer, []), call=grid_reader()); now = look_at(talk, env)
+    same((now["Sec 3", "Combined Science", ""], now["Sec 4", "Mathematics", "Paper 1"]), ((90, "2026-10-08", "10:30"), (120, "2026-10-08", None))); assert "Literature" in asked(talk, "lengths")["text"] and "Science" not in asked(talk, "lengths")["text"]
+
+LONG_DOC = [["Date", "Sec 3", "Sec 4"]] + [["%s %d Oct" % (_dt.date(2026, 10, 5 + d % 5).strftime("%a"), 5 + d % 5), "Combined Science Paper %d\n8.00 - 9.00" % d, "Literature Paper %d\n8.00 - 9.00" % d] for d in range(1, 100)]
+@t
+def one_piece_that_fails_or_a_stop_puts_in_nothing():
+    env, talk = list_talk(); before = env.load(talk.exam); had, hour = threading.active_count(), len(T._starts); now_, most, lock = [0], [0], threading.Lock()
+    def busy():
+        with lock: now_[0] += 1; most[0] = max(most[0], now_[0])
+        time.sleep(.05)
+        with lock: now_[0] -= 1
+    seen = []; gave(talk, env, data=a_doc(LONG_DOC, []), call=grid_reader(seen=seen, hook=busy)); same((len(seen), most[0], len(T._starts)), (5, 3, hour + 1)); same(len(look_at(talk, env)), 198)
+    env, talk = list_talk(); before = env.load(talk.exam); calls = []
+    def one_fails():
+        with lock: calls.append(1); n = len(calls)
+        if n == 2: raise RuntimeError("Secret")
+        time.sleep(.3)
+    gave(talk, env, data=a_doc(LONG_DOC, []), call=grid_reader(hook=one_fails)); same((texts(talk, "sys")[-1], env.load(talk.exam)), ("The document could not be read just now. Try again, or put the papers in on the exam page.", before)); assert len(calls) < 5, calls
+    inside, go, ins = threading.Semaphore(0), threading.Event(), []
+    def holds(): ins.append(1); inside.release(); assert go.wait(WAIT)
+    T.paste(talk, env, filename="rough.docx", data=a_doc(LONG_DOC, []), call=grid_reader(hook=holds))
+    for _ in range(3): assert inside.acquire(timeout=WAIT)
+    same(T.view(talk, env)["progress"], "Reading the document: 0 of 198 lines"); T.stop(talk); go.set(); ended(talk)
+    same((texts(talk, "sys")[-1], env.load(talk.exam), len(ins)), ("Stopped. Nothing of the document was put in.", before, 3)); assert threading.active_count() <= had + 1, threading.enumerate()
+
+@t
+def dates_without_a_year():
+    table = [["Date", "Sec 3", "Sec 4"], ["Tue 5 Jan", "Combined Science\n8.00 - 9.00", "Literature\n8.00 - 9.00"], ["Wed 6 Jan", "Art\n8.00 - 9.00", "English\n8.00 - 9.00"]]
+    def year(today, table, top=()):
+        env, talk = doc_talk(today=today); seen = []; gave(talk, env, data=a_doc(table, top), call=grid_reader(seen=seen)); return seen[0][1]["year"]
+    same(year(_dt.date(2026, 12, 31), table), 2027); same(year(_dt.date(2026, 9, 1), DOC), 2026); same(year(_dt.date(2026, 10, 7), DOC), 2026); same(year(_dt.date(2026, 10, 8), DOC), 2027)
+    same(year(_dt.date(2026, 9, 1), DOC, ["Mid-Year Examination 2027"]), 2027); same(year(_dt.date(2026, 9, 1), [["a", "b"], ["c", "1"]]), 2026)
+    env, talk = list_talk(); seen = []; gave(talk, env, data=a_doc(table, []), call=grid_reader(seen=seen)); same(seen[0][1]["year"], 2026)
+
+@t
+def a_right_that_ends_while_reading_sends_nothing_more():
+    env, talk = list_talk(); before = env.load(talk.exam); calls, gate = [], threading.Barrier(3)
+    def ends():
+        calls.append(1)
+        if len(calls) <= 3: gate.wait(WAIT)
+        env.right = False
+    gave(talk, env, data=a_doc(LONG_DOC, []), call=grid_reader(hook=ends)); same((texts(talk, "sys")[-1], len(calls)), (OPEN, 3)); env.right = True; same(env.load(talk.exam), before)
+
+@t
+def what_cannot_be_opened_says_why_and_costs_nothing():
+    env, talk = doc_talk(); gave(talk, env, data=DE.a_scan(), name="scan.pdf", call=no_reader); same((texts(talk, "sys")[-1], len(T._starts)), ("This PDF is a scan, so the app cannot read it. Save it as a PDF from Word or Excel, or paste the text.", 0))
+    for name, data, why in (("x.pdf", b"no pdf", BAD_FILE), ("x.pdf", b"%PDF-" + b"x" * (5 * 1024 * 1024), "Give a PDF of at most 20 pages and 5 MB."), ("x.png", b"", BAD_FILE)): raises(Refused, lambda: T.paste(talk, env, filename=name, data=data, call=no_reader), why)
+    pages = DE.a_scan(words_on=(1,), pages=2); gave(talk, env, data=pages, name="two.pdf", call=lambda t_, f: dict(rows=[])); assert "Page 2 is a picture, so the app did not read it." in texts(talk, "sys"), texts(talk, "sys")
+
+@t
+def a_document_in_the_apps_own_layout_waits_for_the_exam_too():
+    env, talk = doc_talk(); data = P.paper_list_xlsx(dict(levels=["Sec 3"], papers=[a_paper("Sec 3", "Mathematics G3", 90, "2026-10-06", "08:00", "groups", "")]))
+    gave(talk, env, data=data, name="papers.xlsx", call=no_reader); same(len(T._starts), 0); assert texts(talk, "sys")[-1].startswith("To start, the app still needs") and talk.held
+    answer(talk, env, "x", reply(use("t1", "start_exam", START_IN)), reply(say("ok"))); same(look_at(talk, env), {("Sec 3", "Mathematics G3", "Paper 1"): (90, "2026-10-06", "08:00")})
+
+@t
+def a_route_answers_every_question():
+    fresh(); no_schedules(); w_records(); table = a_doc(MIXED, [])
+    with w_server(), ai_on(Script(reply(use("t1", "start_exam", START_IN)), reply(say("ok"))), grid_reader(meant=dict(Maths=["Mathematics"]))):
+            c = w_person(UNA); id = answered(c.post("/api/plan/talks", json={}), 200)["id"]; answered(c.post(f"/api/plan/talks/{id}/say", json=dict(text="Plan it")), 200); w_done(c, id)
+            answered(c.post(f"/api/plan/talks/{id}/list", data=dict(file=(io.BytesIO(table), "rough.docx"))), 200); v = w_done(c, id); asks = {l["q"]: l["ask"] for l in v["lines"] if l.get("ask")}; same(set(asks), {"words", "lengths", "dates"})
+            url = lambda q: f"/api/plan/talks/{id}/ask/{asks[q]}"
+            for bad in ({}, dict(answer="maybe"), dict(answer=True), []): same(c.post(url("words"), json=bad).status_code, 400)
+            v = answered(c.post(url("dates"), json=dict(answer="no")), 200); assert any(l["text"].endswith("may move") for l in v["lines"] if l["kind"] == "did"), v["lines"]
+            v = answered(c.post(f"/api/plan/talks/{id}/list/{asks['words']}", json=dict(yes=True)), 200); assert any("as read above" in l["text"] for l in v["lines"])      # the way of a page from before
+            same(answered(c.post(url("words"), json=dict(answer="yes")), 400), {"error": T.NOT_WAITING}); same(c.post("/api/plan/talks/nope/ask/x", json=dict(answer="yes")).status_code, 410)
+
 def rows_reader(*rows):
     """a scripted reader that gives these rows for the one piece"""
-    return lambda text, facts_: [dict(dict(level="Sec 3", paper="Paper 1", minutes=60, date=None, start=None, all=False, subjects=[]), **r) for r in rows]
+    return lambda text, facts_: dict(rows=[dict(dict(level="Sec 3", paper="Paper 1", minutes=60, date=None, start=None, end=None, all=False, subjects=[]), **r) for r in rows])
 
 @t
 def a_list_line_of_two_papers_shows_each_and_puts_each_in_at_its_own_time():
@@ -4053,7 +4474,8 @@ def a_list_line_of_two_papers_shows_each_and_puts_each_in_at_its_own_time():
 def a_paper_the_list_changes_says_what_it_was():
     env, talk = list_talk()
     pasted(talk, env, ENG, call=a_reader())                                    # English Language G3 at 08:00 on 6 Oct, 90 min
-    last = pasted(talk, env, "\n".join([ENG.replace("90, 2026-10-06, 08:00", "120, 2026-10-07, 10:00"), SCI, LIT]), call=a_reader())
+    def loose(): env.by_hand(talk.exam, edit=lambda s: s.update(suggested=[p["id"] for p in s["papers"] if p["date"] and p["start"]]))      # a list moves only times that may move
+    loose(); last = pasted(talk, env, "\n".join([ENG.replace("90, 2026-10-06, 08:00", "120, 2026-10-07, 10:00"), SCI, LIT]), call=a_reader())
     same(texts(talk, "did")[-1], "Put 3 papers in the draft: their words are the timetable's own")
     same(last["text"], "3 papers are in.")
     same([x for x in texts(talk, "sys") if x.startswith("Changed by the list")],
@@ -4061,7 +4483,7 @@ def a_paper_the_list_changes_says_what_it_was():
     assert "Changed by the list: Sec 3 English Language G3 Paper 1: was 08:00 on Tue 6 Oct, 90 min, now 10:00 on Wed 7 Oct, 120 min." in talk.notes[-1], talk.notes[-1]
     lid = pasted(talk, env, MATHS, call=a_reader(BOTH))["list"]                # the yes says it too
     T.confirm_list(talk, env, lid, True)
-    lid = pasted(talk, env, MATHS.replace("10:00", "11:00").replace("60", "45"), call=a_reader(BOTH))["list"]
+    loose(); lid = pasted(talk, env, MATHS.replace("10:00", "11:00").replace("60", "45"), call=a_reader(BOTH))["list"]
     T.confirm_list(talk, env, lid, True)
     ch = [x for x in texts(talk, "sys") if x.startswith("Changed by the list")]
     same(len(ch), 2)                                                          # the first yes only added: nothing said
@@ -4069,7 +4491,7 @@ def a_paper_the_list_changes_says_what_it_was():
     assert "Changed by the list:" in talk.notes[-1], talk.notes[-1]
     many = [f"Sec 3, Mathematics G{g}, Paper {i}, 60" for g in (2, 3) for i in range(1, 4)]
     pasted(talk, env, "\n".join(many), call=a_reader())
-    pasted(talk, env, "\n".join(x + ", 2026-10-08, 08:00" for x in many), call=a_reader())
+    loose(); pasted(talk, env, "\n".join(x + ", 2026-10-08, 08:00" for x in many), call=a_reader())
     got = [x for x in texts(talk, "sys") if x.startswith("Changed by the list")][-1].split("\n")
     same((len(got), got[1], got[-1]), (7, "Sec 3 Mathematics G2 Paper 1: was 11:00 on Wed 7 Oct, 60 min, now 08:00 on Thu 8 Oct, 60 min.", "and 1 more: see the Papers tab."))
 
@@ -4092,17 +4514,17 @@ def a_file_in_the_apps_own_layout_is_never_refused_for_the_ais_limits():
 def the_lines_are_the_persons_own_when_the_paste_starts_with_blank_lines():
     env, talk = list_talk()
     last = pasted(talk, env, "\n\n" + ENG + "\n\nSec 9, Art, Paper 1, 60, 2026-10-06, 08:00", call=a_reader())
-    same(last["left"], [dict(line=5, text="Sec 9 is not a level of this exam.")])
+    same(not_used(talk), [dict(line=5, text="Sec 9 is not a level of this exam.")])
     same(texts(talk, "me")[-1], "Pasted a list of 2 lines.")
 
 @t
 def a_fault_after_the_plain_papers_went_in_says_what_is_in():
     env, talk = list_talk()
-    real = LJ._summary
+    real = DA._summary
     def broken(*a): raise RuntimeError("Ms Secret Person")
-    LJ._summary = broken
+    DA._summary = broken
     try: pasted(talk, env, "\n".join([ENG, MATHS]), call=a_reader(BOTH))
-    finally: LJ._summary = real
+    finally: DA._summary = real
     same(texts(talk, "sys")[-1], "The rest of the list could not be finished. 1 paper is in; the other lines were not put in: give them again.")
     assert "went in at once" in talk.notes[-1] and "could not be finished" in talk.notes[-1], talk.notes
     same(papers_of(env, talk), [("Sec 3", "English Language G3", "Paper 1")]); same(talk.waiting, None)
@@ -4180,9 +4602,11 @@ def a_list_row_changes_only_what_it_says_on_a_paper_already_in_the_draft():
     same(look(eng), (100, "2026-10-06", "08:00", "Pair", "level"))
     run(env, st, "put_list", dict(papers=[row(minutes=110, who="groups")]), said="")
     same(look(eng), (110, "2026-10-06", "08:00", "Pair", "level"))
-    run(env, st, "put_list", dict(papers=[row(date="2026-10-07")]), said="")    # a date and no start: the date, the start cleared
+    run(env, st, "put_list", dict(papers=[row(date="2026-10-07")]), said="")    # another date for a fixed paper: only the length
+    same(look(eng), (100, "2026-10-06", "08:00", "Pair", "level"))
+    run(env, st, "put_list", dict(papers=[row(date="2026-10-07", over=["2026-10-06", "08:00"])]), said="")    # a date and no start: the date, the start cleared
     same(look(eng), (100, "2026-10-07", None, "Pair", "level"))
-    run(env, st, "put_list", dict(papers=[row(date="2026-10-08", start="10:00", together="Languages")]), said="")
+    run(env, st, "put_list", dict(papers=[row(date="2026-10-08", start="10:00", together="Languages", over=["2026-10-07", None])]), said="")
     same(look(eng), (100, "2026-10-08", "10:00", "Languages", "level"))
     run(env, st, "put_list", dict(papers=[row(subject="Mathematics", minutes=60, who="level")]), said="")
     same(look(maths), (60, None, None, "", "level"))
@@ -4318,19 +4742,19 @@ def a_fault_after_the_save_never_hides_that_the_draft_changed():
     logging.getLogger("plan").removeHandler(h)
     env, talk = list_talk()                                              # the list's "Changed by the list" line
     pasted(talk, env, ENG, call=a_reader())
-    real = LJ._changed; LJ._changed = broken
+    real = DP._changed; DP._changed = broken
     try:
         last = pasted(talk, env, ENG.replace("90", "120"), call=a_reader())
     finally:
-        LJ._changed = real
+        DP._changed = real
     same(last["text"], "1 paper is in."); same(env.load(talk.exam)["papers"][0]["minutes"], 120)
     assert not [x for x in texts(talk, "sys") if x.startswith("Changed by the list") or "could not" in x], texts(talk, "sys")
     lid = pasted(talk, env, MATHS, call=a_reader(BOTH))["list"]
-    LJ._changed = broken
+    DP._changed = broken
     try:
         T.confirm_list(talk, env, lid, True)
     finally:
-        LJ._changed = real
+        DP._changed = real
     same(texts(talk, "did")[-1], "Put 2 papers in the draft, as read above"); same(talk.waiting, None)
     env, talk = a_talk()                                                 # in a talk: the step is told, and offers no Take it back
     real = ST.parts_of; ST.parts_of = broken
@@ -4767,9 +5191,202 @@ def a_view_that_says_the_list_is_read_shows_the_draft_with_its_papers():
     env, talk = list_talk()
     before = T.view(talk, env)["checklist"]
     v = late_view(talk, env, lambda wait: T.paste(talk, env, text="\n".join([ENG, SCI, LIT]), call=a_reader(hook=wait)))
-    same((v["working"], v["lines"][-1]["text"]), (False, "3 papers are in."))
+    same((v["working"], v["lines"][-2]["text"]), (False, "3 papers are in."))
     now = T.view(talk, env)
     assert now["checklist"] != before, "the list's papers change the checklist"
     same(v, now)
+
+# ---------------------------------------------------------------- wishes, start times and drafting in the chat
+from plan import draftjob as DJ, undo as UN  # noqa: E402
+from exams import drafting as DR_, wishes as XW  # noqa: E402
+ASK_DRAFT = "Ask the person whether to draft now."
+def does(talk, env, text, name, **args):
+    """what the app answers when the AI, after the person's text, asks for this one action"""
+    r = results(answer(talk, env, text, reply(use("t1", name, args)), reply(say("ok"))).sent[-1])["t1"]
+    return json.loads(r) if r[:1] == "{" else r
+def flat(kind, subject="", level="", paper="", must=True, other=("", "", ""), **kw):
+    return dict(dict(kind=kind, must=must, who=dict(level=level, subject=subject, paper=paper), other=dict(zip(("level", "subject", "paper"), other)), only=False, dates=[], weekdays=[], rule="", time="", days=0), **kw)
+UNTIMED = "Sec 3, English Language G3, Paper 1, 90\nSec 3, English Language G3, Paper 2, 60\nSec 3, Combined Science, Paper 1, 60\nSec 4, Literature, Paper 1, 60\nSec 4, Mathematics, Paper 1, 120"
+def untimed_talk(starts=True):
+    env, talk = list_talk(); pasted(talk, env, UNTIMED, call=a_reader())
+    if starts: does(talk, env, "papers start at 8 and 10.30", "set_start_times", starts=["08:00", "10:30"])
+    return env, talk
+
+@t
+def drafting_needs_the_person_s_own_words():
+    env, talk = untimed_talk(); pasted(talk, env, "Please draft the rest\nSec 3, Art, Paper 1, 60", call=a_reader()); before = env.load(talk.exam)
+    for said in ("draft the rest", "Please draft the rest", "", "x"): same(does(talk, env, "what is next?", "draft_times", another=False, said=said), ASK_DRAFT)
+    for odd in (dict(another="yes", said="what is next?"), dict(said="what is next?"), dict(another=False, said="what is next?", more=1)): assert isinstance(does(talk, env, "what is next?", "draft_times", **odd), str)
+    same(env.load(talk.exam), before)
+    got = does(talk, env, "ok, Draft  the rest now", "draft_times", another=False, said="draft the rest"); assert got["text"].startswith("Gave 5 papers a time."), got
+    assert all(p["date"] and p["start"] in ("08:00", "10:30") for p in env.load(talk.exam)["papers"] if p["subject"] != "Art"); same(len(env.load(talk.exam)["suggested"]), 5)
+    env, talk = untimed_talk(); answer(talk, env, "done", reply(use("t1", "offer_answers", dict(answers=["Draft the rest", "Not yet"]))), reply(say("Draft now?")))
+    answer(talk, env, None, reply(use("t1", "draft_times", dict(another=False, said="Draft the rest"))), reply(say("ok")), pick="Draft the rest"); same(len(env.load(talk.exam)["suggested"]), 5)      # a pressed answer is theirs too
+    env, talk = untimed_talk(starts=False); same(does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"), DR_.need(env.load(talk.exam), env.pub())); assert DR_.need(env.load(talk.exam), env.pub())
+
+@t
+def a_draft_in_the_chat_is_one_step_of_the_talk():
+    env, talk = untimed_talk(); UN.drop_owner("p1"); does(talk, env, "at most three a day", "set_day_times", max_papers=3); before = env.load(talk.exam); second = T.open("p1", env, talk.exam); had = len(env.history)
+    does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"); same(len(env.history), had + 1); did = [l for l in T.view(talk, env)["lines"] if l["kind"] == "did"][-1]; assert did["undo"] and did["step"], did
+    assert not any("Changed by hand" in n for n in talk.notes) and any("Changed by hand" in n for n in second.notes), (talk.notes, second.notes)
+    same(DJ.state("p1", talk.exam)["state"], "done"); same(UN.top("p1", talk.exam)["id"], did["step"]); T.undo(talk, env, did["step"]); bare = lambda s: {k: v for k, v in s.items() if k not in ("rev", "saved_at", "saved_by", "drafted")}
+    same(bare(env.load(talk.exam)), bare(before)); same(UN.top("p1", talk.exam)["action"], "day_times")
+    got = does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"); again = does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"); same(again["text"], DJ.SAME); assert "no_time" in got and got["no_time"] == []
+
+@t
+def what_a_draft_could_not_place_is_told_with_its_reason():
+    env, talk = untimed_talk(); does(talk, env, "no literature on any day", "set_wishes", add=[flat("days", "Literature", weekdays=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"])], remove=[])
+    got = does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"); same(got["text"], "Gave 4 papers a time. 1 has none yet.")
+    same([x["paper"] for x in got["no_time"]], ["Sec 4 Literature Paper 1"]); assert "wish" in got["no_time"][0]["why"], got
+
+@t
+def a_wish_in_words_the_app_cannot_keep_is_refused_with_its_sentence():
+    env, talk = untimed_talk(); before = env.load(talk.exam); good = flat("early", "Literature")
+    for add, why in (([flat("other", "Literature")], "The app cannot keep to that by itself. You can move those papers by hand."), ([good, flat("other")], "The app cannot keep to that by itself. You can move those papers by hand."),
+                     ([flat("early", "Underwater Basket")], ST.NO_MATCH), ([good, flat("start", "Literature", rule="at", time="noon")], XW.A_TIME), ([flat("early")], XW.WHICH), ([good, flat("together", "Literature", other=("", "Basket", ""))], None), (["x"], ST.WRONG), ("x", ST.WRONG)):
+        r = does(talk, env, "please", "set_wishes", add=add, remove=[]); assert isinstance(r, str) and (why is None or r == why), (add, r)
+    same(env.load(talk.exam), before); assert isinstance(does(talk, env, "please", "set_wishes", add=[], remove=[]), str)
+
+@t
+def each_wish_of_the_design_can_be_said():
+    cases = [(flat("days", "Combined Science", weekdays=["Friday"]), "Combined Science: not on a Friday"), (flat("days", level="Sec 4", only=True, dates=["2026-10-05", "2026-10-06"]), "Sec 4: only on Mon 5 Oct, Tue 6 Oct"),
+             (flat("before", "English Language G3", dates=["2026-10-08"], must=False), "English Language G3: before Thu 8 Oct, if possible"), (flat("after", "English Language G3", paper="Paper 2", dates=["2026-10-06"]), "English Language G3 Paper 2: after Tue 6 Oct"),
+             (flat("early", "English Language G3", must=False), "English Language G3: early in the exam, if possible"), (flat("start", "Literature", rule="afternoon"), "Literature: in the afternoon"), (flat("start", "Literature", rule="at", time="08:00"), "Literature: at 08:00"),
+             (flat("apart", "Combined Science", other=("", "English Language G3", "")), "Combined Science and English Language G3: not on one day for the same student"), (flat("apart", "English Language G3", paper="Paper 1", other=("", "English Language G3", "Paper 2"), days=2), "English Language G3 Paper 1 and English Language G3 Paper 2: at least 2 days between")]
+    for w, text in cases:
+        env, talk = untimed_talk(starts=False); r = does(talk, env, "please", "set_wishes", add=[w], remove=[]); assert isinstance(r, dict), (w, r); have = env.load(talk.exam)["wishes"]; same([XW.text(x) for x in have], [text])
+    got = json.loads(json.dumps(T._handle(talk, env, "read_exam", {}, [], {})))["exam"]["wishes"]; same([(x["id"], x["text"], x["must"], x["holds"]) for x in got], [(have[0]["id"], XW.text(have[0]), True, True)])
+    assert isinstance(does(talk, env, "drop it", "set_wishes", add=[], remove=[have[0]["id"]]), dict); same(env.load(talk.exam)["wishes"], [])
+    env, talk = list_talk(); pasted(talk, env, "\n".join(f"{lv}, {s}, Paper {n}, 60" for lv, s in (("Sec 3", "English Language G3"), ("Sec 4", "English")) for n in (1, 2)), call=a_reader())
+    r = does(talk, env, "the english papers together", "set_wishes", add=[flat("together", "English Language G3", other=("Sec 4", "English", ""))], remove=[]); assert isinstance(r, dict), r
+    s = env.load(talk.exam); same(s.get("wishes") or [], []); by = {}; [by.setdefault(p["together"], []).append((p["level"], p["paper"])) for p in s["papers"]]; same(sorted(sorted(v) for v in by.values()), [[("Sec 3", "Paper 1"), ("Sec 4", "Paper 1")], [("Sec 3", "Paper 2"), ("Sec 4", "Paper 2")]])
+
+@t
+def the_ai_answers_the_documents_questions_on_the_persons_word():
+    env, talk = doc_talk(); gave(talk, env, call=grid_reader(ABOUT)); before = env.load(talk.exam)
+    same(does(talk, env, "hello", "dates_may_move", move=True, said="they may move"), "Ask the person whether the document's dates are settled or may move."); same(env.load(talk.exam), before); assert asked(talk, "dates")
+    r = does(talk, env, "hm, they can still move", "dates_may_move", move=True, said="they can still move"); same((r["text"], asked(talk, "dates")), ("5 papers may move", None)); same(len(env.load(talk.exam)["suggested"]), 5)
+    got = T._handle(talk, env, "read_exam", {}, [], {})["exam"]; same((got["starts"], [p["from_document"] for p in got["papers"]][:1]), (["08:00", "10:30"], [dict(date="2026-10-05", start="08:00")]))
+    same(does(talk, env, "they can move", "dates_may_move", move=True, said="they can move"), DA.NO_DATES)
+    r = does(talk, env, "literature is 75 minutes", "give_lengths", items=[dict(number=1, minutes=75)]); assert "1 paper went in." in r["text"] and "checks" in r, r; same(look_at(talk, env)["Sec 4", "Literature", ""], (75, "2026-10-06", "10:30"))
+    same(does(talk, env, "literature is 75 minutes", "give_lengths", items=[dict(number=1, minutes=75)]), DA.NO_LENGTHS)
+
+@t
+def the_practice_talk_goes_from_a_document_to_a_finished_draft():
+    env, talk = doc_talk(); was = {k: os.environ.get(k) for k in ("TYPED_REQUEST_MODEL",)}; real = AI._real_read, AI._real_call
+    def no_network(*a, **k): raise AssertionError("a test reached for the real AI")
+    def types(text): T.say(talk, env, text); ended(talk); return talk.lines[-1]["text"]
+    os.environ["TYPED_REQUEST_MODEL"] = "mock"; AI._real_read = AI._real_call = no_network
+    try:
+        rough = [["Date", "Sec 3", "Sec 4"], ["Mon 5 Oct", "English Language G3 Paper 1\n8.00 - 9.00", "Maths Paper 1\n8.00 - 10.00"], ["Tue 6 Oct", "Combined Science\n8.00 - 9.30", "Literature"]]
+        gave(talk, env, data=a_doc(rough, ["Mid-Year rough plan"]), call=None); assert talk.exam is None and talk.held
+        types("Mid-Year 2026, Sec 3 and Sec 4, 2026-10-05 to 2026-10-09"); assert talk.exam; same([l["q"] for l in talk.lines if l.get("ask")], ["words", "lengths", "dates"])
+        press(talk, env, "words", "yes"); types("60 minutes each"); types("They may move."); types("start times 08:00 and 10:30"); types("no Literature on Tuesday"); said = types("draft the rest"); assert said.startswith("Gave") or said.startswith("Moved"), said
+        s = env.load(talk.exam); same(len(s["papers"]), 4); assert all(p["date"] and p["start"] for p in s["papers"]); assert by_subject(s, "Literature")["date"] != "2026-10-06"; same(s["times"]["starts"], ["08:00", "10:30"])
+        same([(p["date"], p["start"]) for p in s["papers"] if p["subject"] == "Combined Science"], [("2026-10-06", "08:00")]); types("try another")
+        env2, talk2 = doc_talk(); talk = talk2; env = env2
+        T.paste(talk2, env2, text="Mid-Year 2026, Sec 3 and Sec 4, 2026-10-05 to 2026-10-09\nSec 4, Literature, Paper 1, 60, 2026-10-06, 08:00"); ended(talk2); same(list(look_at(talk2, env2)), [("Sec 4", "Literature", "Paper 1")])
+    finally:
+        AI._real_read, AI._real_call = real
+        for k, v in was.items(): os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+# ---------------------------------------------------------------- after the review of the whole branch
+CUT = ["Kumar Ravindran", "Tan Wei Ling", "Muhammad Irfan Bin Rahmat"]
+CUT_KIDS = [("S301", "Alicia Ng"), ("S302", "Ng Wei Jie"), ("S303", "Nur Aisyah Binte Salleh")]
+
+def cuts(name):
+    """the name broken over lines at every set of places"""
+    w = name.split()
+    for bits in range(1, 2 ** (len(w) - 1)):
+        yield "".join(x + ("\n" if bits >> i & 1 else " ") for i, x in enumerate(w)).strip()
+
+def name_words_in(texts_, *who):
+    words = {w.casefold() for n in who for w in n.split()} - {"bin", "binte"}
+    return [w for x in texts_ for w in re.findall(r"[^\W\d_]+", x) if w.casefold() in words]
+
+@t
+def a_name_broken_over_lines_is_hidden_in_every_line():
+    N = names.Names(a_pub(), people(*CUT, TAN), kids(*CUT_KIDS))
+    for who in CUT + [n for _, n in CUT_KIDS]:
+        for cut in cuts(who):
+            for made in ([f"5 Oct | Sec 3 | English, {DG._flat(cut)}"], [f"{a}{x}{b}" for x, a, b in zip(cut.split("\n"), ["English Paper 1 "] + [""] * 9, [""] * 9)],
+                         ("Invigilator " + cut + " 8.00 am").split("\n"), [f"{x} | Hall" for x in cut.split("\n")]):
+                got = N.across(made); assert not name_words_in(got, who) and len(got) == len(made), (made, got)
+    same(N.across(["Mon 3 May English Paper 1 Kumar", "Ravindran 8.00 am"]), ["Mon 3 May English Paper 1 " + N.code("Kumar Ravindran"), N.code("Kumar Ravindran") + " 8.00 am"])
+    plain = ["Date | Sec 3 | Sec 4", "Mon 3 May | English Paper 1, 8.00 - 9.50 | Art", "Long day", "90 Min", "Ling"]
+    same(N.across(plain), plain)                                              # a word of a name alone, with nothing else of that name near, is left
+    far = ["Kumar 8.00"] + [f"Sec 3 Art Paper {i}" for i in range(9)] + ["Ravindran 9.00"]; same(N.across(far), far)
+
+@t
+def a_word_of_a_name_cut_by_a_narrow_column_is_whole_again():
+    N = names.Names(a_pub(), people(*CUT, TAN), kids(*CUT_KIDS))
+    for text, want in (("Kumar\nRavindra\nn", "Kumar\nRavindran"), ("Muhamma\nd\nIrfan\nBin Rahm\nat", "Muhammad\nIrfan\nBin Rahmat"), ("KUMAR RAVIN\nDRAN", "KUMAR RAVINDRAN"), ("English\nPaper 1\n8.00 am", "English\nPaper 1\n8.00 am"),
+                       ("Tan\nWei Ling", "Tan\nWei Ling"), ("", ""), ("Ravi\nnd\nra\nn\nx", "Ravindran\nx")):
+        same(N.mend(text), want)
+
+@t
+def a_name_cut_inside_a_word_is_hidden_with_its_pieces():
+    who = ["Kumaran Raviselvam", "Muhammad Irfansyah Bin Rahmatullah", TAN]; N = names.Names(a_pub(), people(*who), kids(*CUT_KIDS))
+    got = N.across(["Date Level Paper Setter Chief", "Kumaran", "English Raviselva Tan Wei", "5 Oct Sec 4 Paper 1 8.00 1 h m Hall Ling", "Muhamma", "d", "Irfansyah Kumaran", "Bin Rahm Raviselva", "6 Oct Sec 4 Literature 8.00 1 h atullah Hall m"])
+    left = [w for x in got for w in re.findall(r"[A-Za-z]{3,}", x) if w != "Bin" and any(w.casefold() in n.casefold() for n in who)]; same(left, [])
+    for word in ("English", "Literature", "Paper", "Hall", "Date", "Level", "Setter"): assert any(word in x for x in got), (word, got)
+    plain = ["Rahm 8.00", "Kumar 9.00", "Muham", "Listening"]; same(N.across(plain), plain)
+    flat_ = [["Date", "Level", "Paper", "Start", "Length", "Setter", "Room", "Chief"], ["5 Oct", "Sec 4", "English Paper 1", "8.00", "1 h", who[0], "Hall", "Tan Wei Ling"], ["6 Oct", "Sec 4", "Literature", "8.00", "1 h", who[1], "Hall", who[0]]]
+    env, talk = doc_talk(staff=who); seen = []; gave(talk, env, data=DE.a_pdf("Mid-Year", flat_, grid=False, wide=False), name="rough.pdf", call=grid_reader(ABOUT, seen=seen))
+    same([w for w in re.findall(r"[A-Za-z]{4,}", seen[0][0]) if any(w.casefold() in n.casefold() for n in who)], [])
+
+@t
+def no_part_of_a_broken_name_in_a_document_reaches_the_ai():
+    table = lambda who: [["Date", "Sec 3", "Sec 4"], ["Mon 5 Oct", f"English Language G3 Paper 1\n8.00 - 9.50\n{who[0]}", f"Mathematics Paper 1\n{who[1]}\n8.00 - 10.00"], ["Tue 6 Oct", f"{who[2]}\nCombined Science\n8.00 - 9.30", "Literature"]]
+    for many in range(3):
+        who = [list(cuts(n))[min(many, 2 ** (len(n.split()) - 1) - 2)] for n in CUT]
+        for data, name in ((DE.a_word(*TOP[:2], table(who)), "rough.docx"), (DE.a_pdf(*TOP[:2], table(who)), "rough.pdf")):
+            env, talk = doc_talk(staff=CUT); seen = []; gave(talk, env, data=data, name=name, call=grid_reader(ABOUT, seen=seen))
+            assert seen and talk.exam, name; same(name_words_in([x for x, _ in seen], *CUT), []); assert all(n in seen[0][0] for n in ("T01", "T02", "T03")), seen[0][0]
+    flat_ = [["Date", "Level", "Paper", "Setter"], ["5 Oct", "Sec 4", "English Paper 1", "Kumar Ravindran"], ["6 Oct", "Sec 4", "Literature", "Muhammad Irfan Bin Rahmat"]]
+    for grid in (True, False):
+        env, talk = doc_talk(staff=CUT); seen = []; gave(talk, env, data=DE.a_pdf("Mid-Year", flat_, grid=grid, wide=False, size=12), name="rough.pdf", call=grid_reader(ABOUT, seen=seen)); same(name_words_in([x for x, _ in seen], *CUT), [])
+    env, talk = doc_talk(staff=CUT); seen = []                                # a name that ends one piece and begins the next
+    T.paste(talk, env, text="\n".join([f"Sec 3 Art Paper {i}" for i in range(DG.SIZE - 1)] + ["Setter Kumar", "Ravindran 8.00"]), call=grid_reader(ABOUT, seen=seen)); ended(talk); same(len(seen), 2); same(name_words_in([x for x, _ in seen], *CUT), [])
+
+@t
+def a_teacher_added_since_the_talk_began_is_hidden_in_a_document_too():
+    env, talk = doc_talk(staff=[TAN]); env.staff = people(TAN, "Mr Kumar Ravindran"); seen = []
+    gave(talk, env, data=a_doc(top=TOP[:2] + ["Invigilators Kumar Ravindran and Tan Wei Ling"]), call=grid_reader(ABOUT, seen=seen)); same(name_words_in([seen[0][0]], "Kumar Ravindran", "Tan Wei Ling"), [])
+    assert texts(talk, "sys").count(T.REPUBLISHED) == 0; env, talk = doc_talk(staff=[TAN]); answer(talk, env, "hello", reply(say("ok"))); env.staff = people("Aaron Lim", TAN)
+    gave(talk, env, call=grid_reader(ABOUT)); assert any("codes of people start again" in n for n in talk.notes), talk.notes
+
+ROUGH_1 = [["Date", "Sec 3", "Sec 4"], ["Mon 5 Oct", "English Language G3 Paper 1\n8.00 - 9.50", "Mathematics Paper 1\n8.00 - 10.00"], ["Tue 6 Oct", "Combined Science\n8.00 - 9.30", "Literature\n10.30 - 11.30"]]
+def version(**at): d = copy.deepcopy(ROUGH_1); [d[r].__setitem__(c, v) for (r, c), v in at.get("cells", {}).items()]; return DE.a_word(*TOP[:2], d)
+def free(talk, env): s = env.load(talk.exam); return sorted(p["subject"] for p in s["papers"] if p["id"] in (s.get("suggested") or [])), sorted((s.get("rough") or {}).values(), key=str)
+
+@t
+def a_second_version_of_a_document_may_move_as_the_first():
+    env, talk = doc_talk(); gave(talk, env, data=version(), call=grid_reader(ABOUT)); press(talk, env, "dates", "no"); all_ = ["Combined Science", "English Language G3", "Literature", "Mathematics"]; same(free(talk, env)[0], all_)
+    gave(talk, env, data=version(cells={(2, 2): "Literature\n8.00 - 9.00"}), call=grid_reader(ABOUT)); assert asked(talk, "dates"); press(talk, env, "dates", "no")
+    same((texts(talk, "did")[-1], free(talk, env)[0], len(free(talk, env)[1])), ("4 papers may move", all_, 4))
+    gave(talk, env, data=version(cells={(2, 2): "Literature\n8.00 - 9.00"}), call=grid_reader(ABOUT)); assert asked(talk, "dates"), [l["text"] for l in talk.lines[-4:]]
+    assert "Put 0" not in str(texts(talk, "did")) and "No paper was found" not in list_lines(talk)[-1]["text"]; same(list_lines(talk)[-1]["text"], "4 papers are in."); press(talk, env, "dates", "yes"); same(free(talk, env), ([], []))
+    gave(talk, env, data=version(cells={(2, 2): "Literature\n8.00 - 9.00"}), call=grid_reader(ABOUT)); press(talk, env, "dates", "no") if asked(talk, "dates") else None; same(free(talk, env)[0], [])          # agreed before this document: this document does not loosen them
+
+@t
+def odd_facts_of_a_document_never_stop_its_papers():
+    for odd in (dict(end="13 Oct"), dict(start="2026-13-45", end="x"), dict(name=5, levels="Sec 3"), dict(levels=["Sec 3", None, 7]), dict(starts="8.00", report=7), dict(name="", start="", end="", levels=[], starts=[], report="")):
+        env, talk = doc_talk(); gave(talk, env, data=version(), call=grid_reader(ABOUT)); gave(talk, env, data=version(cells={(2, 2): "Literature\n8.00 - 9.00"}), call=grid_reader(dict(ABOUT, **odd)))
+        assert asked(talk, "change"), (odd, [l["text"] for l in talk.lines[-4:]]); press(talk, env, "change", "yes"); same(look_at(talk, env)["Sec 4", "Literature", ""][2], "08:00")
+
+@t
+def a_date_alone_settles_the_date_of_a_paper_that_may_move():
+    env, talk = doc_talk(); gave(talk, env, data=version(), call=grid_reader(ABOUT)); press(talk, env, "dates", "no")
+    gave(talk, env, data=version(cells={(2, 2): "Literature", (2, 1): ""}), call=grid_reader(ABOUT)); s = env.load(talk.exam); lit = by_subject(s, "Literature")
+    same((ST.settled(s, lit), lit["start"]), (("2026-10-06", None), "10:30")); assert asked(talk, "dates"); press(talk, env, "dates", "no"); s = env.load(talk.exam); same((ST.settled(s, lit), s["rough"][lit["id"]]), ((None, None), dict(date="2026-10-06", start=None)))
+
+@t
+def what_a_document_says_of_the_exam_and_was_not_used_is_told():
+    env, talk = doc_talk(); gave(talk, env, call=grid_reader(ABOUT)); assert not [x for x in texts(talk, "sys") if "says" in x], texts(talk, "sys")
+    gave(talk, env, call=grid_reader(dict(ABOUT, name="Mid-Year v2", end="2026-10-13"))); said = texts(talk, "sys")[-1]
+    same(said, "The document says the exam is Mid-Year v2, from Mon 5 Oct to Tue 13 Oct. In the app it is still Mid-Year 2026, from Mon 5 Oct to Fri 9 Oct. Change that under All details if the document is right."); assert "Mid-Year v2" in talk.notes[-1] and "Tue 13 Oct" in talk.notes[-1]; same((env.load(talk.exam)["name"], env.load(talk.exam)["end"]), ("Mid-Year 2026", "2026-10-09"))
+    for starts in (["08:00", "25:00"], ["%02d:00" % h for h in range(7, 18)]):
+        env, talk = doc_talk(); gave(talk, env, call=grid_reader(dict(ABOUT, starts=starts))); assert [x for x in texts(talk, "sys") if x.startswith("The start times in the document were not used: ")], texts(talk, "sys"); assert "start times in the document were not used" in talk.notes[-1]
 
 print(f"{COUNT} plan tests passed")

@@ -4392,9 +4392,10 @@ def exams_get(id):
     return err or jsonify(s)
 
 def _drop_moved_suggestions(old, new):
-    """a suggested time stops being suggested when that paper's date or start is changed: its id goes from the new body"""
-    sug = new.get("suggested")
-    if not isinstance(sug, list): return
+    """a suggested time stops being suggested when that paper's date or start is changed: its id goes from the new body, and
+    what a document said of it with it"""
+    sug, rough = new.get("suggested"), new.get("rough")
+    if not isinstance(sug, list) and not isinstance(rough, dict): return
     def at(p):
         st = p.get("start") or None
         try: st = exams_days.minutes(st) if st else None   # "7:50" and "07:50" are one time
@@ -4402,11 +4403,13 @@ def _drop_moved_suggestions(old, new):
         return (p.get("date") or None, st)
     was = {p.get("id"): at(p) for p in old.get("papers") or [] if isinstance(p, dict)}
     now = {p.get("id"): at(p) for p in new.get("papers") or [] if isinstance(p, dict)}
-    new["suggested"] = [i for i in sug if not (isinstance(i, str) and i in was and i in now and was[i] != now[i])]
+    moved = {i for i in was if i in now and was[i] != now[i]}
+    if isinstance(sug, list): new["suggested"] = [i for i in sug if not (isinstance(i, str) and i in moved)]
+    if isinstance(rough, dict): new["rough"] = {i: v for i, v in rough.items() if i not in moved}
 
 def _keep_planned(old, new):
     """what the exam planner keeps with an exam stays when the page that saves does not know of it (one from before)"""
-    for k in ("wishes", "given", "drafted"):
+    for k in ("wishes", "given", "rough", "drafted"):
         if k in old and k not in new: new[k] = old[k]
     was, now = old.get("times"), new.get("times")
     if isinstance(was, dict) and isinstance(now, dict) and "starts" in was and "starts" not in now: now["starts"] = was["starts"]
@@ -4480,7 +4483,8 @@ def exams_papers_upload(id):
         s["papers"] = [p for p in s.get("papers") or [] if p.get("who") == "students"] + rows
         kept = exams_papers.keep_suggested(was, rows)            # a corrected list does not fix the times that were only suggested
         s["suggested"] = list(s.get("suggested") or []) + kept["suggested"]
-        if kept["given"]: s["given"] = dict(s.get("given") or {}, **kept["given"])
+        for k in ("given", "rough"):
+            if kept[k]: s[k] = dict(s.get(k) or {}, **kept[k])
         _drop_moved_suggestions(was, s)
         saved, bad = _save_exam(s, pub, who, "papers", "paper list uploaded")
     return bad or jsonify(saved)

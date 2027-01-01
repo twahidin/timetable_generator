@@ -103,6 +103,8 @@ class El {
   focus() { if (!this.disabled && this.page.root.contains(this)) this.page.focused = this; }
   scrollIntoView() { this.seen = true; }
   click() { this.page.pressed.push(this); }   /* pressed by the page itself: a download's link, a hidden file box */
+  get offsetTop() { return this.parent ? 100 * this.parent.kids.filter(k => k instanceof El).indexOf(this) : 0; }   /* every thing in a list is 100 high: enough to say which one was scrolled to */
+  get scrollHeight() { return 100 * this.kids.filter(k => k instanceof El).length; }
   get clientWidth() { return 0; }
   getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }; }
   showModal() { this.open = true; }
@@ -208,6 +210,8 @@ function open(html, { server, hash = "", search = "", now = "2026-10-13T07:20:00
     await page.settle();
     return el;
   };
+  page.give = async (sel, ...files) => { const el = page.find(sel); el.files = files; fire(el, "change"); await page.settle(); };   /* files chosen in a file box */
+  page.drag = async (type, sel, files = [], types = ["Files"]) => { const e = fire(page.find(sel), type, { dataTransfer: { files, types, dropEffect: "" } }); await page.settle(); return e; };   /* dragover, dragleave, drop */
   page.show = async on => { page.document.visibilityState = on ? "visible" : "hidden"; fire(page.document.body, "visibilitychange"); await page.settle(); };
   page.leave = async () => { (page.window.on.pagehide || []).forEach(f => f({ type: "pagehide" })); await page.settle(); };   /* another page in its place; back: it is there again, kept (persisted) or not */
   page.back = async persisted => { (page.window.on.pageshow || []).forEach(f => f({ type: "pageshow", persisted })); await page.settle(); };

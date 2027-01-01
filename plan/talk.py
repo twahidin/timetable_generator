@@ -49,8 +49,8 @@ SHOWN = "Shown."
 NO_LIST = "No list is waiting."
 READING = "A list is being read. Wait, or press Stop."
 WAIT_LIST = "Say Yes, all or Not now to the list above first."
-NEED_EXAM = "Start the exam first: say what it is, its name and its dates."
-EMPTY_LIST = "Paste the list, or give an Excel or Word file."
+WAIT_CHANGE = "Say Yes, change them or Leave them to the table above first."
+EMPTY_LIST = "Paste the list, or give a PDF, Word or Excel file."
 NOT_WAITING = "That list is not waiting any more."
 CARRY_ON = "This talk carries on with {name}. Say what you want to do next."
 GONE = _steps.GONE
@@ -59,7 +59,7 @@ MANY_BY_HAND = "The person changed more by hand on the page. Read the exam again
 
 THINKING = "Thinking"
 PROGRESS = dict(read_exam="Reading the draft", read_school="Reading the timetable", read_checks="Checking the times",
-                offer_slots="Looking for times that fit")
+                offer_slots="Looking for times that fit", draft_times="Working out the times")
 FILLING = "Filling in the draft"
 CHANGES = ("papers", "times", "suggested", "days", "put_list")      # the steps after which the app adds its own check lines
 QUICK, QUICK_LEN = 4, 60
@@ -97,6 +97,11 @@ def _stamp(pub) -> tuple:
     return _make.published_at(pub or {}), students.people_stamp(pub) + ":" + student_names.stamp()   # the names read from the hub count too: a new name is a new list to hide
 
 
+def _whose(env, pub) -> tuple:
+    """what a talk's names were made from: _stamp, and the people on the listing, whom a new account adds to"""
+    return *_stamp(pub), hash(tuple(sorted((str(p.get("name")), str(p.get("short"))) for p in env.people() or [] if isinstance(p, dict))))
+
+
 def _need_names(pub):
     """Refused(NO_NAMES) when the published timetable has students and their names are not read: a name typed here could
     not be hidden from the AI. Checked at the start of a talk and on every message and paste after it"""
@@ -113,7 +118,9 @@ def _exam_of(env, id):
 class Talk:
     """the talk state of plan.steps (exam, words, offered, last_rev) and its own: id, owner, lines, messages, steps, names,
     stamp, notes, lock, halt (the stop of the answer or list job running), working, progress; reading (a list job runs),
-    lists (list id -> what waits for a yes) and waiting (the id of the list that waits, or None)"""
+    held (a document that was read and waits for its exam to be started, or None) and what a document left to ask, as
+    plan/docask.py keeps it: asks (ask id -> what it asks), wait (papers that wait for a yes or a length), change (papers
+    that wait for a yes to a new time), wishes (those whose papers wait) and count (the papers numbered so far)"""
 
     def __init__(self, owner, names, stamp):
         self.id, self.owner = secrets.token_urlsafe(18), owner
@@ -123,8 +130,17 @@ class Talk:
         self.lock, self.halt = threading.Lock(), threading.Event()
         self.working, self.busy, self.progress, self.closed, self.begun, self.gone_said = False, False, "", False, False, False
         self.thread, self.used, self._n = None, _now(), 0
-        self.reading, self.lists, self.waiting = False, {}, None
+        self.reading, self.held, self.asks, self.wait, self.change, self.wishes, self.count = False, None, {}, [], [], [], 0
         self.checked = None                         # (key, checklist): the last checklist view made, and what it was made from
+
+    @property
+    def waiting(self):
+        """the id of the table "As written / Read as" that waits for a yes, or None"""
+        return next((i for i, a in self.asks.items() if a["q"] == "words"), None)
+
+    def blocked(self) -> str:
+        """"" when another list may be given, else the sentence that says what to answer first"""
+        return WAIT_LIST if self.waiting else WAIT_CHANGE if any(a["q"] == "change" for a in self.asks.values()) else ""
 
     def add(self, kind, text, step=None, undo=None, quick=None) -> dict:
         """a line (under the talk's lock); n counts from 1 and never changes"""
@@ -147,7 +163,7 @@ def open(owner, env, exam=None) -> Talk:
             raise Refused(GONE)
     pub = env.pub()
     _need_names(pub)
-    talk = Talk(owner, _names(env, pub), _stamp(pub))
+    talk = Talk(owner, _names(env, pub), _whose(env, pub))
     if s is not None:
         talk.exam, talk.last_rev = s["id"], _schedules.rev_of(s)
         talk.add("sys", CARRY_ON.format(name=s.get("name") or "this exam"))        # the page's line only: the AI has its own note
@@ -268,6 +284,36 @@ def _first_notes(talk, env, pub) -> list:
     return out
 
 
+def _newer(talk, env, pub):
+    """(the names to hide, their stamp) when the timetable, its students, the accounts or the names read changed since the
+    talk's were made, else None. Called outside the talk's lock: it reads the timetable"""
+    fresh = _whose(env, pub)
+    return (_names(env, pub), fresh) if fresh != talk.stamp else None
+
+
+def _take_names(talk, new):
+    """(under the talk's lock) from now on these names are hidden; the AI is told when a code may stand for someone else"""
+    if new is None:
+        return
+    names, fresh = new
+    again = fresh[0] != talk.stamp[0]                         # published again; else only the students changed
+    moved = getattr(names, "_code", None) != getattr(talk.names, "_code", None)   # a new student's ID can move a teacher's code
+    talk.names, talk.stamp = names, fresh
+    if again: talk.add("sys", REPUBLISHED)
+    if again or moved:
+        talk.offered = {}
+        talk.notes.append(("The timetable was published again" if again else "The people on the timetable changed")
+                          + ": the codes of people start again from this message, "
+                          "so a code in an earlier message may stand for someone else now.")
+
+
+def renew(talk, env):
+    """the names to hide as they are now, before a document is sent"""
+    new = _newer(talk, env, env.pub())
+    with talk.lock:
+        _take_names(talk, new)
+
+
 def say(talk, env, text, pick=None, call=None):
     """the person's message (or the quick answer pick they pressed: then it is the message) -> the answer starts on its own
     thread and say returns at once. Refused with a sentence when it cannot start"""
@@ -294,20 +340,10 @@ def say(talk, env, text, pick=None, call=None):
     started = False
     try:
         pub = env.pub()
-        fresh = _stamp(pub)
-        names = _names(env, pub) if fresh != talk.stamp else None          # built outside the lock: it reads the timetable
+        names = _newer(talk, env, pub)
         first = [] if talk.begun else _first_notes(talk, env, pub)
         with talk.lock:
-            if names is not None:
-                again = fresh[0] != talk.stamp[0]                         # published again; else only the students changed
-                moved = getattr(names, "_code", None) != getattr(talk.names, "_code", None)   # a new student's ID can move a teacher's code
-                talk.names, talk.stamp = names, fresh
-                if again: talk.add("sys", REPUBLISHED)
-                if again or moved:
-                    talk.offered = {}
-                    talk.notes.append(("The timetable was published again" if again else "The people on the timetable changed")
-                                      + ": the codes of people start again from this message, "
-                                      "so a code in an earlier message may stand for someone else now.")
+            _take_names(talk, names)
             notes, talk.notes, talk.begun = first + talk.notes, [], True
             sent = talk.names.out(words, "typed")
             if notes:
@@ -387,7 +423,7 @@ def keep(talk, step):
 def _tool(talk, env, name, args, quick, seen):
     """one tool the AI asked for -> its result, names made codes. Never raises for a refusal: the sentence is the result"""
     with talk.lock:
-        talk.progress = FILLING if name in _ai.ACTIONS else PROGRESS.get(name, THINKING)
+        talk.progress = PROGRESS.get(name) or (FILLING if name in _ai.ACTIONS or name in _ai.DOINGS else THINKING)
     try:
         try:
             env.may()                                   # a right that ended while the AI answered: reads are refused too
@@ -474,6 +510,9 @@ def _handle(talk, env, name, args, quick, seen):
             keep(talk, step)
             talk.add("did", talk.names.back(step["text"]), step=step["id"], undo=bool(step.get("can_undo")))
         out = dict(text=step["text"])
+        if action == "start" and talk.held is not None:         # the document that waited for its exam goes in with it
+            from plan import docask
+            out["document"] = docask.fill_held(talk, env)
         if action in CHANGES:
             try:                                        # the step is done: a fault in its checks never hides that from the AI
                 c = _checks(talk, env, seen)
@@ -484,25 +523,29 @@ def _handle(talk, env, name, args, quick, seen):
             except Exception as e:
                 _fault(e)
         return out
+    if name in _ai.DOINGS:
+        from plan import talkdo
+        return talkdo.DO[name](talk, env, _back(talk.names, args), seen)
     if name == "offer_answers":
         got = args.get("answers")
         quick[:] = [x.strip()[:QUICK_LEN] for x in (got if isinstance(got, list) else []) if isinstance(x, str) and x.strip()][:QUICK]
         return SHOWN
     if name == "accept_list":
-        from plan import listjob
-        return listjob.accept(talk, env, args, seen)
+        from plan import docask
+        return docask.accept(talk, env, args, seen)
     if name == "correct_list":
-        from plan import listjob
-        return listjob.correct(talk, env, args)
+        from plan import docask
+        return docask.correct(talk, env, args)
     return _ai.NO_SUCH
 
 
 # ---------------------------------------------------------------- the person's own actions
-def tell(owner, exam, text):
+def tell(owner, exam, text, but=None):
     """the person changed the exam outside the chat (by hand, by a draft, by Undo): in their talks on it no earlier offer
-    stands, and the AI is told at the top of the next message; after a handful, to read the exam again"""
+    stands, and the AI is told at the top of the next message; after a handful, to read the exam again. but: the talk that made
+    the change itself"""
     with _server:
-        mine = [t for t in _talks.values() if t.owner == owner and t.exam == exam and not t.closed]
+        mine = [t for t in _talks.values() if t.owner == owner and t.exam == exam and not t.closed and t is not but]
     for t in mine:
         with t.lock:
             t.offered = {}
@@ -524,6 +567,9 @@ def undo(talk, env, step_id):
         talk.busy = True
     try:
         line = _steps.undo(env, step, talk)
+        if talk.exam is None:
+            from plan import docask
+            docask.clear(talk)
         with talk.lock:
             text = talk.names.back(line["text"])
             talk.add("did", text, undo=False)
@@ -538,29 +584,34 @@ def undo(talk, env, step_id):
 
 
 def paste(talk, env, text=None, filename=None, data=None, call=None):
-    """the agreed list of papers, pasted (text) or given as a file (filename, data): its job starts on its own thread and
-    paste returns at once (plan/listjob.py). Refused with a sentence when it cannot start"""
+    """a rough document or the agreed list of papers, pasted (text) or given as a file (filename, data): its job starts on its
+    own thread and paste returns at once (plan/listjob.py). Refused with a sentence when it cannot start"""
     from plan import listjob
     _need_names(env.pub())
     listjob.paste(talk, env, text=text, filename=filename, data=data, call=call)
 
 
+def answer_ask(talk, env, ask, answer):
+    """the button pressed under a question of a document: "yes" the first one, "no" the second"""
+    from plan import docask
+    docask.answer(talk, env, ask, answer)
+
+
 def confirm_list(talk, env, list_id, yes):
-    """the person's Yes, all (yes) or Not now to the list that waits"""
-    from plan import listjob
-    listjob.confirm(talk, env, list_id, yes)
+    """the person's Yes, all (yes) or Not now to the list that waits, from a page of before the other questions"""
+    answer_ask(talk, env, list_id, "yes" if yes else "no")
 
 
 def _shot(talk, after) -> tuple:
     """(under the talk's lock) the talk's own part of a view, read in one go: (the lines after n, whether an answer runs,
-    its progress, the highest n, whether a list is being read, the list that waits, whether the talk is long)"""
-    lines = [copy.deepcopy(l) if l["kind"] == "list" else dict(l, quick=list(l["quick"]), buttons=list(l["buttons"]))
+    its progress, the highest n, whether a list is being read, what must be answered before another, whether the talk is long)"""
+    lines = [copy.deepcopy(l) if l["table"] or l.get("left") else dict(l, quick=list(l["quick"]), buttons=list(l["buttons"]))
              for l in talk.lines if l["n"] > after]
     for l in lines:
         st = talk.steps.get(l["step"]) if l["step"] else None
         if st is not None:
             l["undo"] = True if st.get("can_undo") and not st.get("undone") else False if st.get("undone") else None   # None: no Take it back, and never "Taken back"
-    return (lines, talk.working, talk.progress if talk.working else "", talk._n, talk.reading, talk.waiting,
+    return (lines, talk.working, talk.progress if talk.working else "", talk._n, talk.reading, talk.blocked(),
             sum(l["kind"] == "me" for l in talk.lines) >= LIMITS["messages"])
 
 
@@ -602,6 +653,6 @@ def view(talk, env, after=0) -> dict:
     except _facts.ODD:
         checklist = []
     why = READING if working and reading else WORKING if working else LONG if long else ""
-    can = dict(say=not why, list=not why and not waiting, stop=working, why=why or (WAIT_LIST if waiting else ""))
+    can = dict(say=not why, list=not why and not waiting, stop=working, why=why or waiting)
     return dict(lines=lines, working=working, progress=progress, exam=exam, checklist=checklist,
                 missing=_facts.missing(pub, cal, xset), can=can, last=last)

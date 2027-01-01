@@ -25,6 +25,7 @@
     const reason = p.why ? `${WORD[p.colour] || ""}: ${p.why}` : why || "";
     return `<button type="button" class="${cls}" data-p="${esc(p.id)}" data-k="p ${esc(p.id)}" aria-pressed="${picked === p.id}"><b>${esc(where === "tray" ? p.label : nameOf(p))}</b><span>${esc(facts)}</span>${reason ? `<em>${say(reason)}</em>` : ""}</button>`;
   }
+  const rough = p => p.rough ? `${p.rough}.` : "";       /* "The document says Tue 6 Oct, 8.00", while its time may move */
   const waits = (view, id) => { const w = (view.waiting || {})[id]; return w ? [w.why, w.help].filter(Boolean).join(" ") : ""; };
 
   /* the rows a paper may be put in: every start of every school day of the exam its level sits */
@@ -63,7 +64,7 @@
     if (!view.papers.length) return `<div class="eb-tray"><h2>No papers yet</h2>${view.can.change ? `<div class="eb-row">${button("fill", "Fill from the subjects", ` class="primary"${off ? " disabled" : ""}`)}${link(view, "#papers", "Upload or paste a list")}</div><p class="muted">Fill adds one paper for every subject. Change their names and lengths in All details.</p>` : ""}</div>`;
     const left = view.papers.filter(p => !p.date), levels = [...new Set(left.map(p => p.level))];
     if (!left.length) return "";
-    return `<div class="eb-tray"><h2>No time yet (${left.length})</h2>${levels.map(l => `<div class="eb-row">${left.filter(p => p.level === l).map(p => cardHTML(p, picked, "tray", waits(view, p.id))).join("")}</div>`).join("")}</div>`;
+    return `<div class="eb-tray"><h2>No time yet (${left.length})</h2>${levels.map(l => `<div class="eb-row">${left.filter(p => p.level === l).map(p => cardHTML(p, picked, "tray", [waits(view, p.id), rough(p)].filter(Boolean).join(" "))).join("")}</div>`).join("")}</div>`;
   }
 
   function checksHTML(view) {
@@ -99,7 +100,7 @@
     const ro = !view.can.change, dis = off ? " disabled" : "", why = p.why ? `${WORD[p.colour] || ""}: ${p.why}` : waits(view, p.id), with_ = p.together ? view.papers.filter(q => q.together === p.together && q.id !== p.id).map(q => q.label) : [];
     const days = view.days.filter(d => d.school && (d.date === p.date || (!d.outside && (p.makeup || d.levels.includes(p.level)))));
     return `<div class="eb-panel"><div class="eb-head"><h2>${esc(p.label)}</h2>${button("letgo", "✕", ` class="eb-x" aria-label="Let go of ${esc(p.label)}"`)}</div><p>${esc([count(p.count, "student", "students"), lasts(p.minutes), p.makeup ? "make-up" : "", p.suggested ? "suggested" : ""].filter(Boolean).join(" · "))}</p>`
-      + (why ? `<p class="eb-reason ${esc(p.colour)}">${say(why)}</p>` : "") + (with_.length ? `<p>Sits with ${esc(with_.join(", "))}: they move together.</p>` : "")
+      + (why ? `<p class="eb-reason ${esc(p.colour)}">${say(why)}</p>` : "") + (p.rough ? `<p>${say(rough(p))}</p>` : "") + (with_.length ? `<p>Sits with ${esc(with_.join(", "))}: they move together.</p>` : "")
       + (ro ? "" : `<div class="eb-row"><label>Date <select id="eb-date"${dis}><option value="">No date</option>${days.map(d => `<option value="${esc(d.date)}"${d.date === p.date ? " selected" : ""}>${esc(d.nice)}</option>`).join("")}</select></label><label>Start <input type="time" id="eb-start" value="${esc(p.start || "")}"${dis}></label></div>
       <div class="eb-row">${button("putthere", "Put it there", dis)}${p.suggested ? button("agree", "Agreed", ` class="primary"${dis}`) : ""}${p.date || p.start ? button("takeout", "Take out", dis) : ""}${p.together ? button("apart", "No longer together", ` data-a="${esc(p.together)}"${dis}`) : ""}</div><p class="muted">Or press a place on the calendar, or drag the card. Its length is changed in ${link(view, "#papers", "All details") || "All details"}.</p>`) + `</div>`;
   }

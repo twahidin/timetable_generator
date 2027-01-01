@@ -55,6 +55,12 @@ class _Read:
                 _wishes.broken(sched, self.model, self.cal, sits=self.sits))
 
 
+def _rough(g) -> str:
+    """what a document said of a paper whose time may move, in words"""
+    clock = "%d.%02d" % divmod(_days.minutes(g["start"]), 60) if g and g.get("start") else ""
+    return "The document says " + ", ".join(x for x in (_days.nice(g["date"]) if g.get("date") else "", clock) if x) if g else ""
+
+
 def _colour(id, found, broken) -> tuple:
     """(colour, why) of a card that has a time: its errors, then its warnings and the must-wishes it breaks"""
     red = [f["text"] for f in found if f["kind"] == "error" and id in f["papers"]]
@@ -93,7 +99,7 @@ def _view(r, pub, xset, today) -> dict:
         colour, why = _colour(p["id"], found, broken) if _timed(p) else ("", "")
         papers.append(dict(id=p["id"], label=_papers.label(p), level=p["level"], subject=p["subject"], paper=p.get("paper") or "", minutes=p["minutes"],
                            date=p.get("date") or None, start=p.get("start") or None, end=_days.hhmm(_days.minutes(p["start"]) + p["minutes"]) if p.get("start") else None,
-                           suggested=p["id"] in marks, makeup=p.get("who") == "students", together=_name(p), count=len(r.sits[p["id"]]), colour=colour, why=why))
+                           suggested=p["id"] in marks, rough=_rough((sched.get("rough") or {}).get(p["id"])), makeup=p.get("who") == "students", together=_name(p), count=len(r.sits[p["id"]]), colour=colour, why=why))
     groups = {}
     for p in r.papers:
         if _name(p):

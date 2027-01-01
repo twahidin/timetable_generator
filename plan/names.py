@@ -26,9 +26,10 @@ among them. The words of a name that are outside its brackets are a whole name o
 
 4. THE REST, from left to right and the longest first, where the text is from decides:
 - everywhere: two or more words of one name side by side, in any order; a student's ID; a stored name of one word, as written or in capitals;
-- "typed" (a person's own words) and "app" (the app's own sentences and records): also the short name exactly as it is written;
+  the short name exactly as it is written, unless it is a protected word (below) or, in a list, a subject's code as it is written ("DR");
 - "typed": also one word that starts with a capital letter and is in a teacher's name (not one in capitals with a digit: "WA2");
-- "list" (the agreed list): nothing more: its single words and short names are left alone. Any other place counts as "typed".
+- "app" (the app's own sentences and records) and "list" (a document or a pasted list): nothing more: a single word of a name is left
+  alone. Any other place counts as "typed".
 
 Never a code: a protected word on its own (a day or month, or a word of a level, class, subject, short subject, setup code or room of
 the published timetable), or several that all are; a link of names (bin, s/o, and) or one letter on its own; small words in small
@@ -656,7 +657,7 @@ class Names:
         for e in range(min(i + self._longest, t.n), i, -1):
             if t.taken[e - 1]: continue
             s = self._cell(t, i, e)
-            if where != "list" and s in self._shorts and not t.glued(e) and not t.off[i] and not t.unit[i] and not (s in ("AM", "PM") and i and t.digit[i - 1]): out.append((e, 3, self._shorts[s]))
+            if s in self._shorts and not (where == "list" and s in self._signs) and not t.glued(e) and not t.off[i] and not t.unit[i] and not (s in ("AM", "PM") and i and t.digit[i - 1]): out.append((e, 3, self._shorts[s]))
             if s.casefold() in self._ids or s in self._written: ok = not (t.glued(e) and t.digit[e]) and (not t.glued(i) or t.digit[i - 1] or len(t.key[i - 1]) != 1 and (t.key[i - 1] in self._known or not t.key[i - 1]))
             else: ok = s in self._bare and self._counted(t)[i]
             if ok: out.append((e, 1, 0))
@@ -703,6 +704,52 @@ class Names:
         got = self._pass(_Text(got, self, 1), where)                 # a hidden character is inside a word, or between two: in either order
         if t.hidden > 99: return got
         return min(got, self._pass(_Text(self._pass(_Text(text, self, 1), where), self), where), key=self._left)
+
+    def across(self, texts):
+        """the lines of a document, each with out on it ("list"), and with what is left of a name that is broken over lines, cells or
+        columns hidden too: a word of somebody's name goes when all the words of that name are at most four lines away, or, with a
+        capital, when another of them is on its line or the next. A piece of a word, which a narrow column cut, counts as its word. In such a place even "Ling" alone is a part of a person; elsewhere a
+        single word is left, as out leaves it"""
+        done, lines = [self.out(x, "list") for x in texts], [_Text(x, self).key for x in texts]
+        cut = {}                                                 # a piece of four letters or more that a narrow column left -> the words of names it begins or ends
+        for k in {k for ks in lines for k in ks if len(k) > 3 and k.isalpha() and k not in self._known and not self._plain(k)}:
+            whole = [w for w in self._known if len(w) > len(k) and (w.startswith(k) or w.endswith(k)) and not self._plain(w) and (w, 1) in self._has]
+            if whole: cut[k] = whole
+        lines = [{w for k in ks for w in (k, *cut.get(k, ()))} for ks in lines]
+        about = lambda i, far: set().union(*lines[max(0, i - far):i + far + 1])
+        parts = functools.lru_cache(maxsize=None)(lambda who: frozenset(w for w in self._order[who] if len(w) > 1 and w not in _JOINERS))
+        for i, text in enumerate(done):
+            t, out, at, near, wide = _Text(text, self), [], 0, None, None
+            for j, k in enumerate(t.key):
+                if len(k) < 2 or self._plain(k) or k in _TITLES or k in _JOINERS or t.unit[j]: continue
+                all_ = functools.reduce(int.__or__, (self._has.get((w, 1), 0) for w in cut.get(k, (k,))), 0)
+                if not all_: continue
+                if near is None: near, wide = about(i, 1), about(i, 4)
+                who = 0
+                for p in _bits(all_):
+                    words = parts(p)
+                    if len(words) > 1 and (words <= wide or not t.small(j) and len(words & near) > 1): who |= 1 << p
+                if who:
+                    out += [text[at:t.start(j)], "somebody" if (who & self._teachers).bit_count() > 3 else self._label(who, t.raw[j])]
+                    at = t.end(j)
+            done[i] = "".join(out) + text[at:]
+        return done
+
+    def mend(self, text):
+        """a cell's text with a word of a name that a narrow column cut in two or more ("Ravindra", "n") whole again"""
+        out = []
+        for line in text.split("\n"):
+            out.append(line)
+            b = re.match(r"[^\W\d_]+", line)
+            for n in range(min(6, len(out) - 1), 0, -1) if b else ():
+                a = re.search(r"[^\W\d_]+$", out[-n - 1])
+                if not a or not all(x.isalpha() for x in out[-n:-1]): continue
+                first, last = a.group(), b.group()
+                if not last.islower() and not (first + last).isupper(): continue          # a word that begins anew
+                if "".join([first, *out[-n:-1], last]).casefold() in self._known and not {first.casefold(), last.casefold()} <= self._known:
+                    out[-n - 1:] = ["".join(out[-n - 1:])]
+                    break
+        return "\n".join(out)
 
     def _left(self, text):
         """(how many words of names, how many words) are left in a text with hidden characters, however they are read"""
