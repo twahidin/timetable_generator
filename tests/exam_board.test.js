@@ -111,6 +111,11 @@ t("while a card is dragged nothing on the calendar changes its size: its places 
   wait.give(200, { spots: SPOTS }); await p.settle(); same(grid(), was); assert(to.classes().includes("red")); same([to.dataset.word, p.at(MON, "10:30", "Sec 4").classes().includes("to")], ["Clash", false]);
   await p.fire(to, "pointermove", { clientX: 41 }); same(p.text(".eb-ghost"), "Sec 4 Art Clash: 60 students have English then"); await p.fire(to, "keydown", { key: "Escape" }); same([p.all(".to").length, p.all(".eb-ghost").length], [0, 0]);
 });
+t("what the document said of a paper is on its panel, and under No time yet", () => {
+  const SAID = "The document says Tue 6 Oct, 8.00", v = view({ papers: [paper({ date: MON, start: "08:00", end: "09:00", suggested: true, rough: SAID }), paper({ id: "c", label: "Sec 3 History", subject: "History", rough: SAID }), paper({ id: "d", label: "Sec 4 Art", rough: "" })] });
+  assert(C.panelHTML(v, "a").includes(`<p>${SAID}.</p>`) && !C.panelHTML(v, "d").includes("document")); same(C.waitingHTML(v).split(SAID).length, 2); assert(!C.cardHTML(v.papers[0]).includes("document"), "a card on the calendar keeps to its own time");
+  const w = C.waitingHTML(view({ papers: [paper({ id: "c", rough: BAD })], waiting: { c: { why: "No room that day.", help: "" } } })); assert(w.includes("No room that day. &lt;script&gt;") && !w.includes("<script"));
+});
 t("a date in a sentence of the server is said as a day", () => { assert(C.cardHTML(paper({ colour: "red", why: "20 students on 2026-10-06." })).includes("on Tue 6 Oct.")); });
 t("the click that ends a drag chooses nothing", async () => {
   const p = await board(); await p.drag("b", p.at(TUE, "10:30", "Sec 4")); await p.click("[data-p=\"a\"]"); same(p.all(".on").length, 0); await p.tick(400); await p.click("[data-p=\"a\"]"); same(p.all(".on").length, 1);

@@ -103,7 +103,7 @@
     if (others.length) body.others = Object.fromEntries(others.map(q => [q.id, [q.date, q.start]]));
     const spot = (S.picked === id && S.spots || []).find(x => x.date === date && x.start === start);
     return change("move", body, v => {
-      v.papers.forEach(q => { if (q.id === id || (p.together && q.together === p.together)) Object.assign(q, { date, start, end: start ? ending(start, q.minutes) : null, suggested: false, colour: "", why: "" }); });
+      v.papers.forEach(q => { if (q.id === id || (p.together && q.together === p.together)) Object.assign(q, { date, start, end: start ? ending(start, q.minutes) : null, suggested: false, rough: "", colour: "", why: "" }); });
       if (spot && spot.colour !== "green") Object.assign(C.find(v, id), { colour: spot.colour, why: spot.why });
       return v;
     });

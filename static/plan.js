@@ -1,17 +1,23 @@
 "use strict";
-/* The Exam planner (/plan, and /plan?exam=<id> for one exam). The start screen: what is missing, Answer a few questions (with an
-   AI on the server), Fill it in myself, and Carry on. An exam: its calendar (exam-board.js) on the left; on the right the card
+/* The Exam planner (/plan, and /plan?exam=<id> for one exam). The start screen: what is missing, Start from a document and Answer
+   a few questions (both with an AI on the server), Fill it in myself, and Carry on. An exam: its calendar (exam-board.js) on the left; on the right the card
    that is chosen, the chat (Plan with AI), Still to do, and the calendar's start times and wishes. The chat: its lines (one pure
    function draws each kind), Stop and the progress while the AI works (the page polls every second then, and not at all
-   otherwise), the box with Paste a list and Add a file. A talk is opened by its first message, never by looking. Every text of
+   otherwise), the box with Paste a list and Add a file (or drop
+   one on the chat). A talk is opened by its first message, never by looking. Every text of
    the server goes through esc; nothing of it is put in as HTML, and a link is a link only when it is one of the app's own
-   ("/..."). The buttons that change something come only from the app's fields: undo, buttons, quick. */
+   ("/..."). The buttons that change something come only from the app's fields: undo, ask with its buttons, quick. */
 (function () {
   const $ = (s, el = document) => el.querySelector(s);
   const OFF = "Plan with AI is not set up on this server.";
   const CODES = "Teachers go as codes. A name the app does not know is sent as typed.";
   const TOUCH = "The page lost touch with the app. Reload to carry on.";
-  const BAD_FILE = "Give an Excel or Word file, or paste the list.";
+  const DOCS = "PDF, Word or Excel. Not a photo or a scan.";
+  const BAD_FILE = "Give a PDF, Word or Excel file, or paste the list.";       /* as plan/listread.py and docread.py say it */
+  const BIG_PDF = "Give a PDF of at most 20 pages and 5 MB.";
+  const ONE_FILE = "Give one file at a time.";
+  const EMPTY_LIST = "Paste the list, or give a PDF, Word or Excel file.";
+  const WAIT = "Wait for the answer, or press Stop.";
   const NEW_TALK = "Start a new talk? The exam stays as it is.";
   const LOST = "This talk was lost when the app restarted. Your exam is safe: press Carry on.";
   const LOST_HERE = "The talk was lost when the app restarted. Your exam is safe: type to start a new one.";
@@ -64,11 +70,26 @@
     return `<div class="tablewrap pl-table"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
+  /* the lines of a document that gave no paper: those that look like one in sight, each with why, and the rest in a fold */
+  function notUsedHtml(left) {
+    const all = (Array.isArray(left) ? left : []).filter(x => x), seen = all.filter(x => x.open), rest = all.filter(x => !x.open);
+    const list = xs => `<ul class="left">${xs.map(x => `<li>${esc(x.text)}${x.why ? `<span class="muted"> ${esc(x.why)}</span>` : ""}</li>`).join("")}</ul>`;
+    const what = `${seen.length ? "The other" : "Show the"} ${rest.length === 1 ? "line" : seen.length ? `${rest.length} lines` : "lines"}`;
+    return (seen.length ? list(seen) : "") + (rest.length ? `<details><summary>${what}</summary>${list(rest)}</details>` : "");
+  }
+
+  /* why a file is not sent, or "": its kind by its name, and its size. The server looks at what is in it */
+  function fileProblem(name, size) {
+    const kind = /[^.]\.(pdf|docx|xlsx)$/i.exec(name || "");
+    if (!kind || !size) return BAD_FILE;
+    return size > MOST_BYTES ? (kind[1].toLowerCase() === "pdf" ? BIG_PDF : BAD_FILE) : "";
+  }
+
   /* one line of the talk. isLast: the talk's last line (its quick answers show there only); working: the AI is answering
-     (no quick answers, and Take it back and a list's buttons wait); examLink: the exam page (view.exam.link), for a done
+     (no quick answers, and Take it back and a question's buttons wait); examLink: the exam page (view.exam.link), for a done
      step's "See it" */
   function lineHtml(line, isLast, working, examLink) {
-    const l = line || {}, kind = ["me", "ai", "did", "sys", "list"].includes(l.kind) ? l.kind : "sys", off = working ? " disabled" : "";
+    const l = line || {}, kind = ["me", "ai", "did", "sys", "list", "ask", "unused"].includes(l.kind) ? l.kind : "sys", off = working ? " disabled" : "";
     let body = `<div class="tx">${kind === "did" ? "✓ " : ""}${esc(l.text)}</div>`;
     if (kind === "did" && l.step) {
       const see = isLocal(examLink) ? linkHtml(examLink, "See it") : "";
@@ -76,13 +97,12 @@
         : l.undo === false ? `<span class="muted small">Taken back</span>` : "";
       if (see || back) body += `<div class="acts">${see}${see && back ? " · " : ""}${back}</div>`;
     }
-    if (kind === "list") {
+    if (kind === "unused") body += notUsedHtml(l.left);
+    if (kind === "list" || kind === "ask") {
       body += readAsTable(l.table);
-      const left = Array.isArray(l.left) ? l.left : [];
-      if (left.length) body += `<ul class="left">${left.map(r => `<li>${r && r.line != null ? `Row ${esc(r.line)}: ` : ""}${esc(r && r.text)}</li>`).join("")}</ul>`;
       const b = Array.isArray(l.buttons) ? l.buttons : [];
-      if (b.length && typeof l.list === "string" && l.list)
-        body += `<div class="row acts">${b.map((x, i) => `<button type="button" data-act="list" data-a="${esc(l.list)}" data-b="${i === 0 ? "yes" : "no"}"${off}>${esc(x)}</button>`).join("")}</div>`;
+      if (b.length && typeof l.ask === "string" && l.ask)
+        body += `<div class="row acts">${b.map((x, i) => `<button type="button" data-act="ask" data-a="${esc(l.ask)}" data-b="${i === 0 ? "yes" : "no"}"${off}>${esc(x)}</button>`).join("")}</div>`;
     }
     const quick = kind === "ai" && isLast && !working && Array.isArray(l.quick) ? l.quick.slice(0, 4) : [];
     if (quick.length) body += `<div class="row qk">${quick.map(q => `<button type="button" data-act="pick" data-a="${esc(q)}">${esc(q)}</button>`).join("")}</div>`;
@@ -205,12 +225,17 @@
     const st = P.start || {}, missing = Array.isArray(st.missing) ? st.missing : [], exams = Array.isArray(st.exams) ? st.exams : [];
     const stops = missing.some(m => m && m.stops);
     const lines = missing.map(m => { const a = linkHtml(m && m.link, "Open"); return `<p class="pl-sys">${esc(m && m.text)}${a ? " " + a : ""}</p>`; }).join("");
+    const doc = !st.enabled ? "" : `<section class="card" id="drop"><h2>Start from a document</h2><p class="muted">Your rough timetable or list of papers. The AI reads it and fills in the calendar; you check what it was not sure of.</p>
+      <div class="pl-drop"><p>Drop a file here</p><div class="row pl-starts"><button type="button" class="primary" data-act="file">Choose a file</button><button type="button" id="pastelist" data-act="pasteopen" aria-expanded="false" aria-controls="pastebox">Paste the text</button></div></div>
+      <div id="pastebox" class="pl-paste" hidden><textarea id="pastetext" rows="8" aria-label="The text of the document" placeholder="Paste the text here"></textarea>
+        <div class="row"><button type="button" class="primary" id="readlist" data-act="readlist">Read it</button><button type="button" id="pasteback" data-act="pasteback">Back</button></div></div>
+      <p id="docalert" class="msg bad" role="alert"></p><p class="muted small">${esc(DOCS)} ${esc(CODES)}</p><input type="file" id="file" accept=".pdf,.docx,.xlsx" hidden></section>`;
     const ask = !st.enabled ? "" : `<section class="card"><h2>Answer a few questions</h2><p class="muted">Say what you would like to plan. The AI asks for the rest and fills it in; you change it on the calendar.</p>
       <div class="row pl-starts"><button type="button" data-act="plan" data-a="Plan an exam">Plan an exam</button><button type="button" data-act="plan" data-a="Plan a common test">Plan a common test</button></div>
       <div class="pl-type"><textarea id="box" rows="2" aria-label="What you would like to plan" placeholder="Or type here. For example: Sec 3 common test in the first week of March"></textarea><button type="button" class="primary" id="send" data-act="send">Send</button></div>
       <p id="count" class="muted small"></p><p id="alert" class="msg bad" role="alert">${esc(P.alert)}</p><p class="muted small">${esc(CODES)}</p></section>`;
     const carry = exams.length ? `<section class="card"><h2>Carry on</h2><ul class="pl-list">${exams.map(x => `<li><div class="ckhead"><a href="/plan?exam=${encodeURIComponent(x.id)}">${esc(x.name)}</a><span class="chip ${chipClass(x.status)}">${esc(x.status)}</span></div></li>`).join("")}</ul></section>` : "";
-    $("#main").innerHTML = `${said ? `<p class="pl-sys" role="alert">${esc(said)}</p>` : ""}${lines}${stops ? "" : `<div class="pl-cards">${ask}${formHtml(st)}</div>${carry}`}`;
+    $("#main").innerHTML = `${said ? `<p class="pl-sys" role="alert">${esc(said)}</p>` : ""}${lines}${stops ? "" : `<div class="pl-cards">${doc}${ask}${formHtml(st)}</div>${carry}`}`;
   }
 
   /* Fill it in myself: what an exam or a common test is; its papers and times come on its calendar */
@@ -235,15 +260,16 @@
 
   function startBusy(on) { document.querySelectorAll("#main button, #main textarea").forEach(el => { el.disabled = on; }); }
 
-  /* a talk with no exam yet, from the start screen; text: the first message, said at once */
-  async function openTalk(text) {
+  /* a talk with no exam yet, from the start screen. first: what is said or given in it at once; where: where a refusal is said */
+  async function openTalk(first, where) {
     startBusy(true);
     const r = await api("POST", "/api/plan/talks", {});
     if (r.status === 401 || r.status === 404 || r.status === 410) { ended(r); return; }
-    if (!r.ok || !r.j.id) { startBusy(false); setAlert(r.j.error || WRONG); return; }
+    if (!r.ok || !r.j.id) { startBusy(false); setAlert(r.j.error || WRONG, where); return; }
     drawTalk(); showTalk(r.j.id, r.j.view);
-    $("#box").value = text; paintCount(); await send();
+    await first();
   }
+  function sayFirst(text) { return openTalk(() => { $("#box").value = text; paintCount(); return send(); }); }
 
   /* the first message about the exam on the page: its talk is opened. -> whether there is one now */
   async function begin() {
@@ -306,6 +332,7 @@
     if (v.exam && v.exam.id && !P.exam) {
       const text = $("#box") ? $("#box").value : "";
       showExam(v.exam.id); remember(P.id); paint(); if ($("#box")) $("#box").value = text;
+      if ($("#chat")) $("#chat").open = true;                 /* on a phone too: the talk that brought the exam goes on */
       try { history.replaceState(null, "", `/plan?exam=${encodeURIComponent(P.exam)}`); } catch (e) { /* the address stays */ }
     } else if (P.exam && P.steps !== null && P.steps !== now && !P.quiet) ExamBoard.reload();
     P.steps = now;
@@ -325,7 +352,7 @@
         <p id="alert" class="msg bad" role="alert"></p>
         <p id="why" class="muted small"></p>
         <p class="muted small">${esc(CODES)}</p>
-        <input type="file" id="file" accept=".xlsx,.docx" hidden>
+        <input type="file" id="file" accept=".pdf,.docx,.xlsx" hidden>
       </details>`;
   }
 
@@ -371,12 +398,12 @@
   }
 
   function setText(sel, text) { const el = $(sel); if (el && el.textContent !== text) el.textContent = text; }
-  /* the alert line is emptied, then filled a moment later, so the same refusal twice is said again */
-  function setAlert(text) {
+  /* the alert line is emptied, then filled a moment later, so the same refusal twice is said again. where: "#docalert", the
+     start screen's card of a document; the other lines are emptied */
+  function setAlert(text, where) {
     P.alert = text || ""; clearTimeout(P.alertTimer); P.alertTimer = null;
-    const el = $("#alert"); if (!el) return;
-    el.textContent = "";
-    if (P.alert) P.alertTimer = setTimeout(() => { const e = $("#alert"); if (e) e.textContent = P.alert; }, 60);
+    for (const id of ["#alert", "#docalert"]) if ($(id)) $(id).textContent = "";
+    if (P.alert) P.alertTimer = setTimeout(() => { const e = $(where || "#alert"); if (e) e.textContent = P.alert; }, 60);
   }
   function paintCount() { const b = $("#box"); if (b && $("#count")) setText("#count", b.value.length > COUNT_FROM ? counterText(b.value.length) : ""); }
 
@@ -443,14 +470,18 @@
     const text = box.value;
     if (!P.id) {
       if (!text.trim()) { setAlert(EMPTY); box.focus(); return; }
-      if (!P.exam) { openTalk(text); return; }
+      if (!P.exam) { sayFirst(text); return; }
     }
     if (await act("/say", { text, after: P.last }, false)) { const b = $("#box"); if (b) { b.value = ""; paintCount(); } }
   }
 
   async function readList() {
-    const t = $("#pastetext"); if (!t) return;
-    if (await act("/list", { text: t.value, after: P.last }, false)) { t.value = ""; pasteBox(false, false); }
+    const t = $("#pastetext"), text = t && t.value; if (!t) return;
+    if (!$("#log")) {                                          /* the start screen: in the talk it stands in the box too, should it be refused */
+      if (!text.trim()) { setAlert(EMPTY_LIST, "#docalert"); t.focus(); return; }
+      openTalk(() => { $("#pastetext").value = text; pasteBox(true, false); return readList(); }, "#docalert"); return;
+    }
+    if (await act("/list", { text, after: P.last }, false)) { t.value = ""; pasteBox(false, false); }
   }
 
   function pasteBox(open, focus) {
@@ -459,12 +490,16 @@
     if (focus) (open ? $("#pastetext") : b).focus();
   }
 
-  function addFile(f) {
-    if (!f) return;
-    const text = `${f.name}, ${sizeText(f.size)}`;
-    if (f.size > MOST_BYTES) { P.file = text; paintControls(); setAlert(BAD_FILE); return; }   /* the page says so itself and sends nothing */
+  /* files chosen or dropped, on the start screen or in the chat. What cannot be read is said here, and nothing is sent */
+  function addFile(files) {
+    const f = files && files[0], start = !$("#log"), where = start ? "#docalert" : "#alert"; if (!f) return;
+    const text = `${f.name}, ${sizeText(f.size)}`, can = (P.view && P.view.can) || {}, no = files.length > 1 ? ONE_FILE : fileProblem(f.name, f.size);
+    if (P.sending || (start && $("#readlist").disabled)) return;
+    if (!start && ((P.view && P.view.working) || can.list === false)) { setAlert(can.why || WAIT); return; }
+    if (no) { if (!start) { P.file = text; paintControls(); } setAlert(no, where); return; }
+    if (start) { openTalk(() => addFile([f]), where); return; }
     const form = new FormData(); form.append("file", f, f.name);
-    act(`/list?after=${P.last}`, undefined, false, form, text);
+    return act(`/list?after=${P.last}`, undefined, false, form, text);
   }
 
   async function newTalk() {
@@ -489,11 +524,11 @@
     const b = e.target.closest("button[data-act]"); if (!b || b.disabled) return;
     const a = b.dataset.act, v = b.dataset.a;
     if (a === "send") send();
-    else if (a === "plan") openTalk(v);
+    else if (a === "plan") sayFirst(v);
     else if (a === "make") make();
     else if (a === "pick") act("/say", { pick: v, after: P.last }, false);
     else if (a === "undo") act("/undo", { step: v, after: 0 }, true);
-    else if (a === "list") act(`/list/${encodeURIComponent(v)}`, { yes: b.dataset.b === "yes", after: 0 }, true);
+    else if (a === "ask") act(`/ask/${encodeURIComponent(v)}`, { answer: b.dataset.b, after: 0 }, true);
     else if (a === "stop") act("/stop?after=0", undefined, true);
     else if (a === "newtalk") newTalk();
     else if (a === "pasteopen") pasteBox($("#pastebox").hidden, true);
@@ -510,7 +545,15 @@
   document.addEventListener("click", onClick);
   document.addEventListener("keydown", onKey);
   document.addEventListener("input", e => { if (e.target.id === "box") paintCount(); });
-  document.addEventListener("change", e => { if (e.target.id === "file") { const f = e.target.files && e.target.files[0]; e.target.value = ""; addFile(f); } });
+  document.addEventListener("change", e => { if (e.target.id === "file") { const fs = Array.from(e.target.files || []); e.target.value = ""; addFile(fs); } });
+
+  /* a file dragged over the page: dropped on the card or the chat it is read; anywhere else nothing happens, and the browser
+     does not open it in the page's place. Words dragged are the browser's */
+  const files = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"), zone = el => (el && el.closest ? el.closest("#drop, #chat") : null);
+  function over(el) { for (const z of document.querySelectorAll("#drop, #chat")) z.classList.toggle("over", z === el); }
+  document.addEventListener("dragover", e => { if (!files(e)) return; e.preventDefault(); const z = zone(e.target); e.dataTransfer.dropEffect = z ? "copy" : "none"; over(z); });
+  document.addEventListener("dragleave", e => { if (files(e) && !zone(e.relatedTarget)) over(null); });
+  document.addEventListener("drop", e => { if (!files(e)) return; e.preventDefault(); over(null); if (zone(e.target)) addFile(Array.from(e.dataTransfer.files || [])); });
 
   /* back on this page: what was changed on the exam's own page meanwhile is read */
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && P.exam) ExamBoard.reload(); });

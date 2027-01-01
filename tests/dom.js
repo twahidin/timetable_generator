@@ -208,6 +208,8 @@ function open(html, { server, hash = "", search = "", now = "2026-10-13T07:20:00
     await page.settle();
     return el;
   };
+  page.give = async (sel, ...files) => { const el = page.find(sel); el.files = files; fire(el, "change"); await page.settle(); };   /* files chosen in a file box */
+  page.drag = async (type, sel, files = [], types = ["Files"]) => { const e = fire(page.find(sel), type, { dataTransfer: { files, types, dropEffect: "" } }); await page.settle(); return e; };   /* dragover, dragleave, drop */
   page.show = async on => { page.document.visibilityState = on ? "visible" : "hidden"; fire(page.document.body, "visibilitychange"); await page.settle(); };
   page.leave = async () => { (page.window.on.pagehide || []).forEach(f => f({ type: "pagehide" })); await page.settle(); };   /* another page in its place; back: it is there again, kept (persisted) or not */
   page.back = async persisted => { (page.window.on.pageshow || []).forEach(f => f({ type: "pageshow", persisted })); await page.settle(); };

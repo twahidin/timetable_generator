@@ -35,9 +35,17 @@
 .ln.sys,.pl-sys{background:#fff4e0;color:#9a5b00;max-width:100%;border-radius:8px;font-size:13px}
 .pl-sys{padding:9px 13px;margin:0 0 12px;line-height:1.45}
 .ln.sys a,.pl-sys a{color:inherit;text-decoration:underline}
-.ln.list{background:var(--panel);border:1px solid var(--line);max-width:100%}
+.ln.list,.ln.ask,.ln.unused{background:var(--panel);border:1px solid var(--line);max-width:100%}
 .ln .qk,.ln .acts{margin-top:8px;gap:6px}
-.ln ul.left{margin:8px 0 0 18px;padding:0;font-size:13px}
+.ln.ask{border-color:#93b4f7}
+.ln ul.left{margin:8px 0 0 18px;padding:0;font-size:13px;overflow-wrap:anywhere}
+.ln details{margin-top:8px;font-size:13px}
+.ln summary{cursor:pointer}
+.pl-drop{border:2px dashed var(--line);border-radius:12px;padding:16px;text-align:center;margin:0 0 10px}
+.pl-drop p{margin:0 0 10px;color:var(--muted)}
+.pl-drop .row{justify-content:center;margin:0}
+#drop.over .pl-drop,#chat.over{outline:2px dashed #93b4f7;outline-offset:2px;background:#f3f7ff}
+@media (pointer:coarse){.pl-drop>p{display:none}}
 .pl-table{margin-top:8px;max-height:none}
 .pl-table td{white-space:normal}
 .pl-work{display:flex;gap:10px;align-items:center;min-height:0;margin:0 0 8px}
@@ -52,7 +60,7 @@
 .pl .msg{font-size:13px;margin:0 0 8px}
 .pl .msg.bad{color:var(--warn);font-weight:600}
 .pl p.small{margin:0 0 6px}
-.pl #alert:empty,.pl #why:empty,.pl #fileline:empty,.pl #count:empty{display:none}
+.pl #alert:empty,.pl #docalert:empty,.pl #why:empty,.pl #fileline:empty,.pl #count:empty{display:none}
 .pl-starts{gap:8px;margin:0 0 12px}
 .pl-list{list-style:none;margin:0;padding:0}
 .pl-list li{padding:7px 0;border-bottom:1px solid var(--line)}

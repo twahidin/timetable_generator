@@ -11,9 +11,9 @@ function cut(name) {
   for (; i < SRC.length; i++) { if (SRC[i] === "{") depth++; else if (SRC[i] === "}" && --depth === 0) break; }
   return SRC.slice(at, i + 1);
 }
-const HELPERS = ["esc", "isLocal", "linkHtml", "bootChoice", "readAsTable", "lineHtml", "checklistHtml", "nextWait", "sizeText", "summaryText", "mergeLines", "counterText"];
-const H = new Function(`${HELPERS.map(cut).join("\n")}\nreturn { ${HELPERS.join(", ")} };`)();
-const { esc, isLocal, linkHtml, bootChoice, lineHtml, checklistHtml, readAsTable, nextWait, sizeText, summaryText, mergeLines, counterText } = H;
+const HELPERS = ["esc", "isLocal", "linkHtml", "bootChoice", "readAsTable", "notUsedHtml", "lineHtml", "fileProblem", "checklistHtml", "nextWait", "sizeText", "summaryText", "mergeLines", "counterText"];
+const H = new Function(`${HELPERS.map(cut).join("\n")}\nreturn { ${HELPERS.join(", ")} };`.replace(/^/, `${["MOST_BYTES", "BAD_FILE", "BIG_PDF"].map(k => SRC.match(new RegExp(`^  const ${k} = .*`, "m"))[0].split(/, COUNT_FROM/)[0].replace(/;?$/, ";")).join("\n")}\n`))();
+const { esc, isLocal, linkHtml, bootChoice, lineHtml, fileProblem, checklistHtml, readAsTable, nextWait, sizeText, summaryText, mergeLines, counterText } = H;
 
 let n = 0; const t = (name, f) => { f(); n++; };
 const BAD = `<script>alert("x")</script>`;
@@ -26,10 +26,10 @@ t("esc escapes the five characters and turns null into nothing", () => {
 });
 
 t("each kind of line is drawn, with a script tag in every text field escaped", () => {
-  for (const kind of ["me", "ai", "did", "sys", "list"]) {
+  for (const kind of ["me", "ai", "did", "sys", "list", "ask", "unused"]) {
     const html = lineHtml(line({ kind, text: BAD + " words", step: kind === "did" ? BAD : null, undo: kind === "did" ? true : null,
-      quick: kind === "ai" ? [BAD] : [], buttons: kind === "list" ? [BAD, BAD] : [], list: kind === "list" ? BAD : null,
-      table: kind === "list" ? { head: [BAD], rows: [[BAD]] } : null, left: kind === "list" ? [{ line: BAD, text: BAD }] : [] }), true, false);
+      quick: kind === "ai" ? [BAD] : [], buttons: kind === "list" || kind === "ask" ? [BAD, BAD] : [], ask: kind === "list" || kind === "ask" ? BAD : null,
+      table: kind === "list" ? { head: [BAD], rows: [[BAD]] } : null, left: kind === "unused" ? [{ line: BAD, text: BAD, why: BAD, open: true }, { line: 2, text: BAD, why: BAD, open: false }] : [] }), true, false);
     noScript(html, kind);
     assert(html.includes("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; words"), kind + ": the text is there, escaped");
     assert(html.includes(`class="ln ${kind}"`), kind + ": its class");
@@ -67,22 +67,45 @@ t("quick answers are drawn only on the last line and not while working, at most 
   assert(!lineHtml(line({ kind: "me", quick: ["Whole day"] }), true, false).includes("<button"), "only an ai line has them");
 });
 
-t("a list line: its text, its table, its left rows and its two buttons for the list", () => {
-  const l = line({ kind: "list", n: 7, text: "26 papers are in. 1 line needs a yes. 2 lines were not put in.",
+t("a list line: its text, its table and its two buttons", () => {
+  const l = line({ kind: "list", n: 7, text: "26 papers are in. 1 line needs a yes.",
     table: { head: ["As written", "Read as", "Date", "Start"], rows: [["Sec 3 Maths Paper 1", "Mathematics G2, Mathematics G3", "Wed 7 Oct", "10:00"]] },
-    left: [{ line: 22, text: "Sec 2 has no subject called Music." }, { line: null, text: "Sec 5 is not a level of this exam." }],
-    buttons: ["Yes, all", "Not now"], list: "0123456789ab" });
+    buttons: ["Yes, all", "Not now"], ask: "0123456789ab" });
   const html = lineHtml(l, false, false);
   assert(html.includes("26 papers are in."));
   assert(html.includes('<th scope="col">As written</th>') && html.includes("<td>Mathematics G2, Mathematics G3</td>"));
-  assert(html.includes("<li>Row 22: Sec 2 has no subject called Music.</li>"));
-  assert(html.includes("<li>Sec 5 is not a level of this exam.</li>"), "a row with no line number");
-  assert(html.includes(`data-act="list" data-a="0123456789ab" data-b="yes">Yes, all</button>`));
-  assert(html.includes(`data-act="list" data-a="0123456789ab" data-b="no">Not now</button>`));
-  const answered = lineHtml(Object.assign({}, l, { buttons: [], list: null }), true, false);
+  assert(html.includes(`data-act="ask" data-a="0123456789ab" data-b="yes">Yes, all</button>`));
+  assert(html.includes(`data-act="ask" data-a="0123456789ab" data-b="no">Not now</button>`));
+  const answered = lineHtml(Object.assign({}, l, { buttons: [], ask: null }), true, false);
   assert(!answered.includes("<button") && answered.includes("<table"), "once answered the table stays and the buttons go");
-  assert(/data-act="list"[^>]* disabled/.test(lineHtml(l, true, true)), "the buttons wait while the AI works");
-  assert(!lineHtml(Object.assign({}, l, { list: null }), true, false).includes("<button"), "no list id, no buttons");
+  assert(/data-act="ask"[^>]* disabled/.test(lineHtml(l, true, true)), "the buttons wait while the AI works");
+  assert(!lineHtml(Object.assign({}, l, { ask: null }), true, false).includes("<button"), "no id, no buttons");
+});
+
+t("a question of the document: its table or none, its buttons, and none for the lengths, which are typed", () => {
+  const html = lineHtml(line({ kind: "ask", q: "dates", ask: "ab12", text: "Are those settled, or may they move?", buttons: ["Settled", "They may move"] }), false, false);
+  assert(html.includes('class="ln ask"') && html.includes("Are those settled, or may they move?") && !html.includes("<table"));
+  assert(html.includes('data-act="ask" data-a="ab12" data-b="yes">Settled</button>') && html.includes('data-act="ask" data-a="ab12" data-b="no">They may move</button>'));
+  assert(lineHtml(line({ kind: "ask", q: "change", ask: "ab12", text: "Change them?", table: { head: ["Paper", "In the exam", "In the document"], rows: [["Sec 3 Art", "Mon 5 Oct", "Tue 6 Oct"]] }, buttons: ["Change them", "Keep them"] }), false, false).includes("<td>Tue 6 Oct</td>"));
+  assert(!lineHtml(line({ kind: "ask", q: "lengths", ask: "ab12", text: "How long is each?" }), true, false).includes("<button"));
+  assert(!lineHtml(line({ kind: "ai", ask: "ab12", buttons: ["Settled", "They may move"] }), true, false).includes("<button"), "the AI's own line has no buttons of the app");
+});
+
+t("Not used: the likely lines are in sight with their reason, the rest in a fold that is closed", () => {
+  const left = [{ line: 7, text: "Sec 3 Musik P1 1h", why: "Sec 3 has no subject called Musik.", open: true }, { line: 9, text: "Art, hall", why: "", open: true }, { line: 1, text: "Draft 2, for discussion", why: "", open: false }, { line: 2, text: "Page 1", why: "", open: false }];
+  const html = lineHtml(line({ kind: "unused", text: "Not used (4 lines)", left }), false, false), [seen, folded] = html.split("<details>");
+  assert(seen.includes("Not used (4 lines)") && seen.includes("Sec 3 Musik P1 1h") && seen.includes("Sec 3 has no subject called Musik.") && seen.includes("Art, hall") && !seen.includes("Page 1"));
+  assert(folded.startsWith("<summary>The other 2 lines</summary>") && folded.includes("Draft 2, for discussion") && folded.includes("Page 1"));
+  assert(!lineHtml(line({ kind: "unused", text: "Not used (1 line)", left: left.slice(0, 1) }), false, false).includes("<details"));
+  const none = lineHtml(line({ kind: "unused", text: "Not used (1 line)", left: left.slice(3) }), false, false); assert(none.includes("<details><summary>Show the line</summary>") && !none.split("<details>")[0].includes("Page 1"));
+});
+
+t("a file of a wrong kind or size is said before anything is sent", () => {
+  const MB = 1024 * 1024;
+  for (const name of ["a.pdf", "A.PDF", "a.docx", "a.xlsx", "my.list.pdf"]) assert.strictEqual(fileProblem(name, 9), "", name);
+  for (const name of ["a.jpg", "a.doc", "a.xls", "pdf", "a.pdf.exe", ""]) assert.strictEqual(fileProblem(name, 9), "Give a PDF, Word or Excel file, or paste the list.", name);
+  assert.strictEqual(fileProblem("a.pdf", 5 * MB), ""); assert.strictEqual(fileProblem("a.pdf", 5 * MB + 1), "Give a PDF of at most 20 pages and 5 MB.");
+  assert.strictEqual(fileProblem("a.docx", 5 * MB + 1), "Give a PDF, Word or Excel file, or paste the list."); assert(fileProblem("a.pdf", 0));
 });
 
 t("readAsTable: a real table with the head it gives, nothing without rows", () => {
@@ -187,7 +210,7 @@ t("the counter shows how many characters of 2,000", () => {
 
 t("the fixed sentences are on the page, and no em dash in any of its words", () => {
   for (const s of ["Teachers go as codes. A name the app does not know is sent as typed.", "Plan with AI is not set up on this server.",
-    "The page lost touch with the app. Reload to carry on.", "Give an Excel or Word file, or paste the list.",
+    "The page lost touch with the app. Reload to carry on.", "Give a PDF, Word or Excel file, or paste the list.", "PDF, Word or Excel. Not a photo or a scan.", ">Start from a document<", ">Choose a file<", ">Paste the text<",
     "Start a new talk? The exam stays as it is.", ">Answer a few questions<", ">Fill it in myself<", ">Carry on<", ">Plan an exam<", ">Plan a common test<",
     ">Paste a list<", ">Add a file<", ">Read the list<", ">Back<", ">New talk<", ">Stop<", ">Send<", 'role="log"', 'aria-live="polite"', 'role="status"', 'role="alert"'])
     assert(SRC.includes(s), s);
