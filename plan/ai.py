@@ -306,10 +306,11 @@ def args_of(name, input) -> tuple:
     return action, args, said
 
 
-def request_args(messages) -> dict:
-    """the keyword arguments of client.beta.messages.stream for one round of a talk"""
+def request_args(messages, brief=None) -> dict:
+    """the keyword arguments of client.beta.messages.stream for one round of a talk; brief: run_loop's"""
+    brief = brief or dict(system=SYSTEM, tools=TOOLS)
     return dict(model=MODEL, max_tokens=MAX_TOKENS, thinking={"type": "adaptive"}, output_config={"effort": EFFORT},
-                system=[{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}], tools=TOOLS,
+                system=[{"type": "text", "text": brief["system"], "cache_control": {"type": "ephemeral"}}], tools=brief["tools"],
                 messages=messages, cache_control={"type": "ephemeral"}, betas=[BETA], fallbacks="default")
 
 
@@ -332,9 +333,9 @@ def _over(stop, deadline) -> bool:
     return stop.is_set() or time.monotonic() >= deadline
 
 
-def _real_call(messages, stop, deadline):
+def _real_call(messages, stop, deadline, brief=None):
     """one streamed round; None when stopped or out of time (the stream is closed on leaving the with)"""
-    with _client().beta.messages.stream(**request_args(messages)) as stream:
+    with _client().beta.messages.stream(**request_args(messages, brief)) as stream:
         for _ in stream:
             if _over(stop, deadline):
                 return None
@@ -366,11 +367,11 @@ def _cut(text) -> str:
     return text if len(text) <= MAX_RESULT else TOO_MUCH
 
 
-def _answer(block, on_tool) -> dict:
-    """the tool_result of one tool_use block"""
+def _answer(block, on_tool, names=NAMES) -> dict:
+    """the tool_result of one tool_use block; names: the actions there are"""
     id, name, args = _get(block, "id"), _get(block, "name"), _get(block, "input")
     out = dict(type="tool_result", tool_use_id=id)
-    if name not in NAMES or not isinstance(args, dict):
+    if name not in names or not isinstance(args, dict):
         return dict(out, content=NO_SUCH, is_error=True)
     try:
         r = on_tool(name, args)
@@ -380,13 +381,16 @@ def _answer(block, on_tool) -> dict:
         return dict(out, content=COULD_NOT, is_error=True)
 
 
-def run_loop(messages, on_text, on_tool, stop, deadline, call=None, max_rounds=12) -> dict:
+def run_loop(messages, on_text, on_tool, stop, deadline, call=None, max_rounds=12, brief=None) -> dict:
     """run one answer: call the AI, run the tools it asks for through on_tool(name, args) -> result, until it answers in text
     -> dict(status, text, usage). messages is the talk's own list, appended to at its end only, and sendable after any ending:
     every tool_use in it has its tool_result. status: done, stopped, timeout, refused, max_tokens, failed or rounds; SENTENCES
     holds the one sentence of each but done. text is the last reply's text; usage the input and output tokens of the rounds"""
-    if call is None:
+    if call is None and brief:                 # the special timetable planner's: dict(system, tools, mock), mock its own practice stand-in
+        call = brief["mock"] if typed.model() == "mock" else lambda m, s, d: _real_call(m, s, d, brief)
+    elif call is None:
         call = mock_call if typed.model() == "mock" else _real_call
+    names = [t["name"] for t in brief["tools"]] if brief else NAMES
     usage, text = dict(input_tokens=0, output_tokens=0), ""
 
     def end(status):
@@ -430,7 +434,7 @@ def run_loop(messages, on_text, on_tool, stop, deadline, call=None, max_rounds=1
             if over is None and _over(stop, deadline):
                 over = "stopped" if stop.is_set() else "timeout"
             results.append(dict(type="tool_result", tool_use_id=_get(b, "id"), content=STOPPED, is_error=True) if over
-                           else _answer(b, on_tool))
+                           else _answer(b, on_tool, names))
         messages.append(dict(role="user", content=results))
         if over:
             return end(over)

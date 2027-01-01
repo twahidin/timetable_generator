@@ -5,14 +5,15 @@ const fs = require("fs");
 const path = require("path");
 
 const SRC = fs.readFileSync(path.join(__dirname, "..", "static", "plan.js"), "utf8");
+const LINES = fs.readFileSync(path.join(__dirname, "..", "static", "talk-lines.js"), "utf8");
 function cut(name) {
   const at = SRC.indexOf(`function ${name}(`); assert(at >= 0, name);
   let i = SRC.indexOf("{", at), depth = 0;
   for (; i < SRC.length; i++) { if (SRC[i] === "{") depth++; else if (SRC[i] === "}" && --depth === 0) break; }
   return SRC.slice(at, i + 1);
 }
-const HELPERS = ["esc", "isLocal", "linkHtml", "bootChoice", "readAsTable", "notUsedHtml", "lineHtml", "fileProblem", "checklistHtml", "nextWait", "sizeText", "summaryText", "mergeLines", "counterText"];
-const H = new Function(`${HELPERS.map(cut).join("\n")}\nreturn { ${HELPERS.join(", ")} };`.replace(/^/, `${["MOST_BYTES", "BAD_FILE", "BIG_PDF"].map(k => SRC.match(new RegExp(`^  const ${k} = .*`, "m"))[0].split(/, COUNT_FROM/)[0].replace(/;?$/, ";")).join("\n")}\n`))();
+const HELPERS = ["bootChoice", "checklistHtml", "summaryText", "counterText"], L = require("../static/talk-lines.js");      // the talk's lines: the same for the special timetable planner's chat
+const H = Object.assign({}, L, new Function("esc", "linkHtml", `${HELPERS.map(cut).join("\n")}\nreturn { ${HELPERS.join(", ")} };`)(L.esc, L.linkHtml));
 const { esc, isLocal, linkHtml, bootChoice, lineHtml, fileProblem, checklistHtml, readAsTable, nextWait, sizeText, summaryText, mergeLines, counterText } = H;
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -216,9 +217,9 @@ t("the fixed sentences are on the page, and no em dash in any of its words", () 
     "The page lost touch with the app. Reload to carry on.", "Give a PDF, Word or Excel file, or paste the list.", "PDF, Word or Excel. Not a photo or a scan.", ">Start from a document<", ">Choose a file<", ">Paste the text<",
     "Start a new talk? The exam stays as it is.", ">Answer a few questions<", ">Fill it in myself<", ">Carry on<", ">Plan an exam<", ">Plan a common test<",
     ">Paste a list<", ">Add a file<", ">Read the list<", ">Back<", ">New talk<", ">Stop<", ">Send<", 'role="log"', 'aria-live="polite"', 'role="status"', 'role="alert"'])
-    assert(SRC.includes(s), s);
+    assert((SRC + LINES).includes(s), s);
   const html = fs.readFileSync(path.join(__dirname, "..", "static", "plan.html"), "utf8");
-  assert(!SRC.includes("—") && !html.includes("—"), "an em dash");
+  assert(!(SRC + LINES).includes("—") && !html.includes("—"), "an em dash");
   assert(!/innerHTML\s*=\s*[a-z]+\.j\b/.test(SRC), "nothing of a reply is put in as HTML whole");
 });
 
@@ -250,9 +251,9 @@ async function life() {
   const P = { start: null, id: "T1", lines: [], view: view({ last: 0 }), last: 0, tok: 0, timer: null, fails: 0, needFull: false, sending: false, alert: "", file: "", touch: false };
   const box = { value: "Plan Sec 3", disabled: false };
   const no = () => {};
-  const f = new Function("P", "$", "fetch", "location", "WRONG", "NO_SERVER", "paint", "paintControls", "focusBox", "setAlert", "paintCount", "drawOff", "lost", "openTalk", "begin", "follow", "setTimeout", "clearTimeout",
-    `${LIFE.map(x => (SRC.slice(SRC.indexOf(`function ${x}(`) - 6, SRC.indexOf(`function ${x}(`)) === "async " ? "async " : "") + cut(x)).join("\n")}\nreturn { send, schedule };`)(
-    P, sel => sel === "#box" ? box : null, fetch, { href: "/plan" }, "Wrong.", "No server.", no, no, no, no, no, no, no, no, no, no, setT, clearT);
+  const f = new Function("P", "$", "fetch", "location", "WRONG", "NO_SERVER", "paint", "paintControls", "focusBox", "setAlert", "paintCount", "drawOff", "lost", "openTalk", "begin", "follow", "setTimeout", "clearTimeout", "L",
+    `const { mergeLines, nextWait } = L;\n${LIFE.filter(x => !(x in L)).map(x => (SRC.slice(SRC.indexOf(`function ${x}(`) - 6, SRC.indexOf(`function ${x}(`)) === "async " ? "async " : "") + cut(x)).join("\n")}\nreturn { send, schedule };`)(
+    P, sel => sel === "#box" ? box : null, fetch, { href: "/plan" }, "Wrong.", "No server.", no, no, no, no, no, no, no, no, no, no, setT, clearT, L);
   f.send(); f.send();                                       /* a second Send while the first is on its way */
   await settle();
   assert.deepStrictEqual(calls.map(c => c.slice(1)), [["POST", "/api/plan/talks/T1/say"]], "one POST only");

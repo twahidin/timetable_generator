@@ -196,4 +196,15 @@ def what_is_read_says_the_day_and_no_teacher():
     assert [d["date"] for d in O.read(s, M, CAL, [D6])["dates"]] == [D6]
 
 
+@t
+def clashes_are_said_once_with_their_times():
+    say = lambda p, who="3A": f"{who} has two special lessons at once (Mon 5 Oct, period {p})."
+    got = O.clashes([say(2), say(2, "Hall"), say(3), say(3, "Hall"), say(4), say(7), "3A is not in this special timetable on Mon 5 Oct, period 2.", "Something else."], M)
+    assert got == ["3A has two special lessons at once (Mon 5 Oct, 08:00 to 09:00 and 09:40 to 10:00).", "Hall has two special lessons at once (Mon 5 Oct, 08:00 to 08:40).",
+                   "3A is not in this special timetable on Mon 5 Oct, 08:00 to 08:20.", "Something else."], got
+    assert O.clashes([say(99)], M) == [say(99)] and O.clashes([], M) == []
+    many = O.clashes([say(2, f"Room {i}") for i in range(30)], M)
+    assert len(many) == 21 and many[-1] == "There are 10 more clashes, shown on the days."
+
+
 print(f"{COUNT} tests passed")

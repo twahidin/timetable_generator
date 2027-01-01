@@ -303,6 +303,24 @@ def _runs(periods, bnds) -> list:
     return [f"{hhmm(bnds[a][0])} to {hhmm(bnds[b - 1][1])}" for a, b in out]
 
 
+CLASHES = 20                                        # said of them at most; the days show them all
+
+
+def clashes(said, model) -> list:
+    """the rules' sentences on clashes, each said once with its times and not once for each period"""
+    got, bnds = {}, bounds(model)
+    for text in said:
+        m = re.search(r"\bperiod (\d+)\b", text)
+        p = int(m.group(1)) - 1 if m else -1
+        if 0 <= p < len(bnds):
+            got.setdefault((text[:m.start()], text[m.end():]), []).append(p)
+        else:
+            got[(text, None)] = []
+    out = [a if b is None else a + _and(_runs(ps, bnds)) + b for (a, b), ps in got.items()]
+    more = len(out) - CLASHES
+    return out if more <= 0 else out[:CLASHES] + [f"There {'is 1 more clash' if more == 1 else f'are {more} more clashes'}, shown on the days."]
+
+
 def read(sp, model, cal, dates=None) -> dict:
     """the special timetable as the AI is shown it: its dates, each with its activities by number, its levels, the rooms and the times. Of
     teachers only how many are on an activity: never a name, who is free, or who is in charge"""
