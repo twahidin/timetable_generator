@@ -145,7 +145,7 @@ def fill(talk, env, doc, state) -> str:
         talk.wishes += [dict(w) for w in doc["wishes"]]
     cannot = _wishes_in(talk, env, what)
     groups = _groups(talk.wait)
-    text = _summary(got["n"], _lines(groups), len(m["unmatched"]))
+    text = _summary(got["n"], _lines(groups), sum(1 for u in m["unmatched"] if not u.get("again")))
     if groups:
         _open(talk, "words", text, kind="list", table=_table(groups), buttons=WORDS)
     else:

@@ -355,7 +355,7 @@ def _set_of(s, field, id, value):
 
 
 def _key3(p):
-    return tuple(_fold(p.get(k) or "") for k in ("level", "subject", "paper"))
+    return _fold(p.get("level") or ""), _fold(p.get("subject") or ""), _papers.paper_key(p.get("paper"))
 
 
 def _level_subject(s, model, level, subject):

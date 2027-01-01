@@ -374,6 +374,17 @@ def _text(v, blank_ok=False) -> str:
     return v.strip()
 
 
+def _paper(text) -> str:
+    """a paper's name as the exam writes it: a number alone ("2" under Paper No.) is "Paper 2", and a dash is no name"""
+    if re.fullmatch(r"[-–—]+", text):
+        return ""
+    return "Paper %d" % int(text) if re.fullmatch(r"0?[1-9]\d?", text) else text
+
+
+def _time_of(e) -> tuple:
+    return e["date"], e["start"], e["minutes"]
+
+
 def _minutes(v, n):
     if isinstance(v, bool) or not isinstance(v, (int, float, str)):
         raise _Odd
@@ -490,7 +501,8 @@ def match(rows, model, levels, spans=None) -> dict:
     together) -> dict(plain, other, lengths, unmatched): plain and other are entries for to_papers, each with the line and the
     words as written; lengths are entries that lack only a length, with plain=True when their words need no yes; unmatched are
     dict(line, level, subject, paper, why), line None when it cannot be read. spans: {line: [levels]} of the lines whose cell
-    covers several levels. A row that repeats an earlier one's level, subject and paper is unmatched (the earlier one stays).
+    covers several levels. A row that repeats an earlier one's level, subject and paper is unmatched (the earlier one stays),
+    with again=True when its time and length are the same too: such a row is only another room or group of that paper.
     At most MAX_PAPERS papers go in; a row past them is unmatched"""
     if not isinstance(rows, list) or not isinstance(levels, list):
         raise Refused(WRONG)
@@ -504,14 +516,15 @@ def match(rows, model, levels, spans=None) -> dict:
                 raise _Odd
             if r.get("level") == "" and _text(r.get("subject")):
                 raise Refused(f"Row {at} has no level.")
-            r = dict(r, level=_text(r.get("level")), subject=_text(r.get("subject")), paper=_text(r.get("paper"), blank_ok=True))
+            r = dict(r, level=_text(r.get("level")), subject=_text(r.get("subject")), paper=_paper(_text(r.get("paper"), blank_ok=True)))
             got, how = _row(r, at, model, levels)
         except Refused as e:
             got, how = None, str(e)
         except _Odd:
             got, how = None, f"Row {at} could not be read." if at else "A row could not be read."
-        keys = [(e["level"], e["subject"], _fold(e["paper"])) for e in got or []]
-        twin = next((seen[k] for k in keys if k in seen), None)
+        keys = [(e["level"], e["subject"], _papers.paper_key(e["paper"])) for e in got or []]
+        twin = next((seen[k][0] for k in keys if k in seen), None)
+        again = bool(keys) and all(k in seen and seen[k][1] == _time_of(e) for k, e in zip(keys, got))
         if twin is not None:
             got, how = None, f"Row {at} repeats row {twin}."
         elif got and count + len(got) > MAX_PAPERS:
@@ -522,10 +535,10 @@ def match(rows, model, levels, spans=None) -> dict:
                 out["lengths"] += [dict(e, plain=how == "plain") for e in got]
             else:
                 out[how] += got
-            seen.update((k, at) for k in keys)
+            seen.update((k, (at, _time_of(e))) for k, e in zip(keys, got))
             continue
         words = {k: (r.get(k) if isinstance(r, dict) and isinstance(r.get(k), str) else "") for k in ("level", "subject", "paper")}
-        out["unmatched"].append(dict(line=at, **{k: v[:LONGEST] for k, v in words.items()}, why=how))
+        out["unmatched"].append(dict(line=at, **{k: v[:LONGEST] for k, v in words.items()}, why=how, **(dict(again=True) if again else {})))
     return out
 
 

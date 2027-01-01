@@ -2158,7 +2158,7 @@ def a_line_for_two_levels_is_a_paper_for_each_sat_together_and_asks():
 def a_list_holds_at_most_200_papers():
     m = a_list_pub()["model"]
     rows = [a_row(i + 2, "Mathematics G3", paper=f"Paper {i}") for i in range(199)]
-    got = LR.match(rows + [a_row(201, "Maths", subjects=["Mathematics G2", "Mathematics G3"], paper="P9"), a_row(202, "Mathematics G2"), a_row(203, "Mathematics G2", paper="P2")], m, ["Sec 3"])
+    got = LR.match(rows + [a_row(201, "Maths", subjects=["Mathematics G2", "Mathematics G3"], paper="Extra"), a_row(202, "Mathematics G2"), a_row(203, "Mathematics G2", paper="P2")], m, ["Sec 3"])
     same(len(got["plain"]) + len(got["other"]), 200); same(LR.MAX_PAPERS, 200)
     same([u["why"] for u in got["unmatched"]], ["Row 201 is over 200 papers.", "Row 203 is over 200 papers."])
 
@@ -2234,6 +2234,15 @@ def a_word_file_is_read_once_and_only_as_plain_xml():
         with zipfile.ZipFile(b, "w") as z: z.writestr("word/document.xml", raw)
         if raw.startswith(b"\xef"): same(LR.text_of("l.docx", b.getvalue()), "x")
         else: raises(Refused, lambda: LR.text_of("l.docx", b.getvalue()), BAD_FILE)
+
+@t
+def a_paper_s_number_and_its_name_are_one_paper():
+    m = a_list_pub()["model"]; seen_ = lambda got: [(e["line"], e["paper"]) for e in got["plain"]]
+    got = LR.match([a_row(1, "Mathematics G3", paper="2"), a_row(2, "Mathematics G3", paper="Paper 2"), a_row(3, "Mathematics G3", paper="P2"), a_row(4, "Mathematics G3", paper="Paper 3"),
+                    a_row(5, "Mathematics G2", paper="-"), a_row(6, "Mathematics G2", paper=""), a_row(7, "Mathematics G2", paper="2 (Practical)"), a_row(8, "Mathematics G2", paper="P4")], m, ["Sec 3"])
+    same(seen_(got), [(1, "Paper 2"), (4, "Paper 3"), (5, ""), (7, "2 (Practical)"), (8, "P4")]); same([u["line"] for u in got["unmatched"]], [2, 3, 6])
+    for a, b, want in (("2", "paper  2", True), ("P 2", "Paper 2", True), ("Paper 02", "2", True), ("2", "3", False), ("", "1", False), ("12", "Paper 1", False), ("Paper 2A", "2", False), ("Listening", "listening", True)):
+        same((a, b, P.paper_key(a) == P.paper_key(b)), (a, b, want))
 
 @t
 def a_row_that_repeats_an_earlier_one_is_asked_about():
@@ -4233,6 +4242,29 @@ def asked(talk, q): return next((l for l in reversed(talk.lines) if l.get("q") =
 def press(talk, env, q, answer_): T.answer_ask(talk, env, asked(talk, q)["ask"], answer_)
 def look_at(talk, env): return {(p["level"], p["subject"], p["paper"]): (p["minutes"], p["date"], p["start"]) for p in env.load(talk.exam)["papers"]}
 def by_subject(s, name): return next(p for p in s["papers"] if p["subject"] == name)
+
+@t
+def a_document_s_number_finds_the_exam_s_paper_of_that_name():
+    env, talk = list_talk(); pasted(talk, env, ENG, call=a_reader()); pasted(talk, env, ENG.replace("Paper 1", "1").replace("90", "75"), call=a_reader())
+    same(look_at(talk, env), {("Sec 3", "English Language G3", "Paper 1"): (75, "2026-10-06", "08:00")})
+    from exams import wishes as W; paper = dict(level="Sec 3", subject="Art", paper="Paper 1")
+    assert W.is_for(dict(level="", subject="art", paper="1"), paper) and not W.is_for(dict(level="", subject="art", paper="2"), paper)
+
+@t
+def a_row_for_another_room_is_only_counted():
+    env, talk = list_talk(); rooms = [ENG] * 4 + [SCI] * 2 + [ENG.replace("08:00", "10:00"), SCI.replace("60", "75")]
+    last = pasted(talk, env, "\n".join(rooms), call=a_reader()); same(last["text"], "2 papers are in. 2 lines were not put in.")
+    line = next(l for l in reversed(talk.lines) if l["kind"] == "unused"); same(line["text"], "Not used (2 lines)")
+    same([(u["line"], u["why"]) for u in line["left"]], [(7, "Row 7 repeats row 1."), (8, "Row 8 repeats row 5."), (None, "")])        # at another time, or of another length: shown
+    same((line["left"][-1]["text"], line["left"][-1]["open"]), ("4 more rows say a paper again that is already read, such as for another room or group.", False))
+    assert "2 lines were not used" in talk.notes[-1], talk.notes[-1]
+    env, talk = list_talk(); pasted(talk, env, "\n".join([ENG, ENG]), call=a_reader())
+    assert not [l for l in talk.lines if l["kind"] == "unused"], "nothing is missed: no line"
+
+@t
+def the_check_in_the_chat_writes_dates_as_the_page_does():
+    env, talk = list_talk(); pasted(talk, env, ENG.replace("2026-10-06", "2026-10-10"), call=a_reader()); said_ = next(x for x in texts(talk, "sys") if x.startswith("The app's check says:"))
+    assert "Sat 10 Oct" in said_ and "2026-" not in said_, said_
 
 @t
 def a_whole_document_starts_the_exam_and_fills_it():

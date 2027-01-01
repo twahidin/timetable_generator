@@ -9,10 +9,19 @@ def label(paper) -> str:
 import datetime
 import io
 import math
+import re
 import secrets
 
 from exams import days as _days
 from relief.calendar import school_day
+
+
+def paper_key(name) -> str:
+    """a paper's own name, for telling whether two are one: "2", "P2" and "paper 2" are all "Paper 2" """
+    k = " ".join(str(name or "").split()).casefold()
+    m = re.fullmatch(r"(?:paper|p)?\.? ?0?([1-9]\d?)", k)
+    return "paper " + m.group(1) if m else k
+
 
 HEADER = ["Level", "Subject", "Paper", "Minutes", "Date", "Start", "Who sits", "Sits with"]
 BAD_HEADER = "The first row must be: Level, Subject, Paper, Minutes, Date, Start, Who sits, Sits with."
