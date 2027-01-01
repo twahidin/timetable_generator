@@ -1,4 +1,5 @@
-"""Plain-assert tests for Plan with AI: .venv/bin/python tests/test_plan.py"""
+"""Plain-assert tests for Plan with AI: .venv/bin/python tests/test_plan.py [words of the names of the tests to run, or 1/4 for
+the first of four parts that can run at the same time]"""
 import itertools, os, random, re, secrets, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = tempfile.mkdtemp()
@@ -21,9 +22,13 @@ def raises(exc, f, text=None):
         return
     raise AssertionError("did not raise")
 
-COUNT = 0
+COUNT = SEEN = 0
+PART = next((tuple(map(int, a.split("/"))) for a in sys.argv[1:] if re.fullmatch(r"\d+/\d+", a)), None)
+PICKED = [a for a in sys.argv[1:] if "/" not in a]
 def t(f):
-    global COUNT
+    global COUNT, SEEN
+    SEEN += 1
+    if (PART and SEEN % PART[1] != PART[0] % PART[1]) or (PICKED and not any(a in f.__name__ for a in PICKED)): return f
     f(); COUNT += 1
     return f
 
@@ -1891,7 +1896,7 @@ def nothing_is_taken_back_once_the_exam_is_sent():
 import io, zipfile, warnings  # noqa: E402
 from plan import listread as LR  # noqa: E402
 
-BAD_FILE, LONG_LIST = "Give an Excel or Word file, or paste the list.", "Keep the list under 20,000 characters."
+BAD_FILE, LONG_LIST = "Give a PDF, Word or Excel file, or paste the list.", "Keep the list under 20,000 characters."
 def a_list_pub():
     """the sample timetable with made-up subjects of several groups at Sec 3, a short name and a setup code"""
     pub = F.sample_pub(); m = pub["model"]; E = "Entire Class"
@@ -2089,7 +2094,7 @@ def a_wide_or_long_excel_file_is_answered_at_once():
     same(quick(lambda: LR.text_of("l.xlsx", far_text)), "\n".join(["Sec 3"] * 3000))
     raises(Refused, lambda: quick(lambda: LR.text_of("l.xlsx", a_sheet([{"XFD": None}] * 5001))), BAD_FILE)
     same(LR.text_of("l.xlsx", a_sheet([{"A": "x"}] * 5000)), "\n".join(["x"] * 5000))
-    raises(Refused, lambda: quick(lambda: LR.text_of("l.xlsx", a_sheet([{"A": "w" * 100}] * 4000))), LONG_LIST)
+    raises(Refused, lambda: quick(lambda: LR.text_of("l.xlsx", a_sheet([{"A": "w" * 100}] * 4000))), LR.LONG_FILE)
     head = dict(zip("ABCDEFGH", P.HEADER))
     row = dict(A="Sec 3", B="Mathematics G3", C="Paper 1", D=60, E="2026-10-06", F="08:00", G="Groups", XFD="z")
     lying = a_sheet([head] + [dict(row, C=f"Paper {i}") for i in range(3000)], "A1:H2")

@@ -4,3 +4,13 @@ openpyxl==3.1.5
 reportlab==4.2.5
 ortools>=9.10,<10
 anthropic>=1.17,<2
+# reading a rough exam document (plan/docchild.py): every part pinned, as it opens files anybody made.
+# pdfminer.six must never go under 20251230: an older one can be made to run code by a PDF (CVE-2025-70559)
+pdfplumber==0.11.11
+pdfminer.six==20260107
+pypdfium2==5.16.1
+Pillow==13.0.0
+cryptography==51.0.1
+cffi==2.1.1
+pycparser==3.12
+charset-normalizer==3.5.3

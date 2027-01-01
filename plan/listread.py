@@ -11,18 +11,21 @@ import xml.etree.ElementTree as ET
 from exams import papers as _papers
 from plan.steps import Refused, LONGEST, MAX_PAPERS, WRONG, _date, _fold, _short, _time
 
-BAD_FILE = "Give an Excel or Word file, or paste the list."
+BAD_FILE = "Give a PDF, Word or Excel file, or paste the list."
 LONG_LIST = "Keep the list under 20,000 characters."
-MOST_BYTES, MOST_CHARS = 5 * 1024 * 1024, 20000
+LONG_FILE = "Keep the file under 60,000 characters."
+MOST_BYTES, MOST_CHARS, MOST_FILE = 5 * 1024 * 1024, 20000, 60000      # characters of pasted text, and of a file
 MOST_DOC, MOST_BOOK = 20 * 1024 * 1024, 50 * 1024 * 1024      # unpacked: word/document.xml, and all of an Excel file
 MOST_ROWS, COLS, OWN_COLS = 5000, 30, 60                       # Excel rows read in all, cells read of a row, own layout's widest
+MOST_MERGED, WIDEST = 2000, 200                                # merged cells of an Excel file, columns of a Word table
+BLANK = dict(text="", across=1, down=1)                        # a cell with no words, never changed
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
 # ---------------------------------------------------------------- the text of a file
 def _kind(filename, data) -> str:
     """".xlsx" or ".docx" when the file may be opened, else Refused"""
-    kind = str(filename or "").strip().lower()[-5:]
+    kind = "." + str(filename or "").strip().lower().rpartition(".")[2]
     if kind not in (".xlsx", ".docx") or not isinstance(data, (bytes, bytearray)) or len(data) > MOST_BYTES:
         raise Refused(BAD_FILE)
     return kind
@@ -39,10 +42,18 @@ def _zip(data, kind) -> zipfile.ZipFile:
         raise Refused(BAD_FILE)
     if kind == ".docx" and next((i.file_size for i in infos if i.filename == "word/document.xml"), MOST_DOC + 1) > MOST_DOC:
         raise Refused(BAD_FILE)
+    if kind == ".xlsx":                                        # openpyxl takes seconds over thousands of merged cells
+        try:
+            n = sum(z.read(i).count(b"mergeCell ") for i in infos if "worksheets/" in i.filename)
+        except Exception:
+            raise Refused(BAD_FILE) from None
+        if n > MOST_MERGED:
+            raise Refused(BAD_FILE)
     return z
 
 
 def _value(v) -> str:
+    """a cell's words, each of its lines on its own"""
     if v is None:
         return ""
     if isinstance(v, datetime.datetime):
@@ -53,12 +64,17 @@ def _value(v) -> str:
         return v.strftime("%H:%M")
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
-    return " ".join(str(v)[:MOST_CHARS + 1].split())
+    return _lines(str(v)[:MOST_FILE + 1])
+
+
+def _lines(text) -> str:
+    """the text with single spaces, its blank lines left out"""
+    return "\n".join(x for x in (" ".join(line.split()) for line in text.splitlines()) if x)
 
 
 # openpyxl's own warnings are not filtered: warnings.catch_warnings() changes the whole process and is not safe on threads
 def _rows(data, sheets, cols):
-    """(row number, values of the first cols cells) of the sheets, read-only, the stored sizes not trusted; Refused(BAD_FILE)
+    """(the sheet's place in the file, row number, values of the first cols cells) of the sheets, read-only, the stored sizes not trusted; Refused(BAD_FILE)
     past MOST_ROWS rows in all, blank ones counted"""
     import openpyxl
     wb = openpyxl.load_workbook(io.BytesIO(bytes(data)), read_only=True, data_only=True)
@@ -70,30 +86,64 @@ def _rows(data, sheets, cols):
                 n += 1
                 if n > MOST_ROWS:
                     raise Refused(BAD_FILE)
-                yield i, row
+                yield ws, i, row
     finally:
         wb.close()
 
 
-def _book(data) -> list:
-    out, size, rows = [], 0, _rows(data, None, COLS)
-    try:
-        for _, row in rows:
-            cells = [_value(v) for v in row]
-            while cells and not cells[-1]:
-                cells.pop()
-            if cells:
-                out.append("\t".join(cells))
-                size += len(out[-1]) + (len(out) > 1)
-                if size > MOST_CHARS:
-                    raise Refused(LONG_LIST)
-    finally:
-        rows.close()
+def _merged(z, path, rows, cols) -> list:
+    """(row, column, across, down) of a sheet's merged cells, from 0 and cut to its rows and columns: read from its own XML, as
+    openpyxl's read-only sheets do not tell. Words in a cell cannot look like one: "<" is never plain in them"""
+    from openpyxl.utils.cell import range_boundaries
+    out = []
+    for m in re.finditer(rb"<(?:\w+:)?mergeCell\s[^<>]*?ref=[\"']([A-Za-z0-9:$]{1,40})[\"'][^<>]*>", z.read(path)):
+        c1, r1, c2, r2 = range_boundaries(m.group(1).decode())
+        if None not in (c1, r1, c2, r2) and r1 <= rows and c1 <= cols:
+            out.append((r1 - 1, c1 - 1, min(c2, cols) - c1 + 1, min(r2, rows) - r1 + 1))
     return out
 
 
-def _para(p) -> str:
-    """the words of a Word paragraph: its text, a tab as a tab, a line break as a space"""
+def _sheet(z, path, rows) -> list:
+    """the cells of a sheet, its empty edges left out: [] when it has no words. rows: {row number: [words]}"""
+    have = [(i, j) for i, row in rows.items() for j, v in enumerate(row) if v]
+    if not have:
+        return []
+    last, wide = max(i for i, _ in have), max(j for _, j in have) + 1
+    out = [[BLANK] * wide for _ in range(last)]
+    for i, j in have:
+        out[i - 1][j] = dict(text=rows[i][j], across=1, down=1)
+    for r, c, across, down in _merged(z, path, last, wide):
+        cell = out[r][c]
+        if cell is None or any(x is not BLANK and x is not cell for row in out[r:r + down] for x in row[c:c + across]):
+            continue                                           # it would hide another merged cell, or words
+        for row in out[r:r + down]:
+            row[c:c + across] = [None] * across
+        out[r][c] = dict(text=cell["text"], across=across, down=down)
+    # a blank merged cell is not BLANK, so an edge it lies on stays
+    top = next(i for i, row in enumerate(out) if any(x is not BLANK for x in row))
+    left = next(j for j in range(wide) if any(row[j] is not BLANK for row in out))
+    return [row[left:] for row in out[top:]]
+
+
+def _book(z, data) -> list:
+    """the tables of an Excel file, one for each sheet with words"""
+    sheets, size, rows = {}, 0, _rows(data, None, COLS)
+    try:
+        for ws, i, row in rows:
+            cells = [_value(v) for v in row]
+            if any(cells):
+                sheets.setdefault(ws._worksheet_path, {})[i] = cells
+                size += sum(map(len, cells))
+                if size > MOST_FILE:
+                    raise Refused(LONG_FILE)
+    finally:
+        rows.close()
+    got = [_sheet(z, path, rows) for path, rows in sheets.items()]
+    return [dict(rows=rows) for rows in got if rows]
+
+
+def _para(p, br=" ") -> str:
+    """the words of a Word paragraph: its text, a tab as a tab, a line break as br"""
     out = []
     for e in p.iter():
         if e.tag == W + "t":
@@ -101,11 +151,43 @@ def _para(p) -> str:
         elif e.tag == W + "tab":
             out.append("\t")
         elif e.tag in (W + "br", W + "cr"):
-            out.append(" ")
+            out.append(br)
     return "".join(out).strip()
 
 
+def _number(tc, name) -> int:
+    e = tc.find(W + "tcPr/" + W + name)
+    v = e.get(W + "val", "") if e is not None else ""
+    return max(1, min(int(v), WIDEST)) if v.isdigit() else 1
+
+
+def _table(tbl) -> list:
+    """the cells of a Word table: a cell over columns says how many, and one that goes on from the row above is part of it"""
+    out, over = [], {}                                         # over: column -> the cell that can go on there
+    for tr in tbl.findall(W + "tr"):
+        row, c = [], 0
+        for tc in tr.findall(W + "tc"):                        # a table in a cell is read once, as that cell's words
+            if c >= WIDEST:
+                break
+            n, m = min(_number(tc, "gridSpan"), WIDEST - c), tc.find(W + "tcPr/" + W + "vMerge")
+            above = over.get(c)
+            if m is not None and m.get(W + "val") != "restart" and above and above["across"] == n:
+                above["down"] += 1
+                row += [None] * n
+            else:
+                cell = dict(text=_lines("\n".join(_para(p, "\n") for p in tc.iter(W + "p"))), across=n, down=1)
+                row += [cell] + [None] * (n - 1)
+                over = {k: v for k, v in over.items() if not c <= k < c + n}
+                if m is not None:
+                    over[c] = cell
+            c += n
+        out.append(row)
+    wide = max(map(len, out), default=0)
+    return [row + [BLANK] * (wide - len(row)) for row in out]
+
+
 def _doc(z) -> list:
+    """the paragraphs and tables of a Word file, in their order"""
     xml = z.open("word/document.xml").read(MOST_DOC + 1)
     head = xml[3:] if xml.startswith(b"\xef\xbb\xbf") else xml
     if len(xml) > MOST_DOC or not head.startswith(b"<") or b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:
@@ -114,31 +196,38 @@ def _doc(z) -> list:
 
     def walk(e):
         if e.tag == W + "p":
-            out.append(_para(e))
+            out.append(dict(text=_para(e)))
         elif e.tag == W + "tbl":
-            for tr in e.findall(W + "tr"):                     # a table in a cell is read once, as that cell's words
-                cells = [" ".join(t for t in (_para(p) for p in tc.iter(W + "p")) if t) for tc in tr.findall(W + "tc")]
-                out.append("\t".join(cells).rstrip("\t"))
+            out.append(dict(rows=_table(e)))
         else:
             for c in e:
                 walk(c)
     walk(ET.fromstring(xml))
-    return [x for x in out if x.strip()]
+    return [b for b in out if (b["text"].strip() if "text" in b else any(c and c["text"] for row in b["rows"] for c in row))]
 
 
-def text_of(filename, data) -> str:
-    """the text of an Excel file (the first 30 cells of each row joined by tabs, rows by newlines, at most 5,000 rows) or a
-    Word file (paragraphs, and table rows as cells joined by tabs), blank rows left out. Anything else, too big or damaged:
-    Refused(BAD_FILE); a text over 20,000 characters: Refused(LONG_LIST), an Excel file as soon as its text passes it"""
+def blocks_of(filename, data) -> list:
+    """the lines and tables of an Excel file (the first 30 cells of each row, at most 5,000 rows) or a Word file, as
+    plan/docread.py gives them. Anything else, too big or damaged: Refused(BAD_FILE); an Excel file is Refused(LONG_FILE) as
+    soon as its text passes 60,000 characters"""
     kind = _kind(filename, data)
     z = _zip(data, kind)
     try:
-        lines = _book(data) if kind == ".xlsx" else _doc(z)
+        return _book(z, data) if kind == ".xlsx" else _doc(z)
     except Refused:
         raise
     except Exception:
         raise Refused(BAD_FILE) from None
-    text = "\n".join(lines)
+
+
+def text_of(filename, data) -> str:
+    """the text of an Excel or Word file: a line for each paragraph and each row, its cells joined by tabs, blank ones left out;
+    over 20,000 characters: Refused(LONG_LIST)"""
+    out = []
+    for b in blocks_of(filename, data):
+        rows = [[b["text"]]] if "text" in b else [[" ".join(c["text"].split()) for c in row if c] for row in b["rows"]]
+        out += [x for x in ("\t".join(row).rstrip("\t") for row in rows) if x.strip()]
+    text = "\n".join(out)
     if len(text) > MOST_CHARS:
         raise Refused(LONG_LIST)
     return text
@@ -184,7 +273,7 @@ def own_layout(filename, data):
     try:
         if not _small(data):
             return None
-        rows = list(_rows(data, 1, len(_papers.HEADER)))
+        rows = [(i, row) for _, i, row in _rows(data, 1, len(_papers.HEADER))]
         if not rows or rows[0][0] != 1 or [_papers._cell(v) for v in rows[0][1]] != _papers.HEADER:
             return None
         got = _papers.read_paper_list(_copy(rows))
@@ -219,8 +308,8 @@ def _key(t) -> str:
     return "".join(w for w in t.split() if w != "and")
 
 
-def _subjects(model, lv) -> dict:
-    """{subject as the timetable writes it: its keys} of the subjects with lessons at the level lv"""
+def names_of(model, lv) -> dict:
+    """{subject as the timetable writes it: its short name and setup codes} of the subjects with lessons at the level lv"""
     d = lambda x: x if isinstance(x, dict) else {}
     l = lambda x: x if isinstance(x, list) else []
     names = sorted({x["subject"] for x in l(model.get("lessons")) if isinstance(x, dict) and x.get("level") == lv
@@ -228,9 +317,14 @@ def _subjects(model, lv) -> dict:
     codes = [x for x in l(d(model.get("setup")).get("subjects")) if isinstance(x, dict)]
     out = {}
     for s in names:
-        words = [s, d(d(model.get("subjects")).get(s)).get("short")] + [x.get("code") for x in codes if x.get("subject") == s]
-        out[s] = {_key(w) for w in words if isinstance(w, str) and _key(w)}
+        words = [d(d(model.get("subjects")).get(s)).get("short")] + [x.get("code") for x in codes if x.get("subject") == s]
+        out[s] = [w for w in words if isinstance(w, str) and w.strip()]
     return out
+
+
+def _subjects(model, lv) -> dict:
+    """{subject as the timetable writes it: its keys} of the subjects with lessons at the level lv"""
+    return {s: {_key(w) for w in [s] + words if _key(w)} for s, words in names_of(model, lv).items()}
 
 
 def _plain(written, subjects):
