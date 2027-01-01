@@ -1,6 +1,8 @@
 """The programme of a day as numbered lines, one for each cell of a table with times down the side and levels or classes across (or the
 other way round): "Sec 1 and Sec 2 | 08:00 to 08:40 | Welcome". A merged cell is one line, for all its classes and its whole time, so a line
 that gave nothing is an activity that was missed. Any other table, and text, is as plan/docgrid.py has it. No AI here, and nothing is guessed."""
+import csv
+import io
 import re
 
 from exams.days import hhmm
@@ -8,6 +10,7 @@ from plan import docgrid as _grid
 from specials.sheet import _span
 
 _TIMED = re.compile(r"(?<!\d)\d{4} ?(?:-|–|—|to) ?\d{4}(?!\d)", re.I)
+PLACES = 20000                                              # a pasted table with more places than this is read as plain lines
 
 
 def _names(text, levels, classes) -> bool:
@@ -55,6 +58,32 @@ def _cells(t, c, levels, classes) -> list:
             who = _grid._unique([heads.get(j, "") for j in range(x[1], x[1] + x[2])])
             line(" | ".join([*before, *([_grid._names(who)] if who else []), f"{hhmm(when[0][0])} to {hhmm(when[-1][1])}", _grid._flat(x[4])]), True)
     return out
+
+
+def pasted(text) -> list:
+    """a pasted text as blocks: its lines, and where they have tabs (a table copied from Excel or Word) one table with every place kept, the empty
+    ones too. A place with lines of its own is in quotes there; a quote that never closes is only a word"""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    try:
+        rows = list(csv.reader(io.StringIO(text), delimiter="\t", strict=True)) if "\t" in text else []
+    except csv.Error:
+        rows = [l.split("\t") for l in text.split("\n")]
+    if not rows or max(map(len, rows)) * len(rows) > PLACES:
+        return [dict(text=l) for l in text.split("\n")]
+    out = []
+    for row in rows:
+        if len(row) < 2:
+            out.append(dict(text="".join(row)))
+            continue
+        if not out or "rows" not in out[-1]:
+            out.append(dict(rows=[]))
+        out[-1]["rows"].append([dict(text=x.strip(), across=1, down=1) for x in row])
+    return out
+
+
+def may_be_joined(blocks) -> bool:
+    """a copied table has an empty place beside a filled one under its first row: there a joined place may have been, and a copy does not say so"""
+    return any(sum(bool(c["text"]) for c in row) > 1 and not all(c["text"] for c in row) for b in blocks for row in b.get("rows", [])[1:])
 
 
 def lines(blocks, levels, classes) -> list:

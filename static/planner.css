@@ -67,7 +67,7 @@ html{scrollbar-gutter:stable}
 .planner .b.one b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .planner .cell.re{color:#3f4a5a;font-weight:600}.planner .prog{margin-top:6px;font-size:14px}.planner .prog:empty{display:none}
 /* the chat beside the days (special-chat.js) */
-#aichat{position:fixed;right:0;top:var(--tb-h,56px);bottom:0;width:370px;z-index:35;background:var(--panel);border-left:1px solid var(--line);box-shadow:-6px 0 22px #0000000f;padding:12px 14px;display:flex;flex-direction:column}
+#aichat{position:fixed;right:0;top:0;bottom:0;width:370px;z-index:35;background:var(--panel);border-left:1px solid var(--line);box-shadow:-6px 0 22px #0000000f;padding:12px 14px;display:flex;flex-direction:column}
 #aichat[hidden],#aichat [hidden]{display:none}
 #aichat .aihead{display:flex;align-items:center;gap:8px;margin:0 0 10px}#aichat .aihead b{flex:1;font-size:15px}
 #aichat .pl-log{flex:1;max-height:none;min-height:60px}#aichat .ln{flex:none}

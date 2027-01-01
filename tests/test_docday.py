@@ -53,6 +53,21 @@ def any_other_table_is_its_rows_and_text_its_lines():
     same([x["timed"] for x in got], [True, True, True]); same(got[1]["heading"], "Time | Programme | Venue")
 
 @t
+def a_table_copied_from_excel_keeps_its_columns():
+    """an empty place stays empty: what stands right of it is never read as the class left of it"""
+    of_text = lambda text: words(D.lines(D.pasted(text), LV, CL))
+    table = 'Mon 5 Oct\t\t\nTime\tSec 1\tSec 2\n0800 - 0840\t"Welcome\n(Hall)"\tTour\n0840 - 0900\t\tQuiz\n\tBring a bottle\t'
+    want = ["Mon 5 Oct", "Sec 1 | 08:00 to 08:40 | Welcome (Hall)", "Sec 2 | 08:00 to 08:40 | Tour", "Sec 2 | 08:40 to 09:00 | Quiz", "Bring a bottle"]
+    same(of_text(table), want); same(of_text("The plan\r\n" + table.replace("\n", "\r\n") + "\r\nEnd"), ["The plan", *want, "End"])
+    same(of_text('Say "hello" at 8.00\nthen go'), ['Say "hello" at 8.00', "then go"])
+    same(of_text('Time\tSec 1\n0800 - 0840\t"Quiet time'), ["Sec 1 | 08:00 to 08:40 | \"Quiet time"])      # a mark that never closes is a word
+    wide = D.pasted("\t" * 9000 + "a\n" + "\n".join("a\tb" for _ in range(9000))); assert not any("rows" in b for b in wide), "a table of that many places is not built"
+
+@t
+def joined_places_may_be_lost_in_a_copied_table():
+    same([D.may_be_joined(D.pasted(x)) for x in ("Time\tSec 1\tSec 2\n0800 - 0840\tWelcome\t", "Time\tSec 1\n0800 - 0840\tWelcome", "no table")], [True, False, False])
+
+@t
 def nothing_gives_nothing():
     same(of("", [["", ""], ["", ""]]), [])
 

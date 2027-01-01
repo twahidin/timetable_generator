@@ -9,6 +9,7 @@ from specials import blocks as B  # noqa: E402
 
 os.environ["TYPED_REQUEST_MODEL"] = "mock"
 student_names.ready = lambda: True
+from plan.specialdoc import JOINED as W_JOINED  # noqa: E402
 COUNT = 0
 SECRET = "Ms Aisha Rahman"                                   # a teacher of the sample school: a Class Parent of 3A
 
@@ -224,6 +225,8 @@ def pasted_word_and_excel_and_what_cannot_be_read():
     for kw in (dict(text="2: nothing\nSec 3 | 08:00 to 08:40 | Welcome"), dict(name="day.docx", data=E.a_word(PROGRAMME)), dict(name="day.xlsx", data=E.an_excel(PROGRAMME))):
         s = a_special(); v = give(s, opened(s), **kw)
         assert "Welcome" in [b["name"] for b in day(s)], (kw.get("name"), v["lines"])
+    s = a_special(); seen = []; v = give(s, opened(s), text="Time\tSec 3\tSec 4\n08:00 - 08:40\t\tWelcome", call=script("Which level?", seen=seen))
+    assert "Sec 4 | 08:00 to 08:40 | Welcome" in seen[-1] and W_JOINED in seen[-1] and [l["text"] for l in v["lines"] if l["kind"] == "sys"] == [W_JOINED], v["lines"]
     s = a_special(); tid = opened(s)
     v = give(s, tid, name="scan.pdf", data=b"%PDF-1.4 nothing")
     assert v["lines"][-1]["kind"] == "sys" and v["can"]["say"] is True and day(s) == [] and T._running[0] == 0, v
