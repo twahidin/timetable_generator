@@ -39,7 +39,7 @@ def _reply(owner, env, id, **more):
         todo = _facts.checklist(s, pub, cal, xset, _facts.last_values(s, env.all_saved()))
     except _facts.ODD:
         todo = []
-    made = dict(state=_make.state(s, xset, pub["model"]))
+    made = dict(state=_make.state(s, xset, pub["model"]), made_at=(s.get("made") or {}).get("made_at"))
     return jsonify(dict(dict(shown, undo=top["text"] if top else None, draft=_job.state(owner, id), todo=todo, made=made), **more))
 
 

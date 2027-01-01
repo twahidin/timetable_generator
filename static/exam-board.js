@@ -24,8 +24,8 @@
   function open(el, id, opts) {
     close();
     const o = opts || {};
-    S = { el, id, side: o.side, panel: o.panel, changed: o.changed || (() => {}), viewed: o.viewed || (() => {}), again: false, view: null, picked: null, spots: null, busy: false, note: "", bad: false, form: null, drag: null, hush: 0, reads: 0, asks: 0, timer: null, fails: 0, html: new Map() };
-    el.innerHTML = `<div class="eb"><div id="eb-bar"><p class="muted">Loading…</p></div><div id="eb-tray"></div><div id="eb-grid"></div><p class="muted eb-key" id="eb-key" hidden>Solid: fixed, it stays there. Dashed: suggested, Draft the rest may move it.</p><div id="eb-checks"></div></div>`;
+    S = { el, id, side: o.side, panel: o.panel, changed: o.changed || (() => {}), viewed: o.viewed || (() => {}), again: false, came: null, view: null, picked: null, spots: null, busy: false, note: "", bad: false, form: null, drag: null, hush: 0, reads: 0, asks: 0, timer: null, fails: 0, html: new Map() };
+    el.innerHTML = `<div class="eb"><div id="eb-bar"><p class="muted">Loading…</p></div><div id="eb-made"></div><div id="eb-tray"></div><div id="eb-grid"></div><p class="muted eb-key" id="eb-key" hidden>Solid: fixed, it stays there. Dashed: suggested, Draft the rest may move it.</p><div id="eb-checks"></div></div>`;
     if (S.side) S.side.innerHTML = `<div id="eb-side"></div><div id="eb-form"></div>`;
     return reload();
   }
@@ -44,6 +44,9 @@
   /* a whole view of the server's */
   function take(view) {
     S.reads++; S.view = view;
+    const m = view.made || {};
+    if (Array.isArray(m.lines)) S.came = m;                                            // this is the answer of a Make: what came out is in it
+    else if (S.came && !S.came.stop && (S.came.state !== m.state || S.came.made_at !== m.made_at)) S.came = null;
     if (S.picked && !C.find(view, S.picked)) S.picked = null;
     if (view.draft.state === "working") { if (!S.timer) wait(1000); } else { clearTimeout(S.timer); S.timer = null; }
     paint(); places(); S.viewed(view);
@@ -58,6 +61,7 @@
     if (!S || !S.view || (S.drag && S.drag.on)) return;                                // nothing is drawn under a card that is being dragged
     const v = S.view, at = document.activeElement, key = at && at.getAttribute && at.getAttribute("data-k");
     put("#eb-bar", C.barHTML(v, { busy: S.busy, working: working(), note: S.note, bad: S.bad }));
+    put("#eb-made", C.madeHTML(v, S.came, S.busy || working()));
     put("#eb-tray", C.waitingHTML(v, S.picked, S.busy || working())); put("#eb-grid", C.gridHTML(v, S.picked, S.spots, !v.can.change || working())); put("#eb-checks", C.checksHTML(v));
     $("#eb-key").hidden = !v.papers.some(C.timed);
     const typed = $("#eb-newstart") ? $("#eb-newstart").value : ""; put("#eb-side", C.sideHTML(v, S.busy || working())); if (typed && $("#eb-newstart")) $("#eb-newstart").value = typed;
@@ -93,6 +97,7 @@
       s.view = was; s.picked = picked; say(r.j.error || WRONG, true); await reload();
       return false;
     }
+    if (s.came && s.came.stop) s.came = null;                                          // something changed: what was missing may be there now
     s.note = r.j.said || ""; take(r.j); s.changed(); return true;
   }
   function move(id, date, start) {
@@ -129,6 +134,24 @@
     clearTimeout(s.timer); s.timer = null;
     s.bad = r.j.state === "failed"; s.note = r.j.text ? r.j.text + (/^(Gave|Moved)/.test(r.j.text) ? ` ${SEATS}` : "") : ""; s.view.draft = r.j; paint();
     await reload(); if (s === S) s.changed();
+  }
+
+  /* ---------------------------------------------------------------- seats and duties: made by this press, for the exam as it is now */
+  async function make() {
+    const s = S; if (still()) return;
+    s.busy = true; s.reads++; s.came = null; s.note = "Making the seats and duties…"; s.bad = false; paint();
+    const r = await ask(s, "POST", "make", {}), no = r.ok || s !== S ? null : await ask(s, "GET", "made");      // refused: all that is missing, each with its place
+    if (s !== S) return;
+    s.busy = false; s.again = false; s.note = "";
+    if (r.ok) { take(r.j); s.changed(); return; }
+    const gone = no.ok && Array.isArray(no.j.missing) ? no.j.missing : [];
+    if (gone.length) { s.came = { stop: true, missing: gone }; paint(); } else say(r.j.error || WRONG, true);
+    await reload();
+  }
+  async function cameOut() {
+    const s = S, r = await ask(s, "GET", "made"); if (s !== S) return;
+    if (!r.ok || !Array.isArray(r.j.lines)) { say(r.j.error || WRONG, true); return; }
+    s.came = r.j; s.view.made = { state: r.j.state, made_at: r.j.made_at }; paint();
   }
 
   /* ---------------------------------------------------------------- dragging: the pointer is held by the calendar, so a card drawn again does not lose it */
@@ -207,7 +230,7 @@
     if (!b || b.disabled) return;
     const a = b.dataset.a, v = S.view, id = S.picked;
     ({
-      undo: () => change("undo", {}), draft: () => draft(false), another: () => draft(true), stop: () => ask(S, "POST", "draft/stop", {}), letgo: () => pick(null),
+      undo: () => change("undo", {}), draft: () => draft(false), make, cameout: cameOut, camehide: () => { S.came = null; paint(); }, another: () => draft(true), stop: () => ask(S, "POST", "draft/stop", {}), letgo: () => pick(null),
       agree: () => { const p = C.find(v, id); return change("agree", { ids: [id], was: [[p.date, p.start]] }); }, takeout: () => move(id, null, null), putthere: () => { if ($("#eb-start").value && !$("#eb-date").value) say("Choose a date too.", true); else move(id, $("#eb-date").value, $("#eb-start").value); },
       apart: () => change("together", { name: a }), wishout: () => change("wishes", { remove: [a] }), wishopen: () => { S.form = { kind: "notdays", must: false, days: 1 }; paint(); if ($("#eb-kind")) $("#eb-kind").focus(); }, wishclose: () => { S.form = null; paint(); }, wishadd: addWish,
       startadd: () => { const t = $("#eb-newstart").value; if (!t) return say("Give a time first.", true); $("#eb-newstart").value = ""; return change("starts", { starts: [...new Set(v.starts.concat(t))].sort(), was: v.starts }); }, startout: () => change("starts", { starts: v.starts.filter(x => x !== a), was: v.starts }), fill: () => change("fill", {}),

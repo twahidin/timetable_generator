@@ -56,7 +56,7 @@ t("every text of the server is escaped", () => {
     waiting: { z: { why: BAD, help: BAD } }, wishes: [{ id: BAD, text: BAD, must: true, none: true, broken: true }], together: [{ name: BAD, text: BAD }], starts: [BAD], checks: { errors: [BAD], warnings: [BAD] }, undo: BAD, draft: { state: "done", text: BAD },
     can: { change: true, draft: false, why_change: BAD, why_draft: BAD } });
   v.exam.name = v.exam.status = v.exam.link = BAD;
-  const all = [C.gridHTML(v, BAD, [{ date: MON, start: "10:30", colour: "red", why: BAD }]), C.waitingHTML(v), C.sideHTML(v), C.panelHTML(v, BAD), C.panelHTML(v, "z"), C.barHTML(v, { note: BAD }), C.checksHTML(v)].concat(C.KINDS.map(([k]) => C.formHTML(v, { kind: k }))).join("");
+  const all = [C.gridHTML(v, BAD, [{ date: MON, start: "10:30", colour: "red", why: BAD }]), C.waitingHTML(v), C.sideHTML(v), C.panelHTML(v, BAD), C.panelHTML(v, "z"), C.barHTML(v, { note: BAD }), C.madeHTML(Object.assign({}, v, { made: { state: "made", made_at: "1" } }), { state: "made", made_at: "1", lines: [BAD], missing: [] }), C.madeHTML(v, { stop: true, missing: [{ text: BAD, link: BAD }] }), C.checksHTML(v)].concat(C.KINDS.map(([k]) => C.formHTML(v, { kind: k }))).join("");
   assert(!all.includes("<script"), all.match(/.{60}<script/)); assert(all.includes("&lt;script"));
 });
 t("days with no school are one grey line, and a level that does not sit is grey", () => {
@@ -174,7 +174,31 @@ t("Try another is there only after a draft with suggested times", () => {
 t("Draft is off with its reason", async () => {
   const p = await board(view({ can: { change: true, draft: false, why_change: "", why_draft: "The published timetable has no students yet." } })); assert(p.find("[data-eb=\"draft\"]").disabled); assert(p.text("#main").includes("The published timetable has no students yet."));
 });
-t("Make and All details lead to the exam page", () => { const h = C.barHTML(view(), {}); assert(h.includes(`href="/exams/e1#schedule"`) && h.includes(`href="/exams/e1"`) && h.includes("Make seats and duties") && h.includes("All details")); });
+const CAME = { state: "made", made_at: "1", lines: ["60 seats given, 2 duties made.", "Hall on Mon 5 Oct, 08:00 to 09:00, is short of 1 invigilator."], missing: [], links: { plans: "/exams/e1#schedule", approval: "/exams/e1#approval" } };
+t("Make is pressed by the bar, and what came out stands under it with the way on", async () => {
+  const p = await board(); p.answer = c => c.url.endsWith("/make") ? { status: 200, data: Object.assign(copy(p.view), { made: CAME }) } : null; same(p.all(".eb-made").length, 0);
+  await p.click("#main button", "Make seats and duties"); same(p.posts(), [["make", {}]]); const said = p.text("#eb-made"); assert(said.includes("60 seats given") && said.includes("short of 1 invigilator") && said.includes("8.00 to 9.00"), said); same(p.changed, 1);
+  const h = p.$("#eb-made").innerHTML; assert(h.includes(`href="/exams/e1#schedule"`) && h.includes(`href="/exams/e1#approval"`) && h.includes("Seating plans and duties") && h.includes("Send for approval"));
+  p.answer = null; p.view = copy(p.view); p.view.made = { state: "made", made_at: "1" }; await p.eval("ExamBoard.reload()"); await p.settle(); assert(p.text("#eb-made").includes("60 seats given"), "a read of the same Make keeps it");
+  p.view = copy(p.view); p.view.made = { state: "stale", made_at: "1" }; await p.eval("ExamBoard.reload()"); await p.settle(); const now = p.text("#eb-made"); assert(now.includes("press Make again") && !now.includes("60 seats given") && !now.includes("Send for approval"), now);
+});
+t("what is missing for Make is said, each with the way to it, and ✕ puts it away", async () => {
+  const p = await board(); p.answer = c => c.url.endsWith("/make") ? { status: 400, data: { error: "Choose the exam rooms and their seats first." } } : c.url.endsWith("/made") ? { status: 200, data: { state: "none", lines: [], links: {}, missing: [{ text: "Choose the exam rooms and their seats first.", link: "/exams/settings" }, { text: BAD, link: "//host/x" }] } } : null;
+  await p.click("#main button", "Make seats and duties"); const h = p.$("#eb-made").innerHTML; assert(h.includes("Choose the exam rooms") && h.includes(`href="/exams/settings"`) && !h.includes("//host") && !h.includes(BAD), h); same(p.changed, 0); same(p.all("#eb-bar .bad").length, 0);
+  await p.click("#eb-made button"); same(p.text("#eb-made"), "");
+  p.answer = c => c.url.endsWith("/make") ? { status: 400, data: { error: "You cannot change this exam." } } : c.url.endsWith("/made") ? { status: 200, data: { state: "none", lines: [], links: {}, missing: [] } } : null;
+  await p.click("#main button", "Make seats and duties"); assert(p.text("#eb-bar").includes("You cannot change this exam."));
+});
+t("an exam made before says so and what came out is read when asked; one that cannot be changed has no Make", async () => {
+  const p = await board(view({ made: { state: "made", made_at: "1" } })); assert(p.text("#eb-made").includes("made") && !p.text("#eb-made").includes("60 seats")); same(p.calls.filter(c => c.url.endsWith("/made")).length, 0);
+  p.answer = c => c.url.endsWith("/made") ? { status: 200, data: CAME } : null; await p.click("#eb-made button", "What came out"); assert(p.text("#eb-made").includes("60 seats given"));
+  const ro = C.barHTML(view({ can: { change: false, draft: false, why_change: "Approved.", why_draft: "" } }), {}); assert(!ro.includes("Make seats")); assert(!C.madeHTML(view({ made: { state: "made", made_at: "1" }, can: { change: false, draft: false } }), null, false).includes("Send for approval"));
+});
+t("Make waits while something is being saved or worked out", async () => {
+  assert(/data-eb="make"[^>]*disabled/.test(C.barHTML(view(), { busy: true })) && /data-eb="make"[^>]*disabled/.test(C.barHTML(view(), { working: true })) && !/data-eb="make"[^>]*disabled/.test(C.barHTML(view(), {})));
+  const p = await board(), slow = later(); p.answer = c => c.url.endsWith("/make") ? slow.answer : null; await p.click("#main button", "Make seats and duties"); assert(p.text("#eb-bar").includes("Making the seats and duties") && p.find("[data-eb=\"make\"]").disabled);
+});
+t("All details leads to the exam page", () => { const h = C.barHTML(view(), {}); assert(h.includes(`href="/exams/e1"`) && h.includes("All details")); });
 
 // ---------------------------------------------------------------- start times and wishes
 t("each kind of wish sends exactly its own keys", () => {

@@ -295,11 +295,11 @@ def the_bar_makes_it_with_no_ai():
     env, ex = saved()
     with server(env.pub()) as c:
         url = f"/api/plan/exams/{ex}"
-        same(ok(c.get(url + "/board"))["made"], dict(state="none"))
+        same(ok(c.get(url + "/board"))["made"], dict(state="none", made_at=None))
         v = ok(c.post(url + "/make", json={})); same(v["made"]["state"], "made"); assert "seats given" in v["made"]["lines"][0] and v["exam"]["id"] == ex
-        same(ok(c.get(url + "/made")), v["made"]); same(ok(c.get(url + "/board"))["made"], dict(state="made"))
+        same(ok(c.get(url + "/made")), v["made"]); same(ok(c.get(url + "/board"))["made"], dict(state="made", made_at=v["made"]["made_at"]))
         same(ok(c.get(url + "/board"))["undo"], None)                                       # Make is not something Undo takes back
-        ES.change(lambda x: x["rooms"].pop("Hall"), env.pub(), "Ms Grace Yeo"); same(ok(c.get(url + "/board"))["made"], dict(state="stale"))
+        ES.change(lambda x: x["rooms"].pop("Hall"), env.pub(), "Ms Grace Yeo"); same(ok(c.get(url + "/board"))["made"]["state"], "stale")
         same([t["state"] for t in ok(c.get(url + "/board"))["todo"] if t["key"] == "seats"], ["check"])
         env.by_hand(ex, status="waiting"); same(ok(c.post(url + "/make", json={}), 400)["error"], ST.WAITING)
         same(ok(c.get("/api/plan/exams/nosuch/made"), 400)["error"], ST.GONE)
