@@ -319,6 +319,7 @@ GUARDS = {
     "plan_web.say": ('exams', 'committee'),
     "plan_web.paste": ('exams', 'committee'),
     "plan_web.confirm": ('exams', 'committee'),
+    "plan_web.ask": ('exams', 'committee'),
     "plan_web.undo": ('exams', 'committee'),
     "plan_web.stop": ('exams', 'committee'),
     "plan_web.close": ('exams', 'committee'),
@@ -561,7 +562,7 @@ SPECIALS_ENDPOINTS = ("specials_approve", "specials_link", "specials_blocks", "s
 # Plan with AI (plan/web.py): the page and every /api/plan route, for whoever may change exams (the same right again inside, at
 # every step of a talk: the real Env's may())
 PLAN_ENDPOINTS = ("plan_web.page", "plan_web.start", "plan_web.talks", "plan_web.talk", "plan_web.say", "plan_web.paste",
-                  "plan_web.confirm", "plan_web.undo", "plan_web.stop", "plan_web.close", "plan_web.exam_new", "plan_web.exam_board", "plan_web.exam_spots",
+                  "plan_web.confirm", "plan_web.ask", "plan_web.undo", "plan_web.stop", "plan_web.close", "plan_web.exam_new", "plan_web.exam_board", "plan_web.exam_spots",
                   "plan_web.exam_move", "plan_web.exam_agree", "plan_web.exam_together", "plan_web.exam_wishes",
                   "plan_web.exam_starts", "plan_web.exam_fill", "plan_web.exam_undo", "plan_web.exam_draft", "plan_web.exam_draft_state", "plan_web.exam_draft_stop")
 

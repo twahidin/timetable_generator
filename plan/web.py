@@ -19,6 +19,7 @@ from werkzeug.formparser import parse_form_data
 
 from exams import approval as _approval
 from plan import ai as _ai
+from plan import docread as _docread
 from plan import draftjob as _draftjob
 from plan import facts as _facts
 from plan import listread as _listread
@@ -213,7 +214,7 @@ def _in_memory(*a, **k):
 @bp.post("/api/plan/talks/<id>/list")
 @api
 def paste(id):
-    """{text, after?} or a multipart `file`: a list of papers. Refused from its length before it is read when too big or not
+    """{text, after?} or a multipart `file`: a rough document or a list of papers. Refused from its length before it is read when too big or not
     given (a chunked body); a form is parsed in memory only, so nothing of the file is ever put on the server's disk"""
     t, env = _mine(id)
     if request.content_length is None or request.content_length > MOST_BODY:
@@ -225,7 +226,7 @@ def paste(id):
             raise _Wrong()
         data = f.read(_listread.MOST_BYTES + 1)
         if len(data) > _listread.MOST_BYTES:
-            return {"error": _listread.BAD_FILE}, 400
+            return {"error": _docread.BIG if (f.filename or "").lower().endswith(".pdf") else _listread.BAD_FILE}, 400
         text, filename, after = None, f.filename or "", _after()
     else:
         d = _body()
@@ -244,6 +245,19 @@ def confirm(id, lid):
     if not isinstance(yes, bool):
         raise _Wrong()
     _talk.confirm_list(t, env, lid, yes)
+    return _view(t, env, after)
+
+
+@bp.post("/api/plan/talks/<id>/ask/<aid>")
+@api
+def ask(id, aid):
+    """{answer: "yes" | "no", after?}: the first or the second button under a question of a document"""
+    t, env = _mine(id)
+    d = _body()
+    answer, after = d.get("answer"), _after(d)
+    if answer not in ("yes", "no"):
+        raise _Wrong()
+    _talk.answer_ask(t, env, aid, answer)
     return _view(t, env, after)
 
 

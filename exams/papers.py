@@ -134,21 +134,24 @@ def paper_list_xlsx(sched) -> bytes:
 
 def keep_suggested(was, rows) -> dict:
     """what stays of an exam's marks when its paper list is replaced by an uploaded one, whose papers get new ids: dict(suggested,
-    given). A paper is the same when its level, subject and name are, each once in both lists, and only suggested still when
-    the list has its time as it was"""
+    given, rough). A paper is the same when its level, subject and name are, each once in both lists, and only suggested still
+    when the list has its time as it was"""
     key = lambda p: tuple(" ".join(str(p.get(k) or "").split()).casefold() for k in ("level", "subject", "paper"))
     at = lambda p: (p.get("date") or None, _days.hhmm(_days.minutes(p["start"])) if p.get("start") else None)
     old, new = {}, {}
     for ps, by in (([p for p in was.get("papers") or [] if p.get("who") != "students"], old), (rows, new)):
         for p in ps:
             by.setdefault(key(p), []).append(p)
-    marks, given, out = set(was.get("suggested") or []), was.get("given") or {}, dict(suggested=[], given={})
+    marks, given, rough, out = set(was.get("suggested") or []), was.get("given") or {}, was.get("rough") or {}, dict(suggested=[], given={}, rough={})
     for k, ps in new.items():
         one = old.get(k) or []
-        if len(ps) == len(one) == 1 and one[0]["id"] in marks and at(one[0]) == at(ps[0]):
-            out["suggested"].append(ps[0]["id"])
-            if one[0]["id"] in given:
-                out["given"][ps[0]["id"]] = given[one[0]["id"]]
+        if len(ps) == len(one) == 1 and at(one[0]) == at(ps[0]):
+            was_id, id = one[0]["id"], ps[0]["id"]
+            if was_id in marks:
+                out["suggested"].append(id)
+            for field, kept in ((given, out["given"]), (rough, out["rough"])):
+                if was_id in field and (was_id in marks or field is rough):
+                    kept[id] = field[was_id]
     return out
 
 

@@ -94,6 +94,8 @@ The app is light: it does not solve timetables. Publishing (making the PDFs, the
 about a minute for a 600-student school and uses one vCPU.
 
 - **Memory:** about 1 GB is enough for a 1,500-student school.
+- **A rough exam document** given to the exam planner as a PDF is read by a small program of its own, one at a time, held to
+  256 MB and 20 seconds. Nothing of the file is kept on the volume or in the logs.
 - **Keep one gunicorn worker** (the `Dockerfile` runs `--workers 1 --threads 8`). Publishing swaps the files in under a
   lock held in the web process, so more workers or replicas could publish over each other.
 

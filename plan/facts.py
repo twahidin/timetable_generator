@@ -8,6 +8,7 @@ from collections import Counter
 from exams import days as _days
 from exams import papers as _papers
 from exams import settings as _settings
+from exams import wishes as _wishes
 from exams.schedules import NO_CALENDAR
 
 NO_PUB = "Publish the timetable first: exams read the classes, students and lessons from it."
@@ -326,13 +327,19 @@ def _count(paper, model):
 
 def overview(sched, pub, cal, xset) -> dict:
     """the exam as the AI sees it: its name, every date of it with the levels and window, its papers (who sits as a word and a
-    count only), the subjects of its levels with no paper, and its choices. days and no_paper are None when they cannot be read"""
+    count only; from_document: the date and start a document gave for a time that may move), the subjects of its levels with no paper,
+    its wishes and whether each holds, and its choices. days, no_paper and wishes are None when they cannot be read"""
     model = _model(pub)
     suggested = set(x for x in (sched.get("suggested") if isinstance(sched.get("suggested"), list) else []) if isinstance(x, str))
     papers = [dict(id=p.get("id"), label=_papers.label(p), level=p.get("level"), subject=p.get("subject"), paper=p.get("paper") or "",
                    minutes=p.get("minutes"), date=p.get("date"), start=p.get("start"), who=p.get("who"), together=p.get("together") or "",
-                   suggested=p.get("id") in suggested, count=_count(p, model))
+                   suggested=p.get("id") in suggested, count=_count(p, model), from_document=_dict(sched, "rough").get(p.get("id")))
               for p in _dicts(sched, "papers")]
+    try:
+        off = {b["wish"] for b in _wishes.broken(sched, model, cal)}
+        wishes = [dict(id=w["id"], text=_wishes.text(w), must=w["must"], holds=w["id"] not in off) for w in sched.get("wishes") or []]
+    except ODD:
+        wishes = None
     try:
         days = [dict(date=d["date"], nice=_days.nice(d["date"]), school_day=d["day"] is not None, levels=list(d["levels"]),
                      start=_days.hhmm(d["start"]), end=_days.hhmm(d["end"])) for d in _days.dates(sched, cal, model)]
@@ -346,5 +353,5 @@ def overview(sched, pub, cal, xset) -> dict:
         no_paper = None
     return dict(id=sched.get("id"), name=sched.get("name"), kind=sched.get("kind"), levels=list(sched.get("levels") or []),
                 classes=list(sched.get("classes") or []), start=sched.get("start"), end=sched.get("end"), days=days, papers=papers,
-                no_paper=no_paper, choices=dict(times=dict(_dict(sched, "times")), seating=dict(_dict(sched, "seating")),
+                no_paper=no_paper, starts=list(_dict(sched, "times").get("starts") or []), wishes=wishes, choices=dict(times=dict(_dict(sched, "times")), seating=dict(_dict(sched, "seating")),
                                                 supervision=sched.get("supervision"), scripts=sched.get("scripts") or ""))

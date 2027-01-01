@@ -609,6 +609,13 @@ for each level. Every paper is a card. Drag it, or press it and then press a pla
   possible or must. Papers that **sit together** start together.
 - **Undo** takes back the last change, by hand or by the AI, for as long as you are signed in and the app is not restarted.
 - With an AI on the server (`plan/ai.py`), the chat **Plan with AI** is beside the calendar and changes the same exam.
+- **Start from a document**, with an AI: drop your rough timetable or list (PDF, Word or Excel with real text, at most 5 MB, a PDF at
+  most 20 pages), or paste its text. The app reads lists and grids, puts in the papers whose words are the timetable's own, and asks
+  about the rest: words it had to interpret, lengths that are missing, and whether the document's dates are settled or may move.
+  Lines that gave no paper are listed under "Not used". A scan or a photo is refused.
+- **What goes to the AI:** the document's words, with the names of staff and students that the app knows replaced by codes. A name it does not
+  know goes as typed. The file itself is never sent or kept: its text stays in the server's memory with the talk. Extra time and own
+  rooms are never sent.
 - **Make seats and duties** and **All details** open the exam's own page.
 
 ## Deploy on Railway
