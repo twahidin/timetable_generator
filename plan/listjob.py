@@ -34,6 +34,29 @@ def _shown(filename) -> str:
     return name[:120] or "with no name"
 
 
+def _mended(names, blocks) -> list:
+    """the blocks of a document with the words of names that a narrow column cut whole again"""
+    fix = lambda c: c and dict(c, text=names.mend(c["text"]))
+    return [dict(b, rows=[[fix(c) for c in row] for row in b["rows"]]) if "rows" in b else b for b in blocks]
+
+
+def _hidden(names, lines) -> list:
+    """the lines as they may be sent: names made codes before a line gets its number or is cut into pieces, for a name can be
+    broken over two of them"""
+    said, last = [], ""
+    for x in lines:
+        said += [x["heading"]] if x["heading"] and x["heading"] != last else []
+        said.append(x["text"])
+        last = x["heading"]
+    safe, last, out = iter(names.across(said)), "", []
+    heading = ""
+    for x in lines:
+        if x["heading"] != last:
+            heading, last = next(safe) if x["heading"] else "", x["heading"]
+        out.append(dict(x, text=next(safe), heading=heading))
+    return out
+
+
 def _pasted(text) -> list:
     return [dict(text=l) for l in text.split("\n")]
 
@@ -143,6 +166,7 @@ def _over(halt, deadline, what):
 
 def _run(talk, env, halt, deadline, given, call, state):
     what, s = given["what"], None
+    T.renew(talk, env)                                      # a person added since the last message is hidden too
     if talk.exam:
         s = T._exam_of(env, talk.exam)
         if s is None:
@@ -162,7 +186,7 @@ def _run(talk, env, halt, deadline, given, call, state):
     published = [x for x in model.get("levels") or [] if isinstance(x, str)]
     doc = dict(what=what, rows=given["rows"], about={}, wishes=[], lines=[])
     if doc["rows"] is None:
-        doc["lines"] = _docgrid.lines(given["blocks"], published)
+        doc["lines"] = _docgrid.lines(_mended(talk.names, given["blocks"]), published)
         given["blocks"] = None
         if not doc["lines"]:
             raise End(T.EMPTY_LIST)
@@ -189,7 +213,7 @@ def _read(talk, env, halt, deadline, lines, facts, call, what, state) -> dict:
     person stops, no other is sent and the rest are ended. Nothing is put in here"""
     names, total = talk.names, _n(len(lines), "line", "lines")
     facts = names.scrub(facts, "app")
-    todo = list(enumerate(_docgrid.pieces(lines)))
+    todo = list(enumerate(_docgrid.pieces(_hidden(names, lines))))
     numbers = [{int(n) for n in re.findall(r"(?m)^(\d+): ", piece)} for _, piece in todo]
     got, done, running, threads = {}, queue.Queue(), 0, []
     quit_, count = threading.Event(), sum(1 for x in lines if x["why"])

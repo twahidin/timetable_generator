@@ -27,7 +27,7 @@
   const MOST_BYTES = 5 * 1024 * 1024, COUNT_FROM = 1800;
   const KEEP = "plan.talk";       /* sessionStorage: {id, exam} of the talk this tab is in, and nothing else of a talk */
   const P = {
-    start: null, exam: null, steps: null, quiet: false, shown: 0, answered: false, id: null, lines: [], view: null, last: 0, tok: 0, timer: null, fails: 0, needFull: false, sending: false,
+    start: null, exam: null, on: null, steps: null, quiet: false, shown: 0, answered: false, id: null, lines: [], view: null, last: 0, tok: 0, timer: null, fails: 0, needFull: false, sending: false,
     alert: "", alertTimer: null, file: "", touch: false, drawn: new WeakMap()
   };
 
@@ -287,7 +287,7 @@
     noTalk(); P.id = id; remember(id);
     apply(view, true);
   }
-  function noTalk() { stopPoll(); P.id = null; P.lines = []; P.view = null; P.last = 0; P.fails = 0; P.needFull = false; P.quiet = false; P.steps = null; P.alert = ""; P.file = ""; P.touch = false; }
+  function noTalk() { stopPoll(); P.id = null; P.on = null; P.lines = []; P.view = null; P.last = 0; P.fails = 0; P.needFull = false; P.quiet = false; P.steps = null; P.alert = ""; P.file = ""; P.touch = false; }
 
   /* the talk this tab was in (a reload, or back from another page): shown again; gone (410), the page goes on quietly without it */
   async function reopen(id) {
@@ -326,16 +326,24 @@
   /* a change by hand: the talk is read once more, for its Take it back */
   function byHand() { if (P.id && !(P.view && P.view.working)) { P.needFull = P.quiet = true; schedule(); } }
 
-  /* what a reply of the talk changes on the page: the exam it started comes up; each step made or taken back is read into the calendar */
+  /* what a reply of the talk changes on the page: the exam it started comes up; when its start was taken back the chat goes on
+     alone; each step made or taken back is read into the calendar */
   function follow(v) {
-    const now = P.lines.filter(l => l.kind === "did").map(l => `${l.n} ${l.undo}`).join();
-    if (v.exam && v.exam.id && !P.exam) {
-      const text = $("#box") ? $("#box").value : "";
-      showExam(v.exam.id); remember(P.id); P.shown = 0; paint(); if ($("#box")) $("#box").value = text;
-      if ($("#chat")) $("#chat").open = true;                 /* on a phone too: the talk that brought the exam goes on */
-      try { history.replaceState(null, "", `/plan?exam=${encodeURIComponent(P.exam)}`); } catch (e) { /* the address stays */ }
-    } else if (P.exam && P.steps !== null && P.steps !== now && !P.quiet) ExamBoard.reload();
-    P.steps = now;
+    const now = P.lines.filter(l => l.kind === "did").map(l => `${l.n} ${l.undo}`).join(), to = v.exam && v.exam.id ? v.exam.id : null;
+    if (to && to !== P.exam) swap(() => showExam(to));
+    else if (!to && P.exam && P.on === P.exam) swap(() => { ExamBoard.close(); P.exam = null; document.title = "Exam planner"; drawTalk(); });
+    else if (P.exam && P.steps !== null && P.steps !== now && !P.quiet) ExamBoard.reload();
+    P.steps = now; P.on = to;                                /* P.on: the exam this talk was on when it was last heard of */
+  }
+  /* the page is drawn for another exam, or for none: the talk goes on in it, with what was being typed */
+  function swap(draw) {
+    const typed = ["#box", "#pastetext"].map(id => [id, $(id) ? $(id).value : ""]), pasting = !!($("#pastebox") && !$("#pastebox").hidden);
+    draw(); remember(P.id); P.shown = 0; paint();
+    typed.forEach(([id, text]) => { if ($(id)) $(id).value = text; });
+    if (pasting && $("#pastebox")) pasteBox(true, false);
+    paintCount();
+    if ($("#chat")) $("#chat").open = true;                   /* on a phone too: the talk that brought the exam goes on */
+    try { history.replaceState(null, "", P.exam ? `/plan?exam=${encodeURIComponent(P.exam)}` : "/plan"); } catch (e) { /* the address stays */ }
   }
 
   /* ---------------------------------------------------------------- the talk */

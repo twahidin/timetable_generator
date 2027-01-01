@@ -122,7 +122,7 @@ def _put(talk, env, entries, said, seen=None, over=False) -> dict:
     go, ask = (entries, []) if over else _listread.fixed_first(entries, s)
     rows = [dict(r, move=True) if e["date"] and e["rec"]["settle"] == "move" else r for r, e in zip(_listread.to_papers(go), go)]
     step = _steps_put(talk, env, rows, said)
-    moved = [] if step is None else _set_by(step, go)
+    moved = [] if step is None else _set_by(step, go, T._exam_of(env, talk.exam) or {})
     with talk.lock:
         new = {_steps._key3(e) for e in ask}
         talk.change = [e for e in talk.change if _steps._key3(e) not in new] + ask
@@ -143,20 +143,25 @@ def _steps_put(talk, env, rows, said):
     return step
 
 
+OF_ONE = ("paper", "suggested", "given", "rough")     # the parts of a step that are about one paper
+
+
 def _papers_in(step) -> int:
-    return sum(1 for k, v in step["parts"].items() if k.startswith("paper:") and v[1] is not None)
+    """how many papers the step put in or changed, one that is only fixed now too"""
+    return len({k.split(":", 1)[1] for k in step["parts"] if k.split(":", 1)[0] in OF_ONE})
 
 
-def _set_by(step, go) -> list:
-    """the ids of the papers whose time the step set; each goes, with that time, into what its document set"""
-    of, out = {_steps._key3(e): e for e in go}, []
-    for k, (b, a) in step["parts"].items():
-        if not k.startswith("paper:") or a is None:
-            continue
-        e = of.get(_steps._key3(a))
-        if e is not None and e["date"] and (b is None or (b.get("date"), b.get("start")) != (a.get("date"), a.get("start"))):
-            out.append(a["id"])
-            e["rec"]["set"][a["id"]] = [e["date"], e["start"]]
+def _set_by(step, go, s) -> list:
+    """the ids of the papers (of s, the exam after it) whose time the step set, or fixed where it was; each goes, with that time,
+    into what its document set"""
+    have, parts, out = {_steps._key3(p): p["id"] for p in s.get("papers") or []}, step["parts"], []
+    for e in go:
+        id = have.get(_steps._key3(e))
+        b, a = parts.get(f"paper:{id}") or ({}, {})
+        moved = (b or {}).get("date") != (a or {}).get("date") or (b or {}).get("start") != (a or {}).get("start")
+        if id and e["date"] and (moved or f"suggested:{id}" in parts or f"given:{id}" in parts):
+            out.append(id)
+            e["rec"]["set"][id] = [e["date"], e["start"]]
     return out
 
 
@@ -165,15 +170,40 @@ def _in(n) -> str:
 
 
 # ---------------------------------------------------------------- its times, and what an earlier document left
-def _times(talk, env, about):
-    """the report time and the usual start times the document gives; one the app does not take is left out"""
+def _about(talk, env, doc, a) -> str:
+    """what the document says the exam is (a: its name, levels and dates) where the exam says something else: a line for the
+    person, for the exam stays as it is -> the same for the AI's note, "" when they agree"""
+    s, mine, now = T._exam_of(env, talk.exam) or {}, [], []
+    if a["name"] and _steps._fold(a["name"]) != _steps._fold(s.get("name") or ""):
+        mine.append(a["name"])
+        now.append(s.get("name") or "")
+    if (a["start"] or s.get("start")) != s.get("start") or (a["end"] or s.get("end")) != s.get("end"):
+        for to, x in ((mine, a), (now, s)):
+            to.append(" ".join(f"{w} {_days.nice(x[k])}" for w, k in (("from", "start"), ("to", "end")) if x.get(k)))
+    more = [x for x in a["levels"] if x not in (s.get("levels") or [])]
+    if more:
+        mine.append("for " + _steps._join(a["levels"]))
+        now.append("for " + _steps._join(s.get("levels") or []))
+    if not mine:
+        return ""
+    text = f"The {doc['what']} says the exam is {', '.join(mine)}. In the app it is still {', '.join(now)}. Change that under All details if the {doc['what']} is right."
+    _sys(talk, text)
+    return talk.names.out(text, "list")
+
+
+def _times(talk, env, about, what) -> str:
+    """the report time and the usual start times the document gives -> what the AI is told of one the app does not take, as the
+    person is"""
+    said = []
     s = T._exam_of(env, talk.exam)
     for action, args in (("day_times", dict(report=about.get("report"))), ("starts", dict(starts=about.get("starts"), was=(s.get("times") or {}).get("starts") or []))):
         if about.get("report" if action == "day_times" else "starts"):
             try:
                 _step(talk, env, action, args)
-            except Refused:
-                pass
+            except Refused as e:
+                said.append(f"The {'start times' if action == 'starts' else 'report time'} in the {what} {'were' if action == 'starts' else 'was'} not used: {e}")
+                _sys(talk, said[-1])
+    return " ".join(said)
 
 
 def _carry(wait, entries) -> list:

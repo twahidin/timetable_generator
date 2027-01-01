@@ -16,7 +16,7 @@ from plan import ai as _ai
 from plan import listread as _listread
 from plan import steps as _steps
 from plan import talk as T
-from plan.docput import End, _at, _carry, _in, _label, _n, _not_used, _put, _step, _sys, _times, _wishes_in
+from plan.docput import End, _about, _at, _carry, _in, _label, _n, _not_used, _put, _step, _sys, _times, _wishes_in
 from plan.steps import Refused
 
 LIST_SAID = "The person has not said yes to the list in their own words."
@@ -133,7 +133,7 @@ def fill(talk, env, doc, state) -> str:
     for e in entries:                                       # a paper of the exam keeps its length when the document gives none
         e.update(rec=rec, no=None, minutes=e["minutes"] or have.get(_steps._key3(e)))
     dated = sum(1 for e in entries if e["date"])
-    _times(talk, env, doc["about"])
+    told = [_about(talk, env, doc, _whole(doc, model)), _times(talk, env, doc["about"], what)]
     kept = _carry(talk.wait, entries)
     try:
         got = _put(talk, env, [e for e in entries if e["sure"] and e["minutes"]], _in)
@@ -156,7 +156,7 @@ def fill(talk, env, doc, state) -> str:
     if dated and (rec["set"] or any(e["rec"] is rec and e["date"] for e in talk.wait + talk.change)):
         _open(talk, "dates", f"The {what} has dates for {dated} of the {_n(len(entries), 'paper', 'papers')}. Are those settled, or may they move?", buttons=DATES, rec=rec)
     left = _not_used(talk, doc, m["unmatched"], {e["line"] for e in entries}, model)
-    return " ".join(x for x in (_note(talk, what, got["n"], groups, cannot, left), got["changed"]) if x)
+    return " ".join(x for x in (_note(talk, what, got["n"], groups, cannot, left), got["changed"], *told) if x)
 
 
 # ---------------------------------------------------------------- the words of the questions

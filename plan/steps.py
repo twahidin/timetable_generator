@@ -646,6 +646,11 @@ def _put_list_of(env, st, a, said):
                 _unmark(s, p["id"])
                 if d.get("move") is True and p.get("who") != "students":
                     _loose(s, p, (date, start))
+            elif date is not None and date == p.get("date") and p["id"] in (s.get("suggested") or []):
+                if d.get("move") is True:                          # only the date of a paper that may move: that much is said of it now
+                    _loose(s, p, (date, None))
+                else:
+                    _set_of(s, "given", p["id"], dict(date=date, start=settled(s, p)[1]))
             together = _txt(d.get("together"))
             if together:
                 p["together"] = together

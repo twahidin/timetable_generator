@@ -97,6 +97,11 @@ def _stamp(pub) -> tuple:
     return _make.published_at(pub or {}), students.people_stamp(pub) + ":" + student_names.stamp()   # the names read from the hub count too: a new name is a new list to hide
 
 
+def _whose(env, pub) -> tuple:
+    """what a talk's names were made from: _stamp, and the people on the listing, whom a new account adds to"""
+    return *_stamp(pub), hash(tuple(sorted((str(p.get("name")), str(p.get("short"))) for p in env.people() or [] if isinstance(p, dict))))
+
+
 def _need_names(pub):
     """Refused(NO_NAMES) when the published timetable has students and their names are not read: a name typed here could
     not be hidden from the AI. Checked at the start of a talk and on every message and paste after it"""
@@ -158,7 +163,7 @@ def open(owner, env, exam=None) -> Talk:
             raise Refused(GONE)
     pub = env.pub()
     _need_names(pub)
-    talk = Talk(owner, _names(env, pub), _stamp(pub))
+    talk = Talk(owner, _names(env, pub), _whose(env, pub))
     if s is not None:
         talk.exam, talk.last_rev = s["id"], _schedules.rev_of(s)
         talk.add("sys", CARRY_ON.format(name=s.get("name") or "this exam"))        # the page's line only: the AI has its own note
@@ -279,6 +284,36 @@ def _first_notes(talk, env, pub) -> list:
     return out
 
 
+def _newer(talk, env, pub):
+    """(the names to hide, their stamp) when the timetable, its students, the accounts or the names read changed since the
+    talk's were made, else None. Called outside the talk's lock: it reads the timetable"""
+    fresh = _whose(env, pub)
+    return (_names(env, pub), fresh) if fresh != talk.stamp else None
+
+
+def _take_names(talk, new):
+    """(under the talk's lock) from now on these names are hidden; the AI is told when a code may stand for someone else"""
+    if new is None:
+        return
+    names, fresh = new
+    again = fresh[0] != talk.stamp[0]                         # published again; else only the students changed
+    moved = getattr(names, "_code", None) != getattr(talk.names, "_code", None)   # a new student's ID can move a teacher's code
+    talk.names, talk.stamp = names, fresh
+    if again: talk.add("sys", REPUBLISHED)
+    if again or moved:
+        talk.offered = {}
+        talk.notes.append(("The timetable was published again" if again else "The people on the timetable changed")
+                          + ": the codes of people start again from this message, "
+                          "so a code in an earlier message may stand for someone else now.")
+
+
+def renew(talk, env):
+    """the names to hide as they are now, before a document is sent"""
+    new = _newer(talk, env, env.pub())
+    with talk.lock:
+        _take_names(talk, new)
+
+
 def say(talk, env, text, pick=None, call=None):
     """the person's message (or the quick answer pick they pressed: then it is the message) -> the answer starts on its own
     thread and say returns at once. Refused with a sentence when it cannot start"""
@@ -305,20 +340,10 @@ def say(talk, env, text, pick=None, call=None):
     started = False
     try:
         pub = env.pub()
-        fresh = _stamp(pub)
-        names = _names(env, pub) if fresh != talk.stamp else None          # built outside the lock: it reads the timetable
+        names = _newer(talk, env, pub)
         first = [] if talk.begun else _first_notes(talk, env, pub)
         with talk.lock:
-            if names is not None:
-                again = fresh[0] != talk.stamp[0]                         # published again; else only the students changed
-                moved = getattr(names, "_code", None) != getattr(talk.names, "_code", None)   # a new student's ID can move a teacher's code
-                talk.names, talk.stamp = names, fresh
-                if again: talk.add("sys", REPUBLISHED)
-                if again or moved:
-                    talk.offered = {}
-                    talk.notes.append(("The timetable was published again" if again else "The people on the timetable changed")
-                                      + ": the codes of people start again from this message, "
-                                      "so a code in an earlier message may stand for someone else now.")
+            _take_names(talk, names)
             notes, talk.notes, talk.begun = first + talk.notes, [], True
             sent = talk.names.out(words, "typed")
             if notes:

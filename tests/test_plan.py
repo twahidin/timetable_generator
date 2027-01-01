@@ -5290,4 +5290,86 @@ def the_practice_talk_goes_from_a_document_to_a_finished_draft():
         AI._real_read, AI._real_call = real
         for k, v in was.items(): os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
+# ---------------------------------------------------------------- after the review of the whole branch
+CUT = ["Kumar Ravindran", "Tan Wei Ling", "Muhammad Irfan Bin Rahmat"]
+CUT_KIDS = [("S301", "Alicia Ng"), ("S302", "Ng Wei Jie"), ("S303", "Nur Aisyah Binte Salleh")]
+
+def cuts(name):
+    """the name broken over lines at every set of places"""
+    w = name.split()
+    for bits in range(1, 2 ** (len(w) - 1)):
+        yield "".join(x + ("\n" if bits >> i & 1 else " ") for i, x in enumerate(w)).strip()
+
+def name_words_in(texts_, *who):
+    words = {w.casefold() for n in who for w in n.split()} - {"bin", "binte"}
+    return [w for x in texts_ for w in re.findall(r"[^\W\d_]+", x) if w.casefold() in words]
+
+@t
+def a_name_broken_over_lines_is_hidden_in_every_line():
+    N = names.Names(a_pub(), people(*CUT, TAN), kids(*CUT_KIDS))
+    for who in CUT + [n for _, n in CUT_KIDS]:
+        for cut in cuts(who):
+            for made in ([f"5 Oct | Sec 3 | English, {DG._flat(cut)}"], [f"{a}{x}{b}" for x, a, b in zip(cut.split("\n"), ["English Paper 1 "] + [""] * 9, [""] * 9)],
+                         ("Invigilator " + cut + " 8.00 am").split("\n"), [f"{x} | Hall" for x in cut.split("\n")]):
+                got = N.across(made); assert not name_words_in(got, who) and len(got) == len(made), (made, got)
+    same(N.across(["Mon 3 May English Paper 1 Kumar", "Ravindran 8.00 am"]), ["Mon 3 May English Paper 1 " + N.code("Kumar Ravindran"), N.code("Kumar Ravindran") + " 8.00 am"])
+    plain = ["Date | Sec 3 | Sec 4", "Mon 3 May | English Paper 1, 8.00 - 9.50 | Art", "Long day", "90 Min", "Ling"]
+    same(N.across(plain), plain)                                              # a word of a name alone, with nothing else of that name near, is left
+    far = ["Kumar 8.00"] + [f"Sec 3 Art Paper {i}" for i in range(9)] + ["Ravindran 9.00"]; same(N.across(far), far)
+
+@t
+def a_word_of_a_name_cut_by_a_narrow_column_is_whole_again():
+    N = names.Names(a_pub(), people(*CUT, TAN), kids(*CUT_KIDS))
+    for text, want in (("Kumar\nRavindra\nn", "Kumar\nRavindran"), ("Muhamma\nd\nIrfan\nBin Rahm\nat", "Muhammad\nIrfan\nBin Rahmat"), ("KUMAR RAVIN\nDRAN", "KUMAR RAVINDRAN"), ("English\nPaper 1\n8.00 am", "English\nPaper 1\n8.00 am"),
+                       ("Tan\nWei Ling", "Tan\nWei Ling"), ("", ""), ("Ravi\nnd\nra\nn\nx", "Ravindran\nx")):
+        same(N.mend(text), want)
+
+@t
+def no_part_of_a_broken_name_in_a_document_reaches_the_ai():
+    table = lambda who: [["Date", "Sec 3", "Sec 4"], ["Mon 5 Oct", f"English Language G3 Paper 1\n8.00 - 9.50\n{who[0]}", f"Mathematics Paper 1\n{who[1]}\n8.00 - 10.00"], ["Tue 6 Oct", f"{who[2]}\nCombined Science\n8.00 - 9.30", "Literature"]]
+    for many in range(3):
+        who = [list(cuts(n))[min(many, 2 ** (len(n.split()) - 1) - 2)] for n in CUT]
+        for data, name in ((DE.a_word(*TOP[:2], table(who)), "rough.docx"), (DE.a_pdf(*TOP[:2], table(who)), "rough.pdf")):
+            env, talk = doc_talk(staff=CUT); seen = []; gave(talk, env, data=data, name=name, call=grid_reader(ABOUT, seen=seen))
+            assert seen and talk.exam, name; same(name_words_in([x for x, _ in seen], *CUT), []); assert all(n in seen[0][0] for n in ("T01", "T02", "T03")), seen[0][0]
+    flat_ = [["Date", "Level", "Paper", "Setter"], ["5 Oct", "Sec 4", "English Paper 1", "Kumar Ravindran"], ["6 Oct", "Sec 4", "Literature", "Muhammad Irfan Bin Rahmat"]]
+    for grid in (True, False):
+        env, talk = doc_talk(staff=CUT); seen = []; gave(talk, env, data=DE.a_pdf("Mid-Year", flat_, grid=grid, wide=False, size=12), name="rough.pdf", call=grid_reader(ABOUT, seen=seen)); same(name_words_in([x for x, _ in seen], *CUT), [])
+    env, talk = doc_talk(staff=CUT); seen = []                                # a name that ends one piece and begins the next
+    T.paste(talk, env, text="\n".join([f"Sec 3 Art Paper {i}" for i in range(DG.SIZE - 1)] + ["Setter Kumar", "Ravindran 8.00"]), call=grid_reader(ABOUT, seen=seen)); ended(talk); same(len(seen), 2); same(name_words_in([x for x, _ in seen], *CUT), [])
+
+@t
+def a_teacher_added_since_the_talk_began_is_hidden_in_a_document_too():
+    env, talk = doc_talk(staff=[TAN]); env.staff = people(TAN, "Mr Kumar Ravindran"); seen = []
+    gave(talk, env, data=a_doc(top=TOP[:2] + ["Invigilators Kumar Ravindran and Tan Wei Ling"]), call=grid_reader(ABOUT, seen=seen)); same(name_words_in([seen[0][0]], "Kumar Ravindran", "Tan Wei Ling"), [])
+    assert texts(talk, "sys").count(T.REPUBLISHED) == 0; env, talk = doc_talk(staff=[TAN]); answer(talk, env, "hello", reply(say("ok"))); env.staff = people("Aaron Lim", TAN)
+    gave(talk, env, call=grid_reader(ABOUT)); assert any("codes of people start again" in n for n in talk.notes), talk.notes
+
+ROUGH_1 = [["Date", "Sec 3", "Sec 4"], ["Mon 5 Oct", "English Language G3 Paper 1\n8.00 - 9.50", "Mathematics Paper 1\n8.00 - 10.00"], ["Tue 6 Oct", "Combined Science\n8.00 - 9.30", "Literature\n10.30 - 11.30"]]
+def version(**at): d = copy.deepcopy(ROUGH_1); [d[r].__setitem__(c, v) for (r, c), v in at.get("cells", {}).items()]; return DE.a_word(*TOP[:2], d)
+def free(talk, env): s = env.load(talk.exam); return sorted(p["subject"] for p in s["papers"] if p["id"] in (s.get("suggested") or [])), sorted((s.get("rough") or {}).values(), key=str)
+
+@t
+def a_second_version_of_a_document_may_move_as_the_first():
+    env, talk = doc_talk(); gave(talk, env, data=version(), call=grid_reader(ABOUT)); press(talk, env, "dates", "no"); all_ = ["Combined Science", "English Language G3", "Literature", "Mathematics"]; same(free(talk, env)[0], all_)
+    gave(talk, env, data=version(cells={(2, 2): "Literature\n8.00 - 9.00"}), call=grid_reader(ABOUT)); assert asked(talk, "dates"); press(talk, env, "dates", "no")
+    same((texts(talk, "did")[-1], free(talk, env)[0], len(free(talk, env)[1])), ("4 papers may move", all_, 4))
+    gave(talk, env, data=version(cells={(2, 2): "Literature\n8.00 - 9.00"}), call=grid_reader(ABOUT)); assert asked(talk, "dates"), [l["text"] for l in talk.lines[-4:]]
+    assert "Put 0" not in str(texts(talk, "did")) and "No paper was found" not in list_lines(talk)[-1]["text"]; same(list_lines(talk)[-1]["text"], "4 papers are in."); press(talk, env, "dates", "yes"); same(free(talk, env), ([], []))
+    gave(talk, env, data=version(cells={(2, 2): "Literature\n8.00 - 9.00"}), call=grid_reader(ABOUT)); press(talk, env, "dates", "no") if asked(talk, "dates") else None; same(free(talk, env)[0], [])          # agreed before this document: this document does not loosen them
+
+@t
+def a_date_alone_settles_the_date_of_a_paper_that_may_move():
+    env, talk = doc_talk(); gave(talk, env, data=version(), call=grid_reader(ABOUT)); press(talk, env, "dates", "no")
+    gave(talk, env, data=version(cells={(2, 2): "Literature", (2, 1): ""}), call=grid_reader(ABOUT)); s = env.load(talk.exam); lit = by_subject(s, "Literature")
+    same((ST.settled(s, lit), lit["start"]), (("2026-10-06", None), "10:30")); assert asked(talk, "dates"); press(talk, env, "dates", "no"); s = env.load(talk.exam); same((ST.settled(s, lit), s["rough"][lit["id"]]), ((None, None), dict(date="2026-10-06", start=None)))
+
+@t
+def what_a_document_says_of_the_exam_and_was_not_used_is_told():
+    env, talk = doc_talk(); gave(talk, env, call=grid_reader(ABOUT)); assert not [x for x in texts(talk, "sys") if "says" in x], texts(talk, "sys")
+    gave(talk, env, call=grid_reader(dict(ABOUT, name="Mid-Year v2", end="2026-10-13"))); said = texts(talk, "sys")[-1]
+    same(said, "The document says the exam is Mid-Year v2, from Mon 5 Oct to Tue 13 Oct. In the app it is still Mid-Year 2026, from Mon 5 Oct to Fri 9 Oct. Change that under All details if the document is right."); assert "Mid-Year v2" in talk.notes[-1] and "Tue 13 Oct" in talk.notes[-1]; same((env.load(talk.exam)["name"], env.load(talk.exam)["end"]), ("Mid-Year 2026", "2026-10-09"))
+    for starts in (["08:00", "25:00"], ["%02d:00" % h for h in range(7, 18)]):
+        env, talk = doc_talk(); gave(talk, env, call=grid_reader(dict(ABOUT, starts=starts))); assert [x for x in texts(talk, "sys") if x.startswith("The start times in the document were not used: ")], texts(talk, "sys"); assert "start times in the document were not used" in talk.notes[-1]
+
 print(f"{COUNT} plan tests passed")

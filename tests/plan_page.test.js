@@ -154,4 +154,18 @@ t("a script tag in any answer is only words", async () => {
   const BAD = "<script>alert(1)</script>", p = await page({ with: { start: { enabled: true, levels: [BAD], classes: [{ name: BAD, level: BAD }], missing: [{ text: BAD, link: "javascript:x", stops: false }], exams: [{ id: BAD, name: BAD, status: BAD }] } } }); same(p.all("script").length, 0); assert(p.text("#main").includes(BAD));
   const q = await page({ search: `?exam=${EXAM}`, with: { board: boardOf({ todo: [{ key: BAD, title: BAD, state: BAD, text: BAD, link: BAD }] }) } }); same(q.all("script").length, 0);
 });
+t("the start of the exam taken back, then the right document: its calendar comes up, and the words typed stay", async () => {
+  const DID = [{ n: 1, kind: "me", text: "Gave the file" }, { n: 2, kind: "did", text: "Started the exam", step: "s1", undo: true }];
+  const p = await page({ search: `?exam=${EXAM}`, kept: { id: "T1", exam: EXAM }, with: { talk: talkOf({ exam: ONIT, lines: DID, last: 2 }) } }); assert(p.$("#board")); await p.type("#box", "half a sentence");
+  p.talk = talkOf({ lines: [DID[0], Object.assign({}, DID[1], { undo: false }), { n: 3, kind: "did", text: "Taken back" }], last: 3 }); p.board = no(400, "That exam is not there any more.");
+  await p.click("#log button", "Take it back"); await p.tick(50);
+  assert(!p.$("#board") && p.text("#log").includes("Taken back"), "the chat goes on alone"); same([p.find("#box").value, p.talkKept(), p.find("#addfile").disabled, p.location.hash], ["half a sentence", { id: "T1", exam: null }, false, "/plan"]);
+  const NEW = { id: "99887766", name: "Right exam", status: "Draft", link: "/exams/99887766" }; p.answer = c => c.url.startsWith("/api/plan/exams/99887766") ? ok(boardOf({ exam: Object.assign({}, boardOf().exam, NEW) })) : null;
+  p.talk = talkOf({ exam: NEW, lines: [{ n: 4, kind: "me", text: "again" }, { n: 5, kind: "did", text: "Started the exam Right exam", step: "s9", undo: true }], last: 5 }); await p.click("#send"); await p.tick(1500);
+  assert(p.text("#board").includes("Right exam"), p.text("#main").slice(0, 200)); same([p.talkKept(), p.location.hash], [{ id: "T1", exam: "99887766" }, "/plan?exam=99887766"]);
+});
+t("a talk that is already on another exam brings that one up", async () => {
+  const NEW = { id: "99887766", name: "Right exam", status: "Draft", link: "/exams/99887766" }, p = await page({ search: `?exam=${EXAM}`, kept: { id: "T1", exam: EXAM }, with: { talk: talkOf({ exam: ONIT, lines: [{ n: 1, kind: "me", text: "x" }], last: 1 }) } });
+  p.answer = c => c.url.startsWith("/api/plan/exams/99887766") ? ok(boardOf({ exam: Object.assign({}, boardOf().exam, NEW) })) : null; p.talk = talkOf({ exam: NEW, lines: [{ n: 2, kind: "me", text: "y" }], last: 2 }); await p.type("#box", "y"); await p.click("#send"); await p.tick(1500); assert(p.text("#board").includes("Right exam"));
+});
 run(T);
