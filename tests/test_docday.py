@@ -44,7 +44,7 @@ def a_date_down_the_side_stands_before_the_classes():
 @t
 def a_row_whose_time_cannot_be_read_is_still_a_line():
     got = of([["Time", "Sec 1"], ["0800 - 0820", "Tour"], ["after that", "Quiz"]])
-    same(words(got), ["Sec 1 | 08:00 to 08:20 | Tour", "after that | Quiz"])
+    same(words(got), ["Sec 1 | 08:00 to 08:20 | Tour", "Sec 1 | after that | Quiz"])
 
 @t
 def any_other_table_is_its_rows_and_text_its_lines():
@@ -57,7 +57,7 @@ def a_table_copied_from_excel_keeps_its_columns():
     """an empty place stays empty: what stands right of it is never read as the class left of it"""
     of_text = lambda text: words(D.lines(D.pasted(text), LV, CL))
     table = 'Mon 5 Oct\t\t\nTime\tSec 1\tSec 2\n0800 - 0840\t"Welcome\n(Hall)"\tTour\n0840 - 0900\t\tQuiz\n\tBring a bottle\t'
-    want = ["Mon 5 Oct", "Sec 1 | 08:00 to 08:40 | Welcome (Hall)", "Sec 2 | 08:00 to 08:40 | Tour", "Sec 2 | 08:40 to 09:00 | Quiz", "Bring a bottle"]
+    want = ["Mon 5 Oct", "Sec 1 | 08:00 to 08:40 | Welcome (Hall)", "Sec 2 | 08:00 to 08:40 | Tour", "Sec 2 | 08:40 to 09:00 | Quiz", "Sec 1 | Bring a bottle"]
     same(of_text(table), want); same(of_text("The plan\r\n" + table.replace("\n", "\r\n") + "\r\nEnd"), ["The plan", *want, "End"])
     same(of_text('Say "hello" at 8.00\nthen go'), ['Say "hello" at 8.00', "then go"])
     same(of_text('Time\tSec 1\n0800 - 0840\t"Quiet time'), ["Sec 1 | 08:00 to 08:40 | \"Quiet time"])      # a mark that never closes is a word
@@ -66,6 +66,29 @@ def a_table_copied_from_excel_keeps_its_columns():
 @t
 def joined_places_may_be_lost_in_a_copied_table():
     same([D.may_be_joined(D.pasted(x)) for x in ("Time\tSec 1\tSec 2\n0800 - 0840\tWelcome\t", "Time\tSec 1\n0800 - 0840\tWelcome", "no table")], [True, False, False])
+
+@t
+def a_time_without_minutes_or_with_hrs_is_a_time_and_its_boxes_keep_their_levels():
+    H = ["Time", "Sec 1", "Sec 2"]
+    for said, want in (("9am - 10am", "09:00 to 10:00"), ("9.30am - 11am", "09:30 to 11:00"), ("0800 hrs - 0900 hrs", "08:00 to 09:00"), ("9 - 10am", "09:00 to 10:00"), ("11 - 1pm", "11:00 to 13:00"),
+                       ("11am - 1", "11:00 to 13:00"), ("11am - 12 noon", "11:00 to 12:00"), ("1pm - 2.30pm", "13:00 to 14:30")):
+        got = of([H, ["8.00am - 9.00am", "Welcome", "Tour"], [said, "", "Quiz"]]); same((words(got)[-1], got[-1]["timed"]), (f"Sec 2 | {want} | Quiz", True))
+        same(words(of([H, [said, "", "Quiz"]])), [f"Sec 2 | {want} | Quiz"])
+    same(words(of([["Start", "End", "Sec 1", "Sec 2"], ["0800", "0900", "Welcome", ""], ["0900", "1000", "", "Quiz"]])), ["Sec 1 | 08:00 to 09:00 | Welcome", "Sec 2 | 09:00 to 10:00 | Quiz"])
+
+@t
+def a_time_that_cannot_be_read_is_kept_as_written_and_still_waits_to_be_used():
+    got = of([["Time", "Sec 1", "Sec 2"], ["8.00 am", "", "Tour"], ["from 9", "Quiz", ""], [("Tue 6 Oct", 3, 1), None, None]])
+    same([(x["text"], x["timed"]) for x in got], [("Sec 2 | 8.00 am | Tour", True), ("Sec 1 | from 9 | Quiz", True), ("Tue 6 Oct", False)])
+    same(words(of([["Room", "Sec 1"], ["201", "Art"]])), ["Room | Sec 1", "201 | Art"])          # a room's number is no time
+
+@t
+def days_across_the_top_stay_with_their_boxes():
+    same(words(of([["Time", "Mon 5 Oct", "Tue 6 Oct"], ["0800 - 0900", "", "Tour"], ["0900 - 1000", ("Quiz", 2, 1), None]])), ["Tue 6 Oct | 08:00 to 09:00 | Tour", "Mon 5 Oct and Tue 6 Oct | 09:00 to 10:00 | Quiz"])
+    same(words(of([["Time", "Monday", "Tuesday"], ["0800 - 0900", "", "Tour"]])), ["Tuesday | 08:00 to 09:00 | Tour"])
+    same(words(of([["", ("Mon 5 Oct", 2, 1), None, ("Tue 6 Oct", 2, 1), None], ["Time", "Sec 1", "Sec 2", "Sec 1", "Sec 2"], ["0800 - 0900", "", "Tour", "Quiz", ""]])),
+         ["Mon 5 Oct, Sec 2 | 08:00 to 09:00 | Tour", "Tue 6 Oct, Sec 1 | 08:00 to 09:00 | Quiz"])
+    same(words(of([["", ("Mon 5 Oct", 2, 1), None], ["Time", "Sec 1", "Sec 2"], ["0800 - 0900", "", "Tour"]])), ["Mon 5 Oct", "Sec 2 | 08:00 to 09:00 | Tour"])      # one date for all of it is a line of its own
 
 @t
 def nothing_gives_nothing():

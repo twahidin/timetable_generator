@@ -26,6 +26,9 @@ BACKWARDS = "give a time that ends after it starts."
 OUT_OF_DAY = "The school day is {a} to {b}."
 NO_ROOM = "{name}: {said} {are} not a room of the timetable, so {it} not put in as a place."
 NOTHING_NEW = "nothing in that changes it."
+NO_START = "say when it starts."
+LONG_NAME = f"its name is too long: {_rules.TEXT_MAX} letters at most."
+NOT_SO = "it cannot be put so."
 
 
 def _and(xs) -> str:
@@ -124,7 +127,7 @@ def words(sp, model, iso, b) -> str:
 def _run(sp, model, cal, items, one) -> dict:
     """one(item, out) for each item; a ValueError from it is that item's sentence. Then the parts: what each date has now against before"""
     was = {iso: _sent(sp, iso) for iso in sp["days"]}
-    out = dict(parts={}, done=[], left=[], notes=[], lines=set())
+    out = dict(parts={}, done=[], left=[], notes=[], lines=set(), tied=[])
     for x in items:
         one(x, out)
     for iso, had in was.items():
@@ -132,11 +135,34 @@ def _run(sp, model, cal, items, one) -> dict:
         for k in list(a) + [k for k in b if k not in a]:
             if a.get(k) != b.get(k):
                 out["parts"][f"{iso}:{k}"] = [a.get(k), b.get(k)]
+    out["tied"] = _tied(out["tied"], out["parts"])
     return out
 
 
+def _tied(pairs, parts) -> list:
+    """the keys one activity had, from pairs (the one before, the one after), as groups of those among parts"""
+    out = []
+    for a, b in pairs:
+        ks = next((ks for ks in out if ks[-1] == a), None)
+        if ks is None:
+            out.append([a, b])
+        else:
+            ks.append(b)
+    out = [[k for k in dict.fromkeys(ks) if k in parts] for ks in out]
+    return [ks for ks in out if len(ks) > 1]
+
+
 def _save(sp, model, cal, days, free) -> dict:
-    return _blocks.set_days(sp, model, cal, days, (), free(sp) if free else None)
+    try:
+        return _blocks.set_days(sp, model, cal, days, (), free(sp) if free else None)
+    except TypeError:                                           # more places than an activity may have, say: that item's sentence, and the rest goes in
+        raise ValueError(NOT_SO) from None
+
+
+def _name(x) -> str:
+    if len(x) > _rules.TEXT_MAX:
+        raise ValueError(LONG_NAME)
+    return x
 
 
 def _with_places(b, x, model, notes):
@@ -162,12 +188,15 @@ def put(sp, model, cal, items, free=None) -> dict:
         name = str(x.get("name") or "").strip() or {"dismissal": _rules.HOME_NAME, "nothing": _blocks.FREE_NAME, "break": "Break"}.get(x.get("kind"), "Activity")
         try:
             kind = KINDS[x.get("kind") or "lesson"]
+            _name(name)
+            if x.get("start") is None:
+                raise ValueError(NO_START)
             if x.get("end") is None and kind != _rules.HOME:
                 raise ValueError(NO_END)
             classes = _classes(sp, model, x.get("levels"), x.get("classes"))
             p, n, moved = snap(x.get("start"), None if kind == _rules.HOME else x["end"], model)
         except ValueError as e:
-            out["left"].append(f"{name}: {e}")
+            out["left"].append(f"{name[:60]}{'...' if len(name) > 60 else ''}: {e}")
             return
         b, notes = dict(id=None, p=p, n=n, name=name, kind=kind, own=False, places=[], cps=False, teachers=[], classes=classes, group=_rules.ENTIRE), []
         if not kind:
@@ -224,7 +253,7 @@ def change(sp, model, cal, items, free=None) -> dict:
             if to not in sp["days"]:
                 raise ValueError(NO_DATE.format(day=nice(to)))
             if str(x.get("name") or "").strip() and b["kind"] != _rules.HOME:
-                new["name"] = str(x["name"]).strip()
+                new["name"] = _name(str(x["name"]).strip())
             if x.get("levels") or x.get("classes"):
                 new["classes"] = _classes(sp, model, x.get("levels"), x.get("classes"))
             if x.get("start") is not None or x.get("end") is not None:
@@ -245,6 +274,8 @@ def change(sp, model, cal, items, free=None) -> dict:
             out["left"].append(f"{called} stays as it is: {e}")
             out["notes"] += [x for x in notes if "not a room" in x]
             return
+        if to != iso or number != b["id"]:
+            out["tied"].append((f"{iso}:{b['id']}", f"{to}:{number}"))
         out["done"].append(words(sp, model, to, next(y for y in _sent(sp, to) if y["id"] == number)))
         out["notes"] += notes
     return _run(sp, model, cal, items, one)
@@ -264,25 +295,39 @@ def remove(sp, model, cal, items, free=None) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ taken back
-def back(sp, model, cal, parts, free=None) -> dict:
-    """the parts still as a change left them are put back as they were before it -> dict(back=[their keys], stay=[the others in words],
-    moved={key: the key it has now}): an activity that was taken out has another number when it is there again"""
+def back(sp, model, cal, parts, free=None, tied=()) -> dict:
+    """the parts still as a change left them are put back as they were before it -> dict(back=[their keys], stay=[the others in words], n, all:
+    how many of how many activities, moved={key: the key it has now}): an activity that was taken out has another number when it is there
+    again. tied: the keys of one activity that got another date or number, which go back together or not at all"""
     days, out = {}, dict(back=[], stay=[], moved={})
-    for key, (before, after) in parts.items():
+    groups = [[k for k in ks if k in parts] for ks in tied]
+    groups += [[k] for k in parts if not any(k in ks for ks in groups)]
+
+    def place(key):
         iso, _, number = key.partition(":")
         now = days.setdefault(iso, _sent(sp, iso)) if iso in sp["days"] else []
-        at = next((i for i, b in enumerate(now) if str(b["id"]) == number), None)
-        if iso not in sp["days"] or (now[at] if at is not None else None) != after:
-            out["stay"].append(f"{(after or before)['name']} ({nice(iso)})")
+        return iso, now, next((i for i, b in enumerate(now) if str(b["id"]) == number), None)
+
+    def same(key):
+        iso, now, at = place(key)
+        return iso in sp["days"] and (now[at] if at is not None else None) == parts[key][1]
+    groups = [ks for ks in groups if ks]
+    for ks in groups:
+        if not all(map(same, ks)):
+            k = next((k for k in ks if parts[k][1]), ks[0])     # where it was left
+            out["stay"].append(f"{(parts[k][1] or parts[k][0])['name']} ({nice(k.partition(':')[0])})")
             continue
-        now[len(now) if at is None else at:len(now) if at is None else at + 1] = [before] if before else []
-        out["back"].append(key)
-    touched = {iso: bs for iso, bs in days.items() if any(k.startswith(iso + ":") for k in out["back"])}
-    if touched:
-        numbers = _save(sp, model, cal, touched, free)
-        for iso, bs in touched.items():
+        for key in ks:
+            before, (iso, now, at) = parts[key][0], place(key)
+            now[len(now) if at is None else at:len(now) if at is None else at + 1] = [before] if before else []
+            out["back"].append(key)
+    touched = [iso for iso in days if any(k.startswith(iso + ":") for k in out["back"])]
+    for i in range(0, len(touched), _blocks.DATES_MOST):        # as many dates as one save takes; the record is written once, after all of them
+        some = {iso: days[iso] for iso in touched[i:i + _blocks.DATES_MOST]}
+        numbers = _save(sp, model, cal, some, free)
+        for iso, bs in some.items():
             out["moved"].update({f"{iso}:{b['id']}": f"{iso}:{n}" for b, n in zip(bs, numbers[iso]) if b["id"] != n})
-    return out
+    return dict(out, n=len(groups) - len(out["stay"]), all=len(groups))
 
 
 def moved(parts, to) -> dict:

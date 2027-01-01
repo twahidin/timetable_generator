@@ -91,5 +91,13 @@ t("Stop, and a new talk", async () => {
   const p = await page(); await p.click("#aib"); await p.type("x"); p.answer = c => { if (c.url.includes("/stop")) p.t.working = false; return null; }; await p.click("#ai-stop"); await p.settle(); await p.tick(10); assert(!p.waits());
   await p.click("#ai-new"); await p.settle(); same(p.calls.filter(c => c.method === "DELETE").length, 1); same(p.all("#ai-log .ln").length, 0); assert(p.$("#ai-new").hidden && !p.$("#ai-box").disabled);
 });
+t("Stop goes also when a change cannot be saved", async () => {
+  const p = await page(); await p.click("#aib"); await p.type("x"); p.srv.refuse = true; p.$("#main").inert = false; p.drag();
+  await p.click("#ai-stop"); await p.settle(); assert(p.sent().some(x => x.endsWith("/stop")), p.sent().join()); });
+t("an Excel file of several tables: the chat says to choose the tab", async () => {
+  const p = await page(); await p.click("#aib"); p.answer = c => c.url.endsWith("/specials/sheet") ? ok({ tabs: ["A", "B"], tab: "" }) : null;
+  const el = p.$("#ai-in"); el.files = [new File([new Uint8Array(9)], "a.xlsx")]; p.$("#aichat").on.change.forEach(f => f({ target: el })); await p.settle(); await p.settle();
+  assert(p.text("#ai-why").includes("Choose the tab") && !p.text("#ai-why").includes("Put these in"), p.text("#ai-why"));
+});
 t("the words of the page", async () => { const js = read("special-chat.js"); assert(!js.includes("—") && !/innerHTML\s*=\s*[a-z]+\.j\b/.test(js)); });
 run(T);

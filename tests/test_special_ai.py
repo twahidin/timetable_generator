@@ -186,6 +186,32 @@ def what_was_dragged_since_is_told_and_stays():
     assert sent[0].count(D.CHANGED) == 1 and sent[1].count(D.CHANGED) == 1, "once"
 
 
+def by_hand(s, p):
+    """the first activity of the day dragged to another time on the page"""
+    bs = day(s); bs[0]["p"] = p
+    assert maker.post(f"/api/specials/{s['id']}/blocks", json=dict(rev=SF.load(s["id"])["rev"], days={D5: bs})).status_code == 200
+
+
+@t
+def a_change_by_hand_is_told_also_when_the_app_saved_after_it():
+    s = a_special(); tid = opened(s); say(s, tid, "Hall talk, Sec 3, 08:00 to 10:00, Hall")
+    two = [l for l in say(s, tid, "Quiz, Sec 4, 13:00 to 14:00")["lines"] if l["kind"] == "did"][-1]; by_hand(s, 2)
+    assert maker.post(url(s, f"/{tid}/undo"), json=dict(step=two["step"])).status_code == 200      # a take back of another line, after the drag
+    sent = []; say(s, tid, "hello", call=script("hi", seen=sent)); say(s, tid, "hello", call=script("hi", seen=sent)); assert [x.count(D.CHANGED) for x in sent] == [1, 1], "told once"
+    sent = []; say(s, tid, "more", call=script(("read_planner", dict(dates=[])), lambda: by_hand(s, 4) or ("put_activities", dict(items=[item(name="Art", start="13:00", end="14:00")])), "ok", seen=sent))
+    assert D.CHANGED not in sent[1].split("more")[-1] and D.CHANGED in sent[2].split("more")[-1], "a drag between its read and its change is told with the change"
+    sent = []; say(s, tid, "hello", call=script("hi", seen=sent)); assert sent[0].split("more")[-1].count(D.CHANGED) == 1
+
+
+@t
+def a_moved_activity_dragged_since_is_not_there_twice():
+    s = a_special(); tid = opened(s); say(s, tid, "Hall talk, Sec 3, 08:00 to 10:00, Hall"); n = day(s)[0]["id"]
+    did = [l for l in say(s, tid, "x", call=script(("change_activities", dict(items=[dict(date=D5, id=n, to_date=D6)])), "ok"))["lines"] if l["kind"] == "did"][-1]
+    bs = day(s, D6); bs[0]["p"] = 4; assert maker.post(f"/api/specials/{s['id']}/blocks", json=dict(rev=SF.load(s["id"])["rev"], days={D6: bs})).status_code == 200
+    r = maker.post(url(s, f"/{tid}/undo"), json=dict(step=did["step"])); assert r.status_code == 400 and "Hall talk (Tue 6 Oct) changed since" in r.get_json()["error"], r.get_json()
+    assert day(s) == [] and len(day(s, D6)) == 1
+
+
 @t
 def an_activity_back_under_another_number_can_still_be_taken_back():
     s = a_special(); tid = opened(s)

@@ -104,6 +104,7 @@ class Desk:
 
     def __init__(self, id):
         self.id, self.rev, self.doc = id, None, None
+        self.behind = False                                     # the days were changed by hand, and the AI is still to hear it
 
     def brief(self) -> dict:
         from plan import specialmock
@@ -124,10 +125,16 @@ class Desk:
 
     def news(self, env) -> list:
         sp = self._special(env)
-        if sp.get("rev") == self.rev:
+        if not self._met(sp):
             return []
-        self.rev = sp.get("rev")
+        self.behind = False
         return [CHANGED]
+
+    def _met(self, sp) -> bool:
+        """whether the AI is still to hear that the days were changed by hand; sp: the record as it is now, before any change of ours"""
+        self.behind = self.behind or sp.get("rev") != self.rev
+        self.rev = sp.get("rev")
+        return self.behind
 
     # ------------------------------------------------------------ its actions
     def do(self, talk, env, name, args, quick, seen):
@@ -144,15 +151,19 @@ class Desk:
         items, model, cal = _items(name, args), env.pub()["model"], env.cal()
 
         def fn(sp, free):
+            self._met(sp)
             got = run(sp, model, cal, items, free)
             return got, _said(verb, got["done"]) if got["parts"] else ""
         saved, got = env.change(fn)
         if saved is not None:
             self.rev = saved.get("rev")
-            step = dict(id=secrets.token_hex(6), action="special", text=_said(verb, got["done"]), parts=got["parts"], can_undo=True, undone=False)
+            step = dict(id=secrets.token_hex(6), action="special", text=_said(verb, got["done"]), parts=got["parts"], tied=got["tied"], can_undo=True, undone=False)
             with talk.lock:
                 talk.steps[step["id"]] = step
                 talk.add("did", step["text"], step=step["id"], undo=True)
+        if self.behind:                                         # the page saved between what it read and this
+            self.behind = False
+            got["notes"].append(CHANGED)
         if self.doc:
             self.doc["used"] |= got["lines"]
         return dict(done=got["done"], not_done=got["left"], notes=got["notes"], clashes=env.clashes(saved if saved is not None else self._special(env)))
@@ -175,14 +186,15 @@ class Desk:
         model, cal = env.pub()["model"], env.cal()
 
         def fn(sp, free):
+            self._met(sp)
             try:
-                got = _ops.back(sp, model, cal, copy.deepcopy(step["parts"]), free)
+                got = _ops.back(sp, model, cal, copy.deepcopy(step["parts"]), free, step["tied"])
             except ValueError as e:
                 raise Refused(f"Nothing was taken back: {e}") from None
             stay = f"{_ops._and(got['stay'])} changed since ({_steps._stamp(sp)})" if got["stay"] else ""
             if not got["back"]:
                 raise Refused(f"Nothing was taken back: {stay}.")
-            n, all_ = len(got["back"]), len(step["parts"])
+            n, all_ = got["n"], got["all"]
             got["text"] = f"{n} of {all_} changes are taken back. {stay}, so {'it stays' if all_ - n == 1 else 'they stay'} as {'it is' if all_ - n == 1 else 'they are'}." if stay else _steps.undo_text(step)
             return got, got["text"]
         saved, got = env.change(fn)
@@ -193,6 +205,7 @@ class Desk:
                 step.update(undone=True, can_undo=False)
             for other in talk.steps.values():               # an activity that is back has another number now
                 other["parts"] = _ops.moved(other["parts"], got["moved"])
+                other["tied"] = [[got["moved"].get(k, k) for k in ks] for ks in other["tied"]]
         return dict(text=got["text"])
 
     def view(self, env) -> dict:

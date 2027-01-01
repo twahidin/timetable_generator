@@ -184,6 +184,32 @@ def what_was_dragged_since_stays():
 
 
 @t
+def taken_back_on_more_dates_than_one_save_takes():
+    s = R.new("Long", {"levels": ["Sec 3", "Sec 4"]}, D5, "2026-10-30", None, "main", X.MAKER, X.MAKER, M, CAL, X.NOW); dates = sorted(s["days"]); assert len(dates) > B.DATES_MOST
+    got = put(s, item(dates=dates)); assert len(got["parts"]) == len(dates)
+    back = O.back(s, M, CAL, got["parts"]); assert len(back["back"]) == len(dates) and not any(day(s, d) for d in dates), back
+
+
+@t
+def a_move_goes_back_whole_or_not_at_all():
+    for drag in (False, True):
+        s, n = with_teacher(); got = O.change(s, M, CAL, [dict(date=D5, id=n, to_date=D6)]); assert len(got["tied"]) == 1 and sorted(got["tied"][0]) == sorted(got["parts"])
+        if drag:
+            bs = day(s, D6); bs[0]["p"] = 13; B.set_days(s, M, CAL, {D6: bs})
+        back = O.back(s, M, CAL, got["parts"], tied=got["tied"])
+        assert (len(day(s)), len(day(s, D6))) == ((0, 1) if drag else (1, 0)), (drag, day(s), day(s, D6))
+        assert back["stay"] == (["Talk (Tue 6 Oct)"] if drag else []) and len(back["back"]) == (0 if drag else 2), back
+
+
+@t
+def what_is_too_long_is_said_and_the_rest_goes_in():
+    s = sp(); got = put(s, item("x" * 121, "13:00", "14:00"), item("Fine"), item("Many", "14:00", "15:00", places=["Hall"] * 3))
+    assert "Fine" in [b["name"] for b in day(s)] and len(got["left"]) == 1 and "120" in got["left"][0] and len(got["left"][0]) < 200, got["left"]
+    n = day(s)[0]["id"]; got = O.change(s, M, CAL, [dict(date=D5, id=n, name="y" * 121), dict(date=D5, id=n, name="Short")]); assert len(got["left"]) == 1 and day(s)[0]["name"] == "Short", got
+    assert "when it starts" in put(s, item(start=None))["left"][0]
+
+
+@t
 def what_is_read_says_the_day_and_no_teacher():
     s, n = with_teacher()
     got = O.read(s, M, CAL)

@@ -11,6 +11,7 @@
   const TOUCH = "The page lost touch with the app. Reload to carry on.", WAIT = "Wait for the answer, or press Stop.", ONE_FILE = "Give one file at a time.";
   const EMPTY = "Type what you want to say first.", EMPTY_LIST = "Paste the programme first.", NEW_TALK = "Start a new talk? The days stay as they are.";
   const SHOWN = "Your Excel sheet is shown on the days. Look at it there, then press Put these in.";
+  const TAB = "Your Excel file has more than one table. Choose the tab on the page.";
   const HELLO = "Say what the day is, or give its programme. For example: Sec 1 in the hall from 8 to 10, then own classrooms, Dismissal at 1. The activities go on the days at once, and you can take each back.";
   const CODES = "Teachers go to the AI as codes, and students' names are taken out. A name the app does not know is sent as typed.";
   const T = { id: null, lines: [], view: null, last: 0, tok: 0, timer: null, fails: 0, full: false, sending: false, file: "", touch: false, alert: "", drawn: new WeakMap(), shown: 0, was: null };
@@ -100,7 +101,7 @@
     if (T.sending || D.sheet) return false;
     halt(); T.sending = true; T.file = o.file || ""; say(""); paint();
     const stop = text => { T.sending = false; T.file = ""; paint(); say(text); focus(); next(); return false; };
-    if (!await D.saved()) return stop(NOT_SAVED);
+    if (!o.anyway && !await D.saved()) return stop(NOT_SAVED);
     if (!T.id) {
       const r = await api("POST", "", {});
       if (await over(r)) return false;
@@ -132,7 +133,7 @@
       T.sending = true; paint(); const ok = await D.saved(), got = ok ? await D.excel(f) : null; T.sending = false; paint();
       if (!ok) return say(NOT_SAVED);
       if (got === null) return;
-      if (got) { say(""); if (window.innerWidth <= 980) show(false); text("#ai-why", SHOWN); return; }
+      if (got) { say(""); if (window.innerWidth <= 980) show(false); text("#ai-why", got === "tab" ? TAB : SHOWN); return; }
     }
     const form = new FormData(); form.append("file", f, f.name);
     return act(() => `/document?after=${T.last}`, null, { form, file: `${f.name}, ${L.sizeText(f.size)}` });
@@ -151,7 +152,7 @@
     const a = b.dataset.ai || b.dataset.act, v = b.dataset.a;
     if (a === "send") send(); else if (a === "close") show(false); else if (a === "new") fresh(); else if (a === "read") read();
     else if (a === "paste") pasteBox($("#ai-pastebox").hidden); else if (a === "back") pasteBox(false); else if (a === "file") $("#ai-in").click();
-    else if (a === "stop") act(() => "/stop?after=0", null, { full: true });
+    else if (a === "stop") act(() => "/stop?after=0", null, { full: true, anyway: true });
     else if (a === "pick") act(() => "/say", () => ({ pick: v, after: T.last }));
     else if (a === "undo") act(() => "/undo", () => ({ step: v, after: 0 }), { full: true });
   });

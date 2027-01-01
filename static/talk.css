@@ -22,6 +22,6 @@
 .pl-type{display:flex;gap:8px;align-items:flex-end;margin:0 0 8px}
 .pl-more{gap:8px;margin:0 0 8px}
 .pl-paste{margin:0 0 10px}
-.pl-paste textarea{min-height:220px;margin:0 0 8px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.pl .pl-paste textarea{min-height:220px;margin:0 0 8px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:760px){.ln{max-width:100%}.pl-type{flex-wrap:wrap}.pl-type button{flex:none}}

@@ -511,11 +511,11 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     /* while the AI works the days are to read only; what it changed is read in, and never under a change that is not saved */
     wait(on) { S.waits = on; const m = $("#main"); m.inert = on; m.classList.toggle("waits", on); },
     async reload() { if (S.dirty.size || S.saving || S.sheet) return; if (await load()) people(); },
-    /* an Excel file in the planner's own layout is shown on the days, with no AI -> true; false: it is not one; null: not asked (said on the page) */
+    /* an Excel file in the planner's own layout is shown on the days, with no AI -> "shown", or "tab" when the page asks which table; false: it is not one; null: not asked (said on the page) */
     async excel(file) {
       const r = await askSheet(file); if (r.status === 0 || r.status >= 500) { toast(wrong(r)); return null; }
       if (!r.ok || (r.j.tab && (!r.j.first || !r.j.classes.length))) return false;
-      sheetCame(file, r); return true;
+      sheetCame(file, r); return r.j.tab ? "shown" : "tab";
     }
   };
   addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && S.d && may() && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); } });
