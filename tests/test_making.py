@@ -104,5 +104,113 @@ def what_make_needs_first():
     kind, said = MK.ready(pub, CAL, clash, x); same(kind, "times"); assert said.startswith("Fix the paper times first: "), said
 
 
+# ---------------------------------------------------------------- what came out
+from exams import approval as AP, invigilate as IV, outcome as OUT  # noqa: E402
+
+
+def made(pub, s, x): return MK.make(pub, CAL, s, x, elsewhere=[])
+def of(pub, s, x, elsewhere=()): return OUT.of(pub, CAL, s, x, elsewhere=list(elsewhere))
+
+
+@t
+def nothing_is_said_before_make():
+    pub = F.sample_pub(); o = of(pub, draft(pub), xset())
+    same((o["state"], o["seated"], o["gaps"], OUT.lines(o)), ("none", 0, [], []))
+
+
+@t
+def everyone_seated_and_every_duty_filled():
+    pub, x = F.sample_pub(), xset(rules=dict(ES.defaults()["rules"], per_classroom=1)); s = made(pub, draft(pub, (("English", "07:50"),)), x)
+    o = of(pub, s, x)
+    same((o["state"], o["seated"], o["unseated"], o["short"], o["over"], o["untimed"], o["gaps"], o["left"]), ("made", 30, 0, 0, [], 0, [], []))
+    assert OUT.lines(o)[0].startswith(f"{o['seated']} seats given"), OUT.lines(o)
+    assert "Every duty has enough invigilators." in OUT.lines(o)
+
+
+@t
+def a_duty_that_is_short_says_why_nobody_else_could_take_it():
+    pub = F.sample_pub(); names = [n for n, _ in F.TEACHERS]
+    x = xset(rooms=("Hall",), rules=dict(ES.defaults()["rules"], hall_per=2))               # far more places than teachers
+    x["never"] = ["Mr Hafiz Rahman"]
+    s = made(pub, draft(pub, (("Pure Chemistry", "07:50"),)), x); o = of(pub, s, x)
+    same(len(o["gaps"]), 1)
+    assert o["short"] > 0, o
+    g = o["gaps"][0]; why = dict(g["why"])
+    same((g["room"], g["short"], g["nice"], g["access"]), ("Hall", o["short"], "Mon 5 Oct", False))
+    same((why.get("left_out"), why.get("unavailable")), (1, 1))                            # Mr Hafiz Rahman; Mr Ivan Lee's Must rule
+    on = s["made"]["duties"][0]["names"]
+    same(sum(why.values()) + len(on), len(names))                                          # everyone is counted once
+    said = " ".join(OUT.lines(o)); assert "1 left out in the exam settings" in said and "1 not available then" in said, said
+    assert not any(n in json.dumps([o, OUT.lines(o)]) for n in names), "counts only"
+
+
+@t
+def each_reason_has_its_own_kind():
+    pub, x = F.sample_pub(), xset(); s = draft(pub)
+    from exams import days as D
+    view = D.day_view(pub, CAL, s, "2026-10-05")
+    busy = lambda **kw: dict(dict(id="e", kind="exam", name="Sec 4 Exam", status="approved", date="2026-10-05", start=460, end=520, room="LT1", names=["Ms Chloe Tan"]), **kw)
+    relief = dict(id="relief", name="Relief", room="")
+    kind = lambda name="Ms Chloe Tan", duties=(), xs=x, other=(): IV.why_not(name, view, 460, 520, list(duties), xs, elsewhere=list(other))[0]
+    same(kind("Ms Grace Yeo"), "")
+    same(kind(xs=dict(x, never=["Ms Chloe Tan"])), "left_out")
+    same(kind("Mr Ivan Lee"), "unavailable")
+    duty = dict(key="k", room="3-01", date="2026-10-05", start=460, end=520, names=["Ms Chloe Tan"])
+    same(kind(duties=[duty]), "duty")
+    same(kind(other=[busy()]), "other_exam")
+    same(kind(other=[busy(why="is away then (relief)", **relief)]), "away")
+    same(kind(other=[busy(why="covers relief then (3A English)", **relief)]), "relief")
+    same(kind(duties=[dict(duty, start=600, end=660)], xs=dict(x, rules=dict(x["rules"], max_per_day=1))), "most")
+    for a in (dict(xs=dict(x, never=["Ms Chloe Tan"])), dict(other=[busy()])):               # the sentence is what it always was
+        xs_, other = a.get("xs", x), a.get("other", ())
+        same(IV.why_not("Ms Chloe Tan", view, 460, 520, [], xs_, elsewhere=other)[1:], IV._free("Ms Chloe Tan", view, 460, 520, [], xs_, elsewhere=other))
+
+
+@t
+def too_few_seats_says_which_sitting():
+    pub, x = F.sample_pub(), xset(rooms=("3-01",)); s = draft(pub, (("English", "07:50"),)); s["papers"][0]["who"] = "level"
+    o = of(pub, made(pub, s, x), x)
+    same((o["seated"], o["unseated"]), (40, 20))
+    same(o["left"], [dict(date="2026-10-05", nice="Mon 5 Oct", start="07:50", papers=["Sec 3 English Paper 1"], count=20)])
+    assert any("20 students have no seat" in l and "Sec 3 English Paper 1" in l for l in OUT.lines(o)), OUT.lines(o)
+
+
+@t
+def changed_since_make_is_said():
+    pub, x = F.sample_pub(), xset(); s = made(pub, draft(pub), x)
+    s["papers"][0]["start"] = "08:10"; o = of(pub, s, x)
+    same((o["state"], OUT.lines(o)[0]), ("stale", "The exam changed since Make: press Make again."))
+
+
+@t
+def fewer_seats_than_students_since_make():
+    pub, x = F.sample_pub(), xset(rooms=("3-01", "3-02")); s = made(pub, draft(pub), x)
+    x["rooms"]["3-01"]["seats"] = 5; o = of(pub, s, x)
+    assert o["over"] and o["over"][0]["room"] == "3-01" and o["over"][0]["more"] > 0, o["over"]
+
+
+@t
+def papers_with_no_time_are_counted():
+    pub, x = F.sample_pub(), xset(); o = of(pub, made(pub, draft(pub, (("English", "07:50"), ("Mathematics", None))), x), x)
+    same(o["untimed"], 1); assert "1 paper has no time yet, so nobody has a seat for it." in OUT.lines(o), OUT.lines(o)
+
+
+@t
+def the_ai_is_never_told_of_an_access_room():
+    """its number of places follows from readers and scribes, and every duty's end from extra time"""
+    pub = F.sample_pub(); x = xset(rooms=("3-01", "3-02", "3-11"), rules=dict(ES.defaults()["rules"], per_classroom=3))
+    x["rooms"]["3-11"]["access"] = True
+    acc = [dict(student="3A-%02d" % k, extra=50, own_room=True, reader=True, scribe=True, note="a note") for k in range(1, 4)]
+    s = draft(pub, (("English", "07:50"),), access=acc); s["papers"][0]["who"] = "level"; s = made(pub, s, x)
+    o = of(pub, s, x); mine = [g for g in o["gaps"] if g["access"]]
+    assert mine, "the test needs an access room that is short"
+    a = OUT.for_ai(o); text = json.dumps(a).lower()
+    for w in ("3-11", "access", "extra", "reader", "scribe", "a note", "start", "end", "need", "3a-", "student 3"): assert w not in text, (w, text)
+    for n, _ in F.TEACHERS: assert n.lower() not in text
+    same(a["hidden"], bool(mine))
+    bare = made(pub, dict(draft(pub, (("English", "07:50"),)), papers=s["papers"]), x)
+    same([set(g) for g in a["gaps"]], [{"day", "room", "papers", "short", "why"}] * len(a["gaps"]))
+
+
 if __name__ == "__main__":
     print(f"{COUNT} making tests passed")
