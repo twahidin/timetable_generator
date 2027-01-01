@@ -51,14 +51,15 @@ def _span(text):
 
 
 def _joined(rows) -> list:
-    """a table's rows with a Start and an End column as one column of times"""
+    """a table's rows with a Start and an End column as one column of times. Not a row of starts across the top: below those stand activities"""
     out = [list(r) for r in rows]
+    one = lambda r, j: _one(r[j]["text"]) if len(r) > j and r[j] and r[j]["across"] == 1 else None
+    pair = lambda r, j: None not in (one(r, j), one(r, j + 1)) and one(r, j) < one(r, j + 1) and r[j]["down"] == r[j + 1]["down"]
     for j in range(max(map(len, out), default=0) - 1):
-        for r in out:
-            a, b = (r[j], r[j + 1]) if len(r) > j + 1 else (None, None)
-            lo, hi = (_one(x["text"]) if x and x["across"] == 1 else None for x in (a, b))
-            if lo is not None and hi is not None and lo < hi and a["down"] == b["down"]:
-                r[j], r[j + 1] = dict(a, text=f"{hhmm(lo)} - {hhmm(hi)}"), dict(b, text="")
+        got = [i for i, r in enumerate(out) if pair(r, j)]
+        if got and all(one(r, j + 1) is not None or len(r) <= j + 1 or not r[j + 1] or not r[j + 1]["text"].strip() for r in out[got[0]:]):
+            for r in (out[i] for i in got):
+                r[j], r[j + 1] = dict(r[j], text=f"{hhmm(one(r, j))} - {hhmm(one(r, j + 1))}"), dict(r[j + 1], text="")
     return out
 
 

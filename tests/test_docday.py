@@ -91,6 +91,11 @@ def days_across_the_top_stay_with_their_boxes():
     same(words(of([["", ("Mon 5 Oct", 2, 1), None], ["Time", "Sec 1", "Sec 2"], ["0800 - 0900", "", "Tour"]])), ["Mon 5 Oct", "Sec 2 | 08:00 to 09:00 | Tour"])      # one date for all of it is a line of its own
 
 @t
+def starts_across_the_top_are_not_joined():
+    same([(x["text"], x["timed"]) for x in of([["", "0800", "0900", "1000"], ["Sec 1", "Welcome", "Games", "Quiz"]])], [("Sec 1 | 0800 | Welcome", True), ("Sec 1 | 0900 | Games", True), ("Sec 1 | 1000 | Quiz", True)])
+    same([(x["text"], x["timed"]) for x in of([["", "0800", "0900"], ["Sec 1", "Welcome", "Games"]])], [("Sec 1 | 0800 | Welcome", True), ("Sec 1 | 0900 | Games", True)])
+
+@t
 def nothing_gives_nothing():
     same(of("", [["", ""], ["", ""]]), [])
 
