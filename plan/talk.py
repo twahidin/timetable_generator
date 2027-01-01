@@ -59,7 +59,7 @@ MANY_BY_HAND = "The person changed more by hand on the page. Read the exam again
 
 THINKING = "Thinking"
 PROGRESS = dict(read_exam="Reading the draft", read_school="Reading the timetable", read_checks="Checking the times",
-                offer_slots="Looking for times that fit")
+                offer_slots="Looking for times that fit", draft_times="Working out the times")
 FILLING = "Filling in the draft"
 CHANGES = ("papers", "times", "suggested", "days", "put_list")      # the steps after which the app adds its own check lines
 QUICK, QUICK_LEN = 4, 60
@@ -398,7 +398,7 @@ def keep(talk, step):
 def _tool(talk, env, name, args, quick, seen):
     """one tool the AI asked for -> its result, names made codes. Never raises for a refusal: the sentence is the result"""
     with talk.lock:
-        talk.progress = FILLING if name in _ai.ACTIONS else PROGRESS.get(name, THINKING)
+        talk.progress = PROGRESS.get(name) or (FILLING if name in _ai.ACTIONS or name in _ai.DOINGS else THINKING)
     try:
         try:
             env.may()                                   # a right that ended while the AI answered: reads are refused too
@@ -498,6 +498,9 @@ def _handle(talk, env, name, args, quick, seen):
             except Exception as e:
                 _fault(e)
         return out
+    if name in _ai.DOINGS:
+        from plan import talkdo
+        return talkdo.DO[name](talk, env, _back(talk.names, args), seen)
     if name == "offer_answers":
         got = args.get("answers")
         quick[:] = [x.strip()[:QUICK_LEN] for x in (got if isinstance(got, list) else []) if isinstance(x, str) and x.strip()][:QUICK]
@@ -512,11 +515,12 @@ def _handle(talk, env, name, args, quick, seen):
 
 
 # ---------------------------------------------------------------- the person's own actions
-def tell(owner, exam, text):
+def tell(owner, exam, text, but=None):
     """the person changed the exam outside the chat (by hand, by a draft, by Undo): in their talks on it no earlier offer
-    stands, and the AI is told at the top of the next message; after a handful, to read the exam again"""
+    stands, and the AI is told at the top of the next message; after a handful, to read the exam again. but: the talk that made
+    the change itself"""
     with _server:
-        mine = [t for t in _talks.values() if t.owner == owner and t.exam == exam and not t.closed]
+        mine = [t for t in _talks.values() if t.owner == owner and t.exam == exam and not t.closed and t is not but]
     for t in mine:
         with t.lock:
             t.offered = {}
@@ -555,8 +559,8 @@ def undo(talk, env, step_id):
 
 
 def paste(talk, env, text=None, filename=None, data=None, call=None):
-    """a rough document or the agreed list of papers, pasted (text) or given as a file (filename, data): its job starts on its own thread and
-    paste returns at once (plan/listjob.py). Refused with a sentence when it cannot start"""
+    """a rough document or the agreed list of papers, pasted (text) or given as a file (filename, data): its job starts on its
+    own thread and paste returns at once (plan/listjob.py). Refused with a sentence when it cannot start"""
     from plan import listjob
     _need_names(env.pub())
     listjob.paste(talk, env, text=text, filename=filename, data=data, call=call)

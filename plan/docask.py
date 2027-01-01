@@ -312,6 +312,11 @@ def _change(talk, env, yes) -> str:
     return said
 
 
+def asks_dates(talk) -> bool:
+    with talk.lock:
+        return _asking(talk, "dates")[0] is not None
+
+
 def may_move(talk, env, move) -> str:
     """the answer about the document's dates, for the papers already in and for those that go in later -> what was done"""
     with talk.lock:

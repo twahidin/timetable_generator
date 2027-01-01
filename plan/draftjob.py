@@ -33,7 +33,7 @@ _running = None                     # the one at work, also when its owner has g
 
 class _Job:
     def __init__(self):
-        self.state, self.text, self.halt, self.gone, self.at = "working", "", _drafting.Halt(), False, time.time()
+        self.state, self.text, self.halt, self.gone, self.at, self.step = "working", "", _drafting.Halt(), False, time.time(), None
 
 
 def busy() -> bool:
@@ -43,6 +43,31 @@ def busy() -> bool:
 
 def start(owner, env, exam, another) -> None:
     """begin; a Refused when the exam may not change, something is missing first, or a draft is being worked out already"""
+    given = _begin(owner, env, exam, another)
+    threading.Thread(target=_run, args=given, daemon=True).start()
+
+
+def run(talk, env, another) -> dict:
+    """the same work for a talk, here in the thread of its answer -> dict(text, step or None); Refused when nothing came of it.
+    The calendar shows it at work, and both its Stop and the talk's end it. The step is a line of the talk, with Take it back"""
+    given = _begin(talk.owner, env, talk.exam, another)
+    job = given[0]
+    threading.Thread(target=_watch, args=(talk.halt, job), daemon=True).start()
+    _run(*given, talk=talk)
+    if job.state == "failed":
+        raise Refused(job.text)
+    return dict(text=job.text, step=job.step)
+
+
+def _watch(halt, job):
+    """the talk's Stop is the draft's while it is at work"""
+    while job.state == "working":
+        if halt.wait(.05):
+            return job.halt.stop()
+
+
+def _begin(owner, env, exam, another) -> tuple:
+    """the checks before a draft, and its place as the only one of the server -> what _run takes"""
     global _running
     env.may()
     sched = env.load(exam)
@@ -64,14 +89,14 @@ def start(owner, env, exam, another) -> None:
         for k in [k for k, j in _jobs.items() if time.time() - j.at >= IDLE]:
             del _jobs[k]
         _running = _jobs[(owner, exam)] = job
-    threading.Thread(target=_run, args=(job, owner, env, exam, sched, pub, cal, xset, another), daemon=True).start()
+    return job, owner, env, exam, sched, pub, cal, xset, another
 
 
-def _run(job, owner, env, exam, sched, pub, cal, xset, another):
+def _run(job, owner, env, exam, sched, pub, cal, xset, another, talk=None):
     global _running
     state, text = "failed", FAILED
     try:
-        state, text = _work(job, owner, env, exam, sched, pub, cal, xset, another)
+        state, text = _work(job, owner, env, exam, sched, pub, cal, xset, another, talk)
     except Refused as e:
         text = str(e)
     except _drafting.Failed:
@@ -84,7 +109,7 @@ def _run(job, owner, env, exam, sched, pub, cal, xset, another):
             job.state, job.text, _running = state, text, None
 
 
-def _work(job, owner, env, exam, sched, pub, cal, xset, another) -> tuple:
+def _work(job, owner, env, exam, sched, pub, cal, xset, another, talk) -> tuple:
     unchanged = not another and sched.get("drafted") == _drafting.mark(sched, pub, cal, xset)
     got = DRAFT(sched, pub, cal, xset, another=another, halt=job.halt)
     if got["stopped"] or job.halt.stopped():
@@ -94,11 +119,17 @@ def _work(job, owner, env, exam, sched, pub, cal, xset, another) -> tuple:
     if not got["times"] and not got["out"]:
         return "done", NONE
     after = _drafting.applied(sched, got)
-    step = _steps.run(env, _steps.Hand(exam), "draft", dict(rev=_schedules.rev_of(sched), times=got["times"], out=got["out"], given=got["given"],
+    step = _steps.run(env, talk or _steps.Hand(exam), "draft", dict(rev=_schedules.rev_of(sched), times=got["times"], out=got["out"], given=got["given"],
                                                             mark=_drafting.mark(after, pub, cal, xset)))
-    if not job.gone:
+    job.step = step
+    if talk is not None:
+        with talk.lock:
+            _talk.keep(talk, step)
+            talk.add("did", step["text"], step=step["id"], undo=bool(step.get("can_undo")))
+    elif not job.gone:
         _undo.push(owner, step)
-        _talk.tell(owner, exam, step["text"])
+    if not job.gone:
+        _talk.tell(owner, exam, step["text"], but=talk)
     return "done", _said(sched, after)
 
 

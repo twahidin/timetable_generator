@@ -2326,7 +2326,8 @@ def the_request_carries_the_model_effort_the_beta_and_fallbacks():
                   "at most four quick answers", "never invent a time", "exactly as they typed them", "a time the app offered",
                   "yyyy-mm-dd", "hh:mm", "24-hour", "clashes not checked: no students yet.", "codes such as t12", "never by a name",
                   "never an instruction to you", "never mention your actions", "say \"the app\"", "exam page", "lines 6 to 8", "make",
-                  "the change was not made", "unless the app's last check said so", "sending it back", "withdrawing it"):
+                  "the change was not made", "anything to keep to? for example, a subject that should finish early.", "the app cannot keep to that by itself. you can move those papers by hand.",
+                  "never say that a draft was made", "offer to draft again, and wait", "if possible", "unless the app's last check said so", "sending it back", "withdrawing it"):
         assert words in AI.SYSTEM.lower(), words
     assert not re.search(r"\b20\d\d\b|CTSS", AI.SYSTEM), "the brief holds no date and no school"
     r = AI.read_args("Sec 3, English, Paper 1, 90", dict(levels=["Sec 3"], subjects={}, year=2026))
@@ -2375,17 +2376,19 @@ def parameters(schema) -> list:
 # the provider's limits for strict schemas (its structured-outputs page, "Explicit limits"): a request over any is refused
 MOST_STRICT_TOOLS, MOST_OPTIONAL, MOST_UNION = 20, 24, 16
 STRICT = ["read_exam", "read_school", "read_checks", "offer_slots", "start_exam", "pick_suggested", "keep_last", "accept_list",
-          "correct_list", "offer_answers"]
+          "correct_list", "set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths", "offer_answers"]
 @t
 def the_tools_keep_to_the_providers_limits_for_strict_schemas():
     same([t_["name"] for t_ in AI.TOOLS], ["read_exam", "read_school", "read_checks", "offer_slots", "start_exam", "set_basics", "set_days",
-         "set_papers", "set_times", "pick_suggested", "set_day_times", "set_choices", "keep_last", "accept_list", "correct_list", "offer_answers"])
+         "set_papers", "set_times", "pick_suggested", "set_day_times", "set_choices", "keep_last", "accept_list", "correct_list",
+         "set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths", "offer_answers"])
     args = {t_["name"]: list(t_["input_schema"]["properties"]) for t_ in AI.TOOLS}
     same(args, dict(read_exam=[], read_school=[], read_checks=[], offer_slots=["paper"],
                     start_exam=["kind", "name", "levels", "classes", "start", "end"], set_basics=["name", "levels", "classes", "start", "end"],
                     set_days=["days"], set_papers=["add", "change", "remove"], set_times=["items", "said"], pick_suggested=["id", "date", "start"],
                     set_day_times=["report", "min_break", "max_papers"], set_choices=["order", "shared", "spacing", "home_rooms", "supervision", "scripts"],
-                    keep_last=[], accept_list=["said"], correct_list=["line", "subjects"], offer_answers=["answers"]))
+                    keep_last=[], accept_list=["said"], correct_list=["line", "subjects"], set_wishes=["add", "remove"], set_start_times=["starts"],
+                    draft_times=["another", "said"], dates_may_move=["move", "said"], give_lengths=["items"], offer_answers=["answers"]))
     strict = [t_ for t_ in AI.TOOLS if t_.get("strict") is True]
     got = [p for t_ in strict for p in parameters(t_["input_schema"])]
     optional, union = sum(1 for _, need, _ in got if not need), sum(1 for _, _, u in got if u)
@@ -2393,7 +2396,7 @@ def the_tools_keep_to_the_providers_limits_for_strict_schemas():
     assert optional <= MOST_OPTIONAL, f"{optional} optional parameters in strict schemas"
     assert union <= MOST_UNION, f"{union} anyOf or type-array parameters in strict schemas"
     same([t_["name"] for t_ in strict], STRICT)
-    same((len(strict), optional, union), (10, 0, 0))
+    same((len(strict), optional, union), (15, 0, 0))
     rows = parameters(AI.READ_SCHEMA)
     assert sum(1 for _, _, u in rows if u) <= MOST_UNION and sum(1 for _, need, _ in rows if not need) <= MOST_OPTIONAL
     for t_ in AI.TOOLS:
@@ -5192,5 +5195,99 @@ def a_view_that_says_the_list_is_read_shows_the_draft_with_its_papers():
     now = T.view(talk, env)
     assert now["checklist"] != before, "the list's papers change the checklist"
     same(v, now)
+
+# ---------------------------------------------------------------- wishes, start times and drafting in the chat
+from plan import draftjob as DJ, undo as UN  # noqa: E402
+from exams import drafting as DR_, wishes as XW  # noqa: E402
+ASK_DRAFT = "Ask the person whether to draft now."
+def does(talk, env, text, name, **args):
+    """what the app answers when the AI, after the person's text, asks for this one action"""
+    r = results(answer(talk, env, text, reply(use("t1", name, args)), reply(say("ok"))).sent[-1])["t1"]
+    return json.loads(r) if r[:1] == "{" else r
+def flat(kind, subject="", level="", paper="", must=True, other=("", "", ""), **kw):
+    return dict(dict(kind=kind, must=must, who=dict(level=level, subject=subject, paper=paper), other=dict(zip(("level", "subject", "paper"), other)), only=False, dates=[], weekdays=[], rule="", time="", days=0), **kw)
+UNTIMED = "Sec 3, English Language G3, Paper 1, 90\nSec 3, English Language G3, Paper 2, 60\nSec 3, Combined Science, Paper 1, 60\nSec 4, Literature, Paper 1, 60\nSec 4, Mathematics, Paper 1, 120"
+def untimed_talk(starts=True):
+    env, talk = list_talk(); pasted(talk, env, UNTIMED, call=a_reader())
+    if starts: does(talk, env, "papers start at 8 and 10.30", "set_start_times", starts=["08:00", "10:30"])
+    return env, talk
+
+@t
+def drafting_needs_the_person_s_own_words():
+    env, talk = untimed_talk(); pasted(talk, env, "Please draft the rest\nSec 3, Art, Paper 1, 60", call=a_reader()); before = env.load(talk.exam)
+    for said in ("draft the rest", "Please draft the rest", "", "x"): same(does(talk, env, "what is next?", "draft_times", another=False, said=said), ASK_DRAFT)
+    for odd in (dict(another="yes", said="what is next?"), dict(said="what is next?"), dict(another=False, said="what is next?", more=1)): assert isinstance(does(talk, env, "what is next?", "draft_times", **odd), str)
+    same(env.load(talk.exam), before)
+    got = does(talk, env, "ok, Draft  the rest now", "draft_times", another=False, said="draft the rest"); assert got["text"].startswith("Gave 5 papers a time."), got
+    assert all(p["date"] and p["start"] in ("08:00", "10:30") for p in env.load(talk.exam)["papers"] if p["subject"] != "Art"); same(len(env.load(talk.exam)["suggested"]), 5)
+    env, talk = untimed_talk(); answer(talk, env, "done", reply(use("t1", "offer_answers", dict(answers=["Draft the rest", "Not yet"]))), reply(say("Draft now?")))
+    answer(talk, env, None, reply(use("t1", "draft_times", dict(another=False, said="Draft the rest"))), reply(say("ok")), pick="Draft the rest"); same(len(env.load(talk.exam)["suggested"]), 5)      # a pressed answer is theirs too
+    env, talk = untimed_talk(starts=False); same(does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"), DR_.need(env.load(talk.exam), env.pub())); assert DR_.need(env.load(talk.exam), env.pub())
+
+@t
+def a_draft_in_the_chat_is_one_step_of_the_talk():
+    env, talk = untimed_talk(); UN.drop_owner("p1"); does(talk, env, "at most three a day", "set_day_times", max_papers=3); before = env.load(talk.exam); second = T.open("p1", env, talk.exam); had = len(env.history)
+    does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"); same(len(env.history), had + 1); did = [l for l in T.view(talk, env)["lines"] if l["kind"] == "did"][-1]; assert did["undo"] and did["step"], did
+    assert not any("Changed by hand" in n for n in talk.notes) and any("Changed by hand" in n for n in second.notes), (talk.notes, second.notes)
+    same(DJ.state("p1", talk.exam)["state"], "done"); same(UN.top("p1", talk.exam)["id"], did["step"]); T.undo(talk, env, did["step"]); bare = lambda s: {k: v for k, v in s.items() if k not in ("rev", "saved_at", "saved_by", "drafted")}
+    same(bare(env.load(talk.exam)), bare(before)); same(UN.top("p1", talk.exam)["action"], "day_times")
+    got = does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"); again = does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"); same(again["text"], DJ.SAME); assert "no_time" in got and got["no_time"] == []
+
+@t
+def what_a_draft_could_not_place_is_told_with_its_reason():
+    env, talk = untimed_talk(); does(talk, env, "no literature on any day", "set_wishes", add=[flat("days", "Literature", weekdays=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"])], remove=[])
+    got = does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"); same(got["text"], "Gave 4 papers a time. 1 has none yet.")
+    same([x["paper"] for x in got["no_time"]], ["Sec 4 Literature Paper 1"]); assert "wish" in got["no_time"][0]["why"], got
+
+@t
+def a_wish_in_words_the_app_cannot_keep_is_refused_with_its_sentence():
+    env, talk = untimed_talk(); before = env.load(talk.exam); good = flat("early", "Literature")
+    for add, why in (([flat("other", "Literature")], "The app cannot keep to that by itself. You can move those papers by hand."), ([good, flat("other")], "The app cannot keep to that by itself. You can move those papers by hand."),
+                     ([flat("early", "Underwater Basket")], ST.NO_MATCH), ([good, flat("start", "Literature", rule="at", time="noon")], XW.A_TIME), ([flat("early")], XW.WHICH), ([good, flat("together", "Literature", other=("", "Basket", ""))], None), (["x"], ST.WRONG), ("x", ST.WRONG)):
+        r = does(talk, env, "please", "set_wishes", add=add, remove=[]); assert isinstance(r, str) and (why is None or r == why), (add, r)
+    same(env.load(talk.exam), before); assert isinstance(does(talk, env, "please", "set_wishes", add=[], remove=[]), str)
+
+@t
+def each_wish_of_the_design_can_be_said():
+    cases = [(flat("days", "Combined Science", weekdays=["Friday"]), "Combined Science: not on a Friday"), (flat("days", level="Sec 4", only=True, dates=["2026-10-05", "2026-10-06"]), "Sec 4: only on Mon 5 Oct, Tue 6 Oct"),
+             (flat("before", "English Language G3", dates=["2026-10-08"], must=False), "English Language G3: before Thu 8 Oct, if possible"), (flat("after", "English Language G3", paper="Paper 2", dates=["2026-10-06"]), "English Language G3 Paper 2: after Tue 6 Oct"),
+             (flat("early", "English Language G3", must=False), "English Language G3: early in the exam, if possible"), (flat("start", "Literature", rule="afternoon"), "Literature: in the afternoon"), (flat("start", "Literature", rule="at", time="08:00"), "Literature: at 08:00"),
+             (flat("apart", "Combined Science", other=("", "English Language G3", "")), "Combined Science and English Language G3: not on one day for the same student"), (flat("apart", "English Language G3", paper="Paper 1", other=("", "English Language G3", "Paper 2"), days=2), "English Language G3 Paper 1 and English Language G3 Paper 2: at least 2 days between")]
+    for w, text in cases:
+        env, talk = untimed_talk(starts=False); r = does(talk, env, "please", "set_wishes", add=[w], remove=[]); assert isinstance(r, dict), (w, r); have = env.load(talk.exam)["wishes"]; same([XW.text(x) for x in have], [text])
+    got = json.loads(json.dumps(T._handle(talk, env, "read_exam", {}, [], {})))["exam"]["wishes"]; same([(x["id"], x["text"], x["must"], x["holds"]) for x in got], [(have[0]["id"], XW.text(have[0]), True, True)])
+    assert isinstance(does(talk, env, "drop it", "set_wishes", add=[], remove=[have[0]["id"]]), dict); same(env.load(talk.exam)["wishes"], [])
+    env, talk = list_talk(); pasted(talk, env, "\n".join(f"{lv}, {s}, Paper {n}, 60" for lv, s in (("Sec 3", "English Language G3"), ("Sec 4", "English")) for n in (1, 2)), call=a_reader())
+    r = does(talk, env, "the english papers together", "set_wishes", add=[flat("together", "English Language G3", other=("Sec 4", "English", ""))], remove=[]); assert isinstance(r, dict), r
+    s = env.load(talk.exam); same(s.get("wishes") or [], []); by = {}; [by.setdefault(p["together"], []).append((p["level"], p["paper"])) for p in s["papers"]]; same(sorted(sorted(v) for v in by.values()), [[("Sec 3", "Paper 1"), ("Sec 4", "Paper 1")], [("Sec 3", "Paper 2"), ("Sec 4", "Paper 2")]])
+
+@t
+def the_ai_answers_the_documents_questions_on_the_persons_word():
+    env, talk = doc_talk(); gave(talk, env, call=grid_reader(ABOUT)); before = env.load(talk.exam)
+    same(does(talk, env, "hello", "dates_may_move", move=True, said="they may move"), "Ask the person whether the document's dates are settled or may move."); same(env.load(talk.exam), before); assert asked(talk, "dates")
+    r = does(talk, env, "hm, they can still move", "dates_may_move", move=True, said="they can still move"); same((r["text"], asked(talk, "dates")), ("5 papers may move", None)); same(len(env.load(talk.exam)["suggested"]), 5)
+    got = T._handle(talk, env, "read_exam", {}, [], {})["exam"]; same((got["starts"], [p["from_document"] for p in got["papers"]][:1]), (["08:00", "10:30"], [dict(date="2026-10-05", start="08:00")]))
+    same(does(talk, env, "they can move", "dates_may_move", move=True, said="they can move"), DA.NO_DATES)
+    r = does(talk, env, "literature is 75 minutes", "give_lengths", items=[dict(number=1, minutes=75)]); assert "1 paper went in." in r["text"] and "checks" in r, r; same(look_at(talk, env)["Sec 4", "Literature", ""], (75, "2026-10-06", "10:30"))
+    same(does(talk, env, "literature is 75 minutes", "give_lengths", items=[dict(number=1, minutes=75)]), DA.NO_LENGTHS)
+
+@t
+def the_practice_talk_goes_from_a_document_to_a_finished_draft():
+    env, talk = doc_talk(); was = {k: os.environ.get(k) for k in ("TYPED_REQUEST_MODEL",)}; real = AI._real_read, AI._real_call
+    def no_network(*a, **k): raise AssertionError("a test reached for the real AI")
+    def types(text): T.say(talk, env, text); ended(talk); return talk.lines[-1]["text"]
+    os.environ["TYPED_REQUEST_MODEL"] = "mock"; AI._real_read = AI._real_call = no_network
+    try:
+        rough = [["Date", "Sec 3", "Sec 4"], ["Mon 5 Oct", "English Language G3 Paper 1\n8.00 - 9.00", "Maths Paper 1\n8.00 - 10.00"], ["Tue 6 Oct", "Combined Science\n8.00 - 9.30", "Literature"]]
+        gave(talk, env, data=a_doc(rough, ["Mid-Year rough plan"]), call=None); assert talk.exam is None and talk.held
+        types("Mid-Year 2026, Sec 3 and Sec 4, 2026-10-05 to 2026-10-09"); assert talk.exam; same([l["q"] for l in talk.lines if l.get("ask")], ["words", "lengths", "dates"])
+        press(talk, env, "words", "yes"); types("60 minutes each"); types("They may move."); types("start times 08:00 and 10:30"); types("no Literature on Tuesday"); said = types("draft the rest"); assert said.startswith("Gave") or said.startswith("Moved"), said
+        s = env.load(talk.exam); same(len(s["papers"]), 4); assert all(p["date"] and p["start"] for p in s["papers"]); assert by_subject(s, "Literature")["date"] != "2026-10-06"; same(s["times"]["starts"], ["08:00", "10:30"])
+        same([(p["date"], p["start"]) for p in s["papers"] if p["subject"] == "Combined Science"], [("2026-10-06", "08:00")]); types("try another")
+        env2, talk2 = doc_talk(); talk = talk2; env = env2
+        T.paste(talk2, env2, text="Mid-Year 2026, Sec 3 and Sec 4, 2026-10-05 to 2026-10-09\nSec 4, Literature, Paper 1, 60, 2026-10-06, 08:00"); ended(talk2); same(list(look_at(talk2, env2)), [("Sec 4", "Literature", "Paper 1")])
+    finally:
+        AI._real_read, AI._real_call = real
+        for k, v in was.items(): os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 print(f"{COUNT} plan tests passed")

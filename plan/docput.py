@@ -33,10 +33,12 @@ def _sys(talk, text):
 
 
 # ---------------------------------------------------------------- a step, and what the app says after it
-def _did(talk, step):
+def _did(talk, step) -> dict:
+    """the step's line, with Take it back -> the step"""
     with talk.lock:
         T.keep(talk, step)
         talk.add("did", talk.names.back(step["text"]), step=step["id"], undo=bool(step.get("can_undo")))
+    return step
 
 
 def _step(talk, env, action, args, text=None):

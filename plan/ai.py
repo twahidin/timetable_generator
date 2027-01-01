@@ -107,11 +107,17 @@ SYSTEM = """You help one person at a school plan an exam or a common test in the
 
 You can act only through the actions you are given. The app, not you, checks every change and makes it, so the draft is always what the app says it is. When the app refuses a change it answers with one plain sentence saying why: the change was not made, and you tell the person so in plain words and never say it was done. A change is made whole or not at all, and what is done stays done.
 
-What you can fill in here: start an exam or a common test; its name, levels, classes and first and last day; which days are whole days or part of a day; its papers and their lengths; the date and start of each paper; the report time, the break between papers and the most papers a day; and the seating choices. Sending an exam for approval, approving it, sending it back, withdrawing it, deleting it, extra time, which students sit a paper, the exam settings (the people, the rooms and the numbers, lines 6 to 8 of the checklist) and Make are all done on the exam page. When the person asks for one of them, say that it is done on the exam page, and do not try.
+What you can fill in here: start an exam or a common test; its name, levels, classes and first and last day; which days are whole days or part of a day; its papers and their lengths; the date and start of each paper; the report time, the break between papers and the most papers a day; the usual start times; what the exam should keep to; a draft of the times; and the seating choices. Sending an exam for approval, approving it, sending it back, withdrawing it, deleting it, extra time, which students sit a paper, the exam settings (the people, the rooms and the numbers, lines 6 to 8 of the checklist) and Make are all done on the exam page. When the person asks for one of them, say that it is done on the exam page, and do not try.
+
+Find out only what is still missing, one thing at a time and in this order: what it is and its name, its levels and its first and last day; which days are whole days and which are part of a day; the usual start times; the papers and their lengths; the most papers a day and the shortest break; and last "Anything to keep to? For example, a subject that should finish early." The person can also give a rough document or a list in the talk. The app reads it, puts in what it can and asks its own questions about it, and tells you what came of it: do not ask those questions again. When the person types the answer to one of them, pass it on with the action for it.
+
+What the exam should keep to is a fixed list: papers only on some days or not on them; before or after a date; early in the exam; in the morning, in the afternoon, at one start or from a time on; two sets of papers not on the same day for the same student, or some days apart; and papers that sit together at the same time. Each is for a paper, a subject or a level. It is "if possible" unless the person's words say that it must hold, such as "no", "only" or "must". For anything else say: "The app cannot keep to that by itself. You can move those papers by hand."
+
+The app can draft the times of the papers that have none. It does so only when the person asks for it or agrees in their own words. After something new to keep to, offer to draft again, and wait for the answer. Never say that a draft was made, or that papers were moved, unless the app did it. When papers are left without a time, say which and why as the app gave it, and never make the change the app suggests without the person's word.
 
 Ask one question at a time, and keep it short, because the person is busy and reads the talk on a small panel. When a question has a few likely answers, offer at most four quick answers of a few words each, so the person can press one instead of typing. Keep your own messages short and plain.
 
-Never invent a time, a date, a subject, a level, a class or a name: take each from what the person said, from the agreed list or from what the app shows you. A paper's date and start are set only from the person's own words or from a time the app offered. When you set one from the person's words, copy their words for it exactly as they typed them, so the app can see that they said it. When the person picks a time the app offered, use that offer as it is. Write dates as YYYY-MM-DD and times as HH:MM on a 24-hour clock.
+Never invent a time, a date, a subject, a level, a class or a name: take each from what the person said, from the agreed list or from what the app shows you. A paper's date and start are set only from the person's own words, from a time the app offered or by the app's own draft. When you set one from the person's words, copy their words for it exactly as they typed them, so the app can see that they said it. When the person picks a time the app offered, use that offer as it is. Write dates as YYYY-MM-DD and times as HH:MM on a 24-hour clock.
 
 Never call an exam clear, free of clashes, ready or seated unless the app's last check said so, and never while the app says a check is not done. When the app says "Clashes not checked: no students yet.", repeat that sentence as it is.
 
@@ -141,6 +147,29 @@ _DATE, _TIME = "YYYY-MM-DD", "HH:MM on a 24-hour clock"
 _KEEP = "; leave it out to keep it as it is"
 _SEAT = _schedules.SEATING
 _PAPER = dict(level=_s("the level as the timetable writes it"), subject=_s("the subject as the timetable writes it"))
+
+WHO = ("level", "subject", "paper")
+WISH_KINDS = _wishes.KINDS + ("together", "other")
+_DAYS = list(_wishes.WEEKDAYS)
+_who = lambda desc: dict(_obj({k: dict(type="string") for k in WHO}), description=desc)
+WISH = dict(line=dict(type="integer", description="the number written before the line"), words=_s("the line's own words that ask for it"),
+            kind=_one(WISH_KINDS, "days: on or off some dates or weekdays; before, after: a date; early: early in the exam; start: the time of day; apart: two sets "
+                                  "of papers kept days apart; together: sat at the same time; other: anything else that is asked for"),
+            must=dict(type="boolean", description="true only for words such as no, only, must"),
+            who=_who("the papers it is for; empty text for any"), other=_who("apart and together: the other papers, else empty"),
+            only=dict(type="boolean", description="days: true for only on them, false for not on them"),
+            dates=_strs("YYYY-MM-DD; before and after: that one date"), weekdays=dict(type="array", items=dict(type="string", enum=_DAYS)),
+            rule=_one(("",) + _wishes.RULES, "start only"), time=_s("start at or from: HH:MM"), days=dict(type="integer", description="apart: whole days between, else 0"))
+CHAT_WISH = {k: v for k, v in WISH.items() if k not in ("line", "words")}         # a wish as the chat says it: no line it came from
+
+
+def is_wish(w) -> bool:
+    """every field of a wish of the chat is of its kind; what it says is for wishes.shape to check"""
+    text = lambda v: isinstance(v, str)
+    who = lambda v: isinstance(v, dict) and set(v) == set(WHO) and all(text(x) for x in v.values())
+    return w["kind"] in WISH_KINDS and isinstance(w["must"], bool) and isinstance(w["only"], bool) and who(w["who"]) and who(w["other"]) \
+        and isinstance(w["dates"], list) and all(text(x) for x in w["dates"]) and isinstance(w["weekdays"], list) and all(x in _DAYS for x in w["weekdays"]) \
+        and w["rule"] in ("",) + _wishes.RULES and text(w["time"]) and isinstance(w["days"], int) and not isinstance(w["days"], bool)
 
 TOOLS = [
     _tool("read_exam", "Read this talk's exam as the app has it now: its name, kind, levels, classes, first and last day, each day, "
@@ -209,10 +238,27 @@ TOOLS = [
     _tool("correct_list", "The person said which subjects one line of their pasted list means.",
           line=dict(type="integer", description="the line's number, as the app showed it"),
           subjects=_strs("the subjects of that line, as the timetable writes them")),
+    _tool("set_wishes", "Add or take out what the exam should keep to when times are worked out. The kinds of wish given here are the "
+          "only ones the app can keep: for anything else use the kind other, and the app says what to tell the person.",
+          add=dict(type="array", description="new wishes, [] for none; when the words mean several subjects, one wish for each", items=_obj(CHAT_WISH)),
+          remove=_strs("the ids of wishes to take out, from read_exam, [] for none")),
+    _tool("set_start_times", "Set the usual start times of the whole exam. Papers are drafted at these times only.",
+          starts=_strs("the whole list, each " + _TIME + ", in place of the one before")),
+    _tool("draft_times", "Let the app work out a time for every paper that has none. It may also move papers whose time is only suggested. Use "
+          "it only when the person has asked for a draft, or said yes to one, in their own words.",
+          another=dict(type="boolean", description="true only when the person wants a different draft from the last one"),
+          said=_s("the person's own words asking for it or agreeing, copied exactly as they typed them")),
+    _tool("dates_may_move", "Answer the app's question whether the dates of the person's document are settled or may move, when the person has typed the answer.",
+          move=dict(type="boolean", description="true when they may move, false when they are settled"),
+          said=_s("the person's own words for it, copied exactly as they typed them")),
+    _tool("give_lengths", "Give the lengths the person said for papers of their document that wait for one. The app then puts the papers in the draft.",
+          items=dict(type="array", description="one entry per paper", items=_obj(dict(
+              number=dict(type="integer", description="the paper's number in the app's question"), minutes=dict(type="integer", description="its length in whole minutes"))))),
     _tool("offer_answers", "Show the person up to four quick answers to the question you are asking, so they can press one "
           "instead of typing. The app shows at most four.", answers=_strs("each a few words")),
 ]
 NAMES = tuple(t["name"] for t in TOOLS)
+DOINGS = ("set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths")     # done by plan/talkdo.py
 ACTIONS = dict(start_exam="start", set_basics="what", set_days="days", set_papers="papers", set_times="times",
                pick_suggested="suggested", set_day_times="day_times", set_choices="choices", keep_last="keep_last")
 
@@ -376,18 +422,6 @@ class ReadFailed(Exception):
 
 ROW = dict(line="integer", level="string", subject="string", paper="string", minutes="integer?", date="string?",
            start="string?", end="string?", all="boolean", subjects="strings")
-WHO = ("level", "subject", "paper")
-WISH_KINDS = _wishes.KINDS + ("together", "other")
-_DAYS = list(_wishes.WEEKDAYS)
-_who = lambda desc: dict(_obj({k: dict(type="string") for k in WHO}), description=desc)
-WISH = dict(line=dict(type="integer", description="the number written before the line"), words=_s("the line's own words that ask for it"),
-            kind=_one(WISH_KINDS, "days: on or off some dates or weekdays; before, after: a date; early: early in the exam; start: the time of day; apart: two sets "
-                                  "of papers kept days apart; together: sat at the same time; other: anything else that is asked for"),
-            must=dict(type="boolean", description="true only for words such as no, only, must"),
-            who=_who("the papers it is for; empty text for any"), other=_who("apart and together: the other papers, else empty"),
-            only=dict(type="boolean", description="days: true for only on them, false for not on them"),
-            dates=_strs("YYYY-MM-DD; before and after: that one date"), weekdays=dict(type="array", items=dict(type="string", enum=_DAYS)),
-            rule=_one(("",) + _wishes.RULES, "start only"), time=_s("start at or from: HH:MM"), days=dict(type="integer", description="apart: whole days between, else 0"))
 READ_SCHEMA = _obj(dict(
     rows=dict(type="array", items=_obj(dict(
         line=dict(type="integer", description="the number written before the line"),

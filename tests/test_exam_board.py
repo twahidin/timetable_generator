@@ -585,6 +585,29 @@ def the_page_names_extra_time_and_the_ai_never_hears_of_it():
     assert "Mid-Year" in heard and "student's extra time" not in heard and one not in heard, heard
 
 @t
+def the_ai_never_hears_of_extra_time_after_a_draft():
+    env, ex, do = by_hand([a_paper("a", minutes=90), a_paper("b", "Sec 4", "Literature")], starts=["07:40"], end=MON, days={MON: {"levels": None, "whole": False, "from": "07:40", "to": "09:20"}})
+    one = min(P.who_sits(a_paper("a"), MODEL)); env.by_hand(ex, access=[dict(student=one, extra=50, own_room=False, reader=False, scribe=False, note="")]); talk = a_talk(env, ex); talk.words = ["draft the rest"]
+    got = T._handle(talk, env, "draft_times", dict(another=False, said="draft the rest"), [], {}); same(got["text"], "Gave 1 paper a time. 1 has none yet.")
+    same([(x["id"], x["why"]) for x in got["no_time"]], [("a", "There is a reason the app does not show you.")]); assert view(env.load(ex))["waiting"]["a"]["why"].startswith("With a student's extra time")
+    heard = json.dumps([got, talk.notes] + [T._handle(talk, env, x, {}, [], {}) for x in ("read_exam", "read_checks")], default=str); assert "extra" not in heard.replace("extra time, ", "") and one not in heard, heard
+
+@t
+def stop_ends_a_draft_asked_for_in_the_chat():
+    env, ex, do = by_hand(FIVE, starts=["08:00", "10:30"]); was = env.load(ex); talk = a_talk(env, ex); calls = []
+    def call(messages, stop, deadline):
+        calls.append(1); return dict(stop_reason="tool_use", usage={}, content=[dict(type="tool_use", id="t1", name="draft_times", input=dict(another=False, said="draft the rest"))])
+    with slow():
+        for stop in (lambda: T.stop(talk), lambda: J.stop("p:1", ex)):
+            T.say(talk, env, "draft the rest", call=call if stop.__code__.co_names[0] == "T" else lambda m, s, d: call(m, s, d) if len(calls) < 2 else dict(stop_reason="end_turn", usage={}, content=[dict(type="text", text="ok")]))
+            end = time.time() + 20
+            while J.state("p:1", ex)["state"] != "working" and time.time() < end: time.sleep(.01)
+            same((J.state("p:1", ex)["state"], T.view(talk, env)["progress"]), ("working", "Working out the times"))
+            raises(Refused, lambda: J.start("p:2", env, ex, False), J.BUSY); at = time.time(); stop(); assert T.wait(talk, 20); assert time.time() - at < 3, time.time() - at
+            same(J.state("p:1", ex), dict(state="failed", text="Stopped. Nothing was changed.")); same(env.load(ex), was)
+    same(len(calls), 2); assert not J.busy()
+
+@t
 def a_draft_that_meets_a_change_puts_nothing_in():
     env, ex, do = by_hand(FIVE, starts=["08:00", "10:30"])
     with slow() as sl:
