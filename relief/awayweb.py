@@ -54,10 +54,19 @@ def _shown(records, w, pub) -> list:
     return out
 
 
-def _done(r, w, pub, what, words):          # by w.me
-    _web._noted_away(what, r, words)
+def _follows(r, what, words, by=None):
+    _web._noted_away(what, r, words, by)
     _web._tell_soon()
     if r.get("taught"): _web._soon()              # they are nobody's waiting relief then, and an approved one of theirs opens again
+
+
+def created(r, by):
+    """what follows the save of an absence sent on Telegram (relief/absenting.py); by: (the person's name, "telegram")"""
+    _follows(r, "absence", "sent", by)
+
+
+def _done(r, w, pub, what, words):          # by w.me
+    _follows(r, what, words)
     out = _shown([r], w, pub)[0]; said = _web._not_told(r, pub, by=w.me)
     if said: out["officer_not_told"] = said
     return jsonify(out)

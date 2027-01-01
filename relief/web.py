@@ -394,9 +394,9 @@ def _noted(what, r, words, by=None):
         current_app.logger.exception("relief: the history entry for %s could not be made", what)
 
 
-def _noted_away(what, r, words):
+def _noted_away(what, r, words, by=None):
     """the history entry for an absence with no relief: whose, its days and what was done, never why"""
-    _noted(what, None, lambda: (f"Absence of {r.get('teacher')} on {_words.days(r)}: {words}", r.get("id")))
+    _noted(what, None, lambda: (f"Absence of {r.get('teacher')} on {_words.days(r)}: {words}", r.get("id")), by=by)
 
 
 def _lesson_words(r, key):

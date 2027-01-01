@@ -51,6 +51,7 @@ var AdminView = (function () {
     (people || []).forEach(function (p) { if (!p.off) here[p.name] = true; });
     return (people || []).filter(function (p) {
       return (!q || String(p.name).toLowerCase().indexOf(q) !== -1) && (!f.role || p.group === f.role) &&
+        (!f.category || (f.category === "none" ? p.group === "executive" && !p.category : p.category === f.category)) &&
         (!f.dept || (p.depts || []).indexOf(f.dept) !== -1) && committeeOk(p, f.committee, here);
     });
   }

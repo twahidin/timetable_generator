@@ -408,16 +408,18 @@ def an_officer_not_on_telegram_is_said_on_the_form():
         assert ok(as_(OLA).post(URL, json=data()))["officer_not_told"] == TE.NOT_TOLD.format(officer=QUIN)
         assert "officer_not_told" not in ok(as_(QUIN).post(URL, json=data(teacher=OLA, dates=[FRI])))
 
-def say(chat, text): BO.handle(dict(update_id=1, message=dict(message_id=5, date=0, chat=dict(id=chat, type="private"), text=text, **{"from": dict(id=chat, is_bot=False, first_name="T")})))
+def handle(u):
+    with A.app.test_request_context(): BO.handle(u)          # as the hook does
+def say(chat, text): handle(dict(update_id=1, message=dict(message_id=5, date=0, chat=dict(id=chat, type="private"), text=text, **{"from": dict(id=chat, is_bot=False, first_name="T")})))
 def answered(): got = [p["text"] for m, p in tg.PRACTICE_LOG if m == "sendMessage"]; tg.PRACTICE_LOG.clear(); return got
 
 @t
-def an_executive_links_and_is_only_told():
+def an_executive_links_and_is_told_of_absent():
     with telegram():
         assert ok(as_(QUIN).get("/api/relief/telegram"))["linked"] is False; c = ok(as_(QUIN).post("/api/relief/telegram/code", json={}))["code"]
         say(11, "/start " + c); assert answered() == [BO.HELLO_OWN.format(name=QUIN)] and LK.chat_of(QUIN) is None and LK.chat_of(QUIN, own=True) == 11 and LK.name_of(11) is None and QUIN not in LK.reachable() and LK.reachable(own=True) == {QUIN: 11}
         for x in ("/relief", "hello", "/help"): say(11, x)
-        assert answered() == [BO.ONLY_TOLD, BO.ONLY_TOLD, BO.HELLO_OWN.format(name=QUIN)] and not any(LK.tries.fails.values())
+        assert answered() == [BO.USE_ABSENT, BO.ONLY_TOLD, BO.HELLO_OWN.format(name=QUIN)] and not any(LK.tries.fails.values())
         assert OB.queue("k", QUIN, "x", kind="relief") is False and OB.queue("k2", QUIN, "x", kind="planned") is False
         say(11, "/stop"); assert answered() == [BO.STOPPED] and LK.linked() == {}
         LK.link(QUIN, 11, None); assert as_(QUIN).delete("/api/relief/telegram/link").status_code == 200 and LK.linked() == {}
@@ -455,5 +457,104 @@ def with_nothing_published_the_whole_page_works():
         assert QUIN in [p["name"] for p in ok(c.get("/api/relief/people"))]; assert ok(c.post(URL, json=data(reporting_officer=QUIN)))["reporting_officer"] == QUIN
         with telegram(QUIN): send(dates=[WED]); assert len(heard()[QUIN]) == 2 and heard() == {}, "and the officer is told"
     finally: A.store.published = lambda: PUB; AP.update(lambda d: d["people"][PIA].update(ro=HAL))
+
+# ---- /absent: the same absence, sent on Telegram
+CHAT[LEE] = 17
+def last():
+    """(text, [[(label, token)]]) of the question asked last, its buttons as they are now"""
+    text = rows = n = None
+    for m, p in tg.PRACTICE_LOG:
+        kb = [[(b["text"], b.get("callback_data")) for b in row] for row in (p.get("reply_markup") or {}).get("inline_keyboard", [])]
+        if m == "sendMessage": text, rows = p["text"], kb
+        elif m == "editMessageReplyMarkup" and kb: rows = kb
+    return text, rows
+def labels(): return [b for row in last()[1] for b, _ in row]
+def tap(chat, *names):
+    """each button pressed in turn -> what the last press was answered"""
+    for label in names:
+        token = next(t for row in last()[1] for b, t in row if b == label)
+        press(chat, token)
+    return [p for m, p in tg.PRACTICE_LOG if m == "answerCallbackQuery"][-1].get("text")
+def press(chat, token): handle(dict(update_id=2, callback_query=dict(id="q", data=token, message=dict(message_id=9, chat=dict(id=chat, type="private"), text="x"), **{"from": dict(id=chat, is_bot=False, first_name="T")})))
+def talks():
+    with tgdb.db() as c: return [dict(r) for r in c.execute("SELECT * FROM talks")]
+
+@t
+def absent_sends_an_eas_absence_and_tells_the_officer():
+    with telegram(OLA, QUIN):
+        say(13, "/absent"); assert last()[0] == f"Hi {OLA}. Which day are you away?" and labels() == ["Today, Mon 12 Oct", "Tomorrow, Tue 13 Oct", "Several days", "Another day"]
+        tap(13, "Tomorrow, Tue 13 Oct"); assert last()[0] == "Whole day, or part of the day?" and labels() == ["Whole day", "Part of the day"]
+        tap(13, "Whole day"); assert last()[0] == "Reason?" and "EAS Only - Annual Leave" in labels()
+        tap(13, "EAS Only - Annual Leave"); assert last()[0] == f"Away on Tue 13 Oct (whole day)\nReason: EAS Only - Annual Leave\nReporting officer: {QUIN}" and labels() == ["Send", "Start again"], "no lesson, no work, and the officer set is not asked for"
+        assert AW.all_records() == [], "nothing before Send"
+        tap(13, "Send"); r, = AW.all_records()
+        assert (r["teacher"], r["by"], r["dates"], r["start"], r["end"], r["reason"], r["reporting_officer"]) == (OLA, OLA, [TUE13], None, None, "EAS Only - Annual Leave", QUIN) and "taught" not in r and AB.all_records() == [] and talks() == []
+        assert f"✅ Sent: away on Tue 13 Oct (whole day). {QUIN} will be told." in [p.get("text") for m, p in tg.PRACTICE_LOG]
+        assert [x for x in heard()[QUIN]] == [f"{OLA} will be away on Tue 13 Oct (whole day): EAS Only - Annual Leave.\nNo relief is needed."]
+        e = H.read(kinds=["relief"], limit=1)[0]; assert e["who"] == OLA and e["via"] == "telegram" and "Annual" not in e["text"], e
+
+@t
+def absent_takes_part_of_a_day_and_a_typed_reason():
+    with telegram(OLA):
+        say(13, "/absent"); tap(13, "Today, Mon 12 Oct", "Part of the day"); assert last()[0] == "From what time?" and labels()[0] == "07:00" and labels()[-1] == "17:30" and len(labels()) == 22
+        tap(13, "14:00"); assert last()[0] == "Until what time?" and labels()[0] == "14:30" and labels()[-1] == "18:00"
+        tap(13, "16:30", "Others"); assert last()[0] == "Say why in one line."
+        tg.PRACTICE_LOG.clear(); say(13, WHY); assert last()[0].startswith("Away on Mon 12 Oct (14:00 to 16:30)\nReason: Other\n") and not any(WHY in str(p) for m, p in tg.PRACTICE_LOG), "never said back"
+        tap(13, "Send"); r, = AW.all_records(); assert (r["start"], r["end"], r["reason"], r["reason_text"]) == ("14:00", "16:30", "Other", WHY)
+        assert any(TE.NOT_TOLD.format(officer=QUIN) in str(p.get("text")) for m, p in tg.PRACTICE_LOG), "the officer is not on Telegram"
+
+@t
+def absent_takes_several_weekdays_and_offers_no_weekend():
+    with telegram(OLA):
+        say(13, "/absent"); tap(13, "Several days"); assert "in the app" in last()[0] and len(labels()) == 11 and not any(x.startswith(("Sat", "Sun")) for x in labels())
+        tap(13, "Wed 14 Oct", "Fri 16 Oct"); assert "✓ Wed 14 Oct" in labels()
+        tap(13, "Done", "Whole day", "Personal - Reservist", "Send"); r, = AW.all_records(); assert r["dates"] == [WED, FRI]
+        NOW[0] = "2026-10-17T09:00:00+08:00"; LS.today = lambda: datetime.date(2026, 10, 17); tg.PRACTICE_LOG.clear()
+        say(13, "/absent"); assert labels() == ["Several days", "Another day"], "a Saturday: neither today nor tomorrow"
+
+@t
+def absent_asks_for_an_officer_when_none_is_set():
+    with telegram(QUIN):
+        say(11, "/absent"); tap(11, "Today, Mon 12 Oct", "Whole day", "Personal - Reservist"); assert last()[0] == "Who is your reporting officer? Type part of their name."
+        say(11, "hal"); assert labels() == [HAL]; tap(11, HAL, "Send"); r, = AW.all_records(); assert r["reporting_officer"] == HAL
+        tg.PRACTICE_LOG.clear(); say(11, "/absent"); tap(11, "Tomorrow, Tue 13 Oct", "Whole day", "Personal - Reservist"); assert last()[0] == f"Your reporting officer is {HAL}. Right?" and labels() == ["Yes", "Someone else"]
+        tap(11, "Yes", "Send"); assert len(AW.all_records()) == 2
+
+@t
+def absent_refuses_the_same_day_twice_and_starts_again():
+    with telegram(OLA):
+        send(); say(13, "/absent"); said = tap(13, "Tomorrow, Tue 13 Oct", "Whole day", "Personal - Reservist", "Send")
+        assert said == AW.TWICE.format(name=OLA) and len(AW.all_records()) == 1 and len(talks()) == 1, "the talk is kept"
+        tap(13, "Start again"); assert last()[0].startswith("Hi "); tap(13, "Today, Mon 12 Oct", "Whole day", "Personal - Reservist", "Send"); assert len(AW.all_records()) == 2
+
+@t
+def absent_can_be_left_and_sends_nothing():
+    with telegram(OLA):
+        say(13, "/absent"); tap(13, "Today, Mon 12 Oct"); old = last()[1][0][0][1]; tg.PRACTICE_LOG.clear(); say(13, "/cancel"); assert answered() == ["Cancelled: nothing was sent."] and talks() == []
+        press(13, old); assert [p["text"] for m, p in tg.PRACTICE_LOG if m == "answerCallbackQuery"] == [BO.OLD_BUTTON]
+        say(13, "/absent"); tap(13, "Today, Mon 12 Oct"); tg.PRACTICE_LOG.clear(); say(13, "/help"); assert answered() == ["Your absence was not sent. Send /absent to start again.", BO.HELLO_OWN.format(name=OLA)] and AW.all_records() == []
+
+@t
+def absent_is_for_those_with_no_lessons():
+    with telegram(EVE, LEE):
+        say(15, "/absent"); assert answered() == [BO.USE_RELIEF] and talks() == [], "a teacher asks for relief"
+        say(17, "/absent"); tap(17, "Today, Mon 12 Oct", "Whole day", "Personal - Reservist"); say(17, "hal"); tap(17, HAL, "Send"); r, = AW.all_records(); assert r["teacher"] == LEE and r["taught"] is True
+        tg.PRACTICE_LOG.clear(); say(99, "/absent"); assert answered() == [BO.NOT_LINKED]
+
+@t
+def absent_works_with_nothing_published():
+    A.store.published = lambda: None
+    try:
+        with telegram(OLA): say(13, "/absent"); tap(13, "Today, Mon 12 Oct", "Whole day", "Personal - Reservist", "Send"); assert len(AW.all_records()) == 1
+    finally: A.store.published = lambda: PUB
+
+@t
+def the_bots_menu_is_sent_again_once_it_has_changed():
+    from relief import tgweb as TW
+    with telegram():
+        menus = lambda: [p for m, p in tg.PRACTICE_LOG if m == "setMyCommands"]
+        TW.menu(); TW.menu(); assert len(menus()) == 1 and [x["command"] for x in menus()[0]["commands"]] == ["relief", "absent", "stop", "help"]
+        tgdb.set_state("bot", None); tgdb.set_state("menu", None); TW.menu(); assert len(menus()) == 1, "no bot connected"
+    assert TW.menu in TE.MINUTE or os.environ.get("RELIEF_JOBS") != "on"
 
 print(COUNT, "relief away tests passed")

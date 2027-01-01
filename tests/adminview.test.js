@@ -40,6 +40,11 @@ t("shown: search ignores capitals and spaces around it", () => {
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ q: "  LIM wei " }))), ["Lim Wei Jie"]);
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ q: "zzz" }))), []);
 });
+t("shown: category, for the staff who have one", () => {
+  const list = [...PEOPLE, Object.assign(P("Omar Lim", "executive", {}, { staff_only: true }), { category: "labs" })];
+  assert.deepStrictEqual(names(AdminView.shown(list, F({ category: "labs" }))), ["Omar Lim"]);
+  assert.deepStrictEqual(names(AdminView.shown(list, F({ category: "none" }))), ["Nora Pillai"]);
+});
 t("shown: role and department", () => {
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ role: "teacher" }))), ["Chloe Yeo", "Marcus Goh", "Farah Ismail", "Ravi Nair"]);
   assert.deepStrictEqual(names(AdminView.shown(PEOPLE, F({ dept: "MA" }))), ["Lim Wei Jie"]);

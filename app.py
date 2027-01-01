@@ -2780,6 +2780,7 @@ if os.environ.get("RELIEF_JOBS") == "on" and relief_tg.on():
     relief_tell.MINUTE.append(relief_tell.sweep)                  # what there is to say by the clock, every minute, whatever the picks are waiting for
     relief_tell.MINUTE.append(relief_report.tick)                 # and then the relief team's report of who has not acknowledged, and their weekly summary
     relief_tell.MINUTE.append(relief_morning.tick)                # and then the morning message to the people on duty, once a day
+    relief_tell.MINUTE.append(relief_tgweb.menu)                  # and the bot's menu, when its commands have changed
     relief_tell.MINUTE.append(relief_bot.forget)                  # and what was typed in a conversation that has run out is deleted
     relief_tell.start()
     relief_outbox.start()                                         # the Telegram messages, every 5 seconds
@@ -2895,6 +2896,9 @@ def _wanted(b, today):
     if "ro" in b:
         if b["ro"] is not None and not isinstance(b["ro"], str): raise Refused(NOT_OFFICER)
         want["ro"] = (b["ro"] or "").strip() or None
+    if "category" in b:
+        if b["category"] is not None and b["category"] not in [k for k, _ in people.CATEGORIES]: raise Refused(UNREAD_CHANGE)
+        want["category"] = b["category"]
     if "note" in b:
         if b["note"] is not None and not isinstance(b["note"], str): raise Refused(UNREAD_CHANGE)
         want["note"] = (b["note"] or "").strip()
@@ -2923,6 +2927,7 @@ def _change(d, name, item, want):
         put("username", r["username"], want["username"]); r["username"] = want["username"]
         if not r["username"]: r.update(pw=None, must_change=False)   # no username, no password: a later username starts without one
     if "ro" in want and want["ro"] != r["ro"]: put("ro", r["ro"], want["ro"]); r["ro"] = want["ro"]
+    if "category" in want and want["category"] != r["category"]: put("category", r["category"], want["category"]); r["category"] = want["category"]
     if "note" in want and want["note"] != r["note"]: put("note", r["note"], want["note"]); r["note"] = want["note"]
     if "off" in want and want["off"] != r["off"]: put("off", r["off"], want["off"]); r["off"] = want["off"]
     if any(c["field"] in SIGNS_OUT or (c["field"] == "username" and c["was"]) for c in out): r["n"] += 1
@@ -2969,6 +2974,7 @@ def _said(c):
     if f == "username": return f"username {now}" if now else "username and password removed"
     if f == "note": return "note changed"
     if f == "ro": return f"reporting officer {now}" if now else "reporting officer taken away"
+    if f == "category": return f"category {dict(people.CATEGORIES)[now]}" if now else "category taken away"
     return "switched off" if now else "switched on"
 
 def _what(out):
@@ -2976,7 +2982,7 @@ def _what(out):
     fields = [c["field"] for c in out]
     if "added" in fields: return "add"
     if "off" in fields: return "off" if next(c for c in out if c["field"] == "off")["now"] else "on"
-    for f, what in (("group", "group"), ("timetable", "extras"), ("relief", "extras"), ("exams", "extras"), ("events", "extras"), ("admin", "extras"), ("options", "extras"), ("depts", "depts"), ("ro", "ro"), ("username", "username")):
+    for f, what in (("group", "group"), ("timetable", "extras"), ("relief", "extras"), ("exams", "extras"), ("events", "extras"), ("admin", "extras"), ("options", "extras"), ("depts", "depts"), ("ro", "ro"), ("category", "category"), ("username", "username")):
         if f in fields: return what
     return "note"
 
@@ -3420,7 +3426,7 @@ def admin_people():
         if str(x.get("role") or "").strip().upper() in ("HOD", "SH") and group.get(n) == "teacher" and n not in heads: heads.append(n)
     no_dept = [p["name"] for p in ps if p["group"] in people.HEADS and not people.record(data, p["name"])["depts"]]   # they change no rows (R8)
     return jsonify(people=ps, departments=school_depts(), groups=[[k, people.LABELS[k]] for k in people.GROUPS],
-                   committees=[[k, label] for k, label in people.COMMITTEES], hints=dict(heads_on_step4=heads, no_google=[], heads_no_dept=no_dept), moved=data["moved"] if isinstance(data["moved"], list) else [],
+                   committees=[[k, label] for k, label in people.COMMITTEES], categories=[[k, label] for k, label in people.CATEGORIES], hints=dict(heads_on_step4=heads, no_google=[], heads_no_dept=no_dept), moved=data["moved"] if isinstance(data["moved"], list) else [],
                    me=who()["name"])
 
 @app.post("/api/admin/person")
