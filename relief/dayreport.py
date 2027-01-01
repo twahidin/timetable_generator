@@ -1,14 +1,23 @@
 """The day's absences in words, for the email to the staff chosen to get it (relief/mail.py sends it). Pure: no file is read here. Who is
-away, for how long, and for how many of their lessons relief is arranged. Never in it: why, typed or picked, a remark, the reporting officer
-or who relieves whom; and no name in the subject. The lead's design: docs/superpowers/specs/2026-12-31-daily-absence-email-design.md"""
-import datetime
+away, for how long, the reason picked from the list, and for how many of their lessons relief is arranged. Never in it: anything typed (a
+reason, a remark), the reporting officer or who relieves whom; and no name or reason in the subject. The lead's design: docs/superpowers/specs/2026-12-31-daily-absence-email-design.md"""
+import datetime, re
 
+from relief import absences as _absences
 from relief import awaylessons as _awaylessons
 from relief import cover as _cover
 from relief import words
 
 OPEN = "For school leaders, HODs, SHs and the relief team, All Relief Requests"      # others who get the email have no such tab
 LATE_DAYS = 14                # the late ones looked back for, at most
+
+_NOTE = re.compile(r" \((?!with MC|w/o MC)[^()]{6,}\)$")      # what the form adds to a reason for whoever picks it: "(Principal's approval to be obtained beforehand)"
+
+
+def why(r) -> str:
+    """the reason picked, one of the lists; anything else is "Other", never what was typed"""
+    got = r.get("reason")
+    return _NOTE.sub("", got) if got in _absences.REASONS + _absences.OLD_REASONS else "Other"
 
 
 def _span(pub, r, eas) -> str:
@@ -39,7 +48,7 @@ def _of_day(records, aways, iso) -> list:
 
 
 def _line(pub, settings, links, records, r, eas, iso) -> str:
-    head = f"{r['teacher']} · {_span(pub, r, eas)}"
+    head = f"{r['teacher']} · {_span(pub, r, eas)} · {why(r)}"
     if eas and not r.get("taught"): return head
     if eas: return head + (" · has lessons now, no relief asked for" if iso in _awaylessons.came_up(r, pub, settings, links, records, iso) else " · no lessons to cover")
     got, n = arranged(r, iso, links)
@@ -60,7 +69,7 @@ def make(pub, settings, links, records, aways, iso, last=None, base="", unread=0
     line = lambda r, eas: _line(pub, settings, links, records, r, eas, iso)
     office = [line(r, e) for r, e in rows if e and not r.get("taught")]
     teachers = [line(r, e) for r, e in rows if not e or r.get("taught")]
-    after = [f"{words.day(d)} · {r['teacher']} · {_span(pub, r, e)}" for d, r, e in late(records, aways, last, iso)]
+    after = [f"{words.day(d)} · {r['teacher']} · {_span(pub, r, e)} · {why(r)}" for d, r, e in late(records, aways, last, iso)]
     people = {r["teacher"] for r, _ in rows}
     n = lambda want: len({r["teacher"] for r, e in rows if (e and not r.get("taught")) == want})
     parts = ["Nobody is away."] if not rows else []
@@ -77,5 +86,5 @@ def example(iso, base="") -> dict:
     """the test email: the same layout, with made-up names"""
     return dict(subject=f"Test · Staff absences · {words.day(iso)} · 4 away", text="\n\n".join([
         "This is a test. The names are made up.",
-        "TEACHERS (3)\nTeacher A · whole day · relief arranged for 4 of 5 lessons\nTeacher B · 08:00 to 10:00 · relief arranged for 2 of 2 lessons\nTeacher C · whole day · no lessons to cover",
-        "EAS (1)\nOfficer D · 14:00 to 17:00", *([f"{OPEN}: {base}/relief#inbox"] if base else [])]))
+        "TEACHERS (3)\nTeacher A · whole day · Personal - Reservist · relief arranged for 4 of 5 lessons\nTeacher B · 08:00 to 10:00 · Professional - Courses / Briefings · relief arranged for 2 of 2 lessons\nTeacher C · whole day · Other · no lessons to cover",
+        "EAS (1)\nOfficer D · 14:00 to 17:00 · EAS Only - Annual Leave", *([f"{OPEN}: {base}/relief#inbox"] if base else [])]))
