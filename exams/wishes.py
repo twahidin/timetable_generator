@@ -27,6 +27,10 @@ def _fold(t) -> str:
     return " ".join(str(t or "").split()).casefold()
 
 
+def _key(part, t) -> str:
+    return _papers.paper_key(t) if part == "paper" else _fold(t)
+
+
 def _who(v) -> dict:
     if not isinstance(v, dict):
         raise ValueError(WRONG)
@@ -95,7 +99,7 @@ def shape(w) -> dict:
 def same(a, b) -> bool:
     """two wishes ask the same of the same papers"""
     def bare(w):
-        return {k: {p: _fold(v[p]) for p in PARTS} if k in ("who", "other") else v for k, v in w.items() if k not in ("id", "must")}
+        return {k: {p: _key(p, v[p]) for p in PARTS} if k in ("who", "other") else v for k, v in w.items() if k not in ("id", "must")}
     return bare(a) == bare(b)
 
 
@@ -130,7 +134,7 @@ def text(w) -> str:
 
 # ---------------------------------------------------------------- which papers, and does it hold
 def is_for(who, paper) -> bool:
-    return paper.get("who") != "students" and all(not who[k] or _fold(who[k]) == _fold(paper.get(k)) for k in PARTS)
+    return paper.get("who") != "students" and all(not who[k] or _key(k, who[k]) == _key(k, paper.get(k)) for k in PARTS)
 
 
 def matches(who, sched) -> list:

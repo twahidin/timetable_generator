@@ -1,6 +1,8 @@
 """What was read of a document goes into an exam, as steps with Take it back: papers (one fixed at another time keeps it until
 the person says yes), the report time and the usual start times, and the wishes. What was not used gets a line of its own.
 plan/docask.py asks the questions and calls this; nothing here waits for an answer. All of it lives in the talk."""
+import re
+
 from exams import days as _days
 from exams import papers as _papers
 from exams import wishes as _wishes
@@ -102,7 +104,7 @@ def _after_put(talk, env, seen):
         if errors:
             more = f"\nand {len(errors) - MOST_SAID} more: see the Papers tab." if len(errors) > MOST_SAID else ""
             with talk.lock:
-                talk.add("sys", "The app's check says:\n" + "\n".join(errors[:MOST_SAID]) + more)
+                talk.add("sys", "The app's check says:\n" + re.sub(r"(?<![\w-])\d{4}-\d\d-\d\d(?![\w-])", lambda m: _days.nice(m.group(0)), "\n".join(errors[:MOST_SAID])) + more)
         return c
     except Exception as e:                                  # the step is done: a fault in its checks never hides that
         T._fault(e)
@@ -154,9 +156,9 @@ def _papers_in(step) -> int:
 def _set_by(step, go, s) -> list:
     """the ids of the papers (of s, the exam after it) whose time the step set, or fixed where it was; each goes, with that time,
     into what its document set"""
-    have, parts, out = {_steps._key3(p): p["id"] for p in s.get("papers") or []}, step["parts"], []
+    have, parts, out = _steps._finder(s.get("papers") or []), step["parts"], []
     for e in go:
-        id = have.get(_steps._key3(e))
+        id = (have(e) or {}).get("id")
         b, a = parts.get(f"paper:{id}") or ({}, {})
         moved = (b or {}).get("date") != (a or {}).get("date") or (b or {}).get("start") != (a or {}).get("start")
         if id and e["date"] and (moved or f"suggested:{id}" in parts or f"given:{id}" in parts):
@@ -221,9 +223,13 @@ def _carry(wait, entries) -> list:
 
 
 def _not_used(talk, doc, unmatched, used, model) -> int:
-    """the line of what was not used: those that look like a paper first and open, each with its reason; the rest folded. -> how many"""
+    """the line of what was not used: those that look like a paper first and open, each with its reason; the rest folded. Rows
+    that only say again what another row said (a paper in several rooms is a row for each) are counted in the fold. -> how many
+    were not used, without those"""
+    again = {u["line"] for u in unmatched if u.get("again")}
+    unmatched = [u for u in unmatched if not u.get("again")]
     lines = {x["n"]: x for x in doc["lines"]}
-    used = used | set(doc["about"].get("lines") or []) | {w["line"] for w in doc["wishes"]}
+    used = used | again | set(doc["about"].get("lines") or []) | {w["line"] for w in doc["wishes"]}
     left = {n: dict(line=n, text=x["text"], why=x["why"], open=bool(x["why"]) or _docgrid.likely(x, model)) for n, x in lines.items() if n not in used}
     odd = []
     for u in unmatched:
@@ -237,9 +243,11 @@ def _not_used(talk, doc, unmatched, used, model) -> int:
                 odd.append(have)
         have.update(why=" ".join(y for y in (have["why"], u["why"]) if y), open=True)
     out = sorted(list(left.values()) + odd, key=lambda u: (not u["open"], u["line"] or 0))
-    if out:
+    rooms = f"{_n(len(again), 'more row says', 'more rows say')} a paper again that is already read, such as for another room or group." if again else ""
+    if out or rooms:
         with talk.lock:
-            talk.add("unused", f"Not used ({_n(len(out), 'line', 'lines')})").update(left=out, list=None)
+            line = talk.add("unused", f"Not used ({_n(len(out), 'line', 'lines')})" if out else rooms)
+            line.update(left=out + ([dict(line=None, text=rooms, why="", open=False)] if out and rooms else []), list=None)
     return len(out)
 
 
@@ -253,8 +261,8 @@ def pair(s, who, other) -> list:
         return [[left[0]["id"], right[0]["id"]]]
     named = {}
     for p in right:
-        named.setdefault(_steps._fold(p.get("paper") or ""), []).append(p)
-    out = [[p["id"]] + [q["id"] for q in named.get(_steps._fold(p.get("paper") or ""), [])] for p in left]
+        named.setdefault(_papers.paper_key(p.get("paper")), []).append(p)
+    out = [[p["id"]] + [q["id"] for q in named.get(_papers.paper_key(p.get("paper")), [])] for p in left]
     out = [ids for ids in out if len(ids) > 1]
     if not out:
         raise Refused("Say which papers sit together. " + (f"The app has {_steps._join([_papers.label(p) for p in (left + right)[:12]])}." if left + right else _steps.NO_MATCH))

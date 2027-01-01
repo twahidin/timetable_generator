@@ -17,6 +17,7 @@ _LEVEL, levels_in = _list.LEVEL, _list.levels_in
 _TIME = re.compile(r"\b\d{1,2}[.:]\d\d\b|\b\d{1,2} ?(?:am|pm)\b", re.I)
 _LENGTH = re.compile(r"\b\d+(?:\.\d+)? ?(?:h|hrs?|hours?|mins?|minutes?)\b", re.I)
 _DAY = re.compile(r"\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b\.?|\b(?:odd|even) week\b|\b20\d\d\b", re.I)
+_BETWEEN = re.compile(r"(?:(?:page|p\.?)? *\d+(?: *(?:of|/) *\d+)?|(?:week|day) *\d+|\(?(?:continued|cont'?d)\.?\)?)", re.I)        # between a table and its rest
 ON = re.compile(r"(?:\b(?:and|of|for|the|in|to|with|paper|level|design)|[&/,(–-])$", re.I)          # a line that ends so goes on in the next
 
 
@@ -254,13 +255,92 @@ def _under(line):
         return None
     if dates_in(line["text"]):
         return "date" if _only_a_date(line["text"]) else None
-    return "level" if _LEVEL.search(line["text"]) else None
+    return "level" if _spoken(line["text"]) else None
+
+
+_NUMBERS = ("one", "two", "three", "four", "five")
+_IN_WORDS = re.compile(r"\bsec(?:ondary|\.)? *((?:%s)\b(?: *(?:,|&|/|-|–|and\b|to\b) *(?:sec(?:ondary|\.)? *)?(?:%s)\b)*)" % (("|".join(_NUMBERS),) * 2), re.I)
+_STREAM = re.compile(r"(?<![\w.])([1-5])(?:(?:E|NA|NT|N\(A\)|N\(T\)|N)\d?| ?(?i:express|exp|normal)| (?:NA|NT|N\(A\)|N\(T\)))(?!\w)")       # "4E1", "4 NA", "5N(A)": a stream of a level
+_MAY_BE_LEVEL = re.compile(r"(?:\b(?:sec(?:ondary)?|lower|upper|levels?|express|exp|normal|academic|technical|streams?|graduating|cohorts?|prelim\w*)\b|\b(?:year|form|grade|y|s) ?[1-7ivx]+\b|(?<![\w.])[1-5] ?(?:[en]|na|nt)\d?\b)", re.I)
+_ONLY_LEVEL = re.compile(r"[\W\d]*(?:\b(?:and|to|students?|levels?|exam(?:ination)?s?|papers?|timetable)\b[\W\d]*)*", re.I)       # what is left of a row that is only a level
+_ROOM = re.compile(r"\b(?:rooms?|venues?|places?|locations?|invigilators?|teachers?)\b", re.I)
+
+
+def _spoken(text, levels=()) -> set:
+    """every level a text speaks of, one of the timetable (by its name) or not (by its number)"""
+    got = {x[-1] for x in _list.levels_in(text, ["Sec %d" % d for d in range(1, 10)])} | set(_STREAM.findall(text))
+    for m in _IN_WORDS.finditer(text):
+        got |= {str(_NUMBERS.index(w.lower()) + 1) for w in re.findall("|".join(_NUMBERS), m.group(1), re.I)}
+    named = {d: (levels_in("Sec " + d, levels) or [d])[0] for d in got}
+    return set(named.values()) | set(levels_in(text, levels))
+
+
+def _bare(text) -> str:
+    """a text without the words that name its levels"""
+    return _STREAM.sub(" ", _IN_WORDS.sub(" ", _LEVEL.sub(" ", text)))
+
+
+def _said_in(line) -> str:
+    """the words of a line without the cells under Room or Venue: S1 is a room there and no level"""
+    cells, heads = line["text"].split(" | "), line["heading"].split(" | ")
+    if len(cells) > len(heads) or not line["heading"]:
+        return line["text"]
+    return " | ".join(c for c, h in zip(cells, heads) if not _ROOM.search(h))
+
+
+def _of_level(line) -> list:
+    """the parts of a line that name a level and are no paper: "SEC 3, EXAMINATION TIMETABLE FOR SECONDARY 3" of a title"""
+    some = re.split(r", | \| ", line["text"])
+    return [p for p in some if len(p) <= 120 and _spoken(p) and not (_TIME.search(p) or _LENGTH.search(p) or (dates_in(p) and not _spoken(" ".join(p.split()[:2]))))]
+
+
+def _is_row(text) -> bool:
+    """a line of a list that is a paper: it has two of a date, a time and a length"""
+    return bool(dates_in(text)) + len(_TIME.findall(text)) + len(_LENGTH.findall(text)) > 1
+
+
+def _next_over(over, began, x) -> tuple:
+    """(what says the level of the next rows, whether rows came last) after a line: the parts of the titles over them. A title
+    holds until the next one, whether that can be read or not ("4 EXPRESS" is no level the app knows), and never for rows after a
+    line that speaks of another level. Only the number of a page, a date or "Week 2" may stand between"""
+    speaks, known = _spoken(_said_in(x)), _spoken(" | ".join(over))
+    if x["heading"]:
+        if speaks and _ONLY_LEVEL.fullmatch(_bare(x["text"])):  # a row that is only "SEC 2": those under it are for that
+            return [x["text"]], True
+        return (over if speaks <= known else []), True
+    some = _of_level(x)
+    if _BETWEEN.fullmatch(x["text"]) or _only_a_date(x["text"]):
+        return over, began
+    if not some and _is_row(x["text"]):
+        return (over if speaks <= known else []), True
+    if began:
+        return some, False
+    return (over + some if some or speaks <= known else []), False
+
+
+def level_of_rows(lines, levels, exam=()) -> dict:
+    """{line: level} for the lines whose level is sure though they do not say it: a title right over them names it, and nothing in
+    the document speaks of another level; or the exam it is for has one level only, and nothing in it may be another"""
+    every = set().union(*(_spoken(x["text"], levels) | _spoken(x["heading"], levels) for x in lines)) if lines else set()
+    if len(every) > 1 or not every <= set(levels):
+        return {}
+    if len(exam) == 1 and every <= set(exam) and not any(_MAY_BE_LEVEL.search(_LEVEL.sub(" ", x["text"])) for x in lines if not x["heading"]):
+        return {x["n"]: exam[0] for x in lines}
+    out, over, began = {}, [], False
+    for x in lines:
+        over, began = _next_over(over, began, x)
+        titles = _spoken(re.sub(r"(?<!\w)s *(?=\d)", "#", " | ".join(over + [x["heading"]]), flags=re.I), levels)        # (S1 may be a room)
+        if len(titles) == 1:
+            out[x["n"]] = next(iter(titles))
+    return out
 
 
 def pieces(lines, size=SIZE) -> list:
     """the lines for a reader, at most size of them each, as "12: words" under their table's "Heading: ..."; a piece that
-    begins in the middle of a list also says the level and the date its first lines stand under"""
+    begins in the middle of a list also says the level and the date its first lines stand under, and one that begins with rows of
+    a table whose heading names no level says what the words over the table gave as its level"""
     out, now, count, heading, above = [], [], 0, "", {}
+    over, began = [], False
     for x in lines:
         if x["why"]:
             continue
@@ -270,6 +350,9 @@ def pieces(lines, size=SIZE) -> list:
             now, count, heading = [], 0, ""
         if not now and out and not x["heading"] and not _under(x) and above:
             now.append("Above these lines: " + " | ".join(above[k] for k in sorted(above, reverse=True)))
+        titles = list(dict.fromkeys(over))
+        if not now and out and x["heading"] and 0 < len(titles) <= 5 and not _spoken(x["heading"]):
+            now.append("Above this table: " + ", ".join(titles))
         if x["heading"] != heading:
             now.append("Heading: " + x["heading"] if x["heading"] else "")
             heading = x["heading"]
@@ -280,6 +363,9 @@ def pieces(lines, size=SIZE) -> list:
             above[kind] = x["text"]
         elif x["heading"]:
             above = {}
+        elif "level" in above and not _spoken(x["text"]) <= _spoken(above["level"]):
+            del above["level"]                                 # a title or a paper of another level: what follows may be for that
+        over, began = _next_over(over, began, x)
     if now:
         out.append("\n".join(now))
     return out

@@ -114,3 +114,23 @@ What was decided, why, and what it costs if it was wrong.
 - Final: the provider's short error reason in the log, questions lost at a restart, and the sentence for a PDF far over 5 MB sent without the page stay — older code, by design, and the page says it first — none.
 - Final: the commits carry the git settings' email in a public repository, as all earlier ones do — not rewritten, for the owner to decide — the address is readable by anyone.
 - Final: the reviewer did not run the container; the numbers in the notes are my own from before the fixes — the fixes add 0.2 s for 1,500 lines — a slower page than written.
+
+## After the trial with three published timetables (1 Jan 2027)
+
+Three finished timetables were given to the live planner. What it read was right, but it left out many papers. Each cause has a
+made-up twin in the tests; the documents themselves are not kept.
+
+- **White boxes behind cells** (some Excel sheets saved as PDF) cut a merged date into pieces, so rows lost their date.
+  `docchild._whole` makes such cells one again: only where a white box's edge is what divides them, where the line between them is
+  drawn in other columns and not in theirs, and where their words make one date or only one of them has words.
+- **Letters that are only codes** (`(cid:54)`, or the private letters of a symbol font). The AI could work them out, but the app
+  could not hide a name in them. Each becomes "?" in every kind of document, and a PDF with more than 1 letter in 10 in such words
+  is refused. Bullets and ticks count for nothing. A font that says the wrong letter cannot be noticed.
+- **A level written once at the top.** Each later piece of a table begins "Above this table: ...". A title holds until the next
+  one, whether the app can read that or not ("4 EXPRESS", "O-LEVEL"): a list of spellings is never complete. A row that the reader
+  gives no level gets the one of the title right over it, and only when nothing in the document speaks of another level
+  (`docgrid.level_of_rows`). Otherwise it is shown: "Row 7 has no level."
+- **"2", "P2" and "Paper 2"** are one paper where papers are compared (`exams.papers.paper_key`) and go in as "Paper 2". An exam
+  that already has both keeps both (`steps._finder`: the very name first).
+- **A paper in several rooms** is a row for each: those are counted in one line and not as lines that were not used. A row that
+  repeats a paper at another time or of another length is still shown.

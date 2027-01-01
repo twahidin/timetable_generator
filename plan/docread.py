@@ -15,13 +15,14 @@ from plan.steps import Refused
 
 LIMITS = dict(bytes=5 * 1024 * 1024, pages=20, chars=60000, seconds=20.0, memory_mb=256)
 SCAN = "This PDF is a scan, so the app cannot read it. Save it as a PDF from Word or Excel, or paste the text."
+CODES = "This PDF does not say which letters it shows, so the app cannot read it. Give the Word or Excel file it was made from."
 LOCKED = "This PDF has a password. Save a copy without one, or paste the text."
 BIG = "Give a PDF of at most 20 pages and 5 MB."
 LONG = _list.LONG_FILE
 SLOW = "This PDF could not be read. Save it again from Word or Excel, or paste the text."
 BUSY = "Another document is being read. Try again in a moment."
 STOPPED = "Stopped."
-ERRORS = dict(bad=BAD_FILE, password=LOCKED, pages=BIG, chars=LONG, scan=SCAN)
+ERRORS = dict(bad=BAD_FILE, password=LOCKED, pages=BIG, chars=LONG, scan=SCAN, codes=CODES)
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docchild.py")
 # the caps are set before the child's own code, whatever it is: memory (where the system can), processor time, no file written
 CAPS = """import resource, runpy, sys

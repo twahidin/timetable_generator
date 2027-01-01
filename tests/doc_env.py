@@ -129,3 +129,49 @@ def an_excel(*tables):
     b = io.BytesIO()
     wb.save(b)
     return b.getvalue()
+
+
+def painted_pdf(table, splits, colours=(), above=()):
+    """a PDF of a table as some Excel sheets are saved: the lines are drawn, and behind the first column white boxes are painted
+    that end where a colour of the other columns ends, not where a cell does. splits: the rows each white box covers; colours:
+    (first row, last row, colour) of the other columns; above: rows over the table, each cell in a white box of its own and no line"""
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.platypus import SimpleDocTemplate, Table
+    last = len(table[0]) - 1
+    style = [("GRID", (0, 0), (-1, -1), .5, "black"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
+    style += [("BACKGROUND", (0, a), (0, b), "white") for a, b in splits] + [("BACKGROUND", (1, a), (last, b), c) for a, b, c in colours]
+    cells = []
+    for r, row in enumerate(table):
+        cells.append([])
+        for c, cell in enumerate(row):
+            w = split(cell)
+            cells[-1].append(w[0] if w else "")
+            if w and w[1:] != (1, 1):
+                style.append(("SPAN", (c, r), (c + w[1] - 1, r + w[2] - 1)))
+    b = io.BytesIO()
+    boxes = [("BACKGROUND", (c, r), (c, r), "white") for r, row in enumerate(above) for c in range(len(row))]
+    top = [Table([list(row) for row in above], colWidths=[740 / len(above[0])] * len(above[0]), style=boxes)] if above else []
+    SimpleDocTemplate(b, pagesize=landscape(A4)).build(top + [Table(cells, colWidths=[740 / (last + 1)] * (last + 1), style=style)])
+    return b.getvalue()
+
+
+def coded_pdf(lines, bad=()):
+    """a PDF that draws these lines; the font of the lines numbered in bad shows its letters by number and does not say which
+    letters they are, so a reader gets codes such as (cid:54). Written by hand: nothing that makes PDFs leaves that out"""
+    draw = []
+    for n, line in enumerate(lines):
+        words = "<%s>" % "".join("%04x" % (ord(ch) - 29) for ch in line) if n in bad else "(%s)" % line
+        draw.append("BT /%s 10 Tf 60 %d Td %s Tj ET" % ("F2" if n in bad else "F1", 800 - 14 * n, words))
+    stream = "\n".join(draw)
+    objects = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+               "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 6 0 R>>>>>>",
+               "<</Length %d>>\nstream\n%s\nendstream" % (len(stream), stream), "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+               "<</Type/Font/Subtype/Type0/BaseFont/Coded/Encoding/Identity-H/DescendantFonts[7 0 R]>>",
+               "<</Type/Font/Subtype/CIDFontType2/BaseFont/Coded/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/DW 600/FontDescriptor 8 0 R>>",
+               "<</Type/FontDescriptor/FontName/Coded/Flags 4/FontBBox[0 -200 1000 900]/ItalicAngle 0/Ascent 900/Descent -200/CapHeight 700/StemV 80>>"]
+    out, at = b"%PDF-1.4\n", []
+    for n, o in enumerate(objects, start=1):
+        at.append(len(out))
+        out += ("%d 0 obj\n%s\nendobj\n" % (n, o)).encode("latin-1")
+    table = "".join("%010d 00000 n \n" % x for x in at)
+    return out + ("xref\n0 %d\n0000000000 65535 f \n%strailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (len(at) + 1, table, len(at) + 1, len(out))).encode()

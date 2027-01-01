@@ -16,6 +16,7 @@ import time
 from plan import ai as _ai
 from plan import docask as _docask
 from plan import docgrid as _docgrid
+from plan import docchild as _docchild
 from plan import docread as _docread
 from plan import listread as _listread
 from plan import talk as T
@@ -35,9 +36,10 @@ def _shown(filename) -> str:
 
 
 def _mended(names, blocks) -> list:
-    """the blocks of a document with the words of names that a narrow column cut whole again"""
-    fix = lambda c: c and dict(c, text=names.mend(c["text"]))
-    return [dict(b, rows=[[fix(c) for c in row] for row in b["rows"]]) if "rows" in b else b for b in blocks]
+    """the blocks of a document with the words of names that a narrow column cut whole again, and every letter that is only a
+    font's code as "?": no name can be found in such letters, and who reads them could work it out"""
+    fix = lambda x: dict(x, text=names.mend(_docchild.CODE.sub("?", x["text"])))
+    return [dict(b, rows=[[c and fix(c) for c in row] for row in b["rows"]]) if "rows" in b else dict(b, text=_docchild.CODE.sub("?", b["text"])) for b in blocks]
 
 
 def _hidden(names, lines) -> list:
@@ -195,6 +197,10 @@ def _run(talk, env, halt, deadline, given, call, state):
         facts = dict(levels=levels, subjects={lv: sorted(_listread._subjects(model, lv)) for lv in levels},
                      year=int(year) if year.isdigit() else _docgrid.year_of(doc["lines"], env.today()))
         doc.update(_read(talk, env, halt, deadline, doc["lines"], facts, call, what, state))
+        sure = _docgrid.level_of_rows(doc["lines"], published, [] if s is None else levels)
+        for r in doc["rows"]:                               # a level written once at the top, or the exam's only one, holds for the rows under it
+            if r["level"].strip() == "":
+                r["level"] = sure.get(r["line"], "")
     _over(halt, deadline, what)
     if s is None:
         with talk.lock:

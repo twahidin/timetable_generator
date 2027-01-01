@@ -355,7 +355,21 @@ def _set_of(s, field, id, value):
 
 
 def _key3(p):
+    return _fold(p.get("level") or ""), _fold(p.get("subject") or ""), _papers.paper_key(p.get("paper"))
+
+
+def _name3(p):
     return tuple(_fold(p.get(k) or "") for k in ("level", "subject", "paper"))
+
+
+def _finder(papers):
+    """a function that gives the paper of a list that an entry names: the one of that very name when there is one ("2" and
+    "Paper 2" may both be in an exam that was made before they were one), else one of the same key; None when there is none"""
+    very, same = {}, {}
+    for p in papers:
+        very.setdefault(_name3(p), p)
+        same.setdefault(_key3(p), p)
+    return lambda e: very.get(_name3(e)) or very.get(_key3(e)) or same.get(_key3(e))
 
 
 def _level_subject(s, model, level, subject):
@@ -464,9 +478,11 @@ def _papers_of(env, st, a, said):
         for d in change:
             p = _find(s, d["id"])
             lv, sb = _level_subject(s, model, _txt(d.get("level", p.get("level"))), _txt(d.get("subject", p.get("subject"))))
+            was = _name3(p)
             p.update(level=lv, subject=sb)
             _paper_fields(d, p, _papers.label)
-            touched.add(p["id"])
+            if _name3(p) != was:                              # one whose name stays may have a twin of old, "2" beside "Paper 2"
+                touched.add(p["id"])
         for i in remove:
             _find(s, i)
         s["papers"] = [p for p in s["papers"] if p.get("id") not in remove]
@@ -624,11 +640,9 @@ def _put_list_of(env, st, a, said):
             got[k] = (d, row, date, start)
         if twice:
             raise Refused(f"The list has {_join(twice)} more than once.")
-        have = {}
-        for p in s["papers"]:
-            have.setdefault(_key3(p), p)
+        have = _finder(s["papers"])
         for k, (d, row, date, start) in got.items():
-            p = have.get(k)
+            p = have(row)
             if p is None:
                 p = dict(id=secrets.token_hex(4), **row, minutes=None, date=None, start=None, who="groups", students=[], together="")
                 s["papers"].append(p)

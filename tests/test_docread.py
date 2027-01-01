@@ -68,6 +68,74 @@ def a_letter_printed_twice_to_look_bold_is_read_once():
     for dx in (0, .3, .5): c.drawString(99 + dx, 700, "Sec 3 Illness class 11")
     c.save(); same(texts(D.read("rough.pdf", b.getvalue())), ["Sec 3 Illness class 11"])
 
+CODES = "This PDF does not say which letters it shows, so the app cannot read it. Give the Word or Excel file it was made from."
+
+@t
+def white_boxes_behind_a_merged_date_do_not_cut_it():
+    table = [["Date", "Start", "Subject", "Room"], [("Mon 3 May", 1, 5), "8.00 am", "Art G1", "B1"], [None, "8.00 am", "Art G3", "B2"], [None, "8.00 am", "Art G3", "B3"],
+             [None, "8.00 am", "Art G3", "B4"], [None, "8.00 am", "Art G2", "B5"], ["Tue 4 May", "8.00 am", "Music", "B1"]]
+    got = D.read("rough.pdf", E.painted_pdf(table, [(1, 1), (2, 4), (5, 5), (6, 6)], [(1, 1, "pink"), (5, 5, "lightgreen")]))
+    same(tables(got), [E.blocks_of(table)])
+    top = [["EXAM TIMETABLE", "SEC 3"], ["Report at", "7.40 am"]]                           # words above it in white boxes, where no line is drawn
+    got = D.read("rough.pdf", E.painted_pdf(table, [(1, 1), (2, 4), (5, 5), (6, 6)], [(1, 1, "pink"), (5, 5, "lightgreen")], above=top))
+    same([r for rows in tables(got) for r in rows][-7:], E.blocks_of(table)); assert all(w in str(got["blocks"]) for r in top for w in r), got["blocks"]
+    two = [["Date", "Subject"], [("29 - Sept\n(Tue)", 1, 4), "Art"], [None, "Music"], [None, "Drama"], [None, "Dance"]]      # its two lines in two boxes
+    same(tables(D.read("rough.pdf", E.painted_pdf(two, [(1, 2), (3, 4)]))), [E.blocks_of(two)])
+
+def drawn(draw):
+    from reportlab.pdfgen import canvas
+    import io
+    b = io.BytesIO(); c = canvas.Canvas(b); draw(c); c.save(); return tables(D.read("rough.pdf", b.getvalue()))
+
+@t
+def cells_that_are_apart_stay_apart():
+    words = [["%d May" % (r + 3), ("Art", "Music", "Drama", "Dance")[r], "B%d" % r] for r in range(4)]; want = [E.blocks_of(words)]
+    def say(c):
+        c.setFillColorRGB(0, 0, 0)
+        for r in range(4):
+            for k in range(3): c.drawString(70 + 150 * k, 660 - 50 * r, words[r][k])
+    def bands(c):                                               # no line at all: a white first column, the others in bands of colour
+        for r in range(4):
+            for k in range(3): c.setFillColorRGB(*((1, 1, 1) if k == 0 else (.8, .9, 1) if r % 2 else (1, .9, .8))); c.rect(60 + 150 * k, 640 - 50 * r, 150, 50, fill=1, stroke=0)
+        say(c)
+    def dashes(c):                                              # each line is a row of short strokes
+        for r in range(5):
+            for x in range(60, 510, 12): c.line(x, 690 - 50 * r, min(x + 9, 510), 690 - 50 * r)
+        for k in range(4): c.line(60 + 150 * k, 490, 60 + 150 * k, 690)
+        say(c)
+    def half(c):                                                # white boxes, and lines that stop before the first column: two dates are two cells
+        c.setFillColorRGB(1, 1, 1)
+        for r in range(4): c.rect(60, 640 - 50 * r, 150, 50, fill=1, stroke=0)
+        for r in range(5): c.line(60 if r in (0, 4) else 210, 690 - 50 * r, 510, 690 - 50 * r)
+        for k in range(4): c.line(60 + 150 * k, 490, 60 + 150 * k, 690)
+        say(c)
+    for draw in (bands, dashes, half): same((draw.__name__, drawn(draw)), (draw.__name__, want))
+
+@t
+def a_table_that_only_its_painted_boxes_show_is_still_a_table():
+    from reportlab.pdfgen import canvas
+    import io
+    b = io.BytesIO(); c = canvas.Canvas(b)
+    for r in range(4):                                          # no line is drawn: every other row is blue, the rest are white boxes
+        for k in range(2):
+            c.setFillColorRGB(*((.8, .9, 1) if r % 2 else (1, 1, 1))); c.rect(60 + 180 * k, 640 - 50 * r, 180, 50, fill=1, stroke=0); c.setFillColorRGB(0, 0, 0); c.drawString(70 + 180 * k, 660 - 50 * r, "R%dC%d" % (r, k))
+    c.save(); same([[x["text"] for x in row] for row in tables(D.read("rough.pdf", b.getvalue()))[0]], [["R%dC0" % r, "R%dC1" % r] for r in range(4)])
+
+@t
+def a_pdf_whose_letters_are_only_codes_is_refused():
+    lines = ["Sec 3 Art on 3 May", "Ask Mdm Made Up about the hall"] * 5
+    same(texts(D.read("rough.pdf", E.coded_pdf(lines))), lines)
+    refused(CODES, "rough.pdf", E.coded_pdf(lines, bad=range(10))); refused(CODES, "rough.pdf", E.coded_pdf(lines, bad=[1]))
+
+@t
+def a_letter_or_two_that_cannot_be_read_show_as_a_question_mark():
+    lines = ["Sec 3 Art on 3 May at 8.00 am for 1 h in the hall"] * 8
+    got = texts(D.read("rough.pdf", E.coded_pdf(lines + ["x"], bad=[8]))); same(got, lines + ["?"])
+    ticks = ["x"] * 25 + ["xxx"] * 6                            # a column of ticks, drawn one after the other, is no word either
+    same(texts(D.read("rough.pdf", E.coded_pdf(lines + ticks, bad=range(8, 39)))), lines + ["?"] * 25 + ["???"] * 6)
+    signs = ["x", "Bring a pen"] * 6                            # the dots of a short list are signs, not words
+    same(texts(D.read("rough.pdf", E.coded_pdf(signs, bad=range(0, 12, 2)))), ["?", "Bring a pen"] * 6)
+
 @t
 def a_box_around_words_is_their_lines():
     same(D.read("rough.pdf", E.a_pdf([["Report by 7.40 am\nBring a pen"]]))["blocks"], [dict(text="Report by 7.40 am"), dict(text="Bring a pen")])
