@@ -173,6 +173,13 @@ def held(pub, sched, xset) -> dict:
     return {sit["key"]: _held(spans, sit, lo, hi) for sit, lo, hi, _ in spans}
 
 
+def state(sched, xset, model) -> str:
+    """"none" before the first Make, "stale" when what it used has changed since, else "made" """
+    if not sched.get("made"):
+        return "none"
+    return "stale" if stale(sched, xset, model) else "made"
+
+
 def ready(pub, cal, sched, xset) -> tuple:
     """(what stands in the way of a Make: "students", "names" or "times"; its sentence), or ("", "") when nothing does"""
     if not pub["model"].get("students"):

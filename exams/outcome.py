@@ -36,10 +36,10 @@ def of(pub, cal, sched, xset, elsewhere=None) -> dict:
     left = {k: len(x) for k, x in (made.get("unseated") or {}).items() if x}
     why = _inv.short_of(pub, cal, sched, xset, elsewhere)
     out.update(
-        state="stale" if _make.stale(sched, xset, pub["model"]) else "made", made_at=made.get("made_at"), seated=sum(seats.values()), unseated=sum(left.values()),
+        state=_make.state(sched, xset, pub["model"]), made_at=made.get("made_at"), seated=sum(seats.values()), unseated=sum(left.values()),
         duties=len(duties), short=sum(d["short"] for d in duties), backup=sum(len(d.get("backup") or {}) for d in duties),
         not_free=sum(len(d.get("not_free") or {}) for d in duties),
-        over=[dict(nice=_days.nice(k[:10]), start=k[11:], room=r, more=n - rooms[r]["seats"]) for (k, r), n in sorted(seats.items()) if r in rooms and n > rooms[r]["seats"]],
+        over=[dict(nice=_days.nice(k[:10]), start=k[11:], room=r, more=n - rooms[r]["seats"], access=bool(rooms[r].get("access"))) for (k, r), n in sorted(seats.items()) if r in rooms and n > rooms[r]["seats"]],
         gaps=[dict(date=d["date"], nice=_days.nice(d["date"]), start=_days.hhmm(d["start"]), end=_days.hhmm(d["end"]), room=d["room"], papers=label.get(d["key"], []),
                    short=d["short"], access=bool((rooms.get(d["room"]) or {}).get("access")),
                    why=sorted(([k, n] for k, n in why.get((d["key"], d["room"]), {}).items()), key=lambda x: (-x[1], x[0]))) for d in duties if d["short"]],
@@ -82,6 +82,6 @@ def for_ai(o) -> dict:
     seen = [g for g in o["gaps"] if not g["access"]]
     return dict(state=o["state"], seated=o["seated"], no_seat=o["unseated"], short=sum(g["short"] for g in seen), lessons_to_cover=o["backup"], papers_with_no_time=o["untimed"],
                 sittings_with_no_seat=[dict(day=x["nice"], papers=x["papers"], count=x["count"]) for x in o["left"]],
-                rooms_too_full=[dict(day=x["nice"], room=x["room"], more=x["more"]) for x in o["over"]],
+                rooms_too_full=[dict(day=x["nice"], room=x["room"], more=x["more"]) for x in o["over"] if not x["access"]],
                 gaps=[dict(day=g["nice"], room=g["room"], papers=g["papers"], short=g["short"], why=[f"{n} {WHY[k]}" for k, n in g["why"]]) for g in seen],
-                hidden=len(seen) < len(o["gaps"]))
+                hidden=len(seen) < len(o["gaps"]) or any(x["access"] for x in o["over"]))

@@ -103,7 +103,7 @@ class Env(Protocol):
     def may(self) -> None: ...                      # raises Refused when the person may not change exams now
     def load(self, id): ...
     def create(self, kind, name, levels, classes, start, end, words) -> dict: ...       # do_create
-    def change(self, id, fn, words) -> tuple: ...                                       # do_change: (before, after)
+    def change(self, id, fn, words, what="edit") -> tuple: ...                          # do_change: (before, after); what: the history's kind of entry
     def remove(self, id, rev, words) -> dict: ...                                       # do_remove
 
 

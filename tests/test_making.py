@@ -212,5 +212,107 @@ def the_ai_is_never_told_of_an_access_room():
     same([set(g) for g in a["gaps"]], [{"day", "room", "papers", "short", "why"}] * len(a["gaps"]))
 
 
+# ---------------------------------------------------------------- Make in the planner
+import contextlib, datetime as _dt, io, shutil  # noqa: E402
+import student_names  # noqa: E402
+student_names.ready = lambda: True
+from plan import facts, making as MG, steps as ST, talk as T  # noqa: E402
+from plan.steps import Refused  # noqa: E402
+from plan_env import FakeEnv  # noqa: E402
+
+
+def saved(pub=None, x=None, **kw):
+    """an env with the draft and the exam settings saved -> (env, the exam's id)"""
+    pub = pub or F.sample_pub(); shutil.rmtree(SC.DIR, ignore_errors=True)
+    if os.path.exists(ES.PATH): os.remove(ES.PATH)
+    if x is not False: ES.save({k: v for k, v in (x or xset()).items() if k != "rev"}, pub, "Ms Grace Yeo")
+    s = SC.save(draft(pub, **kw), pub, CAL, "Ms Grace Yeo")
+    return FakeEnv(pub), s["id"]
+
+
+def whys(env, ex): return [m["text"] for m in MG.missing(env, env.load(ex))]
+
+
+@t
+def what_is_missing_is_said_with_its_link():
+    env, ex = saved(); same(MG.missing(env, env.load(ex)), [])
+    env, ex = saved(x=False); same(MG.missing(env, env.load(ex)), [dict(text=MG.NO_ROOMS, link="/exams/settings")])
+    env, ex = saved(papers=(("English", None),)); same(MG.missing(env, env.load(ex)), [dict(text=MG.NO_TIMES, link=f"/exams/{ex}#papers")])
+    env, ex = saved(x=False, papers=(("English", None),)); same(whys(env, ex), [MG.NO_TIMES, MG.NO_ROOMS])
+    env, ex = saved(papers=(("English", "07:50"), ("Pure Chemistry", "08:00"))); m = MG.missing(env, env.load(ex))
+    same(m[0]["link"], f"/exams/{ex}#papers"); assert m[0]["text"].startswith("Fix the paper times first: ")
+    pub = F.sample_pub(); pub["model"]["students"] = []; env, ex = saved(pub); same(whys(env, ex), [MK.NO_STUDENTS])
+    for st in ("waiting", "approved"):
+        env, ex = saved(); env.by_hand(ex, status=st); same(whys(env, ex), [ST.WAITING if st == "waiting" else ST.ON_SITE])
+
+
+@t
+def made_once_and_saved_by_the_person():
+    env, ex = saved(); rev = SC.rev_of(env.load(ex)); env.hand = True
+    o = MG.make(env, ex); now = env.load(ex)
+    same((o["state"], bool(now["made"]), SC.rev_of(now), now["saved_by"]), ("made", True, rev + 1, "Ms Ivy Teo"))
+    same((env.history[-1]["text"], env.history[-1]["by"]), ("Sec 3 End-of-Year Exam: seats and duties made", "Ms Ivy Teo"))
+
+
+@t
+def make_is_refused_as_on_the_exam_page():
+    env, ex = saved(x=False); raises(Refused, lambda: MG.make(env, ex), MG.NO_ROOMS); assert not env.load(ex)["made"]
+    env, ex = saved(); env.by_hand(ex, status="waiting"); raises(Refused, lambda: MG.make(env, ex), ST.WAITING)
+    env, ex = saved(); env.right = False; raises(Refused, lambda: MG.make(env, ex)); assert not env.load(ex)["made"]
+    raises(Refused, lambda: MG.make(FakeEnv(), "nosuch"), ST.GONE)
+
+
+@t
+def what_is_shown_has_its_links():
+    env, ex = saved(); v = MG.shown(env, env.load(ex))
+    same((v["state"], v["lines"], v["missing"], v["links"]), ("none", [], [], dict(plans=f"/exams/{ex}#schedule", approval=f"/exams/{ex}#approval")))
+    MG.make(env, ex); v = MG.shown(env, env.load(ex)); same(v["state"], "made"); assert v["lines"][0].startswith("60 seats given") or "seats given" in v["lines"][0], v["lines"]
+
+
+_err = sys.stderr; sys.stderr = io.StringIO()
+try: import app as A  # noqa: E402   (its start-up lines go to stderr)
+finally: sys.stderr = _err
+import history as HI, relief.settings as RSET  # noqa: E402
+
+
+@contextlib.contextmanager
+def server(pub):
+    """the app with a made-up published school, its calendar and a day before the exam"""
+    was, day = store.published, A._exams_today
+    store.published = lambda: pub; A._exams_today = lambda: _dt.date(2026, 9, 1)
+    os.makedirs(os.path.dirname(RSET.PATH), exist_ok=True); store.write_json(RSET.PATH, dict(calendar=CAL))
+    c = A.app.test_client()
+    with c.session_transaction() as s: s.update(role="committee")
+    try: yield c
+    finally: store.published, A._exams_today = was, day
+
+
+def ok(r, status=200): assert r.status_code == status, (r.status_code, r.get_data(as_text=True)[:400]); return r.get_json()
+
+
+@t
+def the_bar_makes_it_with_no_ai():
+    env, ex = saved()
+    with server(env.pub()) as c:
+        url = f"/api/plan/exams/{ex}"
+        same(ok(c.get(url + "/board"))["made"], dict(state="none"))
+        v = ok(c.post(url + "/make", json={})); same(v["made"]["state"], "made"); assert "seats given" in v["made"]["lines"][0] and v["exam"]["id"] == ex
+        same(ok(c.get(url + "/made")), v["made"]); same(ok(c.get(url + "/board"))["made"], dict(state="made"))
+        same(ok(c.get(url + "/board"))["undo"], None)                                       # Make is not something Undo takes back
+        ES.change(lambda x: x["rooms"].pop("Hall"), env.pub(), "Ms Grace Yeo"); same(ok(c.get(url + "/board"))["made"], dict(state="stale"))
+        same([t["state"] for t in ok(c.get(url + "/board"))["todo"] if t["key"] == "seats"], ["check"])
+        env.by_hand(ex, status="waiting"); same(ok(c.post(url + "/make", json={}), 400)["error"], ST.WAITING)
+        same(ok(c.get("/api/plan/exams/nosuch/made"), 400)["error"], ST.GONE)
+        assert "seats and duties made" in json.dumps(HI.read()), "the history says who made them"
+
+
+@t
+def the_checklist_says_where_make_stands():
+    env, ex = saved(); line = lambda: next(x for x in facts.checklist(env.load(ex), env.pub(), CAL, env.settings(), None) if x["key"] == "seats")
+    same((line()["state"], line()["text"]), ("todo", "Not made yet."))
+    MG.make(env, ex); same((line()["state"], line()["text"]), ("done", "Made."))
+    env.by_hand(ex, edit=lambda s: s["papers"][0].update(start="08:10")); same(line()["state"], "check")
+
+
 if __name__ == "__main__":
     print(f"{COUNT} making tests passed")

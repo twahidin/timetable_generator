@@ -4126,7 +4126,7 @@ class AppEnv:
 
     def create(self, kind, name, levels, classes, start, end, words):
         return plan_steps.do_create(self, kind, name, levels, classes, start, end, words, self._record("create"))
-    def change(self, id, fn, words): return plan_steps.do_change(self, id, fn, words, self._record("edit"))
+    def change(self, id, fn, words, what="edit"): return plan_steps.do_change(self, id, fn, words, self._record(what))
     def remove(self, id, rev, words): return plan_steps.do_remove(self, id, rev, words, self._record("delete"))
 
 def _plan_person(name):

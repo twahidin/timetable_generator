@@ -564,7 +564,7 @@ SPECIALS_ENDPOINTS = ("specials_approve", "specials_link", "specials_blocks", "s
 PLAN_ENDPOINTS = ("plan_web.page", "plan_web.start", "plan_web.talks", "plan_web.talk", "plan_web.say", "plan_web.paste",
                   "plan_web.confirm", "plan_web.ask", "plan_web.undo", "plan_web.stop", "plan_web.close", "plan_web.exam_new", "plan_web.exam_board", "plan_web.exam_spots",
                   "plan_web.exam_move", "plan_web.exam_agree", "plan_web.exam_together", "plan_web.exam_wishes",
-                  "plan_web.exam_starts", "plan_web.exam_fill", "plan_web.exam_undo", "plan_web.exam_draft", "plan_web.exam_draft_state", "plan_web.exam_draft_stop")
+                  "plan_web.exam_starts", "plan_web.exam_fill", "plan_web.exam_undo", "plan_web.exam_draft", "plan_web.exam_draft_state", "plan_web.exam_draft_stop", "plan_web.exam_make", "plan_web.exam_made")
 
 # every admin API route: the Admin extra (a committee member signed in with their password); the first admin: the committee; the
 # admin page: an admin, or the committee (sent to the first admin while there is none, else told it is an admin's)

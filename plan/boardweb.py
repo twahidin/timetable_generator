@@ -2,9 +2,11 @@
 without an AI on the server. Every change is a step of plan/steps.py by hand, kept for Undo and told to the person's talks."""
 from flask import jsonify
 
+from exams import make as _make
 from plan import board as _board
 from plan import draftjob as _job
 from plan import facts as _facts
+from plan import making as _making
 from plan import steps as _steps
 from plan import talk as _talk
 from plan import undo as _undo
@@ -37,7 +39,8 @@ def _reply(owner, env, id, **more):
         todo = _facts.checklist(s, pub, cal, xset, _facts.last_values(s, env.all_saved()))
     except _facts.ODD:
         todo = []
-    return jsonify(dict(shown, undo=top["text"] if top else None, draft=_job.state(owner, id), todo=todo, **more))
+    made = dict(state=_make.state(s, xset, pub["model"]))
+    return jsonify(dict(dict(shown, undo=top["text"] if top else None, draft=_job.state(owner, id), todo=todo, made=made), **more))
 
 
 @bp.post("/api/plan/exams")
@@ -112,3 +115,21 @@ def exam_draft_state(id):
 def exam_draft_stop(id):
     _job.stop(_owner(), id)
     return jsonify(_job.state(_owner(), id))
+
+
+@bp.post("/api/plan/exams/<id>/make")
+@guarded
+def exam_make(id):
+    """seats and duties for the exam as it is now -> the calendar, with what came out"""
+    owner, env = _owner(), _env()
+    came = _making.make(env, id)
+    _talk.tell(owner, id, _making.WORDS)
+    return _reply(owner, env, id, made=_making.shown(env, _exam(env, id), came))
+
+
+@bp.get("/api/plan/exams/<id>/made")
+@guarded
+def exam_made(id):
+    """what came out of the last Make, and what stands in the way of the next: worked out only when asked"""
+    env = _env()
+    return jsonify(_making.shown(env, _exam(env, id)))

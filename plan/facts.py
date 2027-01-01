@@ -6,6 +6,7 @@ import copy
 from collections import Counter
 
 from exams import days as _days
+from exams import make as _make
 from exams import papers as _papers
 from exams import settings as _settings
 from exams import wishes as _wishes
@@ -298,6 +299,11 @@ def checklist(sched, pub, cal, xset, last) -> list:
         state, text = "done", _choices_text(*mine)
     out.append(_line("choices", "Seating choices", state, text, here("venues")))
     out.append(_line("access", "Extra time, own room", "form", "Added in the form on the exam page.", here("access")))
+    try:
+        made = _make.state(draft, xset, _model(pub)) if _model(pub) else "none"
+    except ODD:
+        made = "stale"
+    out.append(_line("seats", "Seats and duties", *dict(none=("todo", "Not made yet."), stale=("check", "The exam changed since they were made."), made=("done", "Made."))[made], here("schedule")))
     return out
 
 
