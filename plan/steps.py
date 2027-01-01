@@ -58,6 +58,7 @@ NO_TIMES_HERE = "A paper's date and time are put on their own, with the person's
 NOTHING = "Nothing to change was given."
 NOT_OFFERED = "That time was not offered for this paper."
 ONCE = "Each paper once."
+MOVED_SINCE = "Those papers were changed since. Nothing was done."
 BAD_DATE = "Give a date such as 2026-10-05."
 BAD_TIME = "Give a time such as 08:00."
 PART_DAY = "Give the start and the end of part of a day."
@@ -73,9 +74,9 @@ CHANGED_DRAFT = "The exam was changed while the draft was being worked out, so n
 WRONG = _schedules.WRONG
 BY = "{name}, with Plan with AI"
 MAX_PAPERS, AT_MOST, LONGEST = 200, 60, 120
-HAND = ("move", "agree", "together", "wishes", "starts", "fill", "draft")       # by hand on the calendar: the AI has no tool for them
-ACTIONS = HAND + ("start", "what", "days", "papers", "times", "suggested", "day_times", "choices", "keep_last", "put_list")
-STALE = HAND + ("days", "papers", "times", "suggested", "put_list")    # after these (and taking one back) no earlier offer stands
+HAND = ("move", "agree", "together", "fill", "draft", "loosen")       # never an action the AI names itself: the app runs them for what a person pressed or said
+ACTIONS = HAND + ("wishes", "starts", "start", "what", "days", "papers", "times", "suggested", "day_times", "choices", "keep_last", "put_list")
+STALE = HAND + ("wishes", "starts", "days", "papers", "times", "suggested", "put_list")    # after these (and taking one back) no earlier offer stands
 FIELDS = ("name", "levels", "classes", "start", "end", "times", "seating", "supervision", "scripts")
 FIELD_WORDS = dict(name="the name", levels="the levels", classes="the classes", start="the first day", end="the last day",
                    times="the report time and breaks", seating="the seating choices", supervision="who supervises",
@@ -587,13 +588,28 @@ def _keep_last_of(env, st, a, said, ctx):
     return fn
 
 
+def settled(s, p) -> tuple:
+    """(date, start) a person or a list fixed for a paper, None for a part that is free to change: the whole of its time, or of
+    a suggested one what it was given before a draft chose the rest"""
+    at = ((s.get("given") or {}).get(p.get("id")) or {}) if p.get("id") in (s.get("suggested") or []) else p
+    return at.get("date") or None, at.get("start") or None
+
+
+def differs(s, p, date, start) -> bool:
+    """a list's date and start for a paper are not what was fixed for it. A list that gives no date asks for nothing, and one
+    that gives no start leaves it open"""
+    own = settled(s, p)
+    return bool(date) and (own[0] not in (None, date) or bool(own[1] and start and own[1] != start) or bool(own[1] and not own[0]))
+
+
 def _put_list_of(env, st, a, said):
     _keys(a, ("papers",), ("papers",))
     rows = _items(a["papers"], most=MAX_PAPERS, too_many=TOO_MANY)
     for d in rows:
-        _keys(d, ("level", "subject", "paper", "minutes", "date", "start", "who", "together"), ("level", "subject", "minutes"))
+        _keys(d, ("level", "subject", "paper", "minutes", "date", "start", "who", "together", "over"), ("level", "subject", "minutes"))
         if d.get("who") not in (None, "level", "groups", "students"):
             raise Refused(WRONG)
+    over = {id(d): _seen(d["over"]) for d in rows if d.get("over") is not None}
     when = [(_date(d.get("date"), True), _time(d.get("start"), True)) for d in rows]
 
     def fn(s):
@@ -618,12 +634,13 @@ def _put_list_of(env, st, a, said):
                 s["papers"].append(p)
             # a paper there already changes only what the row carries: its length always, its date and start when the row
             # gives a date, its Sits with when the row has one, its who only to the whole level; a paper that students sit
-            # keeps its who and its students whatever the row says
+            # keeps its who and its students whatever the row says. A time that was fixed changes only when the row says
+            # over what (the time the person saw when they said yes), and that is still its time
             was, said = p.get("who"), d.get("who")
             if said == "students" and was != "students":
                 raise Refused(STUDENTS)
             p["minutes"] = _whole(d["minutes"], 1, f"Give {_papers.label(p)} a length in minutes.")
-            if date is not None:
+            if date is not None and not (start is None and date == p.get("date")) and (not differs(s, p, date, start) or id(d) in over and _as_seen(p, over[id(d)])):
                 p.update(date=date, start=start)
                 _unmark(s, p["id"])
             together = _txt(d.get("together"))
@@ -774,6 +791,34 @@ def _fill_of(env, st, a, said):
     return fn
 
 
+def _loosen_of(env, st, a, said):
+    """items: {id: [date, start]}, the times a document gave. Each paper still fixed at just that time may move from now on, and
+    the exam keeps what the document said of it; one the person has changed since is left alone"""
+    _keys(a, ("items",), ("items",))
+    if not isinstance(a["items"], dict) or not a["items"]:
+        raise Refused(WRONG)
+    items = {k: _seen(v) for k, v in a["items"].items()}
+    if not all(date for date, _ in items.values()):
+        raise Refused(WRONG)
+
+    def fn(s):
+        papers, marks, done = _paper_ids(s), set(s.get("suggested") or []), 0
+        for id, at in items.items():
+            p = papers.get(id)
+            if p is None or p.get("who") == "students" or settled(s, p) != at:
+                continue
+            if id not in marks and at[1]:
+                s["suggested"] = (s.get("suggested") or []) + [id]
+            elif id not in marks:
+                p.update(date=None, start=None)                 # only a date: it goes back to no time, and the draft looks at that date first
+            _set_of(s, "given", id, None)
+            _set_of(s, "rough", id, dict(date=at[0], start=at[1]))
+            done += 1
+        if not done:
+            raise Refused(MOVED_SINCE)
+    return fn
+
+
 def _draft_of(env, st, a, said):
     """a draft's result, from plan/draftjob.py only: worked out for the exam as it was at rev, and put in whole or not at all"""
     _keys(a, ("rev", "times", "out", "given", "mark"), ("rev", "times", "out", "given", "mark"))
@@ -786,7 +831,7 @@ def _draft_of(env, st, a, said):
     return fn
 
 
-BUILD = dict(move=_move_of, agree=_agree_of, together=_together_of, wishes=_wishes_of, starts=_starts_of, fill=_fill_of, draft=_draft_of, what=_what, days=_days_of, papers=_papers_of, times=_times_of, suggested=_suggested_of, day_times=_day_times_of,
+BUILD = dict(move=_move_of, agree=_agree_of, together=_together_of, wishes=_wishes_of, starts=_starts_of, fill=_fill_of, draft=_draft_of, loosen=_loosen_of, what=_what, days=_days_of, papers=_papers_of, times=_times_of, suggested=_suggested_of, day_times=_day_times_of,
              choices=_choices_of, put_list=_put_list_of)
 
 
@@ -875,6 +920,8 @@ def _hand_text(action, parts, papers, after) -> str:
     if action == "starts":
         got = after["times"]["starts"]
         return "Set the usual start times: " + _join(got) if got else "Took out the usual start times"
+    if action == "loosen":
+        return f"{_n(sum(1 for k in parts if k.startswith('rough:')), 'paper', 'papers')} may move"
     if action == "fill":
         return f"Added {_n(len(papers), 'paper', 'papers')} from the subjects"
     new, gone = sum(timed(a) and not timed(b) for b, a in papers), sum(timed(b) and not timed(a) for b, a in papers)
@@ -887,7 +934,7 @@ def _text(action, parts, after, ctx) -> str:
     """the plain words of a step (no tick: the page puts it)"""
     fields = [FIELD_WORDS[k] for k in FIELDS if k in parts]
     papers = [(v[0], v[1]) for k, v in parts.items() if k.startswith("paper:")]
-    if action in HAND:
+    if action in HAND + ("wishes", "starts"):
         return _hand_text(action, parts, papers, after)
     if action == "start":
         return f"Started the {after.get('kind') or 'exam'} {after.get('name')}"

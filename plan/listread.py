@@ -9,7 +9,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 from exams import papers as _papers
-from plan.steps import Refused, LONGEST, MAX_PAPERS, WRONG, _date, _fold, _short, _time
+from plan.steps import Refused, LONGEST, MAX_PAPERS, WRONG, _date, _fold, _key3, _short, _time, differs
 
 BAD_FILE = "Give a PDF, Word or Excel file, or paste the list."
 LONG_LIST = "Keep the list under 20,000 characters."
@@ -528,6 +528,21 @@ def match(rows, model, levels, spans=None) -> dict:
 PUT = ("level", "subject", "paper", "minutes", "date", "start", "who", "together")
 
 
+def fixed_first(entries, sched) -> tuple:
+    """(go, ask): ask has the entries whose time is not the one that was fixed for that paper, each with over: [date, start], its
+    time now; go has all entries, those without their date and start, so that the rest of the line still goes in"""
+    have, go, ask = {}, [], []
+    for p in sched.get("papers") or []:
+        have.setdefault(_key3(p), p)
+    for e in entries:
+        p = have.get(_key3(e))
+        if p is not None and differs(sched, p, e["date"], e["start"]):
+            ask.append(dict(e, over=[p.get("date") or None, p.get("start") or None]))
+            e = dict(e, date=None, start=None)
+        go.append(e)
+    return go, ask
+
+
 def to_papers(entries) -> list:
     """the rows steps' put_list takes, from entries of match's plain and other: who is "level" when the row says the whole level
     sits it, else None (put_list: groups for a new paper, kept for one that is there)"""
@@ -537,5 +552,5 @@ def to_papers(entries) -> list:
     for e in entries:
         if not isinstance(e, dict) or any(k not in e for k in PUT) or e["who"] not in ("level", "groups"):
             raise Refused(WRONG)
-        out.append(dict({k: e[k] for k in PUT}, who="level" if e["who"] == "level" else None))
+        out.append(dict({k: e[k] for k in PUT}, who="level" if e["who"] == "level" else None, **({"over": e["over"]} if "over" in e else {})))
     return out

@@ -1524,6 +1524,7 @@ def the_choices_line_says_spacing_and_where_the_scripts_go_and_one_minute_is_sin
 # ---------------------------------------------------------------- the chat's steps on a draft (plan/steps.py)
 import shutil  # noqa: E402
 from plan import steps as ST  # noqa: E402
+from plan import listread as LR  # noqa: E402
 from plan.steps import Refused, run, undo  # noqa: E402
 
 OPEN = "Only the exams committee and the timetable committee can open exams."
@@ -1681,6 +1682,87 @@ def a_list_of_papers_changes_the_ones_there_and_adds_the_rest():
     unchanged(env, st, lambda: run(env, st, "put_list", dict(papers=twice), said=""), "The list has Sec 4 Literature more than once.")
     unchanged(env, st, lambda: run(env, st, "put_list", dict(papers=[dict(rows[1], subject="Physics")]), said=""), "Sec 4 has no subject called Physics.")
     unchanged(env, st, lambda: run(env, st, "put_list", dict(papers=[dict(rows[1], who="students")]), said=""), "Which students sit is set on the exam page.")
+
+def timed_papers(suggested=(), given=None):
+    """Sec 3 English at 08:00 and Mathematics at 10:00 on 6 October in a new exam -> (env, state, English's id, Mathematics's id, look)"""
+    no_schedules(); env, st, _ = started(); two_papers(env, st); ids = [a_pid(env, st, "English"), a_pid(env, st, "Mathematics")]
+    def edit(s):
+        for p, start in zip(s["papers"], ("08:00", "10:00")): p.update(date="2026-10-06", start=start)
+        s["suggested"] = [ids["EM".index(x)] for x in suggested]
+        if given: s["given"] = {ids["EM".index(k)]: v for k, v in given.items()}
+    env.by_hand(st.exam, edit=edit)
+    def look(id):
+        s = env.load(st.exam); p = next(p for p in s["papers"] if p["id"] == id); return p["date"], p["start"], id in s["suggested"], (s.get("rough") or {}).get(id), (s.get("given") or {}).get(id)
+    return (env, st, *ids, look)
+def list_row(subject="English", date="2026-10-07", start="09:00", **kw): return dict(dict(level="Sec 3", subject=subject, paper="Paper 1", minutes=75, date=date, start=start, who=None, together=""), **kw)
+def put(env, st, *rows): return run(env, st, "put_list", dict(papers=list(rows)), said="")
+FIX = ("2026-10-06", "08:00", False, None, None)
+
+@t
+def a_list_never_moves_a_fixed_time_by_itself():
+    env, st, eng, maths, look = timed_papers(); minutes = lambda: env.load(st.exam)["papers"][0]["minutes"]
+    put(env, st, list_row()); same((look(eng), minutes()), (FIX, 75))                                  # the length goes in, the time stays
+    put(env, st, list_row(date="2026-10-06", start=None, minutes=80)); same((look(eng), minutes()), (FIX, 80))        # its own date and no start: nothing of the time
+    put(env, st, list_row(over=["2026-10-06", "10:00"])); same(look(eng), FIX)                          # what the person saw is not its time now
+    unchanged(env, st, lambda: put(env, st, list_row(over=["2026-10-06", "10:00"])), "That is how it is already.")
+    step = put(env, st, list_row(over=["2026-10-06", "08:00"])); same(look(eng), ("2026-10-07", "09:00", False, None, None))
+    ST.undo(env, step); same(look(eng), FIX)
+    for odd in ("x", ["2026-10-06"], [1, 2], ["soon", None]): raises(Refused, lambda: put(env, st, list_row(over=odd)))
+    env, st, eng, maths, look = timed_papers("EM"); entries = [dict(line=1, written="English", **list_row())]                # fixed between the reading and the yes
+    go, ask = LR.fixed_first(entries, env.load(st.exam)); same((len(go), ask), (1, []))
+    env.by_hand(st.exam, edit=lambda s: s.update(suggested=[])); put(env, st, *[dict(x, who=None) for x in LR.to_papers([dict(e, who="groups") for e in go])]); same(look(eng), FIX)
+
+@t
+def a_date_the_person_set_is_asked_about_though_a_draft_chose_its_start():
+    only = dict(date="2026-10-06", start=None); env, st, eng, maths, look = timed_papers("E", given=dict(E=only)); was = look(eng)
+    same(was, ("2026-10-06", "08:00", True, None, only)); put(env, st, list_row()); same(look(eng), was)
+    same([e["over"] for e in LR.fixed_first([dict(list_row(), line=1)], env.load(st.exam))[1]], [["2026-10-06", "08:00"]])
+    put(env, st, list_row(date="2026-10-06", start="10:00")); same(look(eng), ("2026-10-06", "10:00", False, None, None))           # its own date, another start: only the draft's part changes
+
+@t
+def a_list_moves_a_suggested_time_and_fixes_it():
+    env, st, eng, maths, look = timed_papers("EM"); step = put(env, st, list_row(), list_row("Mathematics", "2026-10-06", "10:00"))
+    same((look(eng), look(maths)), (("2026-10-07", "09:00", False, None, None), ("2026-10-06", "10:00", False, None, None)))
+    ST.undo(env, step); same([look(i)[:3] for i in (eng, maths)], [("2026-10-06", "08:00", True), ("2026-10-06", "10:00", True)])
+
+@t
+def fixed_times_that_differ_are_told_apart():
+    env, st, eng, maths, look = timed_papers("M"); s = env.load(st.exam); e = lambda *a, **kw: dict(list_row(*a, **kw), line=4, written="x")
+    rows = [e(), e("Mathematics"), e("Art"), e(date=None, start=None), e(date="2026-10-06", start=None), e(date="2026-10-06"), e(date="2026-10-06", start="08:00"), e(paper="paper  1", subject="english")]
+    go, ask = LR.fixed_first(rows, s); over = ["2026-10-06", "08:00"]
+    same(ask, [dict(rows[i], over=over) for i in (0, 5, 7)]); same(go, [dict(rows[0], date=None, start=None)] + rows[1:5] + [dict(rows[5], date=None, start=None), rows[6], dict(rows[7], date=None, start=None)])
+    same(LR.to_papers([dict(x, who="groups") for x in ask])[0]["over"], over); assert "over" not in LR.to_papers([dict(x, who="groups") for x in go])[0]
+
+@t
+def may_move_leaves_what_the_person_touched():
+    """pressed after the person has moved one of the papers: that one stays fixed"""
+    env, st, eng, maths, look = timed_papers(); put(env, st, list_row("Mathematics", "2026-10-06", "13:00", paper="Paper 2")); p2 = env.load(st.exam)["papers"][2]["id"]
+    env.by_hand(st.exam, edit=lambda s: s["papers"][1].update(date="2026-10-08"))
+    items = {eng: ["2026-10-06", "08:00"], maths: ["2026-10-06", "10:00"], p2: ["2026-10-06", "13:00"], "gone": ["2026-10-06", "13:00"]}
+    step = run(env, st, "loosen", dict(items=items)); same(step["text"], "2 papers may move")
+    same([look(i) for i in (eng, maths, p2)], [("2026-10-06", "08:00", True, dict(date="2026-10-06", start="08:00"), None), ("2026-10-08", "10:00", False, None, None), ("2026-10-06", "13:00", True, dict(date="2026-10-06", start="13:00"), None)])
+    unchanged(env, st, lambda: run(env, st, "loosen", dict(items=items)), "Those papers were changed since. Nothing was done.")
+    for odd in ({}, dict(items=[]), dict(items={eng: "x"}), dict(items={eng: [None, None]}), dict(items={}, x=1)): raises(Refused, lambda: run(env, st, "loosen", odd))
+    ST.undo(env, step); same(look(eng), FIX); env.by_hand(st.exam, edit=lambda s: s["papers"][0].update(who="students", students=["3A-01"]))
+    raises(Refused, lambda: run(env, st, "loosen", dict(items={eng: ["2026-10-06", "08:00"]})), "Those papers were changed since. Nothing was done.")          # a make-up is never drafted
+
+@t
+def may_move_after_a_draft_frees_the_dates_it_kept():
+    only = dict(date="2026-10-06", start=None); env, st, eng, maths, look = timed_papers("E", given=dict(E=only))
+    env.by_hand(st.exam, edit=lambda s: s["papers"][1].update(start=None))                         # Mathematics: a date only, not drafted yet
+    step = run(env, st, "loosen", dict(items={eng: ["2026-10-06", None], maths: ["2026-10-06", None]})); same(step["text"], "2 papers may move")
+    same(look(eng), ("2026-10-06", "08:00", True, only, None)); same(look(maths), (None, None, False, only, None)); assert not env.load(st.exam).get("given")
+    ST.undo(env, step); same((look(eng), look(maths)), (("2026-10-06", "08:00", True, None, only), ("2026-10-06", None, False, None, None)))
+
+@t
+def may_move_and_undo_are_each_one_step():
+    env, st, eng, maths, look = timed_papers(); had = len(env.history); papers = env.load(st.exam)["papers"]
+    step = run(env, st, "loosen", dict(items={eng: ["2026-10-06", "08:00"], maths: ["2026-10-06", "10:00"]})); same(len(env.history), had + 1)
+    ST.undo(env, step); now = env.load(st.exam); same((len(env.history), now["papers"], now["suggested"], "rough" in now), (had + 2, papers, [], False))
+
+@t
+def wishes_and_start_times_are_no_longer_only_by_hand():
+    same([x for x in ("wishes", "starts") if x in ST.HAND], []); assert {"move", "agree", "fill", "loosen", "together", "draft"} == set(ST.HAND) and {"wishes", "starts"} <= set(ST.STALE) and {"wishes", "starts"} <= set(ST.ACTIONS)
 
 @t
 def a_paper_that_students_sit_keeps_its_students():
@@ -1906,7 +1988,6 @@ def nothing_is_taken_back_once_the_exam_is_sent():
 
 # ---------------------------------------------------------------- the agreed list, without AI (plan/listread.py)
 import io, zipfile, warnings  # noqa: E402
-from plan import listread as LR  # noqa: E402
 
 BAD_FILE, LONG_LIST = "Give a PDF, Word or Excel file, or paste the list.", "Keep the list under 20,000 characters."
 def a_list_pub():
@@ -4140,7 +4221,8 @@ def a_list_line_of_two_papers_shows_each_and_puts_each_in_at_its_own_time():
 def a_paper_the_list_changes_says_what_it_was():
     env, talk = list_talk()
     pasted(talk, env, ENG, call=a_reader())                                    # English Language G3 at 08:00 on 6 Oct, 90 min
-    last = pasted(talk, env, "\n".join([ENG.replace("90, 2026-10-06, 08:00", "120, 2026-10-07, 10:00"), SCI, LIT]), call=a_reader())
+    def loose(): env.by_hand(talk.exam, edit=lambda s: s.update(suggested=[p["id"] for p in s["papers"] if p["date"] and p["start"]]))      # a list moves only times that may move
+    loose(); last = pasted(talk, env, "\n".join([ENG.replace("90, 2026-10-06, 08:00", "120, 2026-10-07, 10:00"), SCI, LIT]), call=a_reader())
     same(texts(talk, "did")[-1], "Put 3 papers in the draft: their words are the timetable's own")
     same(last["text"], "3 papers are in.")
     same([x for x in texts(talk, "sys") if x.startswith("Changed by the list")],
@@ -4148,7 +4230,7 @@ def a_paper_the_list_changes_says_what_it_was():
     assert "Changed by the list: Sec 3 English Language G3 Paper 1: was 08:00 on Tue 6 Oct, 90 min, now 10:00 on Wed 7 Oct, 120 min." in talk.notes[-1], talk.notes[-1]
     lid = pasted(talk, env, MATHS, call=a_reader(BOTH))["list"]                # the yes says it too
     T.confirm_list(talk, env, lid, True)
-    lid = pasted(talk, env, MATHS.replace("10:00", "11:00").replace("60", "45"), call=a_reader(BOTH))["list"]
+    loose(); lid = pasted(talk, env, MATHS.replace("10:00", "11:00").replace("60", "45"), call=a_reader(BOTH))["list"]
     T.confirm_list(talk, env, lid, True)
     ch = [x for x in texts(talk, "sys") if x.startswith("Changed by the list")]
     same(len(ch), 2)                                                          # the first yes only added: nothing said
@@ -4156,7 +4238,7 @@ def a_paper_the_list_changes_says_what_it_was():
     assert "Changed by the list:" in talk.notes[-1], talk.notes[-1]
     many = [f"Sec 3, Mathematics G{g}, Paper {i}, 60" for g in (2, 3) for i in range(1, 4)]
     pasted(talk, env, "\n".join(many), call=a_reader())
-    pasted(talk, env, "\n".join(x + ", 2026-10-08, 08:00" for x in many), call=a_reader())
+    loose(); pasted(talk, env, "\n".join(x + ", 2026-10-08, 08:00" for x in many), call=a_reader())
     got = [x for x in texts(talk, "sys") if x.startswith("Changed by the list")][-1].split("\n")
     same((len(got), got[1], got[-1]), (7, "Sec 3 Mathematics G2 Paper 1: was 11:00 on Wed 7 Oct, 60 min, now 08:00 on Thu 8 Oct, 60 min.", "and 1 more: see the Papers tab."))
 
@@ -4267,9 +4349,11 @@ def a_list_row_changes_only_what_it_says_on_a_paper_already_in_the_draft():
     same(look(eng), (100, "2026-10-06", "08:00", "Pair", "level"))
     run(env, st, "put_list", dict(papers=[row(minutes=110, who="groups")]), said="")
     same(look(eng), (110, "2026-10-06", "08:00", "Pair", "level"))
-    run(env, st, "put_list", dict(papers=[row(date="2026-10-07")]), said="")    # a date and no start: the date, the start cleared
+    run(env, st, "put_list", dict(papers=[row(date="2026-10-07")]), said="")    # another date for a fixed paper: only the length
+    same(look(eng), (100, "2026-10-06", "08:00", "Pair", "level"))
+    run(env, st, "put_list", dict(papers=[row(date="2026-10-07", over=["2026-10-06", "08:00"])]), said="")    # a date and no start: the date, the start cleared
     same(look(eng), (100, "2026-10-07", None, "Pair", "level"))
-    run(env, st, "put_list", dict(papers=[row(date="2026-10-08", start="10:00", together="Languages")]), said="")
+    run(env, st, "put_list", dict(papers=[row(date="2026-10-08", start="10:00", together="Languages", over=["2026-10-07", None])]), said="")
     same(look(eng), (100, "2026-10-08", "10:00", "Languages", "level"))
     run(env, st, "put_list", dict(papers=[row(subject="Mathematics", minutes=60, who="level")]), said="")
     same(look(maths), (60, None, None, "", "level"))
