@@ -413,12 +413,15 @@ if the agent should not see the student list at all.
 ## Emails
 
 **Relief settings → Emails** has three switches, all off until somebody on the timetable committee or the relief team turns them on. The school's hub sends the
-emails from the school's own mailbox; this app says what and to whom (by hub account) with `HUB_API_URL` and `HUB_API_KEY`, and never holds an email address.
+emails from the school's own mailbox; this app says what and to whom (by hub account) with `HUB_API_URL` and `HUB_API_KEY`, and holds no email address but those typed in for the day's absences (below).
 The mailbox is set on the hub (`SMTP_USERNAME` and `SMTP_PASSWORD` on its API service).
 
 - **The day's absences**, to the staff chosen by name under **Who gets it**, whatever their role (nobody at first; one switched off gets none), every school day at the time set (08:00): who is
   away, for how long, the reason picked from the list, how many of their lessons have relief arranged, and anybody reported after the last email. Never anything typed (the line for **Other**, a remark), the
   reporting officer or who relieves whom. Everybody chosen sees the reasons. The subject holds no name or reason.
+  Under **Also send to these email addresses** it also goes to addresses typed in with a name (50 at most), for those with no Google account on the hub. Only `schools.gov.sg` and `moe.gov.sg` are
+  taken, here and by the hub, which must be a version that knows them. They are kept in this app's data and shown only to whoever may change them; the History says who added or took off which. Nobody
+  is taken off by themselves: take off whoever leaves. **Send a test** beside one sends it the made-up example.
 - **Reporting officers who are not on Telegram**: the words Telegram would give them, with the reason picked from the list and never anything typed.
 - **Relief teachers who are not on Telegram**: each relief once it is sent out, in the hours Telegram has, to acknowledge in the app (signed in: a link that did it by itself would be pressed by what
   scans the school's mail); then its reminders, the team's **Remind**, and that it is theirs no more. The work the absent teacher typed is not in it. What failed is tried for 20 minutes, then the row on
@@ -426,7 +429,7 @@ The mailbox is set on the hub (`SMTP_USERNAME` and `SMTP_PASSWORD` on its API se
 
 **Copy today's report** gives the day's email as text, to paste and send by hand; it needs no mailbox and no hub, and sends nothing.
 
-Somebody gets one only when their account here is linked to the hub and the hub has an address for them: **Who has no address?** lists the rest. When the hub cannot
+Somebody chosen by name gets one only when their account here is linked to the hub and the hub has an address for them: **Who has no address?** lists the rest. When the hub cannot
 send, it is tried for an hour (the day's email never after noon), then the card says so and the relief team is told on Telegram. A copy of every email stays in the Sent folder of the school's mailbox, so whoever can open that mailbox can read who was away and why.
 
 ## Student names
