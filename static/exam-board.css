@@ -7,6 +7,7 @@
 .eb button:focus-visible,.eb a:focus-visible,.eb-panel button:focus-visible,#eb-side button:focus-visible{outline:3px solid #93b4f5;outline-offset:1px}
 .eb-why{margin:0 0 8px;font-size:13px}
 .eb-say{background:var(--ok-bg);color:var(--ok);border-radius:8px;padding:8px 12px;margin:0 0 10px;font-size:13.5px}.eb-say.bad{background:var(--warn-bg);color:var(--warn)}
+.eb-made{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:13.5px}.eb-made ul{margin:0 0 6px;padding-left:18px}.eb-made p{margin:0}.eb-made p+p,.eb-made ul+p{margin-top:6px}
 .eb-tray{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px 4px;margin:0 0 10px;max-height:300px;overflow:auto}
 .eb-tray .eb-p{width:auto;max-width:260px}.eb-tray .eb-row{align-items:stretch}
 #eb-grid{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}

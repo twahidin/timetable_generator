@@ -59,7 +59,8 @@ MANY_BY_HAND = "The person changed more by hand on the page. Read the exam again
 
 THINKING = "Thinking"
 PROGRESS = dict(read_exam="Reading the draft", read_school="Reading the timetable", read_checks="Checking the times",
-                offer_slots="Looking for times that fit", draft_times="Working out the times")
+                offer_slots="Looking for times that fit", draft_times="Working out the times", change_settings="Reading the exam settings",
+                offer_make="Checking what is there", read_made="Reading what came out")
 FILLING = "Filling in the draft"
 CHANGES = ("papers", "times", "suggested", "days", "put_list")      # the steps after which the app adds its own check lines
 QUICK, QUICK_LEN = 4, 60
@@ -529,6 +530,9 @@ def _handle(talk, env, name, args, quick, seen):
     if name in _ai.DOINGS:
         from plan import talkdo
         return talkdo.DO[name](talk, env, _back(talk.names, args), seen)
+    if name in _ai.CARDS:
+        from plan import cards
+        return cards.DO[name](talk, env, _back(talk.names, args), seen)
     if name == "offer_answers":
         got = args.get("answers")
         quick[:] = [x.strip()[:QUICK_LEN] for x in (got if isinstance(got, list) else []) if isinstance(x, str) and x.strip()][:QUICK]
@@ -569,14 +573,15 @@ def undo(talk, env, step_id):
             raise Refused(NO_STEP)
         talk.busy = True
     try:
-        line = _steps.undo(env, step, talk)
-        if talk.exam is None:
+        from plan import cards
+        line = cards.back(env, step) if step.get("action") == "settings" else _steps.undo(env, step, talk)
+        if talk.exam is None and step.get("action") != "settings":      # the exam's own start was taken back
             from plan import docask
             docask.clear(talk)
         with talk.lock:
             text = talk.names.back(line["text"])
             talk.add("did", text, undo=False)
-            talk.notes.append(f"The person took a step back on the page. {text}")
+            talk.notes.append(f"The person took a step back on the page. {_steps.unstamped(text)}")
             talk.used = _now()
         if step.get("action") in CHANGES:
             _checks(talk, env, {})
@@ -644,7 +649,7 @@ def view(talk, env, after=0) -> dict:
         if s is not None:
             exam = dict(id=s.get("id"), name=s.get("name"), status=_approval.label(s, today), link=f"/exams/{s.get('id')}")
         key = (s.get("id"), _schedules.rev_of(s)) if s is not None else None
-        key = (key, _stamp(pub), (xset or {}).get("saved_at"), str(today))
+        key = (key, _stamp(pub), (xset or {}).get("saved_at"), (xset or {}).get("rev"), str(today))
         with talk.lock:
             kept = talk.checked
         if kept is not None and kept[0] == key:         # the full check is run again only when what it reads changed

@@ -384,6 +384,7 @@ def give_lengths(talk, env, items, seen=None) -> dict:
 
 def answer(talk, env, ask, said):
     """the button pressed under a question: "yes" the first one, "no" the second"""
+    from plan import cards
     env.may()
     with talk.lock:
         if talk.closed:
@@ -391,7 +392,7 @@ def answer(talk, env, ask, said):
         if talk.working or talk.busy:
             raise Refused(T.READING if talk.reading else T.WORKING)
         q = talk.asks[ask]["q"] if isinstance(ask, str) and ask in talk.asks else None
-        if q is None or q == "lengths" or said not in ("yes", "no"):
+        if q not in ("words", "change", "dates", "settings", "make") or said not in ("yes", "no"):
             raise Refused(T.NOT_WAITING)
         talk.busy = True
     try:
@@ -402,6 +403,8 @@ def answer(talk, env, ask, said):
             note = _no_words(talk)
         elif q == "change":
             note = _change(talk, env, said == "yes")
+        elif q in ("settings", "make"):
+            note = cards.press(talk, env, ask, said == "yes")
         else:
             note = f"The person was asked whether the document's dates are settled, and pressed {DATES[said == 'no']}. {may_move(talk, env, said == 'no')}"
         with talk.lock:
