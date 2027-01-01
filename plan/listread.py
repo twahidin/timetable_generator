@@ -503,7 +503,8 @@ def match(rows, model, levels, spans=None) -> dict:
     words as written; lengths are entries that lack only a length, with plain=True when their words need no yes; unmatched are
     dict(line, level, subject, paper, why), line None when it cannot be read. spans: {line: [levels]} of the lines whose cell
     covers several levels. A row that repeats an earlier one's level, subject and paper is unmatched (the earlier one stays),
-    with again=True when its time and length are the same too: such a row is only another room or group of that paper.
+    with again=True when its time and length are the same too: such a row is only another room or group of that paper. An entry
+    whose paper the document writes another way ("2" for "Paper 2") has that in wrote.
     At most MAX_PAPERS papers go in; a row past them is unmatched"""
     if not isinstance(rows, list) or not isinstance(levels, list):
         raise Refused(WRONG)
@@ -517,8 +518,11 @@ def match(rows, model, levels, spans=None) -> dict:
                 raise _Odd
             if r.get("level") == "" and _text(r.get("subject")):
                 raise Refused(f"Row {at} has no level.")
-            r = dict(r, level=_text(r.get("level")), subject=_text(r.get("subject")), paper=_paper(_text(r.get("paper"), blank_ok=True)))
+            wrote = _text(r.get("paper"), blank_ok=True)
+            r = dict(r, level=_text(r.get("level")), subject=_text(r.get("subject")), paper=_paper(wrote))
             got, how = _row(r, at, model, levels)
+            if got and wrote and wrote != r["paper"]:
+                got = [dict(e, wrote=wrote) for e in got]
         except Refused as e:
             got, how = None, str(e)
         except _Odd:

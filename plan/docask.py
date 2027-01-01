@@ -131,6 +131,9 @@ def fill(talk, env, doc, state) -> str:
     entries = sorted([dict(e, sure=True) for e in m["plain"]] + [dict(e, sure=False) for e in m["other"]] + [dict(e, sure=e["plain"]) for e in m["lengths"]], key=lambda e: e["line"])
     have = _steps._finder(s.get("papers") or [])
     for e in entries:                                       # a paper of the exam keeps its length when the document gives none
+        very = have(dict(e, paper=e.pop("wrote", e["paper"])))
+        if very is not None:                                # the exam's own name of it: one that has "2" and "Paper 2" keeps them apart
+            e["paper"] = very.get("paper") or ""
         e.update(rec=rec, no=None, minutes=e["minutes"] or (have(e) or {}).get("minutes"))
     dated = sum(1 for e in entries if e["date"])
     told = [_about(talk, env, doc, _whole(doc, model)), _times(talk, env, doc["about"], what)]

@@ -145,12 +145,30 @@ def an_old_level_never_stands_over_the_next_table():
     assert "Above" not in G.pieces(G.lines([dict(text="SEC 3 EXAMINATION"), dict(rows=E.blocks_of(own))], LV))[-1]
 
 @t
-def the_one_level_of_a_document_is_known_only_when_nothing_speaks_of_another():
-    of_ = lambda *texts, **kw: G.only_level(G.lines([dict(text=x) for x in texts], LV), LV, **kw)
-    for texts, want in ((("SEC 3 TIMETABLE", "3 May | Art | 3EMK | B3-3", "Secondary 3"), "Sec 3"), (("Sec 3", "Sec 2 is at camp"), ""), (("3 May | Art | 3EMK | B3-3",), ""), (("SEC 3 EXAM", "SECONDARY FOUR EXAM"), ""),
-                        (("SEC 3 EXAM", "4E / 4NA"), ""), (("Sec 3 and Sec 5",), ""), (("Sec 3 EXAM", "5N(A) too"), ""), (("SECONDARY THREE EXAM",), "Sec 3")): same((texts, of_(*texts)), (texts, want))
-    room = G.lines([dict(text="Exam"), dict(rows=E.blocks_of([["Date", "Subject", "Room"], ["3 May", "Art", "S1"], ["4 May", "Music", "S1"]]))], LV); same(G.only_level(room, LV), "")       # a room is not a title
-    same((of_("3 May | Art", exam=["Sec 2"]), of_("Sec 3 and Sec 2", exam=["Sec 2"]), of_("Secondary Four", exam=["Sec 2"]), of_("3 May | Art", exam=["Sec 1", "Sec 2"])), ("Sec 2", "", "", ""))
+def a_remark_in_a_table_is_not_its_level():
+    rows = lambda n: [["%d May" % (i % 28 + 1), "8.00 am", "Art%d" % i] for i in range(n)]
+    for remark in ("Sec 2 students are on study leave", "Sec 1 to report at 7.30 am", "No lessons for Sec 1 and Sec 2 today"):
+        ps = G.pieces(G.lines([dict(text="SEC 3 EXAMINATION"), dict(rows=E.blocks_of([["Date", "Start", "Subject"]] + rows(30) + [[(remark, 3, 1), None, None]] + rows(60)))], LV))
+        assert not any("Above this table: " + remark[:5] in p for p in ps), ps[-1][:90]
+    two = [dict(text="SEC 3 EXAMINATION"), dict(text="Art 3 May 8.00 am 1 h"), dict(text="Music 4 May 8.00 am 1 h"), dict(text="SEC 2 EXAMINATION"), dict(rows=E.blocks_of([["Date", "Start", "Subject"]] + rows(60)))]
+    same(G.pieces(G.lines(two, LV))[-1].split("\n")[0], "Above this table: SEC 2 EXAMINATION")
+
+@t
+def a_row_gets_the_level_of_the_title_right_over_it_and_of_no_other():
+    table = lambda *names: dict(rows=E.blocks_of([["Date", "Start", "Subject"]] + [["3 May", "8.00 am", x] for x in names])); T_ = lambda x: dict(text=x)
+    def of_(*blocks, exam=()):
+        ls = G.lines(list(blocks), LV); got = G.level_of_rows(ls, LV, exam); return "".join((got.get(x["n"]) or "-")[-1] for x in ls if "8.00" in x["text"])
+    same(of_(T_("Made Up School"), T_("SEC 3 TIMETABLE"), T_("Bring a pen"), table("Art", "Music")), "33")
+    same(of_(T_("SEC 3 EXAM"), T_("Mon 3 May"), table("Art"), T_("Page 1 of 2"), T_("Tue 4 May"), table("Music"), T_("Week 2"), table("Drama")), "333")
+    same(of_(T_("SECONDARY THREE EXAM"), table("Art")), "3")
+    for title in ("4 EXPRESS EXAMINATION", "4 NA", "4E1 4E2", "SEC IV", "SECONDARY FOUR", "4E / 4NA", "O-LEVEL PRELIMINARY EXAMINATION", "Upper Sec", "Year 4 papers", "Graduating classes", "The others"):
+        assert of_(T_("SEC 3 EXAM"), table("Art"), T_(title), table("Music"))[1] == "-", title
+        assert of_(T_("SEC 3 EXAM"), T_("Art 3 May 8.00 am 1 h"), T_(title), T_("Music 4 May 8.00 am 1 h"))[1] == "-", title
+    same(of_(T_("Sec 3 and Sec 5"), table("Art")), "-"); same(of_(T_("Sec 3"), T_("Sec 2 is at camp"), table("Art")), "-")
+    same(of_(T_("Art 3 May 8.00 am 3EMK B3-3")), "-"); same(of_(T_("Art 3 May 8.00 am S1")), "-")
+    # an exam of one level: its rows need no title, unless something in the document may be another level
+    same(of_(table("Art"), exam=["Sec 2"]), "2"); same(of_(T_("Mid-Year Examination"), table("Art"), exam=["Sec 2"]), "2"); same(of_(table("Art"), exam=["Sec 1", "Sec 2"]), "-")
+    for title in ("Sec 3 and Sec 2", "Secondary Four", "4 EXPRESS", "4E1", "SEC IV", "N LEVEL PAPERS", "Upper Sec", "Year 4 papers", "Lower secondary", "4 Exp / 5 NA"): same((title, of_(T_(title), table("Art"), exam=["Sec 2"])), (title, "-"))
 
 @t
 def likely_finds_a_paper_and_not_a_remark():

@@ -126,9 +126,10 @@ made-up twin in the tests; the documents themselves are not kept.
 - **Letters that are only codes** (`(cid:54)`, or the private letters of a symbol font). The AI could work them out, but the app
   could not hide a name in them. Each becomes "?" in every kind of document, and a PDF with more than 1 letter in 10 in such words
   is refused. Bullets and ticks count for nothing. A font that says the wrong letter cannot be noticed.
-- **A level written once at the top.** Each later piece of a table begins "Above this table: ...", until a line speaks of another
-  level or the next table begins. When the titles name one level and nothing else speaks of another ("Secondary Four", "4E" and a
-  level that is not in the timetable do), a row that the reader gives no level gets that one. Otherwise it is shown: "Row 7 has no level."
+- **A level written once at the top.** Each later piece of a table begins "Above this table: ...". A title holds until the next
+  one, whether the app can read that or not ("4 EXPRESS", "O-LEVEL"): a list of spellings is never complete. A row that the reader
+  gives no level gets the one of the title right over it, and only when nothing in the document speaks of another level
+  (`docgrid.level_of_rows`). Otherwise it is shown: "Row 7 has no level."
 - **"2", "P2" and "Paper 2"** are one paper where papers are compared (`exams.papers.paper_key`) and go in as "Paper 2". An exam
   that already has both keeps both (`steps._finder`: the very name first).
 - **A paper in several rooms** is a row for each: those are counted in one line and not as lines that were not used. A row that

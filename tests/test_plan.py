@@ -4256,6 +4256,8 @@ def an_exam_with_both_names_changes_the_one_the_document_writes():
     env.by_hand(talk.exam, edit=lambda s: (s["papers"][0].update(paper="1"), s["papers"].append(dict(s["papers"][0], id="both", paper="Paper 1", date="2026-10-07"))))
     pasted(talk, env, ENG.replace("90", "75").replace("10-06", "10-07"), call=a_reader())
     same(look_at(talk, env), {("Sec 3", "English Language G3", "1"): (90, "2026-10-06", "08:00"), ("Sec 3", "English Language G3", "Paper 1"): (75, "2026-10-07", "08:00")})
+    pasted(talk, env, ENG.replace("Paper 1", "1").replace("90", "80"), call=a_reader())
+    same([look_at(talk, env)["Sec 3", "English Language G3", x][0] for x in ("1", "Paper 1")], [80, 75])
     answer(talk, env, "Longer", reply(use("t1", "set_papers", dict(add=[], change=[dict(id=pid, level=None, subject=None, paper=None, minutes=95, who=None, together=None)], remove=[]))), reply(say("ok")))
     same(look_at(talk, env)["Sec 3", "English Language G3", "1"][0], 95)
 
