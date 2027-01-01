@@ -87,12 +87,12 @@
 
   /* one line of the talk. isLast: the talk's last line (its quick answers show there only); working: the AI is answering
      (no quick answers, and Take it back and a question's buttons wait); examLink: the exam page (view.exam.link), for a done
-     step's "See it" */
+     step's "See it" when the line has no place of its own (link) */
   function lineHtml(line, isLast, working, examLink) {
     const l = line || {}, kind = ["me", "ai", "did", "sys", "list", "ask", "unused"].includes(l.kind) ? l.kind : "sys", off = working ? " disabled" : "";
     let body = `<div class="tx">${kind === "did" ? "✓ " : ""}${esc(l.text)}</div>`;
-    if (kind === "did" && l.step) {
-      const see = isLocal(examLink) ? linkHtml(examLink, "See it") : "";
+    if (kind === "did" && (l.step || l.link)) {
+      const to = l.link || examLink, see = isLocal(to) ? linkHtml(to, "See it") : "";
       const back = l.undo === true ? `<button type="button" class="small" data-act="undo" data-a="${esc(l.step)}"${off}>Take it back</button>`
         : l.undo === false ? `<span class="muted small">Taken back</span>` : "";
       if (see || back) body += `<div class="acts">${see}${see && back ? " · " : ""}${back}</div>`;

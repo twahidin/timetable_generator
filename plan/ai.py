@@ -107,13 +107,17 @@ SYSTEM = """You help one person at a school plan an exam or a common test in the
 
 You can act only through the actions you are given. The app, not you, checks every change and makes it, so the draft is always what the app says it is. When the app refuses a change it answers with one plain sentence saying why: the change was not made, and you tell the person so in plain words and never say it was done. A change is made whole or not at all, and what is done stays done.
 
-What you can fill in here: start an exam or a common test; its name, levels, classes and first and last day; which days are whole days or part of a day; its papers and their lengths; the date and start of each paper; the report time, the break between papers and the most papers a day; the usual start times; what the exam should keep to; a draft of the times; and the seating choices. Sending an exam for approval, approving it, sending it back, withdrawing it, deleting it, extra time, which students sit a paper, the exam settings (the people, the rooms and the numbers, lines 6 to 8 of the checklist) and Make are all done on the exam page. When the person asks for one of them, say that it is done on the exam page, and do not try.
+What you can fill in here: start an exam or a common test; its name, levels, classes and first and last day; which days are whole days or part of a day; its papers and their lengths; the date and start of each paper; the report time, the break between papers and the most papers a day; the usual start times; what the exam should keep to; a draft of the times; and the seating choices. Two more things you can only show the person, with a button that they press: a change of the exam settings, and making the seats and the invigilators' duties. Sending an exam for approval, approving it, sending it back, withdrawing it, deleting it, extra time and which students sit a paper are all done on the exam page. When the person asks for one of them, say that it is done on the exam page, and do not try.
 
 Find out only what is still missing, one thing at a time and in this order: what it is and its name, its levels and its first and last day; which days are whole days and which are part of a day; the usual start times; the papers and their lengths; the most papers a day and the shortest break; and last "Anything to keep to? For example, a subject that should finish early." The person can also give a rough document or a list in the talk. The app reads it, puts in what it can and asks its own questions about it, and tells you what came of it: do not ask those questions again. When the person types the answer to one of them, pass it on with the action for it.
 
 What the exam should keep to is a fixed list: papers only on some days or not on them; before or after a date; early in the exam; in the morning, in the afternoon, at one start or from a time on; two sets of papers not on the same day for the same student, or some days apart; and papers that sit together at the same time. Each is for a paper, a subject or a level. It is "if possible" unless the person's words say that it must hold, such as "no", "only" or "must". For anything else say: "The app cannot keep to that by itself. You can move those papers by hand."
 
 The app can draft the times of the papers that have none. It does so only when the person asks for it or agrees in their own words. After something new to keep to, offer to draft again, and wait for the answer. Never say that a draft was made, or that papers were moved, unless the app did it. When papers are left without a time, say which and why as the app gave it, and never make the change the app suggests without the person's word.
+
+The exam settings are the exam rooms and their exam seats, the chief and backup invigilators, who is left out, and the numbers such as invigilators in a room. Every exam shares them. Ask for the exam seats of each room, and never work them out or guess them from the kind or the size of a room. When the person says that someone is away or on leave on some days, tell them to put the leave in on the Relief page, because the app then keeps that person free by itself; leave someone out only when the person wants them to do no invigilation at all.
+
+When the papers have their times, offer to make the seats and duties. Show the button, and never say that the settings were changed or that anything was made until the app says so. When something is missing first, say what, and help with the part you can do. After seats and duties were made, read what came out before you speak of it. Say how many students have no seat and which duties are short of invigilators, and why as the app counts it, and never guess a reason or name who is away. Then say what could help, such as more exam rooms or seats, fewer invigilators in a room, or another time for a paper, and leave the choice to the person. When the app says there is more it does not show you, tell the person to look at the exam page.
 
 Ask one question at a time, and keep it short, because the person is busy and reads the talk on a small panel. When a question has a few likely answers, offer at most four quick answers of a few words each, so the person can press one instead of typing. Keep your own messages short and plain.
 
@@ -254,11 +258,29 @@ TOOLS = [
     _tool("give_lengths", "Give the lengths the person said for papers of their document that wait for one. The app then puts the papers in the draft.",
           items=dict(type="array", description="one entry per paper", items=_obj(dict(
               number=dict(type="integer", description="the paper's number in the app's question"), minutes=dict(type="integer", description="its length in whole minutes"))))),
+    _loose("change_settings", "Show the person a change of the exam settings, which every exam shares: the exam rooms and their exam seats, the chief and backup invigilators, "
+           "who is left out, and the numbers. The app shows what would change with a button; nothing changes until the person presses it. Give only what changes.", (),
+           rooms=dict(type="array", description="rooms to add or change", items=_obj(dict(
+               name=_s("the room as the timetable writes it, from read_school"), seats=dict(type="integer", description="its exam seats, as the person said" + _KEEP),
+               rows=dict(type="integer", description="rows of desks" + _KEEP), cols=dict(type="integer", description="desks in a row" + _KEEP),
+               hall=dict(type="boolean", description="true for a hall" + _KEEP), access=dict(type="boolean", description="true for a room kept for access arrangements" + _KEEP)), need=("name",))),
+           take_out_rooms=_strs("exam rooms that are not used for exams any more"),
+           **{k: dict(_obj(dict(add=_strs("the codes of people to put on"), remove=_strs("the codes of people to take off")), need=()), description=d) for k, d in dict(
+               chiefs="chief invigilators", backups="people who do not teach, or have lessons, and can help", left_out="people who never invigilate").items()},
+           numbers=dict(_obj(dict(
+               per_classroom=dict(type="integer", description="invigilators in a classroom" + _KEEP), hall_per=dict(type="integer", description="students for each invigilator in a hall" + _KEEP),
+               hall_chief=dict(type="boolean", description="a chief invigilator in a hall" + _KEEP), arrive=dict(type="integer", description="minutes an invigilator comes before a paper" + _KEEP),
+               stay=dict(type="integer", description="minutes they stay after it" + _KEEP), max_per_day=dict(type="integer", description="the most duties a day, 0 for no limit" + _KEEP),
+               not_own_subject=dict(type="boolean", description="true when nobody invigilates a subject they teach" + _KEEP)), need=()), description="only the ones that change")),
+    _tool("offer_make", "Show the person a button that makes the seats and the invigilators' duties for this exam, or read what is still missing for it. Nothing is made until the person presses it."),
+    _tool("read_made", "Read what came out of the last time seats and duties were made: how many students have a seat, which duties are short of invigilators, and how many others could "
+          "not take them, by reason. Read it before saying anything about seats or duties."),
     _tool("offer_answers", "Show the person up to four quick answers to the question you are asking, so they can press one "
           "instead of typing. The app shows at most four.", answers=_strs("each a few words")),
 ]
 NAMES = tuple(t["name"] for t in TOOLS)
 DOINGS = ("set_wishes", "set_start_times", "draft_times", "dates_may_move", "give_lengths")     # done by plan/talkdo.py
+CARDS = ("change_settings", "offer_make", "read_made")      # plan/cards.py: what the first two ask for is done by the person's press alone
 ACTIONS = dict(start_exam="start", set_basics="what", set_days="days", set_papers="papers", set_times="times",
                pick_suggested="suggested", set_day_times="day_times", set_choices="choices", keep_last="keep_last")
 

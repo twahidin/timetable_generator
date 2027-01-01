@@ -67,12 +67,12 @@ def _cell(n, cells, facts) -> dict:
 PHRASES = ("plan an exam", "plan a common test", "<name>, <levels>, <first day> to <last day>", "whole day", "part of a day",
            "add <level>, <subject>, <paper>, <minutes>", "suggest <paper>", "<date> at <time>", "put <paper> on <date> at <time>",
            "keep as last time", "check", "no <subject> on <weekday>", "start times 08:00 and 10:30", "draft the rest", "try another",
-           "they may move", "they are settled", "<n> minutes each")
+           "they may move", "they are settled", "<n> minutes each", "<room> has <n> exam seats", "make seats and duties", "how did it go")
 MOCK_HELP = ('This is the practice helper. It understands: "plan an exam" or "plan a common test"; '
              '"<name>, <levels>, <first day> to <last day>"; "whole day"; "add <level>, <subject>, <paper>, <minutes>"; '
              '"suggest <paper>", then a time it offers; "put <paper> on <date> at <time>"; "keep as last time"; "check"; "no <subject> on <weekday>"; '
-             '"start times 08:00 and 10:30"; "draft the rest"; "try another"; and after a document "they may move", "they are settled" '
-             'or "<n> minutes each".')
+             '"start times 08:00 and 10:30"; "draft the rest"; "try another"; "<room> has <n> exam seats"; "make seats and duties"; "how did it go"; and after a document '
+             '"they may move", "they are settled" or "<n> minutes each".')
 ASK_WHAT = "Say its name, its levels and its first and last day, for example: Mid-Year 2027, Sec 3 and Sec 4, 2026-10-05 to 2026-10-09."
 ASK_DAYS = "Does each level sit whole days, or only part of some days?"
 WHOLE, PART = "Whole days", "Part of a day"
@@ -179,7 +179,10 @@ def mock_call(messages, stop=None, deadline=None):
       "start times 08:00 and 10:30": set_start_times;
       "draft the rest" and "try another": draft_times with said = the person's own text;
       "they may move" and "they are settled": dates_may_move, the same way;
-      "<n> minutes each": give_lengths, for every paper the app last said waits for one.
+      "<n> minutes each": give_lengths, for every paper the app last said waits for one;
+      "<room> has <n> exam seats": change_settings, the card;
+      "make seats and duties": offer_make, the card or what is missing;
+      "how did it go": read_made, and says the figures.
     Anything else gets MOCK_HELP. After an action it says the app's own words, a full stop between them and its next
     sentence; after a refused one only the app's sentence; it never calls an exam clear."""
     msgs = [m for m in messages or [] if isinstance(m, dict)]
@@ -290,6 +293,19 @@ def mock_call(messages, stop=None, deadline=None):
         waiting = [t for t in told if isinstance(t, str) and WAITING in t]
         numbers = re.findall(r"(?:^|; )(\d+) ", waiting[-1].split(WAITING, 1)[1].split("\n")[0].strip()) if waiting else []
         return act("give_lengths", items=[dict(number=int(x), minutes=int(m.group(1))) for x in numbers])
+    m = re.fullmatch(r"(.+?) has (\d+) exam seats?", " ".join(said.split()).rstrip("."), re.I)
+    if m:
+        return act("change_settings", rooms=[dict(name=m.group(1), seats=int(m.group(2)))])
+    if w == "make seats and duties":
+        if not done:
+            return use("offer_make")
+        got = _decode(done[0][2])
+        return _say(_then("Still missing:", *got["missing"]) if isinstance(got, dict) and got.get("missing") else _words(done[0][2]))
+    if w == "how did it go":
+        if not done:
+            return use("read_made")
+        got = _decode(done[0][2])
+        return _say(f"{got['seated']} seats given, {got['no_seat']} students with no seat, {got['short']} places short of invigilators." if isinstance(got, dict) else _words(done[0][2]))
     if w == "check":
         if not done:
             return use("read_checks")

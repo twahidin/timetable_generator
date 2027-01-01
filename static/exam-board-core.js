@@ -79,7 +79,17 @@
     const acts = can.change ? button("undo", "Undo", ` title="${say(view.undo || "Nothing to undo")}"${view.undo && !off ? "" : " disabled"}`) + (again ? button("another", "Try another", off || !can.draft ? " disabled" : "") : "") + button("draft", "Draft the rest", ` class="primary"${can.draft && !off ? "" : " disabled"}`) : "";
     const says = now.working ? `<p class="eb-say" role="status">Working out the times… ${button("stop", "Stop")}</p>` : now.note ? `<p class="eb-say${now.bad ? " bad" : ""}" role="${now.bad ? "alert" : "status"}">${say(now.note)}</p>` : "";
     const why = !can.change ? can.why_change : can.draft ? "" : can.why_draft;
-    return `<div class="eb-bar"><div><h2>${esc(x.name)} <span class="chip">${esc(x.status)}</span></h2><p class="muted">${view.days.length ? `${esc(niceOf(view, x.start))} to ${esc(niceOf(view, x.end))}` : ""}</p></div><div class="eb-acts">${acts}${link(view, "#schedule", "Make seats and duties", "btn")}${link(view, "", "All details", "btn")}</div></div>${why ? `<p class="muted eb-why">${say(why)}</p>` : ""}${says}`;
+    return `<div class="eb-bar"><div><h2>${esc(x.name)} <span class="chip">${esc(x.status)}</span></h2><p class="muted">${view.days.length ? `${esc(niceOf(view, x.start))} to ${esc(niceOf(view, x.end))}` : ""}</p></div><div class="eb-acts">${acts}${can.change ? button("make", "Make seats and duties", off || !view.papers.length ? " disabled" : "") : ""}${link(view, "", "All details", "btn")}</div></div>${why ? `<p class="muted eb-why">${say(why)}</p>` : ""}${says}`;
+  }
+
+  /* seats and duties, under the bar. came: what came out of the last Make ({lines}), or what stands in the way ({stop, missing}), or null */
+  function madeHTML(view, came, off) {
+    const m = view.made || {}, near = h => /^\/(?![/\\])[\w/#-]*$/.test(h || ""), list = xs => `<ul>${xs.join("")}</ul>`, card = (title, act, text, body) => `<div class="eb-made"><div class="eb-head"><h2>${title}</h2>${button(act, text, ` class="small"${off && act === "cameout" ? " disabled" : ""}`)}</div>${body}</div>`;
+    if (came && came.stop) return card("Before seats and duties", "camehide", "Hide", list(came.missing.map(x => `<li>${say(x.text)}${near(x.link) ? ` <a href="${esc(x.link)}">Open</a>` : ""}</li>`)));
+    if (m.state !== "made" && m.state !== "stale") return "";
+    const on = [link(view, "#schedule", "Seating plans and duties"), m.state === "made" && view.can.change ? link(view, "#approval", "Send for approval") : ""].filter(Boolean).join(" · ");
+    const body = came ? list(came.lines.map(l => `<li>${say(l)}</li>`)) : `<p>${m.state === "made" ? "Seats and duties are made." : `The exam changed since seats and duties were made${view.can.change ? ": press Make again" : ""}.`}</p>`;
+    return card("Seats and duties", came ? "camehide" : "cameout", came ? "Hide" : "What came out", `${body}${on ? `<p>${on}</p>` : ""}`);
   }
   const niceOf = (view, iso) => (view.days.find(d => d.date === iso) || { nice: iso }).nice;
 
@@ -148,6 +158,6 @@
       ${f.error ? `<p class="eb-say bad" role="alert">${say(f.error)}</p>` : ""}<div class="eb-row">${button("wishadd", "Add it", ` class="primary"${dis}`)}${button("wishclose", "Cancel")}</div></div>`;
   }
 
-  const api = { esc, words, WORD, KINDS, find, timed, targets, cardHTML, gridHTML, waitingHTML, checksHTML, barHTML, sideHTML, panelHTML, formHTML, whos, wishBody };
+  const api = { esc, words, WORD, KINDS, find, timed, targets, cardHTML, gridHTML, waitingHTML, checksHTML, barHTML, madeHTML, sideHTML, panelHTML, formHTML, whos, wishBody };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.ExamBoardCore = api;
 })(globalThis);
