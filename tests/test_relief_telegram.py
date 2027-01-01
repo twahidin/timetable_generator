@@ -924,7 +924,7 @@ def connect_saves_the_bot_and_points_the_hook_here():
         assert [m for m, p in tg.PRACTICE_LOG] == ["getMe", "setWebhook", "setMyCommands"], tg.PRACTICE_LOG
         assert tg.PRACTICE_LOG[1][1] == dict(url="http://localhost/telegram/hook", secret_token=tg.hook_secret(), allowed_updates=["message", "edited_message", "callback_query"],
                                              max_connections=4, drop_pending_updates=True)
-        assert [x["command"] for x in tg.PRACTICE_LOG[2][1]["commands"]] == ["relief", "stop", "help"] and all(x["description"] for x in tg.PRACTICE_LOG[2][1]["commands"])
+        assert [x["command"] for x in tg.PRACTICE_LOG[2][1]["commands"]] == ["relief", "absent", "stop", "help"] and all(x["description"] for x in tg.PRACTICE_LOG[2][1]["commands"])
         assert tg.hook_secret() not in json.dumps(j) and hook(msg("/help", 501)).status_code == 200
         tg.PRACTICE_LOG.clear()
         r = com.post(API + "disconnect"); assert r.status_code == 200 and r.get_json()["connected"] is False, r.get_json()
@@ -2035,7 +2035,7 @@ def the_sender_starts_only_with_the_jobs_and_a_token():
     def go(jobs, token):
         env = dict(os.environ, DATA_DIR=tempfile.mkdtemp(), RELIEF_JOBS=jobs, TELEGRAM_BOT_TOKEN=token)
         return subprocess.Popen([sys.executable, "-c", code], env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    cases = [("on", "practice", "['relief-mail', 'relief-telegram', 'relief-tell-ticker', 'relief-ticker'] ['relief.tell.sweep', 'relief.report.tick', 'relief.morning.tick', 'relief.bot.forget']"), ("on", "", "['relief-mail', 'relief-ticker'] []"), ("", "practice", "[] []")]
+    cases = [("on", "practice", "['relief-mail', 'relief-telegram', 'relief-tell-ticker', 'relief-ticker'] ['relief.tell.sweep', 'relief.report.tick', 'relief.morning.tick', 'relief.tgweb.menu', 'relief.bot.forget']"), ("on", "", "['relief-mail', 'relief-ticker'] []"), ("", "practice", "[] []")]
     for p, (jobs, token, want) in zip([go(j, k) for j, k, w in cases], cases):
         out, err = p.communicate(timeout=120)
         assert p.returncode == 0 and out.strip().splitlines()[-1] == want, (jobs, token, out[-300:], err[-300:])

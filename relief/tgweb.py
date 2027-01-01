@@ -45,7 +45,7 @@ NO_ANSWER = "Telegram did not answer, or did not accept the bot. Check TELEGRAM_
 NOT_NOW = "Telegram could not be reached just now. Try again."
 HALF_OFF = "Disconnected here, but Telegram did not answer. The app reads and sends nothing now."
 NO_LINK = "That person has no Telegram linked."
-COMMANDS = [dict(command="relief", description="Ask for relief"), dict(command="stop", description="Unlink this Telegram"),
+COMMANDS = [dict(command="relief", description="Teachers: ask for relief"), dict(command="absent", description="Staff with no lessons: submit an absence"), dict(command="stop", description="Unlink this Telegram"),
             dict(command="help", description="What this bot does")]
 _USERNAME = re.compile(r"[A-Za-z0-9_]{1,64}")
 _LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")          # one part of a host name
@@ -279,9 +279,17 @@ def connect():
     was, key = tgdb.get_state("bot"), links.key()
     same = isinstance(was, dict) and (was.get("username"), was.get("key")) == (username, key)
     tgdb.set_state("bot", dict(username=username, base=base, at=(was.get("at") if same else None) or _absences._now(), key=key))
-    tg.call("setMyCommands", dict(commands=COMMANDS), timeout=8)          # the menu only: its failure does not matter
+    tgdb.set_state("menu", None)
+    menu()                                                                # its failure does not matter
     _noted("telegram connected", f"Telegram connected (@{username})")
     return _admin()
+
+
+def menu():
+    """the commands Telegram offers in the bot's chats, sent once each time they have changed (every minute: app.py), so a new one shows
+    with nobody pressing Connect again"""
+    if not tg.on() or not tgdb.get_state("bot") or tgdb.get_state("menu") == COMMANDS: return
+    if tg.call("setMyCommands", dict(commands=COMMANDS), timeout=8)["ok"]: tgdb.set_state("menu", COMMANDS)
 
 
 @bp.post("/api/relief/telegram/disconnect")

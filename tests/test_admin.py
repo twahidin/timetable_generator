@@ -141,7 +141,7 @@ def the_people_list():
     c = admin()
     assert P.load()["migrated"] is False                                    # nothing has read the admin page yet
     r = c.get("/api/admin/people"); j = r.get_json()
-    assert r.status_code == 200 and list(j) == ["people", "departments", "groups", "committees", "hints", "moved", "me"], (r.status_code, j)
+    assert r.status_code == 200 and list(j) == ["people", "departments", "groups", "committees", "categories", "hints", "moved", "me"], (r.status_code, j)
     assert j["me"] == ALICIA and j["departments"] == DEPTS
     assert j["groups"] == [["leader", "School leader"], ["hod", "HOD"], ["sh", "SH"], ["teacher", "Teacher"], ["executive", "Executive"]], j["groups"]
     assert j["hints"] == dict(heads_on_step4=[DANIEL, JOSEPH, MARCUS], no_google=[], heads_no_dept=[SITI]), j["hints"]   # Joseph (Hod): committee, role Teacher; Siti SH already
@@ -1382,5 +1382,17 @@ def the_officer_on_the_last_request_is_offered():
     try: ps = {p["name"]: p for p in admin().get("/api/admin/people").get_json()["people"]}
     finally: AB.all_records = real
     assert ps[NUR]["ro_was"] == DANIEL and ps[WEI]["ro_was"] is None and ps[GRACE]["ro_was"] is None
+
+@t
+def eas_staff_have_a_category():
+    c = admin(); j = c.get("/api/admin/people").get_json(); item = lambda n: next(p for p in c.get("/api/admin/people").get_json()["people"] if p["name"] == n)
+    assert j["categories"] == [["office", "Office"], ["labs", "Labs and workshops"], ["counsel", "Counsellors and SEN"], ["ops", "Operations support"]] and item(PRIYA)["category"] is None
+    n0 = P.record(P.load(), PRIYA)["n"]; s, r = post(c, "/api/admin/person", name=PRIYA, category="labs")[:2]; assert s == 200 and r["category"] == "labs" and item(PRIYA)["category"] == "labs" and P.record(P.load(), PRIYA)["n"] == n0, "nobody is signed out"
+    e = accounts()[0]; assert (e["what"], e["text"]) == ("category", f"{PRIYA}: category Labs and workshops"), e
+    for bad in ("nope", 7, ["labs"], "Office"): assert post(c, "/api/admin/person", name=PRIYA, category=bad)[0] == 400 and item(PRIYA)["category"] == "labs", bad
+    assert "category" not in next(p for p in P.listing(store.published()) if p["name"] == PRIYA), "no other page has it"
+    post(c, "/api/admin/person", name=PRIYA, group="teacher"); assert item(PRIYA)["category"] is None, "for the Executive role alone"
+    post(c, "/api/admin/person", name=PRIYA, group="executive"); post(c, "/api/admin/person", name=PRIYA, category=None); assert item(PRIYA)["category"] is None and accounts()[0]["text"] == f"{PRIYA}: category taken away"
+    d = dict(P.blank(), people={"Old Name": dict(group="executive", category="ops"), "Odd": dict(category="zz")}); P.join(d, "Old Name", "New Name"); assert d["people"]["New Name"]["category"] == "ops" and P.record(d, "Odd")["category"] is None
 
 print(f"{COUNT} admin tests passed")

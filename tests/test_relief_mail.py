@@ -165,6 +165,7 @@ def who_can_be_chosen_has_their_role_and_the_history_says_who_was():
     notes, was = [], MW._note; MW._note = lambda kind, text: notes.append(text)
     try:
         c = as_(TIM); got = {p["name"]: p["role"] for p in ok(c.get(API))["staff"]}; assert got[OLA] == "Executive" and got[LEE] == "School leader" and got[EVE] == "Teacher" and MAX not in got, got
+        AP.update(lambda d: d["people"][OLA].update(category="office")); assert {p["name"]: p["role"] for p in ok(c.get(API))["staff"]}[OLA] == "Executive, Office"
         ok(c.put(API, json=dict(on=True, at="08:00", ros=False, to=[LEE, OLA]))); ok(c.put(API, json=dict(on=True, at="08:00", ros=False, to=[OLA, UNA])))
     finally: MW._note = was
     assert f"Added to the daily absence email: {LEE}, {OLA}" in notes[0] and f"Added to the daily absence email: {UNA}. Taken off the daily absence email: {LEE}" in notes[1], notes

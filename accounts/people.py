@@ -9,6 +9,7 @@ GROUPS = ("leader", "hod", "sh", "teacher", "executive")
 LABELS = {"committee": "Timetable committee", "leader": "School leader", "hod": "HOD", "sh": "SH", "teacher": "Teacher", "executive": "Executive"}
 COMMITTEES = (("timetable", "Timetable committee"), ("relief", "Relief team"), ("exams", "Exam committee"), ("events", "Events committee"))
 DATED = ("exams", "events")   # the extras that hold an ISO end date or None
+CATEGORIES = (("office", "Office"), ("labs", "Labs and workshops"), ("counsel", "Counsellors and SEN"), ("ops", "Operations support"))   # of the Executive role alone: a label, no right
 MANAGEMENT = {"leader", "hod", "sh"}
 HEADS = {"hod", "sh"}
 SHARED = ("committee", "head", "teacher", "student")
@@ -20,7 +21,7 @@ def blank():
 
 def _defaults():
     return {"group": None, "depts": [], "extras": {"timetable": False, "relief": False, "exams": None, "events": None, "admin": False, "options": False}, "username": None, "pw": None,
-            "must_change": False, "google": None, "hub": None, "ro": None, "code_n": 0, "n": 0, "off": False, "added": False, "note": "", "signins": [], "views": []}
+            "must_change": False, "google": None, "hub": None, "ro": None, "category": None, "code_n": 0, "n": 0, "off": False, "added": False, "note": "", "signins": [], "views": []}
 
 class Unreadable(Exception):
     pass
@@ -61,6 +62,7 @@ def _clean(got):
     for k in ("n", "code_n"): r[k] = _int(got.get(k))
     for k in ("off", "added", "must_change"): r[k] = got.get(k) is True
     r["note"] = got["note"] if isinstance(got.get("note"), str) else ""
+    r["category"] = got.get("category") if got.get("category") in [k for k, _ in CATEGORIES] else None
     r["views"] = views.clean(got.get("views"))
     return r
 
@@ -120,7 +122,7 @@ def _item(base, rec, published):
     depts = rec["depts"] if group in HEADS else base["depts"]
     last = max((s for s in rec["signins"] if isinstance(s, (int, float))), default=None)
     return dict(base, group=group, depts=list(depts), extras=rec["extras"], username=rec["username"], off=rec["off"],
-                has_password=bool(rec["pw"]), last=last)
+                category=rec["category"] if group == "executive" else None, has_password=bool(rec["pw"]), last=last)
 
 def _listing(pub, data):
     """(the people as relief knows them, the names on the published timetable)"""
@@ -336,6 +338,7 @@ def join(d, old, new):
     if o["hub"]: put("hub", o["hub"], lambda v: "set" if v else None)
     if o["note"].strip(): put("note", o["note"])
     if o["ro"]: put("ro", o["ro"])
+    if o["category"]: put("category", o["category"])
     if o["off"]: put("off", True)
     ex, oe = r["extras"], o["extras"]
     for k in ("timetable", "relief", "admin", "options"):
