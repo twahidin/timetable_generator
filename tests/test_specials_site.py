@@ -379,4 +379,94 @@ def the_day_line_facts_are_in_a_laid_week_only():
     assert "touched" not in data_of(committee.get("/timetable?on=" + MON)), "nothing approved: nothing laid"
 
 
+@t
+def staff_can_look_at_the_main_timetable():
+    """?main=1: the week without its special lessons, for the page and everything it asks for; nothing else changes"""
+    fresh(); with_talk()
+    def body(c, u): return c.get(u).get_data(as_text=True)
+    def lessons(r): return [x[:11] for x in data_of(r)["lessons"]]
+    usual = lessons(committee.get("/timetable"))
+    laid, hid = committee.get("/timetable?on=" + MON), committee.get("/timetable?main=1&on=" + MON)
+    assert lessons(laid) != usual and lessons(hid) == usual
+    text = hid.get_data(as_text=True)
+    assert "Special timetable: " not in text and "Main timetable only. Special lessons are hidden: Orientation week." in text and LOOK in text
+    assert f'<a class="lay" data-lay="" href="/timetable?on={MON}">Show special timetable</a>' in text, text[text.index("ttlines"):][:600]
+    assert f'<a class="lay" data-lay="1" href="/timetable?on={MON}&amp;main=1">Show main timetable</a>' in laid.get_data(as_text=True)
+    d = data_of(hid); assert d["app"]["main"] is True and "touched" not in d and "main" not in data_of(laid)["app"]
+    # its PDFs, its dates and its own calls
+    assert committee.get(f"/pdf/classes/3A?main=1&on={MON}").data != committee.get(f"/pdf/classes/3A?on={MON}").data
+    assert same_pdf(*(r.data for r in (committee.get(f"/pdf/classes/3A?main=1&on={MON}"), committee.get("/pdf/classes/3A"))))
+    assert same_pdf(*(r.data for r in (committee.get(f"/pdf/custom?cls=3A&main=1&on={MON}"), committee.get("/pdf/custom?cls=3A"))))
+    j = committee.get("/api/day", query_string=dict(date=TUE, main=1, on=MON, published_at=d["app"]["published_at"])).get_json()
+    assert j.get("date") == TUE and "href" not in j, j
+    # no main=1 is carried by the ordinary pages, and it is not remembered
+    assert lessons(committee.get("/timetable?on=" + MON)) == lessons(laid) and "Main timetable only" not in body(committee, "/timetable?on=" + MON)
+    for u in ("/timetable", "/timetable?on=" + NEXT_MON):       # a week with nothing to hide: as it is without main=1
+        assert body(committee, u) == body(committee, u + ("&" if "?" in u else "?") + "main=1"), u
+    # this week's page: hidden without on, and a page left open does not reload
+    TODAY[0] = datetime.date(2026, 10, 5)
+    try:
+        r = committee.get("/timetable?main=1"); text = r.get_data(as_text=True); a = data_of(r)["app"]
+        assert 'data-lay="" href="/timetable">Show special timetable' in text and 'data-lay="1" href="/timetable?main=1">' in body(committee, "/timetable")
+        stamp = committee.get("/api/today?main=1").get_json()["published_at"]      # the special week's: into another week the page is drawn again
+        assert a["main"] is True and "on" not in a and a["laid"] == stamp == data_of(committee.get("/timetable"))["app"]["laid"]
+        TODAY[0] = datetime.date(2026, 10, 12); assert "published_at" not in committee.get("/api/today?main=1").get_json()
+    finally: TODAY[0] = datetime.date(2026, 10, 1)
+
+
+@t
+def a_date_in_another_special_week_says_what_is_hidden():
+    fresh(); approved(); approved("Sec 4 days", {"classes": ["4A"]}, first="2026-10-07", last="2026-10-09")
+    def day(iso, **q): return committee.get("/api/day", query_string=dict(q, date=iso)).get_json()
+    assert day(MON, main=1)["hidden"] == ["Orientation week"] and day("2026-10-07", main=1)["hidden"] == ["Orientation week", "Sec 4 days"]
+    assert day("2026-10-02", main=1)["hidden"] == [] and "hidden" not in day("2026-10-02") and "hidden" not in day(MON, on=MON)
+    d = data_of(committee.get(f"/timetable?on={TUE}&main=1"))["app"]; assert d["on"] == MON, "the page keeps its own week"
+
+
+@t
+def students_cannot_hide_a_special_timetable():
+    fresh(); with_talk()
+    c = A.app.test_client()
+    with c.session_transaction() as ss: ss.update(role="student")
+    for who_, u in ((c, "/timetable"), (student_client("3A"), "/me")):
+        a, b = who_.get(f"{u}?on={MON}").get_data(as_text=True), who_.get(f"{u}?on={MON}&main=1").get_data(as_text=True)
+        assert a == b and LINE in a and "data-lay=" not in a.split("<script>")[0], u
+    assert same_pdf(*(r.data for r in (c.get(f"/pdf/classes/3A?on={MON}&main=1"), c.get(f"/pdf/classes/3A?on={MON}"))))
+
+
+@t
+def a_teacher_s_own_page_hides_it_too():
+    fresh(); with_talk()
+    me = next(x for x in M["lessons"] if x["d"] == 0 and "3A" in x["classes"] and x["teachers"])["teachers"][0]
+    c = A.app.test_client()
+    with c.session_transaction() as ss: ss.update(who=me, via="password", n=0, exp=__import__("time").time() + 3600)
+    PP.update(lambda d: d["people"].setdefault(me, {}).update(username="test.other", pw=PW.hash_pw(secrets.token_hex(8))))
+    a = c.get("/timetable/mine?on=" + MON).get_data(as_text=True); b = c.get(f"/timetable/mine?on={MON}&main=1").get_data(as_text=True)
+    assert f'href="/timetable/mine?on={MON}&amp;main=1">Show main timetable' in a and f'href="/timetable/mine?on={MON}">Show special timetable' in b
+    mine = [data_of(c.get(u))["lessons"] for u in (f"/timetable/mine?on={MON}", f"/timetable/mine?on={MON}&main=1", "/timetable/mine")]
+    assert mine[0] != mine[1] == mine[2], "their lessons that made way are back"
+    assert c.get(f"/api/timetable/reliefs?on={MON}&main=1&published_at=30 Sep 2026, 10:00").status_code == 200, "the hidden page's stamp"
+    assert c.get(f"/api/timetable/my-periods?on={MON}&main=1").status_code == 200
+
+
+@t
+def a_room_change_stays_when_special_lessons_are_hidden():
+    import dayrooms
+    fresh(); with_talk()
+    i, x = next((i, x) for i, x in enumerate(M["lessons"]) if x["d"] == 0 and "4A" in x["classes"] and x["room"] and not x.get("rooms"))
+    to = next(r["name"] for r in M["rooms"] if r["name"] != x["room"])
+    store.write_json(dayrooms.PATH, dict(changes=[dict(id="a" * 24, date=MON, moves=[dict(key=dayrooms.key_of(x, MON, M["days"][0]), what="x", was=x["room"], room=to)], by="x", reason="x", at="2026-10-01T09:00", undone=None)]))
+    store._cache.update(stamp=None, value=None)
+    try:
+        r = committee.get(f"/timetable?on={MON}&main=1"); d = data_of(r)
+        assert d["lessons"][i][10] == to and "Welcome talk" not in json.dumps(d["lessons"]), d["lessons"][i]
+        assert d["app"]["on"] == MON and "Main timetable only." in r.get_data(as_text=True)
+        # from there a date of another week: that week's page, still hidden only if the page was
+        q = dict(date=NEXT_MON, on=MON)
+        assert committee.get("/api/day", query_string=dict(q, main=1)).get_json() == {"href": f"/timetable?on={NEXT_MON}&main=1"}
+        assert committee.get("/api/day", query_string=q).get_json() == {"href": f"/timetable?on={NEXT_MON}"}
+    finally:
+        os.remove(dayrooms.PATH); store._cache.update(stamp=None, value=None)
+
+
 print("%d site tests passed" % COUNT)

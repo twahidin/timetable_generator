@@ -172,7 +172,7 @@
     dates.forEach(d => { S.dirty.delete(d); day(d).blocks = C.clone(S.saved[d]); }); S.sel = null; draw(); toast(`Not saved: ${wrong(r)}`); return false;
   }
   function undo() {
-    if (S.waits) return;
+    if (S.waits || ($("#wd") && $("#wd").open)) return;
     const was = S.undo.pop(); if (!was) return;
     const moved = S.dates.filter(d => JSON.stringify(day(d).blocks) !== JSON.stringify(was[d]));
     moved.forEach(d => { day(d).blocks = was[d]; }); if (!chosen()) S.sel = null;
@@ -189,14 +189,14 @@
     const d = S.d, ro = !may(), classes = `/specials/${S.id}?view=classes&date=${S.day}`, one = S.dates.length < 2 || S.day === S.dates[S.dates.length - 1];
     const waiting = d.special.status === "waiting" || d.special.status === "changes";
     $("#main").innerHTML = `<div class="line"><h1>${esc(d.special.name)}</h1><span id="state"></span><span id="saved" class="saved" role="status"></span><span class="grow"></span>
-        ${ro ? `<a href="${classes}">Class by class</a>` : `${d.ai ? `<button type="button" id="aib" aria-controls="aichat">Plan with AI</button>` : ""}<button type="button" id="un">Undo</button><details class="menu"><summary>More</summary><div>
+        ${ro ? `<a href="${classes}">Class by class</a>` : `${d.ai ? `<button type="button" id="aib" aria-controls="aichat">Plan with AI</button>` : ""}<button type="button" id="un">Undo</button><details class="menu"><summary>Options</summary><div>
           <button type="button" id="copy"${one || S.sheet ? " disabled" : ""}>Copy this day to the next</button><button type="button" id="usetpl"${S.sheet ? " disabled" : ""}>Use a template from this day on</button><button type="button" id="tpl"${S.sheet ? " disabled" : ""}>Save as a template</button><button type="button" id="xl"${S.sheet ? " disabled" : ""}>Fill from an Excel sheet</button>
-          <a href="${classes}">Class by class</a><a href="${classes}">Change its name, dates or classes</a><a href="/specials">All special timetables</a></div></details><input type="file" id="xf" accept=".xlsx" hidden>
+          <a href="${classes}">Class by class</a><a href="${classes}">Change its name, dates or classes</a><a href="/specials">All special timetables</a>${withdrawButton()}</div></details><input type="file" id="xf" accept=".xlsx" hidden>
           <button type="button" class="primary" id="send"></button>`}</div>
       ${d.approver && waiting ? `<div class="say hm"><b>Waiting for approval.</b> <a href="${classes}">See what it changes and approve it</a></div>` : ""}${!ro && waiting && d.nobody_approves ? `<div class="say hm">Nobody can approve it yet: no one has Events committee ticked on the Admin page today. Ask an admin.</div>` : ""}
 ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d.checked.length ? `<div class="say hm"><b>${esc(d.checked[0])}</b><ul>${d.checked.slice(1).map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
       <div class="line prog">${d.special.link ? `<a href="${esc(d.special.link)}" target="_blank" rel="noopener noreferrer">See the programme</a>${ro ? "" : `<button type="button" id="lk"${S.sheet ? " disabled" : ""}>Change the link</button>`}` : ro ? "" : `<button type="button" id="lk"${S.sheet ? " disabled" : ""}>Attach the programme</button>`}</div>
-      <div id="ask"></div><div id="sheet"></div>
+      ${ro ? "" : withdrawBox()}<div id="ask"></div><div id="sheet"></div>
       <div class="line" style="margin-top:10px">${S.dates.map(x => `<button type="button" class="chip ${x === S.day ? "on" : ""}" data-day="${x}" aria-pressed="${x === S.day}"${S.sheet && !S.sheet.dates.includes(x) ? ` disabled title="Not on the sheet. Put it in or cancel first."` : ""}>${esc(fmt(x))}</button>`).join("")}</div>
       <div id="say"></div>
       <div class="plan${ro ? " ro" : ""}">${ro ? "" : `<div class="pal"><h3>Drag onto the day</h3>${TILES.map((t, i) => `<button type="button" class="tile k-${t[1] === "hall" ? "place" : t[1]}" data-tile="${i}">${t[0]}${t[2] ? `<small>${t[2]}</small>` : ""}</button>`).join("")}<p class="muted">Or drag on an empty space to draw a block.</p></div>`}
@@ -205,6 +205,7 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     $$("[data-day]").forEach(b => { b.onclick = () => { S.day = b.dataset.day; S.sel = null; draw(); people(); if (!S.told[S.day]) told(); }; });
     if (!ro) {
       $("#un").onclick = undo; $("#send").onclick = send; $("#copy").onclick = copyNext; $("#usetpl").onclick = askTemplate; $("#tpl").onclick = askSave; $("#lk").onclick = askLink;
+      if (onIt()) { $("#wdb").onclick = () => $("#wd").showModal(); $("#wdno").onclick = () => $("#wd").close(); $("#wdyes").onclick = withdraw; $("#wd").oncancel = e => { if (S.leaving) e.preventDefault(); }; }
       $("#xl").onclick = () => { $("#xf").value = ""; $("#xf").click(); }; $("#xf").onchange = e => { if (e.target.files[0]) fillFrom(e.target.files[0]); };
       $$(".menu button").forEach(b => b.addEventListener("click", () => { $(".menu").open = false; }));
       $$("[data-tile]").forEach(b => { b.onpointerdown = e => tileDown(e, +b.dataset.tile, b); b.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); arm(+b.dataset.tile); } }; });
@@ -436,6 +437,35 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     await load(); toast("Sent to the Events committee. Nothing changes on the timetable until they approve it.");
   }
 
+  /* taking it off the timetable: in Options while it is on it, for the Events committee signed in with a password or Google (as the server asks);
+     anyone else who can change it sees why they cannot. Nothing is sent until the pop-up is answered */
+  const onIt = () => S.d.special.status === "approved" || S.d.special.status === "changes";
+  function withdrawButton() {
+    if (!onIt()) return "";
+    const why = !S.d.approver ? "Only the Events committee can withdraw it" : !S.d.strong ? "Sign in with your password first" : "";
+    return `<button type="button" id="wdb" class="danger"${why || S.sheet ? " disabled" : ""}>Withdraw…${why ? `<small>${why}</small>` : ""}</button>`;
+  }
+  function withdrawBox() {
+    return onIt() ? `<dialog id="wd" aria-labelledby="wdt"><h2 id="wdt">Withdraw “${esc(S.d.special.name)}”?</h2>
+      <ul><li>It comes off the timetable at once, for everyone and on all its dates, past ones too.</li><li>Relief asked for because of it, from today on, is cancelled.</li><li>It is not deleted. You can send it for approval again later.</li></ul>
+      <div class="line"><span class="grow"></span><button type="button" id="wdno">Keep it</button><button type="button" id="wdyes" class="stop">Withdraw</button></div></dialog>` : "";
+  }
+  async function withdraw() {
+    if (S.leaving || S.waits) return;
+    S.leaving = true; $("#wdno").disabled = $("#wdyes").disabled = true;      // once pressed it goes through: Keep it can no longer be pressed
+    try {
+      const box = $("#wd");
+      if (await flush() !== true) {                          // drawn again: the page has said why itself
+        if ($("#wd") !== box) return;
+        box.close(); return toast("Your last change is not saved yet. Try again in a moment.");
+      }
+      const r = await api("POST", `/api/specials/${S.id}/withdraw`, { rev: S.rev });
+      if ($("#wd")) $("#wd").close();
+      if (!r.ok) { if (r.status === 409) await load(); return toast(wrong(r)); }
+      await load(); toast("Withdrawn. It is off the timetable.");
+    } finally { S.leaving = false; if ($("#wdyes")) $("#wdno").disabled = $("#wdyes").disabled = false; }
+  }
+
   async function fillFrom(file, tab) {
     if (await flush() !== true) return;
     const r = await askSheet(file, tab); if (!r.ok) return toast(wrong(r));
@@ -479,7 +509,7 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     const fold = (k, xs, t) => xs.length ? `<details data-fold="${k}"${X.open[k] ? " open" : ""}><summary>${t}</summary><ul>${xs.map(li).join("")}</ul><button type="button" data-okall="${k}">OK to all of these</button></details>` : "";
     box.innerHTML = `<div class="say xl"><div class="line"><b>Read from your sheet. Nothing is saved yet.</b><span class="grow"></span><button type="button" class="wide" id="xall">Class Parents are with their classes for everything</button><button type="button" class="wide" id="xno">Cancel</button><button type="button" class="primary" id="xgo"${must || X.no.length || !X.dates.length ? " disabled" : ""}>Put these in</button></div>
       <p class="muted">${X.gone ? `${X.gone} ${X.gone === 1 ? "activity" : "activities"} already on these days for these classes will be replaced. ` : ""}A teacher on no activity shows as free, so relief may pick them.</p>
-      ${X.no.length ? `<p class="msg bad">This special timetable does not cover ${esc(C.and(X.no))}. Cancel, then add them with More, Change its name, dates or classes.</p>` : ""}${must ? `<p class="msg bad">${must} ${must === 1 ? "level needs" : "levels need"} an answer first: what happens after its last activity.</p>` : ""}
+      ${X.no.length ? `<p class="msg bad">This special timetable does not cover ${esc(C.and(X.no))}. Cancel, then add them with Options, Change its name, dates or classes.</p>` : ""}${must ? `<p class="msg bad">${must} ${must === 1 ? "level needs" : "levels need"} an answer first: what happens after its last activity.</p>` : ""}
       ${X.left.length ? `<b>Left out</b><ul>${X.left.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p>Everything on the sheet was read.</p>`}
       ${rest.length ? `<b>Check these</b><ul>${rest.map(li).join("")}</ul>` : ""}${fold("homes", homes, `Dismissal, from the black cells: ${homes.length === 1 ? "1 time" : `${homes.length} times`} to check`)}${fold("many", many, `${many.length} ${many.length === 1 ? "activity has" : "activities have"} no place on the sheet`)}</div>`;
     $$("[data-fold]", box).forEach(d => { d.ontoggle = () => { X.open[d.dataset.fold] = d.open; }; });

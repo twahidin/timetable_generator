@@ -323,6 +323,7 @@ class Timetables(dict):
         self.main, self.copies, self.cal, self.rooms = main, list(copies), cal, list(rooms)
         self._weeks = {}     # a week's Monday (ISO) -> the timetable laid on it, made the first time it is asked for
         self._unlaid = set()   # the Mondays of the weeks that could not be laid: they show the main timetable (unlaid)
+        self._plain = None
 
     def on(self, date):
         """the timetable in use on date (a datetime.date or an ISO string): the main one, or its week with the special
@@ -342,6 +343,13 @@ class Timetables(dict):
                 laid = self.main
             got = self._weeks.setdefault(key, laid)    # two requests laying one week at once keep the same object
         return got
+
+    def plain(self):
+        """these timetables without their special timetables (the one-day room changes stay): for someone who asks to see the main
+        timetable. One object, so the weeks and the pages made from it are kept"""
+        if not self.copies: return self
+        if self._plain is None: self._plain = Timetables(self.main, (), self.cal, self.rooms)
+        return self._plain
 
     def unlaid(self, date) -> bool:
         """True when date's week could not be laid (on() gave it the main timetable after a fault); False with nothing to lay"""

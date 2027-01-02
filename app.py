@@ -2457,6 +2457,22 @@ def _shown(pub):
     on = _on_asked()
     return store.at(pub, on or _default_day().isoformat()), on
 
+def _main_asked():
+    """?main=1: someone asks to see the main timetable without its special timetables. Staff only: the shared student code always
+    sees the special ones (a student's own page, /me, never asks)"""
+    return request.args.get("main") == "1" and shared() != "student"
+
+def _as_asked(pub):
+    """the published timetables this request reads its page's timetable from: all of them, or without the special ones (_main_asked)"""
+    return pub.plain() if isinstance(pub, store.Timetables) and _main_asked() else pub
+
+def _lay_button(on, main):
+    """the button on the special line: this page, on the same date, without its special lessons (main) or with them again. The
+    page's script adds the view in front and the date picked (data-lay)"""
+    q = "&".join(x for x in ("on=" + on if on else "", "main=1" if main else "") if x)
+    return (f' <a class="lay" data-lay="{"1" if main else ""}" href="{esc(request.path + ("?" + q if q else ""))}">'
+            f'{"Show main timetable" if main else "Show special timetable"}</a>')
+
 def _own_on(pub, shown, on):
     """the on a page carries in its links (PDFs, dates, own periods): its week's Monday, when the page shows another timetable than
     today's; None for today's page (no on, as before)"""
@@ -2464,12 +2480,14 @@ def _own_on(pub, shown, on):
     from specials import overlay
     return overlay.week_of(on)[0].isoformat()
 
-def _timetable_lines(pub, shown, on, base="/timetable", cls=None):
+def _timetable_lines(pub, shown, on, base="/timetable", cls=None, button=False, hidden=()):
     """the lines above a main-site page: one "Special timetable: …" line for each special timetable laid on the shown week (in date
     order), the week's one-day room changes, then "You are looking at the week of …" with its way back when the page's week is not today's. cls: a student's class, whose page
-    lists only the special timetables that hold it. "" when there are none"""
+    lists only the special timetables that hold it. button: the first special line has the way to the main timetable (staff). hidden:
+    the names of the week's special timetables that the page leaves out, said in their place. "" when there are none"""
     from specials import overlay
     out = []
+    if hidden: out.append('<div class="banner sp hid">' + esc(f"Main timetable only. Special lessons are hidden: {', '.join(hidden)}.") + _lay_button(on, False) + "</div>")
     laid = (shown.get("meta") or {}).get("specials") or {}
     if laid:
         copies = {c["id"]: c for c in getattr(pub, "copies", [])}
@@ -2483,7 +2501,8 @@ def _timetable_lines(pub, shown, on, base="/timetable", cls=None):
             if c is None: continue
             out.append('<div class="banner sp">' + esc(f"Special timetable: {c['name']} · {special_rules.who_text(c['who'])}, {special_rules.periods_text(c, NP)}, "
                        f"{timetables.span_text(c['first'], c['last'], year=False)}." + ("" if special_rules.goes_home(c, cls) else " The rest of the day is the main timetable."))
-                       + (f' <a href="{esc(c["link"])}" target="_blank" rel="noopener noreferrer">See the programme</a>' if c.get("link") else "") + "</div>")
+                       + (f' <a href="{esc(c["link"])}" target="_blank" rel="noopener noreferrer">See the programme</a>' if c.get("link") else "")
+                       + (_lay_button(on, True) if button and not out else "") + "</div>")
     moved = dayrooms.line(shown.get("meta") or {}, cls)
     if moved: out.append(f'<div class="banner sp">{esc(moved)}</div>')
     if on and overlay.week_of(on)[0] != overlay.week_of(_default_day())[0]:
@@ -2555,7 +2574,11 @@ def timetable(mine=False):
     book = store.published()
     if not book:
         return page("Timetable", "<main class='login'><h1>Not published yet</h1><p class='muted'>The timetable committee has not published the timetable yet. Please check again later.</p><p><a href='/logout'>Sign out</a></p></main>")
-    pub, on = _shown(book)   # pub: the page's timetable (its model, stamp and kept pages); book: every timetable, for the lines and the links
+    pub, on = _shown(book); hidden, full, laid = [], book, pub   # full, laid: the timetables with every special one, which say what week the page is of
+    if _main_asked():   # the week without its special lessons, said above the page; a week that has none is as it always is
+        hidden = sorted({x["name"] for xs in ((pub.get("meta") or {}).get("specials") or {}).values() for x in xs})
+        if hidden: book = _as_asked(book); pub = _shown(book)[0]
+    # pub: the page's timetable (its model, stamp and kept pages); book: every timetable, for the lines and the links
     # the committee sees every tab; the shared student code what a student sees; everyone else what a teacher sees, a
     # person with the way back to their tiles (a relief stage 1 session: to Relief). Each kept apart, by mode and way back
     if has("committee"): r, home, label = "committee", "/", "Committee page"
@@ -2572,9 +2595,10 @@ def timetable(mine=False):
         r = "staff"; me = _my_teacher(); tabs = [x for x in TABS[r] if x != "teachers" or me]
     # one staff page for each way back and whether it has a My timetable; the viewer's name is put in as it is served. A page for
     # another week than today's carries its week (on): its PDFs, dates and own periods follow it, and it is kept apart by it
-    own = _own_on(book, pub, on)
+    own = _own_on(full, laid, on)
     key = ("view", "mine") if mine else ("view", r, home, me is not None) if r == "staff" else ("view", r, home)
     if own: key += ("on", own)
+    if hidden: key += ("main",)
     mv = not mine and has("views")   # a head's page carries My views: a kept page of its own, with the flag alone (no one's name or views)
     if mv: key += ("myviews",)
     load = r == "teacher" and _load()   # management's page shows the teachers' load: a kept page of its own, never a teacher's
@@ -2586,9 +2610,10 @@ def timetable(mine=False):
         if r == "staff": app_cfg["me"] = _ME if me is not None else None
         if mine: app_cfg.update(mine=True, files=[], placeholder=None)
         if own: app_cfg["on"] = own
+        if hidden: app_cfg["main"] = True   # what the page asks for leaves the special lessons out too
         if mv: app_cfg["views"] = True
         if load: app_cfg["load"] = True
-        if _laid_stamp(book, pub) is not None: app_cfg["laid"] = _laid_stamp(book, pub)   # only for a laid week: a page left open over the week's edge reloads
+        if _laid_stamp(full, laid) is not None: app_cfg["laid"] = _laid_stamp(full, laid)   # only for a laid week: a page left open over the week's edge reloads
         text = render_html(pub["model"], view, app=app_cfg)
         if len(pub["views"]) < 64: pub["views"][key] = text   # a made-up date cannot fill the memory
     else: text = pub["views"][key]
@@ -2596,7 +2621,7 @@ def timetable(mine=False):
         mark = '"me":' + json.dumps(_ME)
         if text.count(mark) != 1: abort(500)
         text = text.replace(mark, '"me":' + _me_text(me))
-    text = _with_lines(text, _timetable_lines(book, pub, on))
+    text = _with_lines(text, _timetable_lines(book, pub, on, button=r != "student", hidden=hidden))
     if r in ("staff", "student"): return Response(text, mimetype="text/html")   # no student rows on these pages
     return _with_names(text, [x["id"] for x in pub["model"].get("students") or []])   # the committee's and a teacher's code page: every student; asked for now, never put in pub["views"]
 
@@ -2649,7 +2674,7 @@ def pdf_custom():
     from ttgen.export import custom_view, group_options
     pub = store.published()
     if not pub: abort(404)
-    m = _shown(pub)[0]["model"]; cls = request.args.get("cls", "")
+    m = _shown(_as_asked(pub))[0]["model"]; cls = request.args.get("cls", "")
     if cls not in m["class_ix"]: abort(404)
     allowed = {g for gs in group_options(m, cls).values() for g in gs}
     groups = [g for g in (request.args.get("groups") or "").split(",") if g in allowed]
@@ -2663,7 +2688,7 @@ def pdf_one(kind, key):
     if not pub: abort(404)
     if shared() == "student" and kind != "classes": abort(403)   # the shared student code: class timetables only
     if _narrow() and kind != "classes" and not (kind == "teachers" and key == _my_teacher()): abort(403)   # a teacher: the classes and their own
-    m = _shown(pub)[0]["model"]   # the timetable in use on ?on= (this week's when absent), after the guards: a refused request lays no week
+    m = _shown(_as_asked(pub))[0]["model"]   # the timetable in use on ?on= (this week's when absent), after the guards: a refused request lays no week
     if kind == "classes" and key in m["class_ix"]: return _pdf(m, class_view(m, key), f"Class {key}")
     if kind == "teachers" and key in m["teacher_ix"]: return _pdf(m, teacher_view(m, key), key)
     if kind == "rooms" and key in m["room_ix"]: return _pdf(m, room_view(m, key), f"Room {key}")
@@ -4746,7 +4771,7 @@ def _reliefs(pub, shown, start, end):
 def exams_day():
     pub = store.published()
     if not pub: return {"error": NO_EXAMS_PUB}, 409
-    shown = _shown(pub)[0]   # the asking page's own timetable (its on): the stamp and the rows are its
+    asked = _as_asked(pub); shown = _shown(asked)[0]   # the asking page's own timetable (its on): the stamp and the rows are its
     stamp = exams_make.published_at(shown)
     seen = request.args.get("published_at")   # the publish the asking page was drawn from: another one would draw wrong cells
     if seen is not None and seen != (stamp or ""): return {"error": REPUBLISHED, "published_at": stamp}, 409
@@ -4756,10 +4781,12 @@ def exams_day():
     except ValueError: return {"error": BAD_DATE}, 400
     cal = _exam_cal(pub)
     if not cal.get("terms"): return {"error": NO_DAY_CAL}, 409
-    if store.at(pub, raw) is not shown: return jsonify(href=f"/timetable?on={raw}")   # that date is in another timetable than the page's: the page goes there
+    if store.at(asked, raw) is not shown: return jsonify(href=f"/timetable?on={raw}" + ("&main=1" if _main_asked() else ""))   # that date is in another timetable than the page's: the page goes there
     reader = _published_reader()
     out = dict(exams_published.day(shown, cal, exams_schedules.on_site(), raw, reader == "full",
                                    only=who()["name"] if reader == "staff" and who() else None), published_at=stamp)
+    if _main_asked():   # a page without the special lessons: which ones that date has, so the page never calls it the usual timetable
+        out["hidden"] = sorted({x["name"] for x in ((store.at(pub, raw).get("meta") or {}).get("specials") or {}).get(raw, [])})
     if who() is not None:   # a shared code is nobody's: its answer has no key at all, and null means they could not be read
         date = datetime.date.fromisoformat(raw)
         out["reliefs"] = _reliefs(pub, shown, date, date)
@@ -4820,7 +4847,7 @@ def timetable_my_periods():
     pub = store.published(); rights = _exams_rights(pub)
     if rights is None: return {"error": ONLY_OWN_PERIODS}, 403
     if not pub: return jsonify(staff=[], lines=[])
-    m = _shown(pub)[0]["model"]; me = rights[1]
+    m = _shown(_as_asked(pub))[0]["model"]; me = rights[1]
     return jsonify(staff=[[c["teacher"], c["d"], c["p"], c["n"], c["name"], c["place"], c["t0"], c["t1"], c["before"], c["after"], c["m0"], c["m1"]] for c in export.staff_cells(m, me)],
                    lines=export.staff_lines(m, me))
 
@@ -4834,7 +4861,7 @@ def timetable_reliefs():
     pub = store.published()
     if not pub: return answer({"error": NO_EXAMS_PUB}, 409)
     on = _on_asked(); date = on or _default_day().isoformat()   # read once: the timetable and its week are of one date, over midnight too
-    shown = store.at(pub, date)   # the asking page's own timetable, as _shown has it: a row's indexes are into its lessons
+    shown = store.at(_as_asked(pub), date)   # the asking page's own timetable, as _shown has it: a row's indexes are into its lessons
     stamp = exams_make.published_at(shown)
     seen = request.args.get("published_at")
     if seen is not None and seen != (stamp or ""): return answer({"error": REPUBLISHED, "published_at": stamp}, 409)
