@@ -351,6 +351,17 @@ def with_site(value, f):
     finally: os.environ.pop("HUB_URL", None)
 
 @t
+def the_sign_in_page_has_a_way_in_from_the_hub_once_its_address_is_set():
+    c = A.app.test_client()
+    assert "Open from" not in with_site(None, lambda: c.get("/login").get_data(as_text=True))
+    page = with_site(SITE, lambda: c.get("/login").get_data(as_text=True))
+    assert f'href="{SITE}/go/timetable?to=%2Fhome">Open from the hub' in page, page[-900:]
+    os.environ["HUB_NAME"] = "  the <b>Innovation</b>  Hub "
+    try: page = with_site(SITE, lambda: c.get("/student").get_data(as_text=True))
+    finally: os.environ.pop("HUB_NAME", None)
+    assert "Open from the &lt;b&gt;Innovation&lt;/b&gt; Hub" in page and "<b>Innovation" not in page, page[-900:]
+
+@t
 def a_telegram_button_goes_through_the_open_address_only_while_the_hub_has_one():
     old = "https://tt.example/relief#covering"
     for site in (None, "", "thehub.example", "http://thehub.example", "https://", "https://a b", "https://thehub.example/x", "https://u:p@thehub.example", "https://[x"):
