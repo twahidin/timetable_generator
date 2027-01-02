@@ -172,7 +172,7 @@
     dates.forEach(d => { S.dirty.delete(d); day(d).blocks = C.clone(S.saved[d]); }); S.sel = null; draw(); toast(`Not saved: ${wrong(r)}`); return false;
   }
   function undo() {
-    if (S.waits) return;
+    if (S.waits || ($("#wd") && $("#wd").open)) return;
     const was = S.undo.pop(); if (!was) return;
     const moved = S.dates.filter(d => JSON.stringify(day(d).blocks) !== JSON.stringify(was[d]));
     moved.forEach(d => { day(d).blocks = was[d]; }); if (!chosen()) S.sel = null;
@@ -205,7 +205,7 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
     $$("[data-day]").forEach(b => { b.onclick = () => { S.day = b.dataset.day; S.sel = null; draw(); people(); if (!S.told[S.day]) told(); }; });
     if (!ro) {
       $("#un").onclick = undo; $("#send").onclick = send; $("#copy").onclick = copyNext; $("#usetpl").onclick = askTemplate; $("#tpl").onclick = askSave; $("#lk").onclick = askLink;
-      if (onIt()) { $("#wdb").onclick = () => $("#wd").showModal(); $("#wdno").onclick = () => $("#wd").close(); $("#wdyes").onclick = withdraw; }
+      if (onIt()) { $("#wdb").onclick = () => $("#wd").showModal(); $("#wdno").onclick = () => $("#wd").close(); $("#wdyes").onclick = withdraw; $("#wd").oncancel = e => { if (S.leaving) e.preventDefault(); }; }
       $("#xl").onclick = () => { $("#xf").value = ""; $("#xf").click(); }; $("#xf").onchange = e => { if (e.target.files[0]) fillFrom(e.target.files[0]); };
       $$(".menu button").forEach(b => b.addEventListener("click", () => { $(".menu").open = false; }));
       $$("[data-tile]").forEach(b => { b.onpointerdown = e => tileDown(e, +b.dataset.tile, b); b.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); arm(+b.dataset.tile); } }; });
@@ -451,15 +451,19 @@ ${d.note ? `<div class="say no"><b>Sent back:</b> ${esc(d.note)}</div>` : ""}${d
       <div class="line"><span class="grow"></span><button type="button" id="wdno">Keep it</button><button type="button" id="wdyes" class="stop">Withdraw</button></div></dialog>` : "";
   }
   async function withdraw() {
-    if (S.leaving) return;
-    S.leaving = true;
+    if (S.leaving || S.waits) return;
+    S.leaving = true; $("#wdno").disabled = $("#wdyes").disabled = true;      // once pressed it goes through: Keep it can no longer be pressed
     try {
-      if (await flush() !== true) { $("#wd").close(); return toast("Your last change is not saved yet. Try again in a moment."); }
+      const box = $("#wd");
+      if (await flush() !== true) {                          // drawn again: the page has said why itself
+        if ($("#wd") !== box) return;
+        box.close(); return toast("Your last change is not saved yet. Try again in a moment.");
+      }
       const r = await api("POST", `/api/specials/${S.id}/withdraw`, { rev: S.rev });
       if ($("#wd")) $("#wd").close();
       if (!r.ok) { if (r.status === 409) await load(); return toast(wrong(r)); }
       await load(); toast("Withdrawn. It is off the timetable.");
-    } finally { S.leaving = false; }
+    } finally { S.leaving = false; if ($("#wdyes")) $("#wdno").disabled = $("#wdyes").disabled = false; }
   }
 
   async function fillFrom(file, tab) {
