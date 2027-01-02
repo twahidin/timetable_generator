@@ -4707,9 +4707,13 @@ def _reliefs(pub, shown, start, end):
     """the reliefs of start..end on the shown timetable (relief/onpage.py), for a person signed in by name only: the caller asks who() first. None when they
     cannot be read, never an empty or a shorter list; logged by the fault's type alone, since its message may name a teacher"""
     try:
+        if relief_settings.unreadable(): raise ValueError("relief settings")
         settings = relief_settings.load(pub)
         if not settings["calendar"].get("terms"): return []
-        links = relief_web._links_or_none(pub, settings["calendar"])   # exams and events that cannot be read count as none
+        try: links = relief_web._links(pub, settings["calendar"])
+        except Exception as e:   # exams and events that cannot be read count as none; not _links_or_none, which logs the message and traceback
+            app.logger.error("the exams and events could not be read for the reliefs on the timetable (%s)", type(e).__name__)
+            links = None
         return relief_onpage.rows(pub, shown, settings, start, end, relief_absences._now(), links)
     except Exception as e:
         app.logger.error("the reliefs on the timetable could not be read (%s)", type(e).__name__)
@@ -4807,12 +4811,13 @@ def timetable_reliefs():
     if who() is None: return answer({"error": ONLY_OWN_RELIEFS}, 403)
     pub = store.published()
     if not pub: return answer({"error": NO_EXAMS_PUB}, 409)
-    shown, on = _shown(pub)   # the asking page's own timetable, as /api/day has it: a row's indexes are into its lessons
+    on = _on_asked(); date = on or _default_day().isoformat()   # read once: the timetable and its week are of one date, over midnight too
+    shown = store.at(pub, date)   # the asking page's own timetable, as _shown has it: a row's indexes are into its lessons
     stamp = exams_make.published_at(shown)
     seen = request.args.get("published_at")
     if seen is not None and seen != (stamp or ""): return answer({"error": REPUBLISHED, "published_at": stamp}, 409)
     from specials import overlay
-    week = overlay.week_of(on or _default_day())
+    week = overlay.week_of(date)
     rows = _reliefs(pub, shown, week[0], week[-1])
     if rows is None: return answer({"error": RELIEFS_UNREAD}, 503)
     return answer({"published_at": stamp, "from": week[0].isoformat(), "to": week[-1].isoformat(), "reliefs": rows})

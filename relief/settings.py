@@ -3,7 +3,7 @@ on management, on the relief team and on the extra staff moved into the accounts
 as it was, for the record, and never read; so is the old fill time (times.fill_at). What the times mean for school hours is
 relief/hours.py's. Each term carries a lasting mark, "id" (8 hex characters), for what is filed under a term: it stays
 through a rename and new dates."""
-import datetime, os, re, secrets, threading
+import datetime, json, os, re, secrets, threading
 from zoneinfo import ZoneInfo
 
 import store
@@ -88,6 +88,14 @@ SINCE = ("ask_change", "whatsapp", "heads", "left_out")  # heads: {department: t
 NO_ONE_OUT = "Choose who to leave out of relief."
 KEPT = ("management", "team", "extra_staff")      # the old lists: stored untouched, never read
 KEPT_TIMES = ("fill_at", "remind_at", "report_every", "work_eve", "work_day")   # old times: kept in the file by save, never read
+
+
+def unreadable() -> bool:
+    """the settings file is there but cannot be read as settings: load() then gives the defaults, with no terms, for a caller that must not take that as nothing set"""
+    try:
+        with open(PATH, encoding="utf-8") as f: return not isinstance(json.load(f), dict)
+    except FileNotFoundError: return False
+    except (OSError, ValueError): return True
 
 
 def load(pub) -> dict:

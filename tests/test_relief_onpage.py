@@ -249,11 +249,45 @@ def no_terms_is_no_reliefs():
     finally: store.write_json(RS.PATH, dict(calendar=CAL, heads=HEADS))
 
 @t
-def exams_that_cannot_be_read_count_as_none():
+def a_settings_file_that_cannot_be_read_says_so():
+    """it loads as the defaults, which have no terms: that must not pass for a week with no reliefs"""
     sent()
-    with patched(A.relief_web, "_links", broken), logged():
-        assert [v["relief"] for v in reliefs(as_(SAM)).get_json()["reliefs"]] == [FAY]
-        assert [v["relief"] for v in day(as_(SAM)).get_json()["reliefs"]] == [FAY]
+    try:
+        for text in ("{", "[]", ""):
+            with open(RS.PATH, "w") as f: f.write(text)
+            with logged() as log: r = reliefs(as_(SAM))
+            assert (r.status_code, r.get_json()) == (503, {"error": A.RELIEFS_UNREAD}), (text, r.status_code, r.get_json())
+            assert "ValueError" in log.getvalue(), log.getvalue()
+            d = day(as_(SAM))
+            assert (d.status_code, d.get_json()) == (409, {"error": A.NO_DAY_CAL}), "the day's own answer, as before"
+        os.remove(RS.PATH)
+        r = reliefs(as_(SAM))
+        assert r.status_code == 200 and r.get_json()["reliefs"] == [], "no file yet: nothing is set, so nothing to show"
+    finally: store.write_json(RS.PATH, dict(calendar=CAL, heads=HEADS))
+
+@t
+def exams_that_cannot_be_read_count_as_none():
+    """and are logged by the fault's type alone: its message may name a teacher"""
+    class ExamsDamaged(Exception): pass
+    def damaged(*a, **k): raise ExamsDamaged("Eve Teacher's duty cannot be read")
+    sent()
+    for ask_for in (reliefs, day):
+        with patched(A.relief_web, "_links", damaged), logged() as log:
+            assert [v["relief"] for v in ask_for(as_(SAM)).get_json()["reliefs"]] == [FAY]
+        text = log.getvalue()
+        assert "ExamsDamaged" in text and "Eve" not in text and "Traceback" not in text, text
+
+@t
+def one_date_for_the_timetable_and_its_week():
+    """asked at midnight as Friday ends: the rows' lessons and the week's dates are of the same week"""
+    laid = copy.deepcopy(PUB); laid["model"]["lessons"].insert(0, L(MON, 1, 1, "2D", "Art", ROB))
+    class Book(store.Timetables):
+        def on(self, d): return laid if str(d)[:10] <= "2026-10-18" else self.main
+    sent(); c = as_(SAM); days = [datetime.date(2026, 10, 16)]
+    def today(): return days.pop() if days else datetime.date(2026, 10, 17)     # Friday once, then Saturday, which shows the next week
+    with patched(A.store, "published", lambda: Book(PUB)), patched(LS, "today", today):
+        j = reliefs(c).get_json()
+    assert (j["from"], j["to"]) == (MON12, "2026-10-16") and [v["rows"] for v in j["reliefs"]] == [[at(laid, TUE, 2, EVE)]], j
 
 @t
 def another_publish_is_refused():
