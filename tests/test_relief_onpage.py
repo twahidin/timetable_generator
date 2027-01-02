@@ -86,6 +86,20 @@ def combined_names_the_room():
     finally: sams["room"] = "R1"
 
 @t
+def combined_with_a_lesson_that_is_stopped_is_left_out():
+    """Sam's own lesson does not happen: the app says the relief no longer holds (cover.holds), and the page says no relief"""
+    own = key(SAM, 3)
+    class Stops:
+        which = own
+        def stopped(self, x): return "An exam" if x["key"] == self.which else ""
+        def busy(self, *a): return ""
+    r = ask(); CV.split(r["id"], K2, 3, TIM); k = K2 + "#1"; send(r, K2 + "#0", FAY)
+    CV.change(r["id"], k, SAM, TIM, PUB, RS.load(PUB), combine=True); CV.send_out(r["id"], k, SAM, TIM, PUB, RS.load(PUB))
+    def holds(links): r2 = AB.load(r["id"]); return CV.holds(PUB, RS.load(PUB), AB.all_records(), r2, *CV.find(r2, k), links=links)
+    assert [v["relief"] for v in W(links=Stops())] == [FAY] and not holds(Stops()), W(links=Stops())
+    Stops.which = key(SAM, 3, MON12); assert [v["relief"] for v in W(links=Stops())] == [FAY, SAM] and holds(Stops()), "another lesson of Sam's"
+
+@t
 def a_lesson_that_moved_marks_nothing():
     r = ask(); send(r, K2); was = W()[0]; assert was["rows"]
     shown = copy.deepcopy(PUB); shown["model"]["lessons"][at(PUB, TUE, 2, EVE)]["p"] = 9
@@ -116,7 +130,7 @@ def a_file_that_cannot_be_read_raises_and_is_named_by_its_id():
     for text in ("{", "[]", '{"id": "other", "teacher": "Eve Teacher"}'):
         with open(bad, "w") as f: f.write(text)
         try: W()
-        except ValueError as e: assert str(e) == "absence bad77", str(e)
+        except OP.Unread as e: assert str(e) == "absence bad77" and e.ids == ["bad77"], str(e)
         else: raise AssertionError("passed over: " + text)
     os.remove(bad); assert W() == was
 
@@ -237,7 +251,10 @@ def _damaged():
 
 @t
 def a_damaged_file_or_lesson_says_so_too():
-    with logged(): _damaged()
+    """the log says which files cannot be read; of a damaged lesson, the fault's type alone"""
+    with logged() as log: _damaged()
+    lines = log.getvalue().splitlines(); assert len(lines) == 4 and "bad77" not in lines[0] + lines[1], lines
+    for line in lines[2:]: assert line.endswith("(Unread: bad77)") and "Eve" not in line, line
 
 @t
 def no_terms_is_no_reliefs():

@@ -4705,7 +4705,7 @@ def exams_print(id, what):
 
 def _reliefs(pub, shown, start, end):
     """the reliefs of start..end on the shown timetable (relief/onpage.py), for a person signed in by name only: the caller asks who() first. None when they
-    cannot be read, never an empty or a shorter list; logged by the fault's type alone, since its message may name a teacher"""
+    cannot be read, never an empty or a shorter list; logged by the fault's type alone, since its message may name a teacher, and for absence files with their ids"""
     try:
         if relief_settings.unreadable(): raise ValueError("relief settings")
         settings = relief_settings.load(pub)
@@ -4715,6 +4715,9 @@ def _reliefs(pub, shown, start, end):
             app.logger.error("the exams and events could not be read for the reliefs on the timetable (%s)", type(e).__name__)
             links = None
         return relief_onpage.rows(pub, shown, settings, start, end, relief_absences._now(), links)
+    except relief_onpage.Unread as e:
+        app.logger.error("the reliefs on the timetable could not be read (%s: %s)", type(e).__name__, ", ".join(e.ids))
+        return None
     except Exception as e:
         app.logger.error("the reliefs on the timetable could not be read (%s)", type(e).__name__)
         return None
