@@ -126,7 +126,7 @@ def _due(pub, settings, s, base, to, now, links):
     telegram = {k: t for k, t in _tell._told().items() if t["state"] in _tell.SENT}
     waiting = {k: dict(v, state="queued") for k, v in s["asked"].items()}
     records, unread = _tell._records()
-    covered = _mail._iso(s.get("covered_since")) or now
+    covered = _tell._time(s.get("covered_since")) or now        # as the acknowledgement's: one written by hand may have no zone
     def made(told): return [i for i in _tell.due(pub, settings, records, now, {n: 0 for n in to}, {**telegram, **waiting, **told}, _mail.load()["reliefs_since"], base=base, unread=unread, links=links)
                             if i["kind"] in KINDS and i["name"] in to and (i["kind"] != "covered" or _tell._time(i["ref"]["at"]) >= covered)]
     items, maybe = made(s["told"]), told(s)
