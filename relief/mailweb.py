@@ -1,6 +1,7 @@
 """The routes of the emails (relief/mail.py has the rules), for a card on Relief settings. Registered from app.py after init(me=..., note=...),
 as relief/clearweb.py is. Whoever saves Relief settings may (relief.save), signed in by their own name: the History says who switched what, and the
-test goes to whoever presses it and nobody else. No address is ever here: the hub has them, and answers for whom it has one."""
+test goes to whoever presses it, or to the one address typed in that they press it for. The staff's addresses are never here: the hub has them, and
+answers for whom it has one. Those typed in are seen only by whoever may change them."""
 import datetime, logging
 
 from flask import Blueprint, jsonify, request
@@ -28,7 +29,7 @@ def init(me, note):
 def _now(**more):
     s, staff = _mail.load(), [dict(name=p["name"], role=", ".join(x for x in (_accounts.LABELS.get(p["group"], ""), dict(_accounts.CATEGORIES).get(p.get("category"))) if x)) for p in _mail._staff(store.published())]
     here = {p["name"] for p in staff}
-    return jsonify(**{k: s[k] for k in ("on", "at", "ros", "reliefs", "to", "saved_by", "saved_at", "result")}, ro_failed=[x for x in s["ro_failed"] if x.get("day", "") >= (_fill._when(None).date() - datetime.timedelta(days=7)).isoformat()], set_up=_hub._set_up(), staff=sorted(staff, key=lambda p: p["name"]), gone=[n for n in s["to"] if n not in here], **more)
+    return jsonify(**{k: s[k] for k in ("on", "at", "ros", "reliefs", "to", "mails", "saved_by", "saved_at", "result")}, ro_failed=[x for x in s["ro_failed"] if x.get("day", "") >= (_fill._when(None).date() - datetime.timedelta(days=7)).isoformat()], set_up=_hub._set_up(), domains=list(_mail.DOMAINS), staff=sorted(staff, key=lambda p: p["name"]), gone=[n for n in s["to"] if n not in here], **more)
 
 
 @bp.get("/api/relief/email")
@@ -46,7 +47,8 @@ def email_put():
     except ValueError as e: return {"error": str(e)}, 400
     did = [f"{what} switched {'on' if s[k] else 'off'}" for k, what in (("on", "The daily absence email"), ("ros", "Emails to reporting officers"), ("reliefs", "Emails to relief teachers")) if s[k] != was[k]]
     if s["at"] != was["at"]: did.append(f"The daily absence email goes at {s['at']}")
-    for what, a, b in (("Added to", s["to"], was["to"]), ("Taken off", was["to"], s["to"])):
+    whom = lambda v: [*v["to"], *(f"{m['name']} ({m['address']})" for m in v["mails"])]
+    for what, a, b in (("Added to", whom(s), whom(was)), ("Taken off", whom(was), whom(s))):
         names = [n for n in a if n not in b]
         if names: did.append(f"{what} the daily absence email: {', '.join(names)}")
     if did: _note("emails", ". ".join(did))
@@ -69,6 +71,12 @@ def email_who():
 def email_test():
     p = _me()
     if not p: return {"error": BY_NAME}, 403
+    body = request.get_json(force=True, silent=True)
+    if isinstance(body, dict) and "address" in body:
+        try: said = _mail.test_typed(body["address"], _tgweb._base() or "")
+        except ValueError as e: return {"error": str(e)}, 400
+        _note("emails", f"A test of the daily absence email sent to {_mail.address(body['address'])}")
+        return jsonify(said=said)
     try: return jsonify(said=_mail.test(store.published(), p["name"], _tgweb._base() or ""))
     except ValueError as e: return {"error": str(e)}, 400
 

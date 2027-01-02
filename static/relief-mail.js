@@ -1,12 +1,12 @@
 "use strict";
-/* Emails, a card on Relief settings (relief/mailweb.py): the day's absences to the staff chosen here by name, and reporting officers and relief teachers who are
+/* Emails, a card on Relief settings (relief/mailweb.py): the day's absences to the staff chosen here by name and the addresses typed in, and reporting officers and relief teachers who are
    not on Telegram; all off until switched on. It has a Save of its own, apart from the page's. Who gets none is asked of the hub when the card
    is opened by a press, since the hub may be slow. Nothing is drawn for whoever may not change it (401). */
 (function () {
   const box = document.querySelector("#emails"), API = "/api/relief/email";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const NET = "Could not reach the server. Check the connection and try again.", WRONG = "Something went wrong. Try again.";
-  const E = { data: null, f: null, dirty: false, busy: "", msg: null, who: null, text: "", pick: "" };   /* busy: "save", "test", "who" or "today"; text: today's report, once copied; pick: the name in the list, not yet added */
+  const E = { data: null, f: null, dirty: false, busy: "", msg: null, who: null, text: "", pick: "", name: "", addr: "" };   /* busy: "save", "test", "who" or "today"; text: today's report, once copied; pick: the name in the list, not yet added; name, addr: what is typed, not yet added */
   const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const day = iso => { const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number); return y ? `${WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MO[m - 1]}` : ""; };
   const people = n => `${n} ${n === 1 ? "person" : "people"}`;
@@ -35,6 +35,23 @@
       <div class="line"><select id="emPick" aria-label="Add somebody to the daily email"${off()}><option value="">Choose a name</option>${left.map(p => `<option value="${esc(p.name)}"${p.name === E.pick ? " selected" : ""}>${esc(p.role ? `${p.name} · ${p.role}` : p.name)}</option>`).join("")}</select>
         <button type="button" id="emAdd"${E.busy || !E.pick ? " disabled" : ""}>Add</button></div>`;
   }
+  const ends = () => (E.data.domains || []).map(d => "@" + d).join(" or ");
+  function mails() {   /* addresses typed in, for those with no Google account on the hub */
+    const L = E.f.mails;
+    return `<div class="line"><b>Also send to these email addresses (${L.length})</b></div>
+      <p class="small muted">For people who have not linked a Google account on the hub. They need no account. Only addresses ending in ${esc(ends())}.</p>
+      ${L.length ? `<div id="emMails">${L.map(m => `<div class="line"><span class="chip spchip">${esc(`${m.name}, ${m.address}`)}<button type="button" class="spx" data-unmail="${esc(m.address)}" title="Take off" aria-label="${esc(`Take ${m.address} off`)}"${off()}>✕</button></span>
+        <button type="button" data-testmail="${esc(m.address)}" aria-label="${esc(`Send a test to ${m.address}`)}"${off()}>Send a test</button></div>`).join("")}</div>` : ""}
+      <div class="line"><input id="emName" placeholder="Name" aria-label="Name of whoever the address belongs to" maxlength="100" value="${esc(E.name)}"${off()}> <input id="emAddr" type="email" placeholder="Email address" aria-label="Email address" maxlength="100" autocomplete="off" value="${esc(E.addr)}"${off()}>
+        <button type="button" id="emMAdd"${E.busy || !E.name.trim() || !E.addr.trim() ? " disabled" : ""}>Add</button></div>`;
+  }
+  function addMail() {   /* -> whether there is nothing wrong with what is typed; the server checks it again */
+    const name = E.name.trim().replace(/\s+/g, " "), address = E.addr.trim().toLowerCase(); if (!name && !address) return true;
+    const at = address.indexOf("@"), bad = !name ? "Type the name of whoever the address belongs to." : !/^[a-z0-9._%+-]+@[^@\s]+$/.test(address) || !(E.data.domains || []).includes(address.slice(at + 1)) ? `Only addresses ending in ${ends()} can be added.`
+      : E.f.mails.some(m => m.address === address) ? `${address} is already on the list.` : "";
+    if (bad) { E.msg = { text: bad, bad: true }; return false; }
+    E.f.mails = [...E.f.mails, { name, address }].sort((a, b) => a.name < b.name ? -1 : 1); E.name = E.addr = ""; E.dirty = true; return true;
+  }
   function add() { if (!E.pick) return; if (!E.f.to.includes(E.pick)) E.f.to = [...E.f.to, E.pick].sort(); E.pick = ""; E.dirty = true; }
 
   function draw(focus) {
@@ -42,10 +59,11 @@
     box.hidden = !d && !E.msg;
     box.innerHTML = box.hidden ? "" : `<div class="card tg"><h2>Emails</h2>
       ${d ? `${d.set_up ? "" : `<p class="msg bad">This app is not connected to the hub, so no email can be sent.</p>`}
-      <div class="line"><label><input type="checkbox" id="emOn"${f.on ? " checked" : ""}${off()}> Email the day's absences to the staff chosen below</label></div>
+      <div class="line"><label><input type="checkbox" id="emOn"${f.on ? " checked" : ""}${off()}> Email the day's absences to everybody listed below</label></div>
       <div class="line"><label>Every school day at <input type="time" id="emAt" min="06:00" max="11:55" value="${esc(f.at)}"${off()}></label></div>
-      <p class="small muted">Who is away, for how long, and how much of their relief is arranged. No reasons.</p>
+      <p class="small muted">Who is away, for how long, the reason picked from the list, and how much of their relief is arranged. Nothing typed. Everybody listed below sees the reasons.</p>
       ${readers()}
+      ${mails()}
       <div class="line"><label><input type="checkbox" id="emRo"${f.ros ? " checked" : ""}${off()}> Email reporting officers who are not on Telegram</label></div>
       <p class="small muted">What Telegram would tell them: who is away, when, and the reason picked from the list. Nothing typed.</p>
       <div class="line"><label><input type="checkbox" id="emRe"${f.reliefs ? " checked" : ""}${off()}> Email relief teachers who are not on Telegram</label></div>
@@ -68,7 +86,7 @@
     E.msg = r.status === 401 && !E.data ? null : { text: j.error || WRONG, bad: true };
     return null;
   }
-  function take(j) { E.data = j; E.f = { on: j.on, at: j.at, ros: j.ros, reliefs: !!j.reliefs, to: [...j.to] }; E.pick = ""; E.dirty = false; }
+  function take(j) { E.data = j; E.f = { on: j.on, at: j.at, ros: j.ros, reliefs: !!j.reliefs, to: [...j.to], mails: [...(j.mails || [])] }; E.pick = E.name = E.addr = ""; E.dirty = false; }
   async function step(what, id, f) { E.busy = what; E.msg = null; draw(); const j = await f(); E.busy = ""; if (j) id(j); draw(`#em${what[0].toUpperCase()}${what.slice(1)}`); }
 
   async function today() {
@@ -83,6 +101,10 @@
     const b = e.target.closest("button"); if (!b || b.disabled) return;
     if (b.id === "emAdd") { add(); E.msg = null; draw("#emPick"); }
     else if (b.dataset.untake) { E.f.to = E.f.to.filter(n => n !== b.dataset.untake); E.dirty = true; E.msg = null; draw("#emPick"); }
+    else if (b.id === "emMAdd") { E.msg = null; draw(addMail() ? "#emName" : "#emAddr"); }
+    else if (b.dataset.unmail) { E.f.mails = E.f.mails.filter(m => m.address !== b.dataset.unmail); E.dirty = true; E.msg = null; draw("#emName"); }
+    else if (b.dataset.testmail) step("test", j => { E.msg = { text: j.said }; }, () => call(API + "/test", "POST", { address: b.dataset.testmail }));
+    else if (b.id === "emSave" && !addMail()) draw("#emAddr");
     else if (b.id === "emSave") add(), step("save", j => { take(j); E.msg = { text: "Saved." }; }, () => call(API, "PUT", E.f));
     else if (b.id === "emTest") step("test", j => { E.msg = { text: j.said }; }, () => call(API + "/test", "POST"));
     else if (b.id === "emToday") today();
@@ -91,8 +113,13 @@
   });
   box.addEventListener("change", e => {
     if (e.target.id === "emPick") { E.pick = e.target.value; draw("#emPick"); return; }
+    if (e.target.id === "emName" || e.target.id === "emAddr") { E[e.target.id === "emName" ? "name" : "addr"] = e.target.value; box.querySelector("#emMAdd").disabled = !!E.busy || !E.name.trim() || !E.addr.trim(); return; }
     const el = e.target, k = { emOn: "on", emRo: "ros", emRe: "reliefs", emAt: "at" }[el.id]; if (!k) return;
     E.f[k] = k === "at" ? el.value : el.checked; E.dirty = true; E.msg = null; draw("#" + el.id);
+  });
+  box.addEventListener("input", e => {   /* the Add button follows what is typed, with the box left as it is */
+    const k = { emName: "name", emAddr: "addr" }[e.target.id]; if (!k) return;
+    E[k] = e.target.value; box.querySelector("#emMAdd").disabled = !!E.busy || !E.name.trim() || !E.addr.trim();
   });
   window.addEventListener("beforeunload", e => { if (E.dirty) { e.preventDefault(); e.returnValue = ""; } });
 

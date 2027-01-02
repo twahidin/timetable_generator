@@ -1,6 +1,7 @@
 """The emails: the day's absences to the staff chosen for it, whatever their role, and a reporting officer's messages when they are not on Telegram. The
-hub sends them (its POST /timetable-app/email): this app says what and to whom, by hub user id, with the key the two share, and never
-knows an address. All are off until somebody switches them on in Relief settings (relief/mailweb.py).
+hub sends them (its POST /timetable-app/email): this app says what and to whom, by hub user id, with the key the two share, and does not
+know their addresses. The day's email alone also goes to addresses typed in Relief settings (mails), for those with no Google account on the hub: at
+DOMAINS and nowhere else, which the hub holds to as well, as the email says who is away and why. All are off until somebody switches them on in Relief settings (relief/mailweb.py).
 
 The day's email: once a day at its time (daily). Every school day, "Nobody is away" too; another weekday only when somebody is; never on a
 weekend. It has a key of its day, and the hub sends one key to one person once, so asking again after a lost answer makes no second copy.
@@ -10,8 +11,8 @@ app was down at the time it goes when it is back, until noon. The day is done (s
 A reporting officer's (officers): the words the bot would send (tell.due) for those who are not on Telegram, made of absences sent since it was
 switched on; each once ("told").
 
-What is kept (PATH): the switches, the time, who was chosen, how the last one went, and which messages went. Neither an address nor a text is kept or
-logged. tick, every minute from a thread of its own (start), so that a slow hub holds up nothing else; it never raises."""
+What is kept (PATH): the switches, the time, who was chosen, the addresses typed in, how the last one went, and which messages went. No text is kept, and neither
+it nor an address is logged. tick, every minute from a thread of its own (start), so that a slow hub holds up nothing else; it never raises."""
 import datetime, hashlib, json, logging, os, re, threading, urllib.error, urllib.request
 
 import store
@@ -44,6 +45,13 @@ NOBODY = "Choose who gets the daily email, then switch it on."
 NOT_MADE = "The report could not be made. Tell whoever looks after the app."
 OVER = "The time for it ran out."
 NO_TIMETABLE = "No timetable is published yet, so there is no report."
+DOMAINS = ("schools.gov.sg", "moe.gov.sg")      # exactly these; the hub has the same (app_mail.TYPED_DOMAINS)
+BAD_ADDRESS = f"Only addresses ending in {' or '.join('@' + d for d in DOMAINS)} can be added."
+NO_NAME = "Type the name of whoever the address belongs to."
+NOT_TYPED_YET = "The hub did not take this address. Check it, or tell whoever looks after the hub."
+MOST = 50                     # addresses typed in, at most
+TOO_MANY = f"At most {MOST} addresses can be added."
+_ADDRESS = re.compile(r"\A[a-z0-9._%+\-]+@(?:" + "|".join(re.escape(d) for d in DOMAINS) + r")\Z")
 KIND = "mailfail"
 LINKED_LATE = datetime.timedelta(hours=1)      # an officer with no address: how often the hub is asked again
 SUBJECT = "Staff absence"
@@ -93,6 +101,31 @@ def _iso(v):
     except (TypeError, ValueError): return None
 
 
+def address(v) -> str:
+    """an address as typed, tidied; raises ValueError for one that is not at DOMAINS"""
+    got = v.strip().lower() if isinstance(v, str) else ""
+    if len(got) > 100 or not _ADDRESS.match(got): raise ValueError(BAD_ADDRESS)
+    return got
+
+
+def _typed(got) -> list:
+    """the addresses a page sent, tidied: [dict(name, address)] by name, each address once. Raises ValueError"""
+    if not isinstance(got, list) or not all(isinstance(m, dict) and isinstance(m.get("name"), str) and isinstance(m.get("address"), str) for m in got): raise ValueError(WRONG)
+    if len(got) > MOST: raise ValueError(TOO_MANY)
+    out = {}
+    for m in got:
+        name = " ".join(m["name"].split())[:100]
+        if not name: raise ValueError(NO_NAME)
+        out.setdefault(address(m["address"]), name)
+    return sorted((dict(name=n, address=a) for a, n in out.items()), key=lambda m: (m["name"], m["address"]))
+
+
+def _mails(got) -> list:
+    """those of the file that are as they were saved: nothing is sent to any other"""
+    try: return _typed([m for m in got if isinstance(m, dict) and isinstance(m.get("address"), str) and _ADDRESS.match(m["address"]) and isinstance(m.get("name"), str) and m["name"].strip()][:MOST])
+    except ValueError: return []
+
+
 def load() -> dict:
     """what is kept, whole, whatever the file holds"""
     s = store.read_json(PATH, {})
@@ -102,7 +135,7 @@ def load() -> dict:
     if last and not (isinstance(last.get("day"), str) and isinstance(last.get("ids"), list)): last = None
     return dict(on=s.get("on") is True, at=s["at"] if isinstance(s.get("at"), str) and _AT.match(s["at"]) else AT, ros=s.get("ros") is True, ros_since=of("ros_since", str, None), reliefs=s.get("reliefs") is True, reliefs_since=of("reliefs_since", str, None),
                 base=of("base", str, ""), saved_by=of("saved_by", str, None), saved_at=of("saved_at", str, None), done=of("done", str, ""), last=last, run=of("run", dict, None),
-                result=of("result", dict, None), to=sorted({n for n in of("to", list, []) if isinstance(n, str) and n}), told=of("told", dict, {}), trying=of("trying", dict, {}), who=of("who", dict, None), ro_failed=of("ro_failed", list, []))
+                result=of("result", dict, None), to=sorted({n for n in of("to", list, []) if isinstance(n, str) and n}), mails=_mails(of("mails", list, [])), told=of("told", dict, {}), trying=of("trying", dict, {}), who=of("who", dict, None), ro_failed=of("ro_failed", list, []))
 
 
 def _keep(change):
@@ -124,18 +157,20 @@ def save(new, by, base, now=None) -> dict:
     day = now.date().isoformat()
     here, to = {p["name"] for p in _staff(store.published())}, new.get("to", [])
     if not isinstance(to, list) or not all(isinstance(n, str) for n in to): raise ValueError(WRONG)
+    typed = _typed(new["mails"]) if "mails" in new else None
     def change(s):
+        mails = s["mails"] if typed is None else typed            # as with the names, below
         chosen = sorted(set(to)) if "to" in new else s["to"]      # a page opened before they could be chosen leaves them as they are
         strange = next((n for n in chosen if n not in here and n not in s["to"]), None)      # one who has left since stays until taken off
         if strange is not None: raise ValueError(f"{strange} is not on the staff list, or is switched off.")
-        if new["on"] and not here.intersection(chosen): raise ValueError(NOBODY)
+        if new["on"] and not here.intersection(chosen) and not mails: raise ValueError(NOBODY)
         if new["on"] and not s["on"] and s["done"] != day and (s["run"] or {}).get("day") != day:
             s.update(run=None, result=None, last=dict(day=day, ids=[r["id"] for r in [*_absences.all_records(), *_away.all_records()] if day in (r.get("dates") or [])]))
             s["done"] = day if f"{now:%H:%M}" >= new["at"] else ""
         if new["ros"] and not s["ros"]: s.update(ros_since=now.isoformat(), trying={})
         reliefs = new.get("reliefs", s["reliefs"])        # a page opened before there was this switch leaves it as it is
         if reliefs and not s["reliefs"]: s["reliefs_since"] = now.isoformat()
-        s.update(to=chosen, reliefs=reliefs, on=new["on"], at=new["at"], ros=new["ros"], base=base or s["base"], saved_by=by, saved_at=now.isoformat(timespec="minutes"))
+        s.update(to=chosen, mails=mails, reliefs=reliefs, on=new["on"], at=new["at"], ros=new["ros"], base=base or s["base"], saved_by=by, saved_at=now.isoformat(timespec="minutes"))
     return _keep(change)
 
 
@@ -147,6 +182,11 @@ def readers(pub) -> dict:
     """{name: hub id, or None with no link to the hub} of who gets the day's email: those chosen for it who are on the staff list now and not switched off"""
     data, to = _accounts.load(), set(load()["to"])
     return {p["name"]: _accounts.record(data, p["name"])["hub"] for p in _staff(pub) if p["name"] in to}
+
+
+def _to(pub) -> dict:
+    """{hub id or address typed in: name} of everybody the day's email is asked for, the staff first: one who is there by both is then sent one copy, by the hub"""
+    return {**{i: n for n, i in sorted(readers(pub).items()) if i}, **{m["address"]: m["name"] for m in load()["mails"]}}
 
 
 def rename(moves):
@@ -212,7 +252,7 @@ def today(pub, base="") -> dict:
 
 def _end(pub, run, now, why):
     """run, not done in its time, is ended with nothing more sent, and that is said"""
-    names = {i: n for n, i in readers(pub).items() if i}
+    names = _to(pub)
     result = dict(day=run["day"], at=now.isoformat(timespec="minutes"), sent=run["sent"], unsure=run["unsure"], none=run["none"], failed=sorted(names[i] for i in run["left"] if i in names), why=why, over=True)
     def change(s):
         s.update(run=None, result=result, done=run["day"])
@@ -246,9 +286,8 @@ def daily(now=None) -> bool:
     if run is None:
         if got and not got["away"] and not got["late"] and not got["school"]:
             _keep(lambda s: s.update(done=iso)); return False
-        people = readers(pub)
-        run = dict(day=iso, began=now.isoformat(), left=sorted({i for i in people.values() if i}), sent=0, unsure=0, none=sorted(n for n, i in people.items() if not i), ids=None)
-    names = {i: n for n, i in readers(pub).items() if i}
+        run = dict(day=iso, began=now.isoformat(), left=list(_to(pub)), sent=0, unsure=0, none=sorted(n for n, i in readers(pub).items() if not i), ids=None)
+    names = _to(pub)
     left = [i for i in run["left"] if i in names]                 # one switched off, or taken off the list, since the first try gets none
     if got and run["ids"] is None: run["ids"] = got["ids"]        # those of the first copy that may have gone
     run["next"] = (now + RETRY).isoformat()
@@ -336,6 +375,17 @@ def test(pub, name, base) -> str:
     if answers[uid] == "no_address": raise ValueError("The hub has no address for you. Link your Google account in the hub's own settings, then try again.")
     if answers[uid] == "failed": raise ValueError("The hub could not send it. Check the mailbox in the hub's settings.")
     return "Sent. Look in your inbox, and in Spam." if answers[uid] == "sent" else "It may have been sent: the hub could not tell. Look in your inbox."
+
+
+def test_typed(to, base) -> str:
+    """the example, sent to one address typed in -> what to say. Raises ValueError"""
+    to, now = address(to), _fill._when(None)
+    got = _dayreport.example(now.date().isoformat(), base)
+    answers, wrong = _send(f"test:{hashlib.sha256(to.encode()).hexdigest()[:16]}:{now:%Y%m%dT%H%M%S}", got["subject"], got["text"], [to])
+    if wrong: raise ValueError(wrong)
+    if answers[to] == "no_address": raise ValueError(NOT_TYPED_YET)
+    if answers[to] == "failed": raise ValueError("The hub could not send it. Check the address, and the mailbox in the hub's settings.")
+    return "Test sent. Ask them to look in their inbox, and in Spam or Junk." if answers[to] == "sent" else "It may have been sent: the hub could not tell. Ask them to look in their inbox."
 
 
 # ---- every minute

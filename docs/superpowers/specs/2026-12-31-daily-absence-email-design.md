@@ -29,7 +29,8 @@ Each school day at a set time, every school leader, HOD and SH is emailed who is
 
     Open All Relief Requests: (link)
 
-- **Never in it:** the reason, listed or typed; remarks; the RO; who relieves whom. No name is in the subject.
+- **Changed 2027-01-01, at the lead's word:** the reason picked from the list is in it now; anything typed still never is.
+- **Never in it (as first decided):** the reason, listed or typed; remarks; the RO; who relieves whom. No name is in the subject.
 - "Arranged" is approved by the relief team or assigned by a head. Lessons that need no relief, or that an exam or event stops, are not counted.
 - Left out: cancelled absences, test entries that were cleared, and backups made for exams and events.
 - **My call:** school days always get one, saying "Nobody is away" when so; then no email means something is wrong. A weekday
@@ -45,6 +46,9 @@ Each school day at a set time, every school leader, HOD and SH is emailed who is
 - **Send me a test:** made-up names, to the person who presses it only.
 
 ## Whose address
+
+**Changed 2027-01-01, at the lead's word:** some who need it have no Google account, so addresses can be typed in too, for the day's email
+only, at `schools.gov.sg` and `moe.gov.sg` and nowhere else. This app and the hub each refuse any other. What follows is as first decided.
 
 The hub knows an address only for people who linked their Google account there. **My call:** it stays the only source. Whoever has
 not linked is listed in the settings, and does it once in the hub's own settings. Typing addresses in was not chosen: a list by

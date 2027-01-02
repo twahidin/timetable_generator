@@ -81,20 +81,37 @@ def the_report_says_who_how_long_and_how_much_is_arranged():
     away(start="14:00", end="17:00"); away(SAM); ask(UMA, periods=[7, 8])
     got = report(base="https://app.example")
     assert got["subject"] == "Staff absences · Tue 13 Oct · 4 away" and got["text"] == """TEACHERS (3)
-Eve Teacher · whole day · relief arranged for 2 of 3 lessons
-Sam Teacher · whole day · no lessons to cover
-Uma Teacher · 11:30 to 12:30 · relief arranged for 0 of 1 lesson
+Eve Teacher · whole day · Other · relief arranged for 2 of 3 lessons
+Sam Teacher · whole day · Other · no lessons to cover
+Uma Teacher · 11:30 to 12:30 · Other · relief arranged for 0 of 1 lesson
 
 EAS (1)
-Ola Office · 14:00 to 17:00
+Ola Office · 14:00 to 17:00 · Other
 
 For school leaders, HODs, SHs and the relief team, All Relief Requests: https://app.example/relief#inbox""", got["text"]
 
 @t
-def nothing_of_why_is_in_it():
-    ask(); away(); away(SAM, reason="Medical Leave (MC)" if "Medical Leave (MC)" in AB.REASONS else AB.REASONS[0]); s = report()["subject"] + report()["text"]
-    for no in (WHY, NOTE, QUIN, "Other", *AB.REASONS): assert no not in s, no
-    assert not any(n in report()["subject"] for n in (EVE, OLA, SAM))
+def the_reason_picked_is_in_it_and_nothing_typed():
+    ML = "Personal - Medical Leave / Hospitalisation Leave"
+    ask(reason=ML, reason_text=""); away(); away(SAM, reason="Professional - Courses / Briefings"); got = report(); s = got["subject"] + got["text"]
+    assert f"Eve Teacher · whole day · {ML} · relief arranged" in s and "Ola Office · whole day · Other" in s and "Sam Teacher · whole day · Professional - Courses / Briefings · no lessons" in s, s
+    for no in (WHY, NOTE, QUIN): assert no not in s, no
+    assert not any(n in got["subject"] for n in (EVE, OLA, SAM, ML, "Other"))
+
+@t
+def a_reason_not_on_the_list_is_other_and_the_forms_own_notes_are_dropped():
+    r = away(); r["reason"] = WHY; AW._save(r); s = report()["text"]; assert WHY not in s and "Ola Office · whole day · Other" in s, s
+    for bad in (None, 5): assert DR.why(dict(reason=bad)) == "Other"
+    said = {x: DR.why(dict(reason=x)) for x in AB.REASONS + AB.OLD_REASONS}
+    assert said["Personal - Urgent Private Affairs Leave (Principal's approval to be obtained beforehand)"] == "Personal - Urgent Private Affairs Leave"
+    assert said["Personal - Planned Time off (capped at 2 hours without affecting official duties)"] == "Personal - Planned Time off"
+    assert said["Personal - Child Care Leave (with MC)"] == "Personal - Child Care Leave (with MC)" and said["Professional - Consultation with Student(s)"] == "Professional - Consultation with Student(s)"
+    assert len(set(said.values())) == len(said), "no two read the same"
+
+@t
+def one_reported_late_has_its_reason_too():
+    away(days=(MON,), reason="Personal - Reservist"); s = report(last=dict(day=MON, ids=[]))["text"]
+    assert "REPORTED AFTER THE LAST EMAIL\nMon 12 Oct · Ola Office · whole day · Personal - Reservist" in s, s
 
 @t
 def cancelled_ones_and_backups_are_left_out():
@@ -117,10 +134,63 @@ def one_person_twice_is_one_away_and_a_whole_day_asked_for_says_it_once():
 @t
 def lessons_that_came_up_are_said():
     away(SAM); x = L(TUE, 3, 1, "1C", "Science", SAM); PUB["model"]["lessons"].append(x)
-    try: assert "Sam Teacher · whole day · has lessons now, no relief asked for" in report()["text"]
+    try: assert "Sam Teacher · whole day · Other · has lessons now, no relief asked for" in report()["text"]
     finally: PUB["model"]["lessons"].remove(x)
 
 API = "/api/relief/email"
+# ---- addresses typed in, for those with no Google account on the hub
+TAN, KOH = dict(name="Made-up Tan", address="tan@schools.gov.sg"), dict(name="Made-up Koh", address="koh@moe.gov.sg")
+@t
+def typed_addresses_get_the_same_email_once():
+    on(to=[LEE], mails=[TAN, KOH]); ask(); at("2026-10-13T08:00"); M.tick(); at("2026-10-13T08:30"); M.tick()
+    assert [x[3] for x in SENT] == ["hub-lee", "koh@moe.gov.sg", "tan@schools.gov.sg"] and len({x[:3] for x in SENT}) == 1, SENT
+    assert M.load()["result"]["sent"] == 3 and "@" not in json.dumps(M.load()["result"])
+
+@t
+def typed_addresses_alone_are_enough_and_come_after_the_staff():
+    on(to=[], mails=[TAN]); ask(); at("2026-10-13T08:00"); M.tick(); assert [x[3] for x in SENT] == ["tan@schools.gov.sg"]
+    refused(lambda: on(to=[], mails=[]), M.NOBODY); assert M.load()["mails"] == [TAN]
+    on(to=[LEE], mails=[dict(name=f"P{i:02}", address=f"a{i:02}@moe.gov.sg") for i in range(12)]); CALLS.clear(); at("2026-10-14T08:00"); M.tick(); assert CALLS[0][1]["to"][0] == "hub-lee" and len(CALLS) == 2
+
+@t
+def only_the_two_domains_are_taken():
+    for bad in ("x@gmail.com", "x@moe.edu.sg", "x@schools.gov.sg.evil.com", "x@evil-schools.gov.sg", "x@sub.moe.gov.sg", "a@b@moe.gov.sg", "@moe.gov.sg", "a b@moe.gov.sg", "a@moe.gov.sg\nBcc: z@moe.gov.sg", "moe.gov.sg", "x" * 95 + "@moe.gov.sg", ""):
+        refused(lambda: on(mails=[dict(name="Made-up", address=bad)]), M.BAD_ADDRESS)
+    for bad in ("x", [1], [dict(name="A")], [dict(name=1, address="a@moe.gov.sg")], None): refused(lambda: on(mails=bad), M.WRONG)
+    refused(lambda: on(mails=[dict(name="  ", address="a@moe.gov.sg")]), M.NO_NAME); refused(lambda: on(mails=[dict(name=f"P{i}", address=f"a{i}@moe.gov.sg") for i in range(M.MOST + 1)]), M.TOO_MANY)
+    assert M.load()["mails"] == []
+    on(mails=[dict(name="  Made-up   Tan ", address=" Tan@Schools.GOV.sg "), dict(name="Again", address="tan@schools.gov.sg")]); assert M.load()["mails"] == [TAN], M.load()["mails"]
+
+@t
+def an_older_page_leaves_them_and_a_bad_file_sends_to_no_other():
+    on(mails=[TAN]); on(); assert M.load()["mails"] == [TAN]
+    s = store.read_json(M.PATH, {}); s["mails"] = [TAN, dict(name="X", address="x@gmail.com"), 5, dict(name="Y")]; store.write_json(M.PATH, s); assert M.load()["mails"] == [TAN]
+
+@t
+def one_taken_off_gets_no_second_try_and_one_that_fails_is_named():
+    on(to=[LEE], mails=[TAN, KOH]); ask(); HUB["fail"] = {TAN["address"], KOH["address"]}; at("2026-10-13T08:00"); M.tick(); assert M.load()["result"]["failed"] == ["Made-up Koh", "Made-up Tan"]
+    on(to=[LEE], mails=[KOH]); HUB["fail"] = set(); at("2026-10-13T08:06"); M.tick(); assert [x[3] for x in SENT] == ["hub-lee", "koh@moe.gov.sg"] and M.load()["result"]["failed"] == []
+
+@t
+def the_page_has_them_and_the_history_says_who_was_added():
+    notes, was = [], MW._note; MW._note = lambda k, text: notes.append(text); c = as_(TIM)
+    try:
+        d = ok(c.put(API, json=dict(on=False, at="08:00", ros=False, to=[], mails=[TAN]))); assert d["mails"] == [TAN] and d["domains"] == ["schools.gov.sg", "moe.gov.sg"]
+        ok(c.put(API, json=dict(on=False, at="08:00", ros=False, to=[], mails=[])))
+    finally: MW._note = was
+    assert notes == ["Added to the daily absence email: Made-up Tan (tan@schools.gov.sg)", "Taken off the daily absence email: Made-up Tan (tan@schools.gov.sg)"], notes
+    assert as_(OLA).get(API).status_code == 401
+
+@t
+def a_test_goes_to_one_typed_address_with_made_up_names():
+    notes, was = [], MW._note; MW._note = lambda k, text: notes.append(text); ask(); c = as_(TIM)
+    try:
+        assert "Tan@schools" not in ok(c.post(API + "/test", json=dict(address="Tan@schools.gov.sg")))["said"]
+        r = c.post(API + "/test", json=dict(address="x@gmail.com")); assert r.status_code == 400 and r.get_json()["error"] == M.BAD_ADDRESS
+        HUB["none"] = {KOH["address"]}; r = c.post(API + "/test", json=dict(address=KOH["address"])); assert r.status_code == 400 and r.get_json()["error"] == M.NOT_TYPED_YET
+    finally: MW._note = was
+    assert [x[3] for x in SENT] == ["tan@schools.gov.sg"] and EVE not in SENT[0][2] and "@" not in SENT[0][0] and notes == ["A test of the daily absence email sent to tan@schools.gov.sg"], (SENT, notes)
+
 # ---- when it goes
 @t
 def it_goes_once_at_its_time_to_those_chosen():
@@ -373,8 +443,7 @@ def todays_report_can_be_copied_with_nothing_sent():
     ask(UMA); away(); at("2026-10-13T09:00"); was = M.load(); c = as_(TIM); got = ok(c.post(API + "/today"))
     assert got["text"].startswith("Staff absences · Tue 13 Oct · 2 away\n\n") and got["day"] == TUE13 and "Uma Teacher" in got["text"] and "EAS (1)" in got["text"], got
     assert not CALLS and M.load() == was, "nothing is sent, and the day's email is as it was"
-    for r in (*AB.all_records(), *AW.all_records()): assert not r.get("reason") or r["reason"] not in got["text"], got
-    assert WHY not in got["text"], got
+    assert "Uma Teacher · whole day · Other" in got["text"] and WHY not in got["text"] and NOTE not in got["text"], got
     ask(EVE); assert "Eve Teacher" in ok(c.post(API + "/today"))["text"], "as it is now"
 
 @t
