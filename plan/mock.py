@@ -227,7 +227,7 @@ def mock_call(messages, stop=None, deadline=None):
         if _refused(done[0][2]):
             return _say(_words(done[0][2]))
         if names == ["start_exam"]:
-            return use("offer_answers", answers=[WHOLE, PART])
+            return use("offer_answers", question=ASK_DAYS, answers=[WHOLE, PART])
         return _say(_then(_words(done[0][2]), ASK_DAYS))
     if w in ("whole day", "whole days"):
         dates = [(x.get("start"), x.get("end")) for x in earlier("start_exam") + earlier("set_basics") if x.get("start") and x.get("end")]
@@ -256,7 +256,7 @@ def mock_call(messages, stop=None, deadline=None):
         if not offers:
             return _say(f"The app offers no time for {label} just now.")
         if names == ["read_exam", "offer_slots"]:
-            return use("offer_answers", answers=offers)
+            return use("offer_answers", question="Press one to use it.", answers=offers)
         return _say(f"The app offers {', '.join(offers)} for {label}. Press one to use it.")
     m = re.fullmatch(_D + r"\s+at\s+" + _T, w)
     if m:

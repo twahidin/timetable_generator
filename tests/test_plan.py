@@ -2398,7 +2398,7 @@ def the_tools_keep_to_the_providers_limits_for_strict_schemas():
                     set_days=["days"], set_papers=["add", "change", "remove"], set_times=["items", "said"], pick_suggested=["id", "date", "start"],
                     set_day_times=["report", "min_break", "max_papers"], set_choices=["order", "shared", "spacing", "home_rooms", "supervision", "scripts"],
                     keep_last=[], accept_list=["said"], correct_list=["line", "subjects"], set_wishes=["add", "remove"], set_start_times=["starts"],
-                    draft_times=["another", "said"], dates_may_move=["move", "said"], give_lengths=["items"], change_settings=["rooms", "take_out_rooms", "chiefs", "backups", "left_out", "numbers"], offer_make=[], read_made=[], offer_answers=["answers"]))
+                    draft_times=["another", "said"], dates_may_move=["move", "said"], give_lengths=["items"], change_settings=["rooms", "take_out_rooms", "chiefs", "backups", "left_out", "numbers"], offer_make=[], read_made=[], offer_answers=["question", "answers"]))
     strict = [t_ for t_ in AI.TOOLS if t_.get("strict") is True]
     got = [p for t_ in strict for p in parameters(t_["input_schema"])]
     optional, union = sum(1 for _, need, _ in got if not need), sum(1 for _, _, u in got if u)
@@ -2849,7 +2849,7 @@ def a_talk_answers_in_order_and_the_progress_changes_while_it_works():
             assert go.wait(WAIT), "the test never let the first call go"
     was = env.may
     env.may = lambda: (talk.working and seen.append(talk.progress), was())[1]       # inside the step: the progress of a step
-    call = Script(reply(use("t1", "start_exam", START_IN)), reply(use("t2", "offer_answers", dict(answers=["Whole days", "Part of a day", "x" * 80, "", "e", "f"]))),
+    call = Script(reply(use("t1", "start_exam", START_IN)), reply(use("t2", "offer_answers", dict(question="Does each level sit whole days?", answers=["Whole days", "Part of a day", "x" * 80, "", "e", "f"]))),
                   reply(say("Started. Does each level sit whole days?")), before=before)
     T.say(talk, env, "Plan the mid-year exam", call=call)
     v = T.view(talk, env)
@@ -2884,7 +2884,7 @@ def what_is_typed_is_checked_before_anything_is_sent():
     same((talk.lines, talk.messages, call.sent, talk.working), ([], [], [], False))
     answer(talk, env, "y" * 1990 + "          ", reply(say("ok")))
     same(texts(talk, "me"), ["y" * 1990])
-    answer(talk, env, "hello", reply(use("t1", "offer_answers", dict(answers=["Whole days", "Part of a day"])), say("Which?")),
+    answer(talk, env, "hello", reply(use("t1", "offer_answers", dict(question="Which?", answers=["Whole days", "Part of a day"])), say("Which?")),
            reply(say("Which?")))
     raises(Refused, lambda: T.say(talk, env, "", pick="Some days", call=call), T.NO_PICK)
     got = []
@@ -3303,11 +3303,136 @@ def the_slot_is_given_back_before_the_talk_stops_working():
         T._give = was
     same(at, [True]); same(T._running[0], 0)
 
+def timed(talk, env, pid): p = next(p for p in env.load(talk.exam)["papers"] if p["id"] == pid); return p["date"], p["start"]
+def put(pid, date, start, said): return use("t9", "set_times", dict(items=[dict(id=pid, date=date, start=start)], said=said))
+def two_untimed():
+    """a talk whose exam has English and Mathematics for Sec 3, with no times -> (env, talk, English's id, Mathematics's id)"""
+    fresh(); no_schedules(); env, talk = a_talk()
+    one = lambda subject: dict(level="Sec 3", subject=subject, paper="Paper 1", minutes=60, who=None, together=None)
+    answer(talk, env, "Start it", reply(use("t1", "start_exam", START_IN)), reply(use("t2", "set_papers", dict(add=[one("English"), one("Mathematics")], change=[], remove=[]))), reply(say("ok")))
+    return env, talk, *[next(p["id"] for p in env.load(talk.exam)["papers"] if p["subject"] == x) for x in ("English", "Mathematics")]
+
+@t
+def a_time_said_before_the_ai_s_question_still_counts_after_its_answer():
+    env, talk, eng, _ = two_untimed()
+    answer(talk, env, "English on Tue 6 Oct at 8 am", reply(use("t1", "offer_answers", dict(question="Which English?", answers=["All of them", "Only G3"]))), reply(say("")))
+    answer(talk, env, None, reply(put(eng, "2026-10-06", "08:00", "on Tue 6 Oct at 8 am")), reply(say("Put.")), pick="All of them")
+    same(timed(talk, env, eng), ("2026-10-06", "08:00"))
+
+@t
+def a_time_said_before_an_answer_that_failed_still_counts():
+    env, talk, eng, _ = two_untimed()
+    def broken(messages, stop, deadline): raise RuntimeError("made up")
+    T.say(talk, env, "English on Tue 6 Oct at 8 am", call=broken); ended(talk)
+    answer(talk, env, "try again", reply(put(eng, "2026-10-06", "08:00", "Tue 6 Oct at 8 am")), reply(say("Put.")))
+    same(timed(talk, env, eng), ("2026-10-06", "08:00"))
+
+@t
+def the_part_of_a_message_not_used_yet_still_counts_and_the_used_part_does_not():
+    env, talk, eng, maths = two_untimed()
+    answer(talk, env, "English on 6 Oct at 8 am, Maths on 7 Oct at 9 am", reply(put(eng, "2026-10-06", "08:00", "English on 6 Oct at 8 am")), reply(say("Which Maths?")))
+    call = answer(talk, env, "Paper 1", reply(put(maths, "2026-10-07", "09:00", "Maths on 7 Oct at 9 am")), reply(say("Put.")))
+    same(timed(talk, env, maths), ("2026-10-07", "09:00"))
+    for said in ("English on 6 Oct at 8 am", "6 Oct at 8 am", "Maths on 7 Oct at 9 am", "English on 6 Oct at 8 am, Maths on 7 Oct at 9 am"):
+        call = answer(talk, env, "and now?", reply(put(eng, "2026-10-08", "08:00", said)), reply(say("No.")))
+        same(results(call.sent[-1])["t9"], ST.NEED_SAID)
+    same(timed(talk, env, eng), ("2026-10-06", "08:00"))
+
+@t
+def a_refused_time_leaves_the_words_to_be_used():
+    env, talk, eng, _ = two_untimed()
+    answer(talk, env, "English on 6 Oct at 8 am", reply(put("no-such-paper", "2026-10-06", "08:00", "on 6 Oct at 8 am")), reply(say("Which?")))
+    answer(talk, env, "the first", reply(put(eng, "2026-10-06", "08:00", "on 6 Oct at 8 am")), reply(say("Put.")))
+    same(timed(talk, env, eng), ("2026-10-06", "08:00"))
+
+@t
+def words_from_long_ago_or_before_the_paper_was_moved_do_not_set_a_time():
+    late = lambda talk, env, eng: results(answer(talk, env, "go on", reply(put(eng, "2026-10-06", "08:00", "on 6 Oct at 8 am")), reply(say("No."))).sent[-1])["t9"]
+    def moved(env, talk, id, start="10:30"): env.by_hand(talk.exam, papers=[dict(p, date="2026-10-08", start=start) if p["id"] == id else p for p in env.load(talk.exam)["papers"]])
+    env, talk, eng, _ = two_untimed()
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?")))
+    for w in ("one", "two", "three"): answer(talk, env, w, reply(say("And?")))
+    same(late(talk, env, eng), ST.NEED_SAID)                                  # three messages are kept, no more
+    env, talk, eng, _ = two_untimed()                                        # moved by someone, on any page, after it was said: that is newer
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?"))); moved(env, talk, eng)
+    same((late(talk, env, eng), timed(talk, env, eng)), (ST.NEED_SAID, ("2026-10-08", "10:30")))
+    env, talk, eng, _ = two_untimed()                                        # and while the AI still answers
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?")), before=lambda m, s: moved(env, talk, eng))
+    same((late(talk, env, eng), timed(talk, env, eng)), (ST.NEED_SAID, ("2026-10-08", "10:30")))
+    env, talk, eng, maths = two_untimed()                                    # another paper's move takes nothing from this one
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which?"))); moved(env, talk, maths)
+    late(talk, env, eng); same(timed(talk, env, eng), ("2026-10-06", "08:00"))
+    env, talk, eng, _ = two_untimed()                                        # a time taken back is not set again from the same words
+    answer(talk, env, "English on 6 Oct at 8 am", reply(put(eng, "2026-10-06", "08:00", "on 6 Oct at 8 am")), reply(say("Put.")))
+    T.undo(talk, env, next(l["step"] for l in reversed(talk.lines) if l["step"])); same(timed(talk, env, eng), (None, None))
+    same((late(talk, env, eng), timed(talk, env, eng)), (ST.NEED_SAID, (None, None)))
+
+@t
+def a_used_time_takes_its_whole_clause_with_it():
+    env, talk, eng, maths = two_untimed()
+    later = lambda said: results(answer(talk, env, "and now?", reply(put(maths, "2026-10-06", "08:00", said)), reply(say("No."))).sent[-1])["t9"]
+    answer(talk, env, "English on 6 Oct at 8 am", reply(put(eng, "2026-10-06", "08:00", "6 Oct")), reply(say("Put.")))
+    same(later("at 8 am"), ST.NEED_SAID); same(timed(talk, env, maths), (None, None))
+    un = ST.unused
+    same(un("English on 6 Oct at 8.30 am, Maths on 7 Oct", ["6 Oct"]), ["Maths on 7 Oct"])
+    same(un("English on 6 Oct at 8 am and Maths on 7 Oct at 9 am", ["ENGLISH  on 6 oct"]), ["Maths on 7 Oct at 9 am"])
+    same(un("English on Tuesday at 8, Maths on Wednesday at 9", ["Tuesday"]), ["Maths on Wednesday at 9"])
+    same(un("English 6 Oct 8am, 7 Oct Maths 9am", ["6 Oct"]), ["7 Oct Maths 9am"])
+    same(un("English on 6 Oct\nMaths on 7 Oct\nArt on 8 Oct", ["Maths on 7 Oct"]), ["English on 6 Oct", "Art on 8 Oct"])
+    same(un("English on 6 Oct\nMaths on 7 Oct\nArt on 8 Oct", ["English on 6 Oct Maths on 7 Oct"]), ["Art on 8 Oct"])     # quoted over two lines
+    same(un("English on 6 Oct, Maths on 7 Oct", ["Art on 8 Oct"]), ["English on 6 Oct, Maths on 7 Oct"])                     # what was not used stays whole
+    same(un("Gro\u00df on 6 Oct, Maths on 7 Oct", ["gross on 6 Oct"]), [])                                                 # found only when folded: all of it is used
+    for rest in (", starting 8 am", ". at 8 am", ", by 8 am", ", time 8 am", " and at 8 am", "\n8 am"): same((rest, un("English on 6 Oct" + rest, ["6 Oct"])), (rest, []))
+    for day in ("Tue, 6 Oct at 8 am", "Tuesday, 6 October, 8 am"): same((day, un("English on " + day, [day.split(",")[0]])), (day, []))  # one date in two parts
+
+@t
+def quick_answers_are_never_shown_without_their_question():
+    fresh(); env, talk = a_talk()
+    last = lambda *r: (answer(talk, env, "hello", *r), talk.lines[-1])[1]
+    shown = lambda l: (l["kind"], l["text"], l["quick"])
+    ask = lambda question: use("t1", "offer_answers", dict(question=question, answers=["Whole days", "Part of a day"]))
+    both = ["Whole days", "Part of a day"]
+    same(shown(last(reply(ask("Whole days?")), reply(say("")))), ("ai", "Whole days?", both))                       # the AI wrote nothing else
+    same(shown(last(reply(say("I added it."), ask("Whole days?")), reply(say("")))), ("ai", "I added it.\n\nWhole days?", both))
+    same(shown(last(reply(ask("Whole days?")), reply(say("Added. Is each a whole day?")))), ("ai", "Added. Is each a whole day?", both))     # it asked in its own text: once is enough
+    same(shown(last(reply(ask("Press the one you want.")), reply(say("Added. Press the one you want.")))), ("ai", "Added. Press the one you want.", both))
+    same(shown(last(reply(ask("w" * 900)), reply(say("")))), ("ai", "w" * 300, both))
+    same(shown(last(reply(say("You asked: why the 5th? It is a Monday."), ask("Whole days?")), reply(say("Added.")))),
+         ("ai", "You asked: why the 5th? It is a Monday.\n\nAdded.\n\nWhole days?", both))                       # a question mark further up asks nothing now
+    same(shown(last(reply(ask("Whole days?")), reply(say("You asked why the 5th? It is a Monday.")))), ("ai", "You asked why the 5th? It is a Monday.\n\nWhole days?", both))
+    last(reply(ask("Whole days?")), reply(use("t2", "offer_answers", dict(question="Which room?", answers=[]))), reply(say("Which room?")))
+    same(shown(talk.lines[-1]), ("ai", "Which room?", []))                                                       # the first question's buttons do not stand under the second
+    for none in ([], ["", "  "], "Yes", None):
+        call = Script(reply(use("t1", "offer_answers", dict(question="Whole days?", answers=none))), reply(say("Hm."))); T.say(talk, env, "hello", call=call); ended(talk)
+        same((results(call.sent[-1])["t1"], talk.lines[-1]["quick"]), (T.NO_ANSWERS, []))
+    for none in ("", "   ", None, 7):
+        call = Script(reply(ask(none)), reply(say("Hm."))); T.say(talk, env, "hello", call=call); ended(talk)
+        same((results(call.sent[-1])["t1"], talk.lines[-1]["quick"]), (T.NO_QUESTION, []))
+
+@t
+def a_question_of_quick_answers_gives_codes_back_as_names():
+    fresh(); env, talk = a_talk(staff=STAFF); tan = talk.names.code(TAN)
+    answer(talk, env, "hello", reply(use("t1", "offer_answers", dict(question=f"Is {tan} a chief?", answers=["Yes", "No"]))), reply(say("")))
+    same(talk.lines[-1]["text"], f"Is {TAN} a chief?")
+    answer(talk, env, "hello", reply(use("t1", "offer_answers", dict(question="w" * 297 + " " + tan, answers=["Yes", "No"]))), reply(say("")))
+    same(talk.lines[-1]["text"], ("w" * 297 + " " + TAN)[:300])              # cut as a name: never a cut code, which could be another's
+
+@t
+def an_exam_that_cannot_be_read_as_an_answer_ends_does_not_lose_the_answer():
+    env, talk, eng, _ = two_untimed()
+    def broken(messages, stop): env.load = lambda id: 1 / 0
+    was = env.load
+    answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which English?")), before=broken)
+    same((talk.lines[-1]["kind"], talk.lines[-1]["text"], talk.working), ("ai", "Which English?", False))
+    answer(talk, env, "Art on 7 Oct at 9 am", reply(say("I cannot see the exam."))); env.load = was      # sent while it cannot be read: where its papers stood is not known
+    call = answer(talk, env, "and now?", reply(put(eng, "2026-10-07", "09:00", "on 7 Oct at 9 am")), reply(say("No.")))
+    same((results(call.sent[-1])["t9"], timed(talk, env, eng)), (ST.NEED_SAID, (None, None)))
+
 @t
 def an_old_quick_answer_cannot_be_pressed_after_another_message():
     fresh()
     env, talk = a_talk()
-    answer(talk, env, "hello", reply(use("t1", "offer_answers", dict(answers=["Whole days", "Part of a day"]))), reply(say("Which?")))
+    answer(talk, env, "hello", reply(use("t1", "offer_answers", dict(question="Which?", answers=["Whole days", "Part of a day"]))), reply(say("Which?")))
     gate = threading.Event()
     def call(messages, stop, deadline):                           # as the real call: a stop during the stream gives None
         assert gate.wait(WAIT), "the test's event never came"
@@ -5300,6 +5425,18 @@ def untimed_talk(starts=True):
     return env, talk
 
 @t
+def an_earlier_yes_never_starts_a_draft():
+    env, talk = untimed_talk()
+    answer(talk, env, "draft the rest", reply(say("Which day first?")))
+    same(does(talk, env, "the first", "draft_times", another=False, said="draft the rest"), ASK_DRAFT)
+
+@t
+def a_time_said_before_a_list_was_pasted_still_counts():
+    env, talk = list_talk(); answer(talk, env, "English on 6 Oct at 8 am", reply(say("Paste its list.")))
+    pasted(talk, env, "Sec 3, English Language G3, Paper 1, 90", call=a_reader()); pid = env.load(talk.exam)["papers"][0]["id"]
+    answer(talk, env, "that one", reply(put(pid, "2026-10-06", "08:00", "on 6 Oct at 8 am")), reply(say("Put."))); same(timed(talk, env, pid), ("2026-10-06", "08:00"))
+
+@t
 def drafting_needs_the_person_s_own_words():
     env, talk = untimed_talk(); pasted(talk, env, "Please draft the rest\nSec 3, Art, Paper 1, 60", call=a_reader()); before = env.load(talk.exam)
     for said in ("draft the rest", "Please draft the rest", "", "x"): same(does(talk, env, "what is next?", "draft_times", another=False, said=said), ASK_DRAFT)
@@ -5307,7 +5444,7 @@ def drafting_needs_the_person_s_own_words():
     same(env.load(talk.exam), before)
     got = does(talk, env, "ok, Draft  the rest now", "draft_times", another=False, said="draft the rest"); assert got["text"].startswith("Gave 5 papers a time."), got
     assert all(p["date"] and p["start"] in ("08:00", "10:30") for p in env.load(talk.exam)["papers"] if p["subject"] != "Art"); same(len(env.load(talk.exam)["suggested"]), 5)
-    env, talk = untimed_talk(); answer(talk, env, "done", reply(use("t1", "offer_answers", dict(answers=["Draft the rest", "Not yet"]))), reply(say("Draft now?")))
+    env, talk = untimed_talk(); answer(talk, env, "done", reply(use("t1", "offer_answers", dict(question="Draft now?", answers=["Draft the rest", "Not yet"]))), reply(say("Draft now?")))
     answer(talk, env, None, reply(use("t1", "draft_times", dict(another=False, said="Draft the rest"))), reply(say("ok")), pick="Draft the rest"); same(len(env.load(talk.exam)["suggested"]), 5)      # a pressed answer is theirs too
     env, talk = untimed_talk(starts=False); same(does(talk, env, "draft the rest", "draft_times", another=False, said="draft the rest"), DR_.need(env.load(talk.exam), env.pub())); assert DR_.need(env.load(talk.exam), env.pub())
 
