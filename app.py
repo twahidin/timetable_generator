@@ -768,7 +768,8 @@ def login_recover():
 @app.get("/logout")
 def logout():
     plan_web.signed_out(_plan_owners_of_session())   # a talk of Plan with AI is gone when its person signs out
-    session.clear(); return redirect("/login")
+    back = hub_signin.site() if via() == "hub" else ""   # who came in from the hub goes back to it: this app's own sign-in page has no way in for them
+    session.clear(); return redirect(back or "/login")
 
 # the tiles of the home page, in order: (title, what it opens, link, the rights that show it)
 TILES = (("Committee page", "Set up, check and publish the timetable", "/", ("setup",)),
