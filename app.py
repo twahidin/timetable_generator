@@ -280,7 +280,13 @@ def _code_page(msg="", student=False):
 <div class="logins"><div class="login one"><form method="post" action="{"/student" if student else "/login"}"><label for="code">{esc(_code_label(("student",)) if student else _code_label())}</label>
 <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" autofocus required>
 <button type="submit" class="open">Open</button></form>{err}</div>
-<div class="login one other"><a class="btn" href="{"/login" if student and _staff_codes_off() else "/login/password"}">{esc(TO_STAFF if student else TO_USERNAME)}&nbsp;&rarr;</a></div></div>{f'<div class="notes">{warn}</div>' if warn else ""}</main>""")
+<div class="login one other"><a class="btn" href="{"/login" if student and _staff_codes_off() else "/login/password"}">{esc(TO_STAFF if student else TO_USERNAME)}&nbsp;&rarr;</a></div>{_from_hub()}</div>{f'<div class="notes">{warn}</div>' if warn else ""}</main>""")
+
+def _from_hub():
+    """the sign-in page's way in for staff who come from the hub (a session of theirs that ran out lands here, where they
+    have no code or password to type): the hub signs them in again and opens the home page. Nothing with no hub address"""
+    to = hub_signin.opening("/home")
+    return f'<div class="login one other"><a class="btn" href="{esc(to)}">{esc("Open from " + hub_signin.name())}&nbsp;&rarr;</a></div>' if to else ""
 
 def _form_page(title, form, msg="", hint="", back=None, tail=None, bar=None):
     """a small page with one form; back: its way back (the sign-in page, the student page once staff codes are off);
