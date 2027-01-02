@@ -80,7 +80,7 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .cell.rl,:root:not([data-theme="light"]) .cell.rl,:root[data-theme="dark"] .cell.rl{--a:var(--link);background:var(--panel);border:2px solid var(--link);border-left-width:5px;cursor:default}   /* a relief in the relief teacher's own timetable: the card's own colour inside a thick blue outline, its title blue, in either theme */
 .dlist .it.rl,:root:not([data-theme="light"]) .dlist .it.rl,:root[data-theme="dark"] .dlist .it.rl{--a:var(--link);background:var(--panel);border:2px solid var(--link);border-left-width:5px;cursor:default}.cell.rl b,.dlist .it.rl b{color:var(--link)}
 .rlf{color:var(--ink);font-weight:700;background:color-mix(in srgb,var(--link) 16%,var(--panel));border-radius:3px;padding:0 3px}   /* who takes a lesson as relief: the first line of its box */
-.cell .rlf{flex:none;max-width:100%;align-self:flex-start}.cell .rlf ~ b{flex:none}   /* a box too short for every line loses its last one, not half of each */
+.cell .rlf{flex:none;max-width:100%;align-self:flex-start;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}.cell .rlf ~ b{flex:none;padding-top:1px}   /* two lines at most, so that the name is read; a box too short for every line loses its last ones, not half of each: the pixel keeps a title that has no room quite out of sight */
 .cell:hover{filter:brightness(.97);z-index:2;outline:2px solid color-mix(in srgb,var(--a) 50%,transparent)}
 .cell.dim{opacity:.22;filter:grayscale(1)}
 .cell.x{opacity:.5;filter:grayscale(.7)}.cell.x b,.cell.x span{text-decoration:line-through}
@@ -412,10 +412,11 @@ function withReliefs(v) {
    then again as it was. Only the drawing changes: S.current and the rest of S stay, and nothing is asked */
 const onPaper = v => Object.assign({}, v, { span: v.usualSpan, cells: v.cells.filter(c => !c.relief).map(c => Object.assign({}, c, { rl: null })) });
 let printed = null;
+const RLTABS = ["classes", "teachers", "rooms"];   /* the tabs whose boxes carry reliefs */
 function printing(on) {
   const v = S.current, grid = () => $("#view .gridwrap");
   if (on) {
-    if (!v || v.key !== S.key || !["classes", "teachers", "rooms"].includes(S.tab) || !v.cells.some(c => c.relief || (c.rl || []).length)) return;
+    if (!v || v.key !== S.key || !RLTABS.includes(S.tab) || !v.cells.some(c => c.relief || (c.rl || []).length)) return;
     printed = { x: (grid() || {}).scrollLeft || 0, focus: ((document.activeElement || {}).dataset || {}).act === "print" };
     $("#view").innerHTML = viewHTML(onPaper(v));
   } else if (printed) {
@@ -581,6 +582,12 @@ function renderList() {
   for (const i of shown) { if (i.group !== last) { if (i.group !== "") h += `<div class="grp">${esc(i.group)}</div>`; last = i.group; } h += `<a data-key="${esc(i.key)}" class="${i.key === S.key ? "on" : ""}"><span>${esc(i.label)}</span><small>${esc(i.small)}</small></a>`; }   /* staff mode: no department sent, so no heading */
   $("#list").innerHTML = h || `<div class="empty">Nothing matches.</div>`;
 }
+/* a class's, teacher's, room's or student's view as it is now: on the chosen date, with its reliefs */
+function viewOf(tab, key) {
+  const v = tab === "classes" ? classView(key) : tab === "teachers" ? teacherView(key) : tab === "rooms" ? roomView(key) : studentView(key);
+  if (S.on) dated(v);
+  return withReliefs(v);
+}
 function setHash(h) { if (location.hash !== h) history.replaceState(null, "", h); }
 function show(tab, key, opts = {}) {
   if (MODE === "personal") return showPersonal();
@@ -601,10 +608,7 @@ function show(tab, key, opts = {}) {
   if (tab === "students" && (key === "__build" || !STU.length)) return renderBuilder(opts.build);
   if (tab === "students" && !sIx.has(key)) key = null;
   if (!key) { const first = listItems(tab)[0]; if (!first) { $("#view").innerHTML = `<div class="card empty">Nothing here yet.</div>`; return; } return show(tab, first.key); }
-  const v = tab === "classes" ? classView(key) : tab === "teachers" ? teacherView(key) : tab === "rooms" ? roomView(key) : studentView(key);
-  if (S.on) dated(v);
-  withReliefs(v);
-  S.current = v; $("#view").innerHTML = viewHTML(v); setHash(`#${tab}/${encodeURIComponent(key)}`);
+  const v = viewOf(tab, key); S.current = v; $("#view").innerHTML = viewHTML(v); setHash(`#${tab}/${encodeURIComponent(key)}`);
   const a = $(`#list a[data-key="${CSS.escape(key)}"]`); if (a) a.scrollIntoView({ block: "nearest" });
 }
 
@@ -889,34 +893,82 @@ function onMsg(t) { const m = $("#onmsg"); if (m) { m.textContent = t || ""; m.h
 const RLFAIL = "Reliefs could not be loaded, so they are not shown.";
 /* the reliefs of the week the page shows, asked for when it opens and again on a new day. The app refuses a viewer who is not told them (403: nothing said);
    any other trouble is said, and the last answer's are not kept, since their week may be over */
-let reliefAsk = 0;
+let reliefAsk = 0, reliefOut = false, reliefAt = 0;   /* the last question's number, whether it is still out, and when the last answer came; the same for the date's below */
 function loadReliefs() {
   if (!RELIEFS) return;
   const mine = ++reliefAsk, on = APP.on || ADDRESS_ON, ask = [APP.published_at ? "published_at=" + encodeURIComponent(APP.published_at) : "", on ? "on=" + on : ""].filter(Boolean).join("&");
   const done = (status, j) => {
-    if (mine !== reliefAsk) return;   /* a later question is on its way or answered */
+    if (mine !== reliefAsk) return;   /* a later question is on its way or answered, or the page was left */
+    reliefOut = false; reliefAt = +new Date();
     const good = status === 200 && j && Array.isArray(j.reliefs) && (!on || j.from === mondayOf(on)), had = S.reliefs.length;
     S.reliefs = good ? j.reliefs : []; S.reliefsNo = good || status === 403 ? "" : (j && j.error) || RLFAIL;
     if (!S.onWant) onMsg(S.reliefsNo);   /* a picked date has its own words; these are said again when it is left */
-    if (!S.on && (had || S.reliefs.length) && S.key && ["classes", "teachers", "rooms"].includes(S.tab)) show(S.tab, S.key);
+    if (!S.on && (had || S.reliefs.length)) drawReliefs();
   };
+  reliefOut = true;
   fetch("/api/timetable/reliefs" + (ask ? "?" + ask : ""), { credentials: "same-origin", cache: "no-store" }).then(r => r.json().then(j => done(r.status, j), () => done(r.status, null)), () => done(0, null));
+}
+/* the reliefs changed under the reader: what they are on is drawn again in its place. The list, the hash and what was typed are not touched */
+function drawReliefs() {
+  if (S.tab === "free" && S.on && S.on.day) S.fmode === "find" ? drawShared() : inPlace(renderFree);
+  if (RLTABS.includes(S.tab) && S.key) { S.current = viewOf(S.tab, S.key); if (!printed) inPlace(() => { $("#view").innerHTML = viewHTML(S.current); }); }   /* while it prints: drawn after */
+  dialogHead();
+}
+/* draw, with the grid scrolled as it was and the keyboard on the same button or box */
+function inPlace(draw) {
+  const grid = () => $("#view .gridwrap"), x = (grid() || {}).scrollLeft || 0, e = document.activeElement, sign = b => b.tagName + b.className + JSON.stringify(b.dataset);
+  const was = e && e.closest && e.closest("#view") ? sign(e) : "";
+  draw();
+  if (x && grid()) grid().scrollLeft = x;
+  const again = was && [...$("#view").querySelectorAll("a,button,select,[tabindex]")].find(b => sign(b) === was); if (again) again.focus({ preventScroll: true });
+}
+/* the page is left: the browser may keep it in memory and bring it back after a sign-out, so it keeps no relief, and no answer still on its way is taken */
+let dayCut = false;   /* a date's answer was on its way when the page was left */
+function dropReliefs() {
+  if (!RELIEFS) return;
+  const had = S.reliefs.length || (S.on && S.on.reliefs);
+  ++reliefAsk; ++dayAsk; dayCut = dayOut; reliefOut = dayOut = false;
+  S.reliefs = []; if (S.on) delete S.on.reliefs;
+  if (had) drawReliefs();
+}
+/* ask again for the week and the picked date, unless that question is out; old: only for an answer of more than five minutes ago */
+function askAgain(old) {
+  if (!RELIEFS) return;
+  const due = at => !old || +new Date() - at > 3e5;
+  if (!reliefOut && due(reliefAt)) loadReliefs();
+  if (dayOut || !S.onWant) return;
+  if (S.on && S.on.date === S.onWant) { if (due(dayAt)) loadDayReliefs(); } else if (!old && dayCut) pickDate(S.onWant);
 }
 function mondayOf(iso) { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); }
 function pickDate(iso) {
   S.onWant = iso || ""; onMsg(iso ? "" : S.reliefsNo);
   const u = $("#onUsual"); if (u) u.hidden = !S.onWant;
-  if (!iso) { S.on = null; return show(S.tab, S.key); }
+  if (!iso) { ++dayAsk; dayOut = false; S.on = null; return show(S.tab, S.key); }
   const stamp = APP && APP.published_at;   /* the timetable this page was drawn from: an answer for another publish would draw wrong cells */
-  const done = j => {
-    if (S.onWant !== iso) return;   /* a later choice is on its way */
+  askDay(iso, (status, j) => {
     if (j && !j.error && typeof j.href === "string" && j.href.startsWith("/timetable?")) { location.href = j.href + (location.hash || ""); return; }   /* the date is in another week (a special timetable laid on it, or not): that week's page, on that date, on the same view */
     if (j && !j.error && j.exams && stamp && j.published_at !== stamp) j = { error: REPUB };
     if (j && !j.error && j.exams) { S.on = j; if (RELIEFS && j.day && j.reliefs === null) onMsg(RLFAIL); }   /* null: not read; no reliefs in the answer at all: a viewer who is not told them */
     else { S.on = null; onMsg((j && j.error) || DAYFAIL); }
     show(S.tab, S.key);
-  };
-  fetch(withOn("/api/day?date=" + encodeURIComponent(iso) + (stamp ? "&published_at=" + encodeURIComponent(stamp) : "")), { credentials: "same-origin" }).then(r => r.json()).then(done, () => done(null));
+  });
+}
+let dayAsk = 0, dayOut = false, dayAt = 0;
+/* /api/day for a date -> done(status, its answer or null), unless a later choice was made or the page was left meanwhile */
+function askDay(iso, done) {
+  const mine = ++dayAsk, stamp = APP && APP.published_at, got = (status, j) => { if (mine !== dayAsk) return; dayOut = false; dayAt = +new Date(); done(status, j); };
+  dayOut = true;
+  fetch(withOn("/api/day?date=" + encodeURIComponent(iso) + (stamp ? "&published_at=" + encodeURIComponent(stamp) : "")), { credentials: "same-origin" }).then(r => r.json().then(j => got(r.status, j), () => got(r.status, null)), () => got(0, null));
+}
+/* the picked date's reliefs alone, read again: the date and its exams stay as they are drawn. An answer for another publish has other lessons: none of it is used */
+function loadDayReliefs() {
+  const stamp = APP.published_at;
+  askDay(S.onWant, (status, j) => {
+    const ok = status === 200 && j && !j.error && j.exams, moved = status === 200 && j && !j.error && (j.href || (ok && stamp && j.published_at !== stamp)), had = (S.on.reliefs || []).length;
+    if (ok && !moved && "reliefs" in j) S.on.reliefs = j.reliefs; else delete S.on.reliefs;   /* no reliefs in the answer: a viewer who is not told them */
+    onMsg(moved ? REPUB : ok ? (j.day && j.reliefs === null ? RLFAIL : "") : status === 403 ? "" : (j && j.error) || RLFAIL);
+    if (had || S.on.reliefs) drawReliefs();
+  });
 }
 
 // ------------------------------------------------------------------ personal mode: my exam timetable (/api/me/exams only)
@@ -937,10 +989,17 @@ function myExams() {
 }
 
 // ------------------------------------------------------------------ lesson details, search, events
-function lessonDialog(id, more) {   /* more: words after the time (My views) */
-  const xs = lessonRows.get(id); if (!xs) return; const x0 = xs[0];
+let dlgOf = null;   /* what the pop-up was opened with: dict of lesson id, words after the time, and whether from a box of the view in front */
+function dialogHead() {
+  if (!dlgOf) return;
+  const { id, more, box } = dlgOf, xs = lessonRows.get(id), x0 = xs[0];
+  const rl = box && RLTABS.includes(S.tab) && S.current && S.current.key === S.key ? uniq(S.current.cells.filter(c => c.id === id).flatMap(c => c.rl || [])) : [];   /* that box's own lines: other groups at the same time may have reliefs too */
+  $("#dlgT").innerHTML = `<b style="font-size:16px">${esc(x0.block || short(x0.subject))}</b><div style="color:var(--sub);font-size:13px">${esc(when(x0))}${COMMITTEE ? ` · ${x0.n} periods` : ""}${more ? ` · ${esc(more)}` : ""}</div>${rl.map(l => `<div><span class="rlf">${esc(l)}</span></div>`).join("")}${xs.some(x => x.note) ? `<div class="nt">${esc(uniq(xs.map(x => x.note).filter(Boolean)).join(", "))}</div>` : ""}`;
+}
+function lessonDialog(id, more, box) {   /* more: words after the time (My views); box: opened from a box of the view in front, whose relief lines it says */
+  const xs = lessonRows.get(id); if (!xs) return;
   const has = k => TABS.some(t => t[0] === k), go = (tab, k, ok = true) => ok && has(tab) ? `<a data-go="${tab}" data-key="${esc(k)}">${esc(k)}</a>` : esc(k);   /* a name is a link only to a tab this page has; staff mode links only the viewer's own name */
-  $("#dlgT").innerHTML = `<b style="font-size:16px">${esc(x0.block || short(x0.subject))}</b><div style="color:var(--sub);font-size:13px">${esc(when(x0))}${COMMITTEE ? ` · ${x0.n} periods` : ""}${more ? ` · ${esc(more)}` : ""}</div>${xs.some(x => x.note) ? `<div class="nt">${esc(uniq(xs.map(x => x.note).filter(Boolean)).join(", "))}</div>` : ""}`;
+  dlgOf = { id, more, box }; dialogHead();
   $("#dlgB").innerHTML = `<table>${xs.map(x => `<tr><td><b>${esc(x.subject)}</b><br><small style="color:var(--muted)">${esc(x.group)}</small></td><td>${x.classes.map(c => go("classes", c)).join(", ")}</td>
     <td>${x.teachers.map(t => go("teachers", t, MODE !== "staff" || t === APP.me)).join("<br>")}</td><td>${x.room ? (JOINED[x.room] || [x.room]).map(r => go("rooms", r)).join(", ") : "-"}${x.rain ? `<br><small>rain: ${esc(x.rain)}</small>` : ""}</td>
     <td>${x.group !== ENTIRE && has("lessons") ? `<a data-go="lessons" data-group="${esc(x.group)}">all lessons</a>` : ""}</td></tr>`).join("")}</table>`;
@@ -981,7 +1040,7 @@ document.addEventListener("click", e => {
   if (t.dataset.build) return show("students", "__build");
   if (t.dataset.chip !== undefined) { S.chip[S.tab] = t.dataset.chip; return renderList(); }
   if (t.dataset.key && t.closest("#list")) return show(S.tab, t.dataset.key);
-  if (t.classList.contains("cell") || t.matches(".it[data-id]")) return lessonDialog(+t.dataset.id);   /* a box in the grid or in the phone's list */
+  if (t.classList.contains("cell") || t.matches(".it[data-id]")) return lessonDialog(+t.dataset.id, "", true);   /* a box in the grid or in the phone's list */
   if (t.dataset.pd !== undefined) return pickDay(+t.dataset.pd);
   if (t.dataset.pw !== undefined) return pickWeek(+t.dataset.pw);
   if (t.dataset.pv !== undefined) return pickWhole(t.dataset.pv === "week");
@@ -998,7 +1057,7 @@ document.addEventListener("click", e => {
   if (act === "lcsv") csvDownload(filteredLessons(), `${D.school.name} lessons`);
   if (act === "all") { S.showAll = true; drawLessons(); }
 });
-document.addEventListener("keydown", e => { const c = e.target.closest && e.target.closest(".cell, .it[data-id]"); if (c && e.key === "Enter") lessonDialog(+c.dataset.id);
+document.addEventListener("keydown", e => { const c = e.target.closest && e.target.closest(".cell, .it[data-id]"); if (c && e.key === "Enter") lessonDialog(+c.dataset.id, "", true);
   const m = e.target.closest && e.target.closest(".mcard, .lcls h2 a"); if (m && e.key === "Enter") show("classes", m.dataset.key); });
 document.addEventListener("input", e => {
   const t = e.target;
@@ -1069,8 +1128,8 @@ if (ADDRESS_ON && DATES && $("#onDate")) { $("#onDate").value = ADDRESS_ON; pick
 const NARROW = matchMedia("(max-width:700px)");
 if (NARROW.addEventListener) NARROW.addEventListener("change", () => loadToday());
 loadToday();
-if (window.addEventListener) { window.addEventListener("pageshow", dayChanged); window.addEventListener("beforeprint", () => printing(true)); window.addEventListener("afterprint", () => printing(false)); }
-if (document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") dayChanged(); });
+if (window.addEventListener) { window.addEventListener("pagehide", dropReliefs); window.addEventListener("pageshow", e => { dayChanged(); if (e.persisted) askAgain(); }); window.addEventListener("beforeprint", () => printing(true)); window.addEventListener("afterprint", () => printing(false)); }
+if (document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible") return; dayChanged(); askAgain(true); });
 </script>
 </body>
 </html>
