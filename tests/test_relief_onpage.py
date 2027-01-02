@@ -110,6 +110,17 @@ def in_order_of_date_period_and_name():
     assert [(v["p"], v["absent"]) for v in W(TUE13, TUE13)] == [(2, EVE), (3, EVE), (3, SAM), (4, ANN), (7, CAY)]
 
 @t
+def a_file_that_cannot_be_read_raises_and_is_named_by_its_id():
+    r = ask(); send(r, K2); was = W(); assert len(was) == 1
+    bad = os.path.join(AB.DIR, "bad77.json")
+    for text in ("{", "[]", '{"id": "other", "teacher": "Eve Teacher"}'):
+        with open(bad, "w") as f: f.write(text)
+        try: W()
+        except ValueError as e: assert str(e) == "absence bad77", str(e)
+        else: raise AssertionError("passed over: " + text)
+    os.remove(bad); assert W() == was
+
+@t
 def an_unreadable_lesson_raises():
     r = ask(); send(r, K2); assert len(W()) == 1
     AB._save(dict(AB.load(r["id"]), lessons=[None]))

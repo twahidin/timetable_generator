@@ -4,7 +4,7 @@ Only what has reached the relief teacher (cover.reached), and self-study. Never 
 a request to change. A record that cannot be read raises: the caller says reliefs could not be loaded rather than show some of them."""
 import datetime
 
-from relief import absences as _absences, cover as _cover, lessons as _lessons, words as _words
+from relief import absences as _absences, cover as _cover, lessons as _lessons, report as _report, words as _words
 from relief.calendar import school_day
 
 
@@ -26,7 +26,9 @@ def rows(pub, shown, settings, start, end, now, links=None) -> list:
     into shown["model"]["lessons"] it belongs to. pub: the timetables; shown: the one the page draws; links as for cover.stopped"""
     model, out = shown["model"], []
     days = model.get("days") or []
-    for r in _absences.all_records():
+    records, unread = _report._records()
+    if unread: raise ValueError("absence " + ", ".join(sorted(unread)))      # the files' ids: random letters, no name
+    for r in records:
         if r.get("cancelled"): continue
         for x in r["lessons"]:
             date = datetime.date.fromisoformat(x["date"])
