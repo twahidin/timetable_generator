@@ -18,6 +18,8 @@ def give(r, i=0, who=SAM, by=TIM):
 def rows(): return [r for r in ok(as_(TIM).get(f"/api/relief/today?date={TUE13}"))["rows"] if r["pick"]]
 def mail(): return rows()[0]["mail"]
 def press(r, k): return ok(as_(TIM).post("/api/relief/today/remind", json=dict(date=TUE13, covers=[dict(id=r["id"], ckey=k)])))
+def to(who): return [x for x in SENT if x[3] == who]
+def sams(): return to("hub-sam")
 def bot(*who):
     os.environ["TELEGRAM_BOT_TOKEN"] = "practice"; tgdb.set_state("bot", dict(username="b", base="https://app.example", at="2026-10-12T06:00:00+08:00", key=LK.key()))
     for i, n in enumerate(who): LK.link(n, 70 + i, None)
@@ -48,7 +50,7 @@ def off_nothing_goes_and_no_row_speaks_of_it():
 
 @t
 def switched_on_later_those_still_to_acknowledge_are_emailed():
-    r = ask(); give(r); k = give(r, 1); CO.acknowledge(r["id"], k, SAM); switch(); M.tick(); assert len(SENT) == 1 and "P1 " in SENT[0][2], SENT
+    r = ask(); give(r); k = give(r, 1); CO.acknowledge(r["id"], k, SAM); switch(); M.tick(); assert len(sams()) == 1 and "P1 " in sams()[0][2], SENT
 
 @t
 def not_before_it_is_sent_out_nor_at_night():
@@ -89,8 +91,8 @@ def after_a_lost_answer_one_taken_away_is_said_all_the_same():
 
 @t
 def acknowledged_nothing_more_but_the_repeats():
-    switch(); r = ask(); k = give(r); M.tick(); CO.acknowledge(r["id"], k, SAM); M.tick(); assert len(SENT) == 1
-    at("2026-10-13T06:50"); M.tick(); M.tick(); assert len(SENT) == 2 and SENT[1][1] == MR.KINDS["repeat"] and "press Acknowledge" not in SENT[1][2], SENT
+    switch(); r = ask(); k = give(r); M.tick(); CO.acknowledge(r["id"], k, SAM); M.tick(); assert len(sams()) == 1
+    at("2026-10-13T06:50"); M.tick(); M.tick(); assert len(sams()) == 2 and sams()[1][1] == MR.KINDS["repeat"] and "press Acknowledge" not in sams()[1][2], SENT
 
 @t
 def not_acknowledged_the_repeat_asks_again():
@@ -105,7 +107,7 @@ def remind_emails_them_again():
 
 @t
 def a_reminder_no_longer_true_is_dropped():
-    switch(); r = ask(); k = give(r); M.tick(); at("2026-10-12T07:10"); press(r, k); CO.acknowledge(r["id"], k, SAM); M.tick(); assert len(SENT) == 1 and not MR.load()["asked"]
+    switch(); r = ask(); k = give(r); M.tick(); at("2026-10-12T07:10"); press(r, k); CO.acknowledge(r["id"], k, SAM); M.tick(); assert len(sams()) == 1 and not MR.load()["asked"]
 
 @t
 def nobody_to_remind_without_an_address():
@@ -155,6 +157,8 @@ def lose():
     finally: M._post = real
 def queued():
     with tgdb.db() as c: return [(x["name"], x["kind"]) for x in c.execute("SELECT name, kind FROM outbox WHERE kind IN ('relief','repeat','gone','moved','stopped','again','kept')")]
+def covered():
+    with tgdb.db() as c: return [(x["name"], x["kind"]) for x in c.execute("SELECT name, kind FROM outbox WHERE kind='covered'")]
 def clean():
     with tgdb.db() as c: c.execute("DELETE FROM outbox")
 
@@ -181,7 +185,7 @@ def a_message_that_it_is_gone_is_tried_again_after_a_lost_answer():
 
 @t
 def after_a_lost_answer_one_acknowledged_has_its_repeat():
-    switch(); r = ask(); k = give(r); lose(); CO.acknowledge(r["id"], k, SAM); at("2026-10-13T06:50"); M.tick(); assert [x[1] for x in SENT] == [MR.KINDS["relief"], MR.KINDS["repeat"]], SENT
+    switch(); r = ask(); k = give(r); lose(); CO.acknowledge(r["id"], k, SAM); at("2026-10-13T06:50"); M.tick(); assert [x[1] for x in sams()] == [MR.KINDS["relief"], MR.KINDS["repeat"]], SENT
 
 @t
 def one_given_up_and_then_cancelled_is_said_to_be_gone():
@@ -192,7 +196,7 @@ def one_given_up_and_then_cancelled_is_said_to_be_gone():
 @t
 def remind_on_one_being_tried_tries_it_now_and_never_after_an_answer():
     switch(); HUB["up"] = False; r = ask(); k = give(r); M.tick(); n = len(CALLS); assert press(r, k)["sent"] == 1; assert mail()["state"] == "trying" and not MR.load()["asked"]; M.tick(); assert len(CALLS) == n + 1
-    press(r, k); CO.acknowledge(r["id"], k, SAM); HUB["up"] = True; M.tick(); assert not SENT, SENT
+    press(r, k); CO.acknowledge(r["id"], k, SAM); HUB["up"] = True; M.tick(); assert not sams(), SENT
 
 @t
 def a_spoiled_reminder_stops_nobody():
@@ -231,5 +235,92 @@ def the_rows_say_what_is_so():
 @t
 def a_save_wakes_the_emails_only_while_they_are_on():
     M._wake.clear(); M.soon(); assert not M._wake.is_set(); switch(); M.soon(); assert M._wake.is_set(); M._wake.clear(); from relief import web as W; W._tell_soon(); assert M._wake.is_set(), "a save"; M._wake.clear()
+
+# ---- who covers you, to the teacher who is away
+def eves(): return to("hub-eve")
+def sent_to_sam(who=SAM, on=True):
+    """the emails on and a minute gone by, then Eve's first lesson sent out to who -> (the request, its lesson's key)"""
+    switch(on); M.tick(); at("2026-10-12T07:05"); r = ask(); k = give(r, 0, who); M.tick(); return r, k
+def takes(r, k, who=SAM, when="2026-10-12T07:06"): at(when); CO.acknowledge(r["id"], k, who); M.tick(); M.tick()
+
+@t
+def acknowledged_the_absent_teacher_is_emailed_once():
+    r, k = sent_to_sam(); assert not eves(); takes(r, k); assert len(eves()) == 1, SENT
+    _, subject, text, _ = eves()[0]; assert subject == "Your lesson is covered" and text == """✅ Covered · Tue 13 Oct
+1A Science · P1 (08:00)
+Sam Teacher has acknowledged. You can reach them if you need to.
+
+Open in the app: https://app.example/relief#mine
+
+""" + MR.WHY_YOU, text
+    for no in (WHY, NOTE): assert no not in text, no
+    at("2026-10-12T07:30"); M.tick(); assert len(eves()) == 1, "never again"
+
+@t
+def with_no_address_of_the_app_no_link_is_made():
+    item = dict(kind="covered", ref={}, text="Covered")
+    assert MR._text(item, [], RS.load(PUB), "") == "Covered\n\nOpen in the app.\n\n" + MR.WHY_YOU
+
+@t
+def on_telegram_no_covered_email():
+    bot(EVE); clean()
+    try:
+        r, k = sent_to_sam(); takes(r, k); assert sams() and not eves(), SENT
+    finally: LK.unlink(EVE); no_bot(); clean()
+
+@t
+def not_acknowledged_none():
+    r, k = sent_to_sam(); at("2026-10-12T12:00"); M.tick(); assert sams() and not eves(), SENT
+    takes(r, k, when="2026-10-12T12:01"); assert len(eves()) == 1
+
+@t
+def not_after_six_in_the_evening():
+    r, k = sent_to_sam(); takes(r, k, when="2026-10-12T18:30"); assert not eves(), SENT
+    at("2026-10-13T06:45"); M.tick(); M.tick(); assert len(eves()) == 1, SENT
+
+@t
+def moved_and_acknowledged_anew_is_told_anew():
+    r, k = sent_to_sam(); takes(r, k); at("2026-10-12T07:10"); CO.change(r["id"], k, UMA, TIM, PUB, RS.load(PUB)); CO.send_out(r["id"], k, UMA, TIM, PUB, RS.load(PUB))
+    M.tick(); assert len(eves()) == 1, "not before Uma acknowledges"; takes(r, k, UMA, "2026-10-12T07:11")
+    assert len(eves()) == 2 and f"{UMA} has acknowledged" in eves()[1][2] and SAM not in eves()[1][2] and eves()[0][0] != eves()[1][0], SENT
+
+@t
+def one_given_up_tells_nobody():
+    bot(TIM); clean()
+    try:
+        r, k = sent_to_sam(); HUB["fail"] = {"hub-eve"}; takes(r, k)
+        for m in (11, 16, 21, 26, 31): at(f"2026-10-12T07:{m:02d}"); M.tick()
+        assert [b["to"] for p, b in CALLS if b.get("subject") == "Your lesson is covered"] == [["hub-eve"]] * 5, CALLS
+        assert [v["state"] for k, v in MR.load()["told"].items() if k.startswith("covered:")] == ["failed"] and not MR.load()["trying"], MR.load()
+        with tgdb.db() as c: assert not list(c.execute("SELECT text FROM outbox WHERE kind='mailfail'"))
+        HUB["fail"] = set(); at("2026-10-12T07:40"); M.tick(); assert not eves(), "given up"
+    finally: no_bot(); clean()
+
+@t
+def off_none():
+    r, k = sent_to_sam(on=False); takes(r, k); assert not CALLS, CALLS
+    at("2026-10-12T07:10"); switch(); M.tick(); assert not eves(), "acknowledged before they were switched on"
+
+@t
+def acknowledged_before_this_was_deployed_with_the_emails_on_none():
+    switch(); r = ask(); k = give(r); at("2026-10-12T07:01"); CO.acknowledge(r["id"], k, SAM); assert not os.path.exists(MR.PATH), "as the app before this left it: on, and nothing of covered"
+    k2 = give(r, 1); at("2026-10-12T07:05"); M.tick(); assert not eves(), SENT
+    at("2026-10-12T07:06"); CO.acknowledge(r["id"], k2, SAM); M.tick(); assert len(eves()) == 1 and "P3" in eves()[0][2], SENT
+    at("2026-10-12T07:20"); M.tick(); assert len(eves()) == 1 and MR.load()["covered_since"] == "2026-10-12T07:05:00+08:00", "kept over a restart"
+
+@t
+def a_time_written_by_hand_without_its_zone_stops_no_email():
+    """covered_since is read as the school's time: the reliefs' emails go, and the covered one of an acknowledgement after it"""
+    switch(); M.tick(); MR._keep(lambda s: s.update(covered_since="2026-10-12T07:03:00"))
+    at("2026-10-12T07:05"); r = ask(); k, k2 = give(r), give(r, 1); at("2026-10-12T07:01"); CO.acknowledge(r["id"], k2, SAM); at("2026-10-12T07:05"); M.tick(); assert sams() and not eves(), SENT
+    takes(r, k); assert len(eves()) == 1 and "P1" in eves()[0][2], SENT
+
+@t
+def emailed_then_on_telegram_they_are_not_told_there_again():
+    bot(); clean()
+    try:
+        r, k = sent_to_sam(); takes(r, k); assert len(eves()) == 1
+        LK.link(EVE, 75, None); TE.sweep(); assert (EVE, "covered") not in covered(), covered()
+    finally: LK.unlink(EVE); no_bot(); clean()
 
 print(COUNT, "relief teachers' emails tests passed")

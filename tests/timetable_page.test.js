@@ -96,9 +96,11 @@ function boot(answers, app, tweak, narrow, opt = {}) {   /* opt.day: the device 
     setTimeout, clearTimeout, URL, Blob: function () {}, console,
     fetch: url => {
       fetched.push(url);
-      const k = Object.keys(answers).find(a => url === a || url.startsWith(a + "&"));
+      const k = url in answers ? url : Object.keys(answers).find(a => url.startsWith(a + "&"));
+      if (!k && url.startsWith("/api/timetable/reliefs")) return Promise.resolve({ ok: false, status: 403, json: () => Promise.resolve({ error: "Sign in with your own code or password to see reliefs." }) });   /* a test that is not about reliefs: a viewer who is not told them */
       if (!k) return Promise.reject(new Error("no answer for " + url));
-      const [status, body] = answers[k];
+      const [status, body, held] = answers[k];   /* held: a promise that holds this answer back */
+      if (held) return held.then(() => ({ ok: status < 400, status, json: () => Promise.resolve(JSON.parse(JSON.stringify(body))) }));
       if (opt.hold && k === "/api/today") return opt.hold.then(() => ({ ok: status < 400, status, json: () => Promise.resolve(JSON.parse(JSON.stringify(body))) }));
       return Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(JSON.parse(JSON.stringify(body))) });
     }
@@ -1058,12 +1060,12 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
     await P.tick(); P.run('show("classes", "3A")');
     assert(P.view().includes('href="/pdf/classes/3A" download'), "no on on today's page");
     await P.pick("2026-10-05");
-    assert.deepStrictEqual(P.fetched.filter(u => !u.startsWith("/api/published")), ["/api/today", "/api/day?date=2026-10-05&published_at=" + encodeURIComponent(STAMP)]);
+    assert.deepStrictEqual(P.fetched.filter(u => !u.startsWith("/api/published")), ["/api/timetable/reliefs?published_at=" + encodeURIComponent(STAMP), "/api/today", "/api/day?date=2026-10-05&published_at=" + encodeURIComponent(STAMP)]);
     P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-05": [200, DAY], "/api/today": TODAY }, Object.assign({}, APP, { on: ON }), null, true);
     await P.tick(); P.run('show("classes", "3A")');
     assert(P.view().includes(`href="/pdf/classes/3A?on=${ON}" download`), P.view().slice(0, 300));
     await P.pick("2026-10-05");
-    assert.deepStrictEqual(P.fetched.filter(u => !u.startsWith("/api/published")), [`/api/today?on=${ON}`, `/api/day?date=2026-10-05&published_at=${encodeURIComponent(STAMP)}&on=${ON}`]);
+    assert.deepStrictEqual(P.fetched.filter(u => !u.startsWith("/api/published")), [`/api/timetable/reliefs?published_at=${encodeURIComponent(STAMP)}&on=${ON}`, `/api/today?on=${ON}`, `/api/day?date=2026-10-05&published_at=${encodeURIComponent(STAMP)}&on=${ON}`]);
     assert(P.view().includes("Sec 3 English Paper 1"), "the day is drawn");
     P.run('show("students", "__build", { build: { cls: "3A", groups: [] } })');
     assert(P.el("bview")._html.includes(`/pdf/custom?cls=3A&groups=&on=${ON}`), P.el("bview")._html.slice(0, 300));
@@ -1217,5 +1219,335 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
       const Q = boot({ "/api/published/exams": LIST }, app, null, false, { hash: "#views" }); await Q.tick();
       assert(!Q.el("tabs")._html.includes("My views") && Q.run("S.tab") === "classes" && Q.view().includes("Class 3A"));
     }
+  });
+
+  /* ---------------------------------------------------------------- reliefs on the timetable: what /api/timetable/reliefs gives for the week, and /api/day for a date */
+  const AISHA = "Ms Aisha Rahman", BEN = "Mr Ben Ong", RLURL = "/api/timetable/reliefs?published_at=" + encodeURIComponent(STAMP), NOREAD = "Reliefs could not be loaded, so they are not shown.";
+  const RL = o => Object.assign({ date: "2026-10-05", d: 0, p: 0, n: 2, start: "07:40", end: "08:20", rows: [0], kind: "relief", absent: AISHA, relief: BEN, lesson: "3A English", room: "3-01", combined: "" }, o);
+  const week = (rows, o) => [200, Object.assign({ published_at: STAMP, from: "2026-10-05", to: "2026-10-09", reliefs: rows }, o)];
+  const TWIN = d => { d.lessons.push([4, 5, 0, 2, "Sec 3", "", ["3A"], "English", "Entire Class", [AISHA], "3-01", 0]); };   /* the same lesson in the even week */
+  const rboot = (rows, o = {}) => boot(Object.assign({ "/api/published/exams": LIST, [RLURL]: typeof rows[0] === "number" ? rows : week(rows) }, o.answers), Object.assign({}, APP, o.app), o.tweak || TWIN, o.narrow, o.opt);
+  const see = (P, tab, key) => { P.run(`show(${JSON.stringify(tab)}, ${JSON.stringify(key)})`); return P.view(); };
+  const said = h => [...h.matchAll(/<span class="rlf">(.*?)<\/span>/g)].map(m => m[1]);   /* the lines as written in a part of the page */
+  const at = (P, key) => JSON.parse(P.run(`JSON.stringify(S.current.cells.filter(c => ${key}).map(c => ({ d: c.d, p: c.p, n: c.n, a: c.a, b: c.b, title: c.title, lines: c.lines, rl: c.rl, ix: c.ix })))`));
+  const QDAY = (reliefs, o) => { const j = Object.assign({}, QUIET, { date: "2026-10-05", day: "Odd Mon" }, o); if (reliefs !== undefined) j.reliefs = reliefs; return [200, j]; };
+  const DURL = "/api/day?date=2026-10-05";
+
+  await t("a relief in the week: on the class's, the absent teacher's and the room's lesson, that week of the fortnight only", async () => {
+    const P = rboot([RL()]); await P.tick();
+    for (const [tab, key] of [["classes", "3A"], ["teachers", AISHA], ["rooms", "3-01"]]) {
+      const v = see(P, tab, key), line = "Relief: Mr Ben Ong · Mon 5 Oct";
+      assert.deepStrictEqual(said(grid(v)), [line], key + ": " + grid(v).slice(0, 900));
+      assert.deepStrictEqual(said(list(v)), [line], key + ", the phone's list on Odd Mon");
+      assert.strictEqual(count(grid(v), line), 2, "the line and the hover text, no more");
+      assert(new RegExp(`data-id="0"[^>]*title="[^"]*\\n${line}\\n[^"]*"><span class="rlf">${line}</span><span class="t">`).test(grid(v)), "first inside the box, and in its hover text: " + grid(v).slice(0, 1500));
+      assert(/class="it" data-id="0"[^>]*><span class="rlf">[^<]*<\/span><b>/.test(list(v)), "first in the list's box");
+      assert(PAGE.indexOf(".dlist .it span.rlf::after{content:none}") > PAGE.indexOf(".dlist .it span:not(:last-child)::after"), "no dot after the line: the same weight, so it must come later");
+      assert.deepStrictEqual(at(P, "c.rl && c.rl.length").map(c => c.d), [0], "Odd Mon, never Even Mon");
+      assert.deepStrictEqual(at(P, "c.ix.includes(4)").length, 1, "the even week's lesson is there, with no line");
+      P.run("pickDay(5)"); assert.deepStrictEqual(said(list(P.view())), [], "Even Mon in the phone's list"); P.run("pickDay(0)");
+    }
+    assert.deepStrictEqual(said(see(P, "classes", "4A")), [], "another class");
+    assert.deepStrictEqual(said(see(P, "students", "3A-01")), [], "a student's timetable");
+    P.run('show("students", "__build", { build: { cls: "3A", groups: [] } })'); assert(!P.el("bview")._html.includes("Relief"), "nor the one being built");
+  });
+
+  await t("the relief teacher's own timetable has a RELIEF box: no lesson to open, a class of its own", async () => {
+    const P = rboot([RL()]); await P.tick(); const v = see(P, "teachers", BEN);
+    assert.deepStrictEqual(at(P, "c.relief"), [{ d: 0, p: 0, n: 2, a: 460, b: 500, title: "RELIEF · 3A English", lines: ["3-01", "for Ms Aisha Rahman", "Mon 5 Oct"], ix: [] }]);
+    const box = /<div class="cell rl"[^>]*>.*?<\/div>/.exec(grid(v))[0], it = /<div class="it rl"[^>]*>.*?<\/div>/.exec(list(v))[0];
+    assert(box.includes("<b>RELIEF · 3A English</b>") && box.includes("3-01 · for Ms Aisha Rahman · Mon 5 Oct") && box.includes("7.40–8.20"), box);
+    assert(!box.includes("data-id") && !box.includes("--t:") && !it.includes("data-id") && !it.includes("--t:"), box + it);
+    assert(it.includes("<b>RELIEF · 3A English</b><span>3-01</span><span>for Ms Aisha Rahman</span><span>Mon 5 Oct</span>"), it);
+    assert(!see(P, "teachers", "Mr Daniel Koh").includes("RELIEF"), "nobody else's");
+    const M = rboot([RL({ rows: [] })]); await M.tick();   /* published again since, and the lesson moved */
+    assert(!see(M, "classes", "3A").includes("Relief:") && see(M, "teachers", BEN).includes("RELIEF · 3A English"), "no lesson marked; the box stays");
+    for (const w of ['.cell.rl{', ':root:not([data-theme="light"]) .cell.rl', ':root[data-theme="dark"] .cell.rl', '.dlist .it.rl', ':root:not([data-theme="light"]) .dlist .it.rl', ':root[data-theme="dark"] .dlist .it.rl']) assert(PAGE.includes(w), w);
+  });
+
+  await t("each form of the line, word for word", async () => {
+    const two = d => { TWIN(d); d.lessons[0][9] = [AISHA, "Ms Grace Yeo"]; };
+    const line = async (o, tweak) => { const P = rboot([RL(o)], { tweak }); await P.tick(); const x = said(grid(see(P, "classes", "3A"))); assert.strictEqual(x.length, 1, x.join("|")); return x[0]; };
+    assert.strictEqual(await line({}), "Relief: Mr Ben Ong · Mon 5 Oct");
+    assert.strictEqual(await line({}, two), "Relief for Ms Aisha Rahman: Mr Ben Ong · Mon 5 Oct");
+    assert.strictEqual(await line({ p: 1, n: 1, start: "08:00", end: "08:20" }), "Relief 8.00–8.20: Mr Ben Ong · Mon 5 Oct");
+    assert.strictEqual(await line({ n: 1, end: "08:00" }, two), "Relief for Ms Aisha Rahman 7.40–8.00: Mr Ben Ong · Mon 5 Oct");
+    assert.strictEqual(await line({ combined: "3B Physics, Lab 1", room: "Lab 1" }), "Relief: Mr Ben Ong, combined with 3B Physics, Lab 1 · Mon 5 Oct");
+    assert.strictEqual(await line({ combined: "3B Physics, Lab 1", room: "Lab 1" }, two), "Relief for Ms Aisha Rahman: Mr Ben Ong, combined with 3B Physics, Lab 1 · Mon 5 Oct");
+    assert.strictEqual(await line({ kind: "self", relief: "" }), "Self-study, no teacher · Mon 5 Oct");
+    assert.strictEqual(await line({ kind: "self", relief: "" }, two), "Self-study for Ms Aisha Rahman&#39;s lesson, no teacher · Mon 5 Oct");
+    const S2 = rboot([RL({ n: 1, end: "08:00" }), RL({ p: 1, n: 1, start: "08:00", relief: "Mr Daniel Koh" })]); await S2.tick();
+    assert.deepStrictEqual(said(grid(see(S2, "classes", "3A"))), ["Relief 7.40–8.00: Mr Ben Ong · Mon 5 Oct", "Relief 8.00–8.20: Mr Daniel Koh · Mon 5 Oct"], "a split lesson: a line a part");
+    const band = d => { TWIN(d); d.lessons.push([2, 0, 6, 3, "Sec 3", "", ["3A", "3B"], "Combined Science", "3CS2", ["Mr Daniel Koh"], "3-01", 0]); };   /* a class box that stands for two groups */
+    const B = rboot([RL({ rows: [2], p: 6, n: 3, absent: "Ms Grace Yeo", start: "09:40", end: "10:40" })], { tweak: band }); await B.tick();
+    assert.deepStrictEqual(said(grid(see(B, "classes", "3A"))), ["Relief for Ms Grace Yeo: Mr Ben Ong · Mon 5 Oct"]);
+    assert.deepStrictEqual(said(grid(see(B, "teachers", "Ms Grace Yeo"))), ["Relief: Mr Ben Ong · Mon 5 Oct"], "her own group has one teacher");
+    assert.deepStrictEqual(said(grid(see(B, "teachers", "Mr Daniel Koh"))), [], "the other group's teacher");
+    const own = RL({ rows: [2], p: 6, n: 3, absent: "Ms Grace Yeo", relief: "", kind: "self" }), G = rboot([own], { tweak: band, answers: { [DURL]: QDAY([own]) } }); await G.tick();
+    assert.deepStrictEqual(said(grid(see(G, "classes", "3A"))), ["Self-study for Ms Grace Yeo&#39;s lesson, no teacher · Mon 5 Oct"], "one group of the box: whose it is");
+    assert.deepStrictEqual(said(grid(see(G, "teachers", "Ms Grace Yeo"))), ["Self-study, no teacher · Mon 5 Oct"]);
+    await G.pick("2026-10-05"); assert.deepStrictEqual(said(grid(see(G, "classes", "3A"))), ["Self-study for Ms Grace Yeo&#39;s lesson, no teacher"]);
+    const C = rboot([RL({ combined: "3B Physics, Lab 1", room: "Lab 1" })]); await C.tick(); see(C, "teachers", BEN);
+    assert.deepStrictEqual(at(C, "c.relief")[0].lines, ["joins your 3B Physics, Lab 1", "for Ms Aisha Rahman", "Mon 5 Oct"]);
+    const N = rboot([RL({ room: "" })]); await N.tick(); see(N, "teachers", BEN);
+    assert.deepStrictEqual(at(N, "c.relief")[0].lines, ["for Ms Aisha Rahman", "Mon 5 Oct"], "no room: no empty line");
+  });
+
+  await t("a picked date: its own reliefs alone, without the date words; they come and go with the date", async () => {
+    const P = rboot([RL({ relief: "Mr Daniel Koh" })], { answers: { [DURL]: QDAY([RL()]), "/api/day?date=2026-10-06": [200, Object.assign({}, QUIET, { reliefs: [] })] } }); await P.tick();
+    see(P, "classes", "3A"); await P.pick("2026-10-05");
+    assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Ben Ong"]); assert.deepStrictEqual(said(list(P.view())), ["Relief: Mr Ben Ong"]);
+    see(P, "teachers", BEN); assert.deepStrictEqual(at(P, "c.relief")[0].lines, ["3-01", "for Ms Aisha Rahman"]);
+    assert(!see(P, "teachers", "Mr Daniel Koh").includes("RELIEF"), "not the week's");
+    await P.pick("2026-10-06"); assert(!see(P, "classes", "3A").includes("Relief"), "a date with none");
+    await P.pick(""); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Daniel Koh · Mon 5 Oct"], "the usual timetable: the week's again");
+    const H = rboot([RL()], { answers: { "/api/day?date=2026-10-12": [200, Object.assign({}, HOLIDAY, { reliefs: [RL({ date: "2026-10-12" })] })] } }); await H.tick();
+    see(H, "teachers", BEN); await H.pick("2026-10-12"); assert(H.view().includes("Not a school day.") && !H.view().includes("RELIEF"), H.view().slice(0, 900));
+    const X = rboot([RL()], { answers: { [DURL]: [200, Object.assign({}, DAY, { reliefs: [RL()] })] } }); await X.tick(); await X.pick("2026-10-05");
+    assert(!see(X, "classes", "3A").includes("Relief"), "a lesson crossed out says no relief");
+  });
+
+  await t("a relief box outside the lessons' span widens the page, on a date and in the week", async () => {
+    const far = RL({ p: 20, n: 2, start: "14:20", end: "15:00", rows: [] }), P = rboot([far], { answers: { [DURL]: QDAY([far]) } }); await P.tick();
+    const ends = () => JSON.parse(P.run("JSON.stringify(S.current.span || spanOf(S.current))"));
+    see(P, "teachers", BEN); assert.strictEqual(ends()[1], 900); assert(grid(P.view()).includes("RELIEF"));
+    await P.pick("2026-10-05"); see(P, "teachers", BEN); assert.strictEqual(ends()[1], 900, "on the date too");
+    const left = /class="cell rl" tabindex="0" style="left:([\d.]+)%;width:calc\(([\d.]+)%/.exec(grid(P.view())); assert(+left[1] + +left[2] <= 100.01 && +left[2] > 1, left[0]);
+    see(P, "teachers", AISHA); assert(ends()[1] < 900, "only where the box is");
+  });
+
+  await t("who's free on a date: the relief teacher is busy, self-study keeps nobody, and Find a time says so", async () => {
+    const free = (P, a, b) => { P.run(`S.fmode = "time"; S.ff = { d: 0, from: ${a}, to: ${b} }; show("free", null)`); return names(P.view(), "Teachers free", "Rooms free"); };
+    const P = rboot([RL({ relief: "Mr Daniel Koh" })], { answers: { [DURL]: QDAY([RL()]) } }); await P.tick();
+    assert(free(P, 0, 0).includes(BEN) && free(P, 0, 0).includes("Mr Daniel Koh"), "without a date reliefs do not count");
+    await P.pick("2026-10-05");
+    assert(!free(P, 0, 1).includes(BEN) && !free(P, 1, 1).includes(BEN) && free(P, 2, 2).includes(BEN) && free(P, 0, 0).includes("Mr Daniel Koh"));
+    const busy = Q => { free(Q, 0, 0); return Q.view(); }, WITH = " Duties, events, reliefs and the rooms they take count as busy; lessons that don't happen do not.", WITHOUT = " Duties, events and the rooms they take count as busy; lessons that don't happen do not.";
+    assert(busy(P).includes(WITH), "a list of reliefs: named");
+    for (const r of [undefined, null]) { const Q = rboot([], { answers: { [DURL]: QDAY(r) } }); await Q.tick(); await Q.pick("2026-10-05"); assert(busy(Q).includes(WITHOUT), "not told or not read: not named"); }
+    const note = Q => { Q.run(`S.fmode = "find"; S.ft.names = ["${BEN}"]; show("free", null); drawShared()`); return Q.el("ftout")._html; };
+    assert(note(P).includes("So do duties, events and reliefs on this date; lessons that don't happen do not."), note(P));
+    for (const r of [undefined, null]) { const Q = rboot([], { answers: { [DURL]: QDAY(r) } }); await Q.tick(); await Q.pick("2026-10-05"); assert(note(Q).includes("So do duties and events on this date;"), "reliefs are not known here: " + note(Q)); }
+    const Z = rboot([], { answers: { [DURL]: QDAY([RL({ kind: "self", relief: "" })]) } }); await Z.tick(); await Z.pick("2026-10-05"); assert.strictEqual(Z.run("dayBusy(0).has('')"), false);
+  });
+
+  await t("the downloads' rows, the figures and the legend are the same with and without reliefs", async () => {
+    const P = rboot([RL()]), Q = rboot([]); await P.tick(); await Q.tick();
+    for (const [tab, key] of [["classes", "3A"], ["teachers", AISHA], ["teachers", BEN], ["rooms", "3-01"]]) {
+      const same = X => { see(X, tab, key); return X.run("JSON.stringify([S.current.rows, S.current.stats, S.current.legend, S.current.codes])"); };
+      assert.strictEqual(same(P), same(Q), key);
+    }
+  });
+
+  await t("who asks: a page with dates, never a student's or a personal one; the week asked for is the page's", async () => {
+    const asks = P => P.fetched.filter(u => u.startsWith("/api/timetable/reliefs"));
+    for (const mode of ["teacher", "committee", "staff"]) { const P = rboot([], { app: { mode, me: BEN } }); await P.tick(); assert.deepStrictEqual(asks(P), [RLURL], mode); }
+    for (const app of [{ mode: "student", tabs: ["classes", "students"] }, { dates: false }]) { const P = rboot([RL()], { app, answers: { [DURL]: QDAY([RL()]) } }); await P.tick(); assert.deepStrictEqual(asks(P), []);
+      if (app.mode) { await P.pick("2026-10-05"); assert(!see(P, "classes", "3A").includes("Relief"), "a student's page draws none, whatever comes"); } }
+    const me = boot({ "/api/me/exams": [200, { schedules: [] }] }, { mode: "personal", tabs: [], dates: true, exams: true, published_at: STAMP }); await me.tick(); assert.deepStrictEqual(asks(me), []);
+    const saved = boot({}, null); await saved.tick(); assert.deepStrictEqual(asks(saved), [], "a saved copy");
+    const ns = boot({ "/api/published/exams": LIST }, Object.assign({}, APP, { published_at: undefined })); await ns.tick(); assert.deepStrictEqual(asks(ns), ["/api/timetable/reliefs"], "no stamp: none sent");
+    /* another week with nothing laid over it: the page has no APP.on, its address has the date */
+    const O = rboot([RL({ relief: "Mr Daniel Koh" })], { opt: { search: "?on=2026-10-21" }, answers: { [RLURL + "&on=2026-10-21"]: week([RL({ date: "2026-10-19" })], { from: "2026-10-19", to: "2026-10-23" }), "/api/day?date=2026-10-21": [200, Object.assign({}, QUIET, { date: "2026-10-21", day: "Odd Wed", reliefs: [] })] } });
+    await O.tick(); assert.deepStrictEqual(asks(O), [RLURL + "&on=2026-10-21"]); await O.pick("");
+    assert.deepStrictEqual(said(grid(see(O, "classes", "3A"))), ["Relief: Mr Ben Ong · Mon 19 Oct"]);
+    const A = rboot([], { app: { on: "2026-10-19" }, opt: { search: "?on=2026-10-21" } }); await A.tick(); assert.deepStrictEqual(asks(A), [RLURL + "&on=2026-10-19"], "the page's own on comes first, once");
+    const B = rboot([], { opt: { search: "?on=2026-10-5" } }); await B.tick(); assert.deepStrictEqual(asks(B), [RLURL], "a malformed on= is not sent");
+    /* the answer is of another week than the page's */
+    const W = rboot([], { app: { on: "2026-10-19" }, answers: { [RLURL]: week([RL()]) } }); await W.tick();
+    assert(!see(W, "classes", "3A").includes("Relief:") && W.el("onmsg").textContent === NOREAD, W.el("onmsg").textContent);
+    const E = rboot([], { opt: { search: "?on=2026-10-24" }, answers: { [RLURL]: week([RL({ date: "2026-10-19" })], { from: "2026-10-19", to: "2026-10-23" }) } }); await E.tick();
+    await E.pick(""); assert(see(E, "classes", "3A").includes("Relief:"), "a Saturday asked for shows the week before it, as the server reads it");
+  });
+
+  await t("reliefs refused or not read: a 403 says nothing, anything else its sentence, and the timetable is drawn", async () => {
+    const see3 = async a => { const P = rboot(a); await P.tick(); assert.strictEqual(count(grid(see(P, "classes", "3A")), 'class="row'), 10, "the grid"); assert(!P.view().includes("Relief")); return P; };
+    const no = await see3([403, { error: "Sign in with your own code or password to see reliefs." }]); assert.strictEqual(no.el("onmsg").hidden, true); assert.strictEqual(no.el("onmsg").textContent, "");
+    const un = await see3([503, { error: NOREAD }]); assert.strictEqual(un.el("onmsg").textContent, NOREAD); assert.strictEqual(un.el("onmsg").hidden, false);
+    const re = await see3([409, { error: "The timetable was published again: reload the page." }]); assert.strictEqual(re.el("onmsg").textContent, "The timetable was published again: reload the page.");
+    for (const body of [null, {}, { reliefs: "x" }]) assert.strictEqual((await see3([200, body])).el("onmsg").textContent, NOREAD);
+    const off = boot({ "/api/published/exams": LIST, [RLURL]: [200, null, Promise.reject(new Error("no network"))] }, APP); await off.tick(); assert.strictEqual(off.el("onmsg").textContent, NOREAD);
+    un.answers[DURL] = QDAY([]); await un.pick("2026-10-05"); assert.strictEqual(un.el("onmsg").hidden, true, "the date's own reliefs were read");
+    await un.pick(""); assert.strictEqual(un.el("onmsg").textContent, NOREAD, "back on the week they are still not shown");
+    await un.pick("2026-11-02"); assert.strictEqual(un.el("onmsg").textContent, "The timetable on that date could not be loaded. Try again.", "a date's own trouble is said first");
+    const say = async (r, day) => { const P = rboot([RL()], { answers: { [DURL]: QDAY(r, day) } }); await P.tick(); await P.pick("2026-10-05"); assert(!see(P, "classes", "3A").includes("Relief:"), "never the week's in their place"); return P.el("onmsg"); };
+    assert.strictEqual((await say(null)).textContent, NOREAD); assert.strictEqual((await say(null)).hidden, false);
+    assert.strictEqual((await say(undefined)).hidden, true, "not told: nothing said");
+    assert.strictEqual((await say(null, { day: null })).hidden, true, "no school that day: none to miss");
+  });
+
+  await t("late answers: not on a picked date, not over a newer one; a new day asks again", async () => {
+    let go; const held = new Promise(r => { go = r; });
+    const P = rboot([...week([RL({ relief: "Mr Daniel Koh" })]), held], { answers: { [DURL]: QDAY([RL()]) } }); await P.tick();
+    see(P, "classes", "3A"); await P.pick("2026-10-05"); go(); await P.tick();
+    assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Ben Ong"]); await P.pick(""); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Daniel Koh · Mon 5 Oct"]);
+    let fail; const F = rboot([503, { error: NOREAD }, new Promise(r => { fail = r; })], { answers: { [DURL]: QDAY([RL()]) } }); await F.tick(); await F.pick("2026-10-05"); fail(); await F.tick();
+    assert.strictEqual(F.el("onmsg").hidden, true, "the week's trouble is not said on a date"); await F.pick(""); assert.strictEqual(F.el("onmsg").textContent, NOREAD);
+    /* open over midnight: the first answer comes after the second */
+    let old; const M = rboot([...week([RL({ relief: "Mr Daniel Koh" })]), new Promise(r => { old = r; })], { opt: { t: Date.UTC(2026, 9, 5, 12) } }); await M.tick(); see(M, "classes", "3A");
+    const wake = async P => { P.opt.t += 864e5; P.on.visibilitychange.forEach(f => f()); await P.tick(); };
+    M.answers[RLURL] = week([RL()]); await wake(M); assert.deepStrictEqual(said(grid(M.view())), ["Relief: Mr Ben Ong · Mon 5 Oct"], "drawn in the view in front");
+    old(); await M.tick(); assert.deepStrictEqual(said(grid(M.view())), ["Relief: Mr Ben Ong · Mon 5 Oct"]);
+    M.answers[RLURL] = [503, { error: NOREAD }]; await wake(M); assert.deepStrictEqual(said(grid(M.view())), [], "the old week's do not stay"); assert.strictEqual(M.el("onmsg").textContent, NOREAD);
+    M.answers[RLURL] = week([]); await wake(M); assert.strictEqual(M.el("onmsg").hidden, true, "read again: the sentence goes");
+    assert.strictEqual(M.fetched.filter(u => u === RLURL).length, 4);
+    /* another tab is in front when the answer comes: it stays */
+    let late; const L2 = rboot([...week([RL()]), new Promise(r => { late = r; })]); await L2.tick(); L2.run('show("lessons", null)'); const w = L2.el("view").writes; late(); await L2.tick();
+    assert(L2.run("S.tab") === "lessons" && L2.el("view").writes === w); assert.deepStrictEqual(said(grid(see(L2, "classes", "3A"))).length, 1);
+  });
+
+  await t("names are escaped in the line, the box and the hover text", async () => {
+    const BAD = 'A <b>"&', SAFE = "A &lt;b&gt;&quot;&amp;", tweak = d => { d.lessons[0][9] = [BAD, "Ms Grace Yeo"]; d.teachers.push([BAD, "AB", "", null]); d.lessons.push([5, 1, 0, 1, "Sec 4", "", ["4A"], "English", "Entire Class", [BAD], "4-01", 0]); };
+    const P = rboot([RL({ absent: BAD, relief: BAD, lesson: BAD, room: BAD, combined: "" }), RL({ absent: BAD, relief: BAD, combined: BAD })], { tweak }); await P.tick();
+    let v = see(P, "classes", "3A"); const line = `Relief for ${SAFE}: ${SAFE} · Mon 5 Oct`;
+    for (const part of [grid(v), list(v)]) assert(part.includes(`<span class="rlf">${line}</span><span class="rlf">Relief for ${SAFE}: ${SAFE}, combined with ${SAFE} · Mon 5 Oct</span>`), part.slice(0, 1500));
+    assert(new RegExp(`title="[^"]*\\n${line}\\n`).test(grid(v)), "the hover text"); assert(!v.includes(BAD));
+    v = see(P, "teachers", BAD);
+    for (const part of [grid(v), list(v)]) assert(part.includes(`<b>RELIEF · ${SAFE}</b>`) && part.includes(`for ${SAFE}`) && part.includes(`joins your ${SAFE}`), part.slice(0, 1500));
+    assert(grid(v).includes(`title="RELIEF · ${SAFE}\n${SAFE}\nfor ${SAFE}\nMon 5 Oct`), grid(v).slice(0, 1500)); assert(!v.includes(BAD));
+  });
+
+  await t("the line reads on a special lesson in the dark theme: its colour comes after the box's own", async () => {
+    const rule = ".dlist .it.sp .rlf{color:var(--ink)}"; assert(PAGE.indexOf(rule) > PAGE.indexOf(".dlist .it.sp span{color:#3b4a5e}"), "there, and later");
+    assert(!/\.cell\.sp span\{/.test(PAGE), "the grid's special box recolours no plain span");
+  });
+
+  await t("the line in a box may take two lines, and the other lines give way (measured in a browser; here the rule is there, after the one that cuts a box's spans)", async () => {
+    const rule = (/\n\.cell \.rlf\{([^}]*)\}/.exec(PAGE) || [])[1] || ""; for (const w of ["flex:none", "max-width:100%", "-webkit-line-clamp:2", "white-space:normal", "overflow-wrap:anywhere"]) assert(rule.includes(w), w + ": " + rule);
+    assert(PAGE.indexOf("\n.cell .rlf{") > PAGE.indexOf(".cell span{white-space:nowrap")); assert(PAGE.includes(".cell:has(.rlf ~ .rlf) .rlf{-webkit-line-clamp:1}"), "a box with more lines: one each"); assert(!/\.dlist \.it \.rlf\{[^}]*clamp/.test(PAGE), "the phone's list has room: all of it");
+  });
+
+  await t("printing draws the view in front as the usual timetable, and again with its reliefs after", async () => {
+    const far = [RL({ rows: [3], p: 9, n: 2, combined: "4A English, LT2" }), RL({ p: 20, n: 2, rows: [] }), RL()];   /* one over Ben's own lesson (two lanes), one after the last lesson, one on 3A's English */
+    const both = (rows) => rboot(rows, { answers: { [DURL]: QDAY(rows) } }), fire = (X, w) => (X.wins[w] || []).forEach(f => f());
+    const P = both(far), U = both([]); await P.tick(); await U.tick();
+    const state = X => X.run("JSON.stringify([S.current.rows, S.current.cells, S.current.span, S.on, S.onWant, S.pd, S.pdBy, S.whole, S.tab, S.key, S.reliefs, location.hash])") + X.el("onmsg").textContent + X.el("onmsg").hidden + X.el("onDate").value;
+    for (const date of ["", "2026-10-05"]) {
+      if (date) { await P.pick(date); await U.pick(date); }
+      P.run("pickDay(3)"); U.run("pickDay(3)"); P.run('onMsg("A message")'); U.run('onMsg("A message")');
+      for (const [tab, key] of [["teachers", BEN], ["classes", "3A"], ["teachers", AISHA], ["rooms", "3-01"]]) {
+        const v = see(P, tab, key), was = state(P), asked = P.fetched.length, usual = see(U, tab, key); assert.notStrictEqual(v, usual);
+        fire(P, "beforeprint"); assert.strictEqual(P.view(), usual, `${key} ${date}: lanes, hours and all as the usual timetable`); assert.strictEqual(state(P), was);
+        fire(P, "afterprint"); assert.strictEqual(P.view(), v, "as it was"); assert.strictEqual(state(P), was); assert.strictEqual(P.fetched.length, asked, "nothing asked");
+      }
+    }
+    see(P, "teachers", BEN); assert(grid(P.view()).includes("--h:96px")); fire(P, "beforeprint"); assert(!P.view().includes("--h:96px") && grid(P.view()).includes("--h:62px")); fire(P, "afterprint");
+    const still = (X, why) => { const w = X.el("view").writes; fire(X, "beforeprint"); fire(X, "afterprint"); assert.strictEqual(X.el("view").writes, w, why); };
+    see(P, "classes", "4A"); await P.pick(""); see(P, "teachers", "Mr Daniel Koh"); still(P, "no relief on it: not drawn again");
+    see(P, "classes", "3A"); P.run('show("lessons", null)'); still(P, "another tab in front"); see(U, "classes", "3A"); still(U, "no reliefs at all");
+  });
+
+  /* ------------ a page that is left and comes back. place: everything of the view but the reliefs themselves */
+  const leave = P => (P.wins.pagehide || []).forEach(f => f({ type: "pagehide" })), back = async P => { P.wins.pageshow.forEach(f => f({ type: "pageshow", persisted: true })); await P.tick(); };
+  const wakeUp = async (P, min) => { P.opt.t += min * 6e4; P.on.visibilitychange.forEach(f => f()); await P.tick(); };
+  const asks = P => ["/api/timetable/reliefs", "/api/day"].map(u => P.fetched.filter(x => x.startsWith(u)).length), NOTOLD = [403, { error: "Sign in with your own code or password to see reliefs." }];
+  const place = P => P.run("JSON.stringify([S.tab, S.key, S.onWant, S.on && S.on.date, S.pd, S.pdBy, S.whole, S.fq, S.ft, S.ff, S.fmode, location.hash])") + P.el("onDate").value + P.el("list").writes + "/" + P.el("tabs").writes;
+  const KOH = "Mr Daniel Koh", DAYGONE = "The timetable was published again: reload the page.";
+  const opened = async (o = {}) => { const P = rboot([RL({ relief: KOH })], Object.assign({ opt: { t: Date.UTC(2026, 9, 5, 2) }, answers: { [DURL]: QDAY([RL()]) } }, o)); await P.tick(); return P; };
+
+  await t("a page that is left holds no relief; brought back it asks again, in the same place", async () => {
+    const P = await opened(); see(P, "classes", "3A"); P.run("pickDay(3)"); P.run('S.fq = "3"'); const was = place(P);
+    leave(P); assert(!P.view().includes("Relief") && P.run("S.reliefs.length") === 0 && !P.run("JSON.stringify(S.current)").includes("Relief")); assert.strictEqual(place(P), was); assert.deepStrictEqual(asks(P), [1, 0], "leaving asks nothing");
+    P.answers[RLURL] = week([RL()]); await back(P);
+    assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Ben Ong · Mon 5 Oct"]); assert.strictEqual(place(P), was); assert.deepStrictEqual(asks(P), [2, 0]);
+    leave(P); P.answers[RLURL] = NOTOLD; await back(P);
+    assert(!P.view().includes("Relief")); assert.strictEqual(P.el("onmsg").hidden, true, "a 403 says nothing"); assert.strictEqual(place(P), was);
+    see(P, "teachers", BEN); assert(!P.view().includes("RELIEF"));
+    P.wins.pageshow.forEach(f => f({})); await P.tick(); assert.deepStrictEqual(asks(P), [3, 0], "a page just opened asks once, as it loads");
+  });
+
+  await t("left on a picked date: its reliefs go and are asked again, the date, its event and the view kept", async () => {
+    const DAYR = reliefs => [200, Object.assign({}, EVDAY, { reliefs })], MINE = RL({ rows: [1], p: 2, n: 2, absent: KOH, relief: "Ms Grace Yeo" });
+    const P = await opened({ answers: { [DURL]: DAYR([MINE]) } }); await P.pick("2026-10-05"); P.el("onDate").value = "2026-10-05"; see(P, "teachers", "Ms Grace Yeo"); const was = place(P), v = P.view(); assert(v.includes("RELIEF"));
+    leave(P); assert(!P.view().includes("RELIEF") && P.view().includes(TRIP)); assert.strictEqual(P.run("'reliefs' in S.on"), false); assert.strictEqual(place(P), was);
+    await back(P); assert.strictEqual(P.view(), v); assert.strictEqual(place(P), was); assert.deepStrictEqual(asks(P), [2, 2]);
+    leave(P); P.answers[RLURL] = NOTOLD; P.answers[DURL] = QDAY(undefined); await back(P);
+    assert(!P.view().includes("RELIEF") && P.view().includes(TRIP)); assert.strictEqual(P.el("onmsg").hidden, true); assert.strictEqual(place(P), was);
+    for (const [a, msg] of [[DAYR(null), NOREAD], [[409, { error: DAYGONE, published_at: "x" }], DAYGONE], [QDAY([MINE], { published_at: "x" }), DAYGONE], [[500, null], NOREAD], [[200, { href: "/timetable?on=2026-10-05" }], DAYGONE]]) {
+      leave(P); P.answers[DURL] = a; await back(P); assert(!P.view().includes("RELIEF")); assert.strictEqual(P.el("onmsg").textContent, msg); assert.strictEqual(place(P), was, "the date stays"); assert.strictEqual(P.loc.href, "http://x/timetable"); }
+    P.answers[RLURL] = week([RL({ relief: KOH })]); P.answers[DURL] = DAYR([]); leave(P); await back(P); assert.strictEqual(P.el("onmsg").hidden, true, "read again: the sentence goes");
+    await P.pick(""); assert.deepStrictEqual(said(grid(see(P, "classes", "3A"))), ["Relief: Mr Daniel Koh · Mon 5 Oct"], "the week's, read again too");
+  });
+
+  await t("an answer asked for before the page was left is not taken after", async () => {
+    let w, d; const hw = new Promise(r => { w = r; }), hd = new Promise(r => { d = r; });
+    const P = await opened(); see(P, "classes", "3A"); P.answers[RLURL] = [...week([RL()]), hw]; P.opt.t += 864e5; P.on.visibilitychange.forEach(f => f());   /* a new day asks */
+    leave(P); w(); await P.tick(); assert(!P.view().includes("Relief") && P.run("S.reliefs.length") === 0);
+    P.answers[RLURL] = NOTOLD; await back(P); assert(!P.view().includes("Relief"));
+    const Q = await opened({ answers: { [DURL]: [...QDAY([RL()]), hd] } }); see(Q, "classes", "3A"); await Q.pick("2026-10-05"); leave(Q); d(); await Q.tick();
+    assert.strictEqual(Q.run("S.on"), null); assert(!Q.view().includes("Relief"));
+    Q.answers[RLURL] = NOTOLD; Q.answers[DURL] = QDAY(undefined); await back(Q); assert.strictEqual(Q.run("S.on.date"), "2026-10-05", "the date that was being picked is asked for again"); assert(!Q.view().includes("Relief")); assert.deepStrictEqual(asks(Q), [2, 2]);
+  });
+
+  await t("seen again after five minutes it asks again, the date too; sooner, nothing; never twice at once", async () => {
+    const P = await opened(); see(P, "classes", "3A"); const was = place(P); P.answers[RLURL] = week([RL()]);
+    await wakeUp(P, 5); assert.deepStrictEqual(asks(P), [1, 0], "five minutes is not more than five"); assert.strictEqual(said(grid(P.view()))[0], "Relief: Mr Daniel Koh · Mon 5 Oct");
+    P.document.visibilityState = "hidden"; await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [1, 0], "hidden"); P.document.visibilityState = "visible";
+    await wakeUp(P, 0); assert.deepStrictEqual(asks(P), [2, 0]); assert.strictEqual(said(grid(P.view()))[0], "Relief: Mr Ben Ong · Mon 5 Oct"); assert.strictEqual(place(P), was);
+    const writes = P.el("view").writes; await wakeUp(P, 4); assert.deepStrictEqual(asks(P), [2, 0]); assert.strictEqual(P.el("view").writes, writes);
+    await P.pick("2026-10-05"); await wakeUp(P, 2); assert.deepStrictEqual(asks(P), [3, 1], "the date was answered two minutes ago");
+    P.answers[DURL] = QDAY([RL({ relief: KOH })]); await wakeUp(P, 6); assert.deepStrictEqual(asks(P), [4, 2]); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Daniel Koh"]);
+    let w, d; P.answers[RLURL] = [...week([RL()]), new Promise(r => { w = r; })]; P.answers[DURL] = [...QDAY([RL()]), new Promise(r => { d = r; })];
+    await wakeUp(P, 6); await wakeUp(P, 6); await back(P); assert.deepStrictEqual(asks(P), [5, 3], "one is out: no second"); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Daniel Koh"], "the last answer's until the new one");
+    w(); d(); await P.tick(); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Ben Ong"]); P.answers[RLURL].pop(); P.answers[DURL].pop(); await wakeUp(P, 6); assert.deepStrictEqual(asks(P), [6, 4], "answered: asked again when old");
+    /* left and back over midnight, where the browser says both: a new day, an old answer and a page brought back are one question */
+    for (const first of ["pageshow", "visible"]) { const M = await opened(); await M.pick("2026-10-05"); leave(M); M.opt.t += 864e5;
+      const show = () => M.wins.pageshow.forEach(f => f({ persisted: true })), seen = () => M.on.visibilitychange.forEach(f => f());
+      if (first === "pageshow") { show(); seen(); } else { seen(); show(); }
+      await M.tick(); assert.deepStrictEqual(asks(M), [2, 2], first); }
+  });
+
+  await t("who's free and find a time on a date: reliefs taken off do not count, and count again after", async () => {
+    const P = await opened(), isFree = () => names(P.view(), "Teachers free", "Rooms free").includes(BEN); await P.pick("2026-10-05"); P.run('S.ff = { d: 0, from: 0, to: 1 }; show("free", null)'); const v = P.view(), was = place(P); assert(!isFree());
+    leave(P); assert(isFree() && !P.view().includes("reliefs")); await back(P); assert.strictEqual(P.view(), v); assert.strictEqual(place(P), was);
+    P.run('S.fmode = "find"; S.ft = { names: [' + JSON.stringify(BEN) + '], q: "be", n: 1 }; show("free", null)'); const f = P.el("ftout").innerHTML, w = [P.el("view").writes, P.el("fplist").writes], here = place(P); assert(f.includes("events and reliefs") && !f.includes("<b>7.40"), f);
+    leave(P); assert(P.el("ftout").innerHTML.includes("<b>7.40") && !P.el("ftout").innerHTML.includes("reliefs")); await back(P); assert.strictEqual(P.el("ftout").innerHTML, f);
+    assert.deepStrictEqual([P.el("view").writes, P.el("fplist").writes], w, "the typed name and the ticks are not drawn again"); assert.strictEqual(place(P), here);
+    P.run('show("lessons", null)'); const l = P.el("view").writes; leave(P); await back(P); assert.strictEqual(P.el("view").writes, l, "another tab is left alone");
+  });
+
+  await t("a question that failed is asked again the next time the tab is seen, however soon; a 403 is an answer", async () => {
+    const P = await opened(); await P.pick("2026-10-05"); P.answers[RLURL] = [503, { error: NOREAD }]; P.answers[DURL] = [500, null]; await wakeUp(P, 6); assert.deepStrictEqual(asks(P), [2, 2]); assert.strictEqual(P.el("onmsg").textContent, NOREAD);
+    P.answers[RLURL] = week([RL()]); P.answers[DURL] = QDAY([RL()]); await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [3, 3]); assert.deepStrictEqual(said(grid(see(P, "classes", "3A"))), ["Relief: Mr Ben Ong"]); assert.strictEqual(P.el("onmsg").hidden, true);
+    await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [3, 3], "answered"); P.answers[RLURL] = P.answers[DURL] = NOTOLD; await wakeUp(P, 6); await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [4, 4]);
+  });
+
+  await t("a date's reliefs, none and then not read: who's free no longer says they count", async () => {
+    const P = await opened({ answers: { [DURL]: QDAY([]) } }); await P.pick("2026-10-05"); P.run('S.ff = { d: 0, from: 0, to: 1 }; show("free", null)'); assert(P.view().includes("events, reliefs and"));
+    P.answers[DURL] = QDAY(null); await wakeUp(P, 6); assert(!P.view().includes("reliefs"), "drawn again"); assert.strictEqual(P.el("onmsg").textContent, NOREAD);
+  });
+
+  await t("left, and still there without being brought back: the next time it is shown or seen it asks for all of it, once", async () => {
+    for (const how of ["visible", "pageshow"]) { const back1 = async P => { if (how === "visible") P.on.visibilitychange.forEach(f => f()); else P.wins.pageshow.forEach(f => f({ persisted: false })); await P.tick(); };
+      const P = await opened(); await P.pick("2026-10-05"); see(P, "classes", "3A"); leave(P); await back1(P); assert.deepStrictEqual(asks(P), [2, 2], how); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Ben Ong"]);
+      await back1(P); assert.deepStrictEqual(asks(P), [2, 2], "once");
+      const Q = await opened({ answers: { [DURL]: [...QDAY([RL()]), new Promise(() => {})] } }); await Q.pick("2026-10-05"); leave(Q); Q.answers[DURL] = QDAY([RL()]); await back1(Q); assert.strictEqual(Q.run("S.on && S.on.date"), "2026-10-05", "the date that was being picked"); assert.deepStrictEqual(asks(Q), [2, 2]); }
+  });
+
+  await t("a student's page never asks, left, back or seen again", async () => {
+    for (const mode of ["student", "personal"]) { const P = await opened({ app: { mode }, answers: { [DURL]: QDAY(undefined), "/api/me/exams": LIST } }); if (mode === "student") await P.pick("2026-10-05");
+      const n = P.fetched.length, w = P.el("view").writes; leave(P); await back(P); await wakeUp(P, 9); assert.strictEqual(P.fetched.length, n, mode); assert.strictEqual(P.el("view").writes, w, mode); }
+  });
+
+  await t("the lesson's pop-up says the relief lines of the box it was opened from, and no others", async () => {
+    const press = (P, id) => { const c = { dataset: { id: String(id) }, matches: () => false, classList: { contains: k => k === "cell" }, closest: () => null }; P.on.click.forEach(f => f({ target: { closest: s => s.includes(".cell") ? c : null } })); return P.el("dlgT").innerHTML; };
+    const BAD = 'A <b>"&', rows = [RL(), RL({ relief: BAD }), RL({ rows: [2], p: 6, n: 3, absent: "Ms Grace Yeo" })], band = d => { TWIN(d); d.lessons.push([2, 0, 6, 3, "Sec 3", "", ["3A", "3B"], "Combined Science", "3CS2", [KOH], "3-01", 0]); }, P = await opened({ tweak: band, answers: { [RLURL]: week(rows), [DURL]: QDAY(rows) } });
+    for (const [tab, key] of [["classes", "3A"], ["teachers", AISHA], ["rooms", "3-01"]]) { see(P, tab, key);
+      assert(press(P, 0).includes('</div><div><span class="rlf">Relief: Mr Ben Ong · Mon 5 Oct</span></div><div><span class="rlf">Relief: A &lt;b&gt;&quot;&amp; · Mon 5 Oct</span></div>'), P.el("dlgT").innerHTML); }
+    see(P, "classes", "3A"); const key = { dataset: { id: "0" } }; P.el("dlgT").innerHTML = ""; P.on.keydown.forEach(f => f({ key: "Enter", target: { closest: s => s.startsWith(".cell") ? key : null } })); assert(P.el("dlgT").innerHTML.includes("Relief: Mr Ben Ong"), "the keyboard opens it too");
+    /* the science band has two groups at the same lesson time: only the box that holds Ms Yeo's says her relief */
+    see(P, "classes", "3A"); assert(press(P, 2).includes("Relief for Ms Grace Yeo: Mr Ben Ong")); see(P, "teachers", KOH); assert(!press(P, 2).includes("Relief"), "only its own box's lines");
+    await P.pick("2026-10-05"); see(P, "classes", "3A"); assert(press(P, 0).includes('<span class="rlf">Relief: Mr Ben Ong</span>'), "a date: as its box says it"); await P.pick("");
+    see(P, "classes", "3A"); const T = press(P, 0), plain = T.replace(/<div><span class="rlf">.*?<\/span><\/div>/g, ""); assert.notStrictEqual(T, plain);
+    P.run('show("lessons", null)'); assert.strictEqual(press(P, 0), plain, "from Lessons"); see(P, "classes", "3A"); P.run('lessonDialog(0, "periods 1 to 2")'); assert(!P.el("dlgT").innerHTML.includes("Relief"), "from My views");
+    see(P, "students", "3A-01"); assert(!press(P, 0).includes("Relief"));
+    /* open when the page is left: its lines go, and come with the new answer; it is not opened again */
+    see(P, "classes", "3A"); press(P, 0); let times = 0; const body = P.el("dlgB").writes; P.el("dlg").showModal = () => times++; leave(P); assert.strictEqual(P.el("dlgT").innerHTML, plain); await back(P); assert.strictEqual(P.el("dlgT").innerHTML, T); assert.deepStrictEqual([times, P.el("dlgB").writes], [0, body]);
+    leave(P); P.answers[RLURL] = NOTOLD; await back(P); assert.strictEqual(press(P, 0), plain, "opened after they were taken off: none");
+  });
+
+  await t("Print leaves reliefs out", async () => {
+    const print = PAGE.slice(PAGE.indexOf("@media print{@page")).split("</style>")[0];
+    assert(/\.rlf,\.cell\.rl\{display:none!important\}/.test(print), print);
   });
 })().then(() => console.log(`${n} published page tests passed`), e => { console.error(e); process.exit(1); });

@@ -1325,6 +1325,19 @@ def a_stopped_lesson_books_nobody():
     assert given == {HAFIZ: []} and PK._given(recs, [HAFIZ], [MON], (DANIEL, DKEY)) == {HAFIZ: [(ISO, 0, 2)]}, given
 
 @t
+def a_relief_combined_with_a_stopped_lesson_is_not_on_the_timetable():
+    """relief/onpage.py with the real exams: Chloe takes the first part of Daniel's 4A in with her 3B, then a Sec 3 exam stops 3B alone"""
+    from relief import onpage as OP
+    _fresh()
+    with published(PUB):
+        i = _plan(DANIEL)["id"]; CV.split(i, DKEY, 2, GRACE)
+        CV.change(i, DKEY + "#0", CHLOE, GRACE, PUB, ST, combine=True); CV.send_out(i, DKEY + "#0", CHLOE, GRACE, PUB, ST)
+        seen = lambda: [(v["relief"], v["combined"]) for v in OP.rows(PUB, PUB, ST, MON, MON, ISO + "T07:00:00+08:00", _links())]
+        assert [v[0] for v in seen()] == [CHLOE], seen()
+        _exam(); assert seen() == [] and not _links().stopped(_lesson(2)), seen()
+        _clear(); assert [v[0] for v in seen()] == [CHLOE], "the exam withdrawn: on again"
+
+@t
 def a_stopped_lesson_is_not_picked_or_approved():
     _fresh()
     with published(PUB):

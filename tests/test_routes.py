@@ -278,6 +278,7 @@ GUARDS = {
     "exams_move": ('exams', 'committee'),
     "exams_my_duties": ('timetable',),
     "timetable_my_periods": ('timetable',),
+    "timetable_reliefs": ('timetable',),
     "timetable_mine": ('timetable',),
     "exams_my_exams": ('own',),
     "exams_one_page": ('exams', 'committee'),

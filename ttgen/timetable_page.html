@@ -77,6 +77,10 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .legend .sw.study{background:#F4F6F8;border:1.5px dashed #8A94A3}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .cell.study,:root:not([data-theme="light"]) .dlist .it.study,:root:not([data-theme="light"]) .legend .sw.study{--a:#8792A2;background:var(--soft);border-color:#8792A2}:root:not([data-theme="light"]) .cell.study b,:root:not([data-theme="light"]) .dlist .it.study b{color:var(--ink)}:root:not([data-theme="light"]) .cell.study .t,:root:not([data-theme="light"]) .cell.study .m,:root:not([data-theme="light"]) .dlist .it.study span{color:var(--sub)}}
 :root[data-theme="dark"] .cell.study,:root[data-theme="dark"] .dlist .it.study,:root[data-theme="dark"] .legend .sw.study{--a:#8792A2;background:var(--soft);border-color:#8792A2}:root[data-theme="dark"] .cell.study b,:root[data-theme="dark"] .dlist .it.study b{color:var(--ink)}:root[data-theme="dark"] .cell.study .t,:root[data-theme="dark"] .cell.study .m,:root[data-theme="dark"] .dlist .it.study span{color:var(--sub)}
+.cell.rl,:root:not([data-theme="light"]) .cell.rl,:root[data-theme="dark"] .cell.rl{--a:var(--link);background:var(--panel);border:2px solid var(--link);border-left-width:5px;cursor:default}   /* a relief in the relief teacher's own timetable: the card's own colour inside a thick blue outline, its title blue, in either theme */
+.dlist .it.rl,:root:not([data-theme="light"]) .dlist .it.rl,:root[data-theme="dark"] .dlist .it.rl{--a:var(--link);background:var(--panel);border:2px solid var(--link);border-left-width:5px;cursor:default}.cell.rl b,.dlist .it.rl b{color:var(--link)}
+.rlf{color:var(--ink);font-weight:700;background:color-mix(in srgb,var(--link) 16%,var(--panel));border-radius:3px;padding:0 3px}   /* who takes a lesson as relief: the first line of its box */
+.cell .rlf{flex:none;max-width:100%;align-self:flex-start;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}.cell .rlf ~ b{flex:none;padding-top:1px}.cell:has(.rlf ~ .rlf) .rlf{-webkit-line-clamp:1}   /* two lines at most, so that the name is read, or one each where a box has more than one relief; a box too short for every line loses its last ones, not half of each: the pixel keeps a title that has no room quite out of sight */
 .cell:hover{filter:brightness(.97);z-index:2;outline:2px solid color-mix(in srgb,var(--a) 50%,transparent)}
 .cell.dim{opacity:.22;filter:grayscale(1)}
 .cell.x{opacity:.5;filter:grayscale(.7)}.cell.x b,.cell.x span{text-decoration:line-through}
@@ -92,6 +96,7 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .dlist .it{min-width:0;border-radius:8px;border:1px solid color-mix(in srgb,var(--a) 70%,transparent);border-left:4px solid var(--a);background:var(--t);padding:6px 9px;font-size:12.5px;color:var(--sub);overflow-wrap:anywhere;cursor:pointer}
 .dlist .it b{display:block;font-size:14px;color:var(--ink)}.dlist .it span:not(:last-child)::after{content:"\00a0·"}.dlist .it span + span::before{content:" "}
 .dlist .it.x{opacity:.5;filter:grayscale(.7)}.dlist .it.x b,.dlist .it.x span{text-decoration:line-through}.dlist .it.sp,:root:not([data-theme="light"]) .dlist .it.sp,:root[data-theme="dark"] .dlist .it.sp{--t:#e3edfb;--a:#9db4cf;background:#e3edfb}.dlist .it.sp b{color:#1d1d1f}.dlist .it.sp span{color:#3b4a5e}.dlist .it.exam{--t:#F1EAFA;--a:#6b3fa0;cursor:default}.dlist .it.exam b{color:#4A2873}
+.dlist .it .rlf{display:block;width:fit-content;margin-bottom:2px}.dlist .it span.rlf::after{content:none}.dlist .it.sp .rlf{color:var(--ink)}   /* after the rules for a box's other spans: no dot, and on a special lesson its own colour (the other kinds that colour their spans carry no relief line) */
 .dlist .bkr{border-radius:8px;padding:5px 9px;color:var(--muted);font-size:12.5px;background:repeating-linear-gradient(135deg,var(--stripe) 0 6px,var(--stripe2) 6px 12px)}.dlist .empty{grid-column:1/-1;padding:20px 0}
 .datepick{display:flex;align-items:center;gap:6px}.datepick input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .onmsg{padding:8px 20px;font-size:13px;color:var(--bad);background:var(--panel);border-bottom:1px solid var(--line)}
@@ -156,7 +161,7 @@ html:has(#topbar){scroll-padding-top:var(--tb-h,52px)}   /* a box brought into v
   nav.tabs{padding:4px 16px 0}.stats{margin-left:0}.card{padding:14px}}
 @media (max-width:700px){.dwrap{display:block}.seg button{min-height:36px}.card:not(.whole) .gridwrap{display:none}.card.whole .pw,.card.whole .pdy,.card.whole .dlist{display:none}.card .lcls .gridwrap{display:block}}   /* a phone: one day as a list in place of the grid, the grid again on Whole week; the Lessons tab's class grids stay grids */
 @media print{@page{size:A4 landscape;margin:9mm}.tt .dl,.tt .wk{position:static}.tt .track{height:calc(var(--h) * 56 / 62)}.tt .row{break-inside:avoid}.tt .ruler{break-after:avoid}html,body{background:#fff}#topbar,header.top,nav.tabs,.browse,.tools,.note.screen{display:none!important}main{display:block;padding:0}
-  .card{border:0;box-shadow:none;padding:0}.gridwrap{overflow:visible}.tt{min-width:0}.cell,.bk,.vl,.sw,.kicker,.mrow,.mrow i,.mcard{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filters,.lsw,.banner,.onmsg{display:none!important}.dwrap{display:none!important}.gridwrap{display:block!important}.tablebox{max-height:none;overflow:visible}.lcls{content-visibility:visible}
+  .card{border:0;box-shadow:none;padding:0}.gridwrap{overflow:visible}.tt{min-width:0}.cell,.bk,.vl,.sw,.kicker,.mrow,.mrow i,.mcard{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filters,.lsw,.banner,.onmsg{display:none!important}.dwrap{display:none!important}.gridwrap{display:block!important}.rlf,.cell.rl{display:none!important}.tablebox{max-height:none;overflow:visible}.lcls{content-visibility:visible}
   .legend{grid-template-columns:repeat(3,1fr);font-size:10px}.vhead h1{font-size:20px}}
 .nt{font-weight:700;color:inherit}.cell .nt{font-size:.95em;letter-spacing:-.01em}   /* a short box keeps the lesson's note whole; the rest is in its title and pop-up */
 </style>
@@ -215,6 +220,8 @@ const when = x => `${DAYS[x.d]} ${time(x.p)[0]}–${time(x.p + x.n - 1)[1]}`;
 const DATES = !!(APP && APP.dates) && MODE !== "personal";
 const EXAMS = !!(APP && APP.exams) && MODE !== "personal";
 const withOn = u => APP && APP.on ? `${u}${u.includes("?") ? "&" : "?"}on=${encodeURIComponent(APP.on)}` : u;   /* a page drawn for a week other than today's (?on=, a special timetable laid on it): its PDFs, dates and own periods follow that week; today's page has no on */
+const RELIEFS = DATES && MODE !== "student";   /* who may be told reliefs is the app's to say; a student's page never asks */
+const ADDRESS_ON = (/[?&]on=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(location.search || "") || [])[1] || "";   /* the page address's own on: a week with nothing laid on it has no APP.on */
 const WKD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function niceDate(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); if (!m) return String(iso || ""); const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return `${WKD[t.getUTCDay()]} ${t.getUTCDate()} ${MON[t.getUTCMonth()]}`; }   /* "Mon 5 Oct", as the server writes dates */
 const mins = t => { const m = /^(\d{1,2})[.:](\d{2})$/.exec(String(t || "").trim()); return m ? +m[1] * 60 + +m[2] : null; };
@@ -381,6 +388,45 @@ function dated(v) {
     : spLine ? `On ${nd} (${on.day}): no exams, tests or events. ${spLine}` : `On ${nd} (${on.day}): no exams, tests or events. This is the usual ${on.day} timetable.`;
   return v;
 }
+/* the relief lines of a view and, for the relief teacher, a box of each relief: the picked date's own (S.on), else the week's (S.reliefs), never one for
+   the other. Only the boxes change: rows, stats and legend, and so the downloads, stay the usual timetable */
+function reliefLine(r, c) {
+  const on = S.on ? "" : ` · ${niceDate(r.date)}`;   /* a picked date is said by the page */
+  const many = uniq(c.ix.flatMap(i => L[i].teachers)).length > 1, part = r.p > c.p || r.p + r.n < c.p + c.n;
+  if (r.kind === "self") return `Self-study${many ? ` for ${r.absent}'s lesson` : ""}, no teacher${on}`;
+  return `Relief${many ? ` for ${r.absent}` : ""}${part ? ` ${hm(r.start)}–${hm(r.end)}` : ""}: ${r.relief}${r.combined ? `, combined with ${r.combined}` : ""}${on}`;
+}
+function withReliefs(v) {
+  const rows = (S.on ? S.on.reliefs : S.reliefs) || [];
+  if (!RELIEFS || v.noday || v.kind === "student" || !rows.length) return v;
+  v.usualSpan = v.span;
+  v.cells.forEach(c => { if (!c.x) c.rl = rows.filter(r => r.rows.some(i => (c.ix || []).includes(i))).map(r => reliefLine(r, c)); });   /* a lesson that does not happen needs no relief */
+  if (v.kind === "teacher") rows.filter(r => r.kind === "relief" && r.relief === v.key).forEach(r => {
+    const [a, b] = edge(r.p, r.n);
+    v.cells.push({ relief: true, ix: [], d: r.d, p: r.p, n: r.n, a, b, title: `RELIEF · ${r.lesson}`, lines: [r.combined ? `joins your ${r.combined}` : r.room, `for ${r.absent}`, S.on ? "" : niceDate(r.date)].filter(Boolean) });
+    if (v.span) v.span = [Math.min(v.span[0], a), Math.max(v.span[1], b)];   /* a date's span is set before; a week's is worked out from the boxes */
+  });
+  return v;
+}
+/* paper has no reliefs: a hidden box would still keep its lane and its hours, so the view in front is drawn as the usual timetable while it prints,
+   then again as it was. Only the drawing changes: S.current and the rest of S stay, and nothing is asked */
+const onPaper = v => Object.assign({}, v, { span: v.usualSpan, cells: v.cells.filter(c => !c.relief).map(c => Object.assign({}, c, { rl: null })) });
+let printed = null;
+const RLTABS = ["classes", "teachers", "rooms"];   /* the tabs whose boxes carry reliefs */
+function printing(on) {
+  const v = S.current, grid = () => $("#view .gridwrap");
+  if (on) {
+    if (!v || v.key !== S.key || !RLTABS.includes(S.tab) || !v.cells.some(c => c.relief || (c.rl || []).length)) return;
+    printed = { x: (grid() || {}).scrollLeft || 0, focus: ((document.activeElement || {}).dataset || {}).act === "print" };
+    $("#view").innerHTML = viewHTML(onPaper(v));
+  } else if (printed) {
+    const was = printed; printed = null;
+    if (!v || v.key !== S.key) return;   /* another page was opened meanwhile */
+    $("#view").innerHTML = viewHTML(v);
+    if (was.x && grid()) grid().scrollLeft = was.x;
+    if (was.focus) focusBack("act", "print");
+  }
+}
 const andList = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 /* the special timetables laid on a date that touch this view (W2/R40): a class in its space; a teacher or room with one of its special
    lessons or a main lesson that made way for it, wholly or in part (a room: as relatedRooms counts one space); a student whose class and
@@ -403,6 +449,7 @@ function lanes(cells) {
   }
   return out;
 }
+const reliefSpans = c => (c.rl || []).map(l => `<span class="rlf">${esc(l)}</span>`).join("");   /* first in a lesson's box, in the grid and in the phone's list */
 function gridHTML(v) {
   const sp = v.span || spanOf(v); if (!sp) return "";
   const [a0, b1] = sp, len = Math.max(1, b1 - a0), hrs = hourMarks(a0, b1), ln = lanes(v.cells);
@@ -417,8 +464,8 @@ function gridHTML(v) {
     if (v.only != null) h += ruler(""); else if (d % PER_WEEK === 0) h += ruler(WEEKS > 1 && wk ? `${wk.toUpperCase()} WEEK` : "");   /* an hour row above each week */
     for (const x of bandsOf(v, d)) if (x.b > a0 && x.a < b1) inner += `<div class="bk${x.b - x.a < 40 ? " v" : ""}" style="left:${pc(x.a)};width:${wd(x.a, x.b)}"><span>${esc(x.name)}</span></div>`;
     for (const c of v.cells.filter(c => c.d === d)) {
-      const [i, n] = ln.get(c) || [0, 1], [t, a] = c.exam || c.study || c.sp ? [] : pal(c.color);   /* an exam takes its colours from .cell.exam, a special lesson from .cell.sp */
-      inner += `<div class="cell${c.dim ? " dim" : ""}${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.study ? " study" : ""}${c.sp ? " sp" : ""}${c.b - c.a < 40 ? " s" : ""}"${c.exam || c.staff || c.study ? "" : ` data-id="${c.id}"`} tabindex="0" style="left:${pc(c.a)};width:calc(${wd(c.a, c.b)} - 2px);top:calc(${+(i / n * 100).toFixed(3)}% + 2px);height:calc(${+(100 / n).toFixed(3)}% - 4px)${c.exam || c.staff || c.study || c.sp ? "" : `;--t:#${t};--a:#${a}`}" title="${esc((c.staff || c.study ? [c.title, c.time, ...c.lines] : [c.title, c.note, ...c.lines, c.when || when(c)].filter(Boolean)).join("\n"))}"><span class="t"><span class="tf">${esc(cellTime(c))}</span><span class="ts">${esc(cellStart(c))}</span></span><b>${esc(c.title)}</b>${c.note || c.lines.length ? `<span class="m">${c.note ? `<span class="nt">${esc(c.note)}</span>${c.lines.length && c.b - c.a >= 60 ? " · " : ""}` : ""}${c.note && c.b - c.a < 60 ? "" : esc(c.lines.join(" · "))}</span>` : ""}</div>`;
+      const [i, n] = ln.get(c) || [0, 1], [t, a] = c.exam || c.study || c.sp || c.relief ? [] : pal(c.color);   /* a relief takes its colours from .cell.rl, an exam takes its colours from .cell.exam, a special lesson from .cell.sp */
+      inner += `<div class="cell${c.dim ? " dim" : ""}${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.study ? " study" : ""}${c.relief ? " rl" : ""}${c.sp ? " sp" : ""}${c.b - c.a < 40 ? " s" : ""}"${c.exam || c.staff || c.study || c.relief ? "" : ` data-id="${c.id}"`} tabindex="0" style="left:${pc(c.a)};width:calc(${wd(c.a, c.b)} - 2px);top:calc(${+(i / n * 100).toFixed(3)}% + 2px);height:calc(${+(100 / n).toFixed(3)}% - 4px)${c.exam || c.staff || c.study || c.sp || c.relief ? "" : `;--t:#${t};--a:#${a}`}" title="${esc((c.staff || c.study ? [c.title, c.time, ...c.lines] : [c.title, c.note, ...(c.rl || []), ...c.lines, c.when || when(c)].filter(Boolean)).join("\n"))}">${reliefSpans(c)}<span class="t"><span class="tf">${esc(cellTime(c))}</span><span class="ts">${esc(cellStart(c))}</span></span><b>${esc(c.title)}</b>${c.note || c.lines.length ? `<span class="m">${c.note ? `<span class="nt">${esc(c.note)}</span>${c.lines.length && c.b - c.a >= 60 ? " · " : ""}` : ""}${c.note && c.b - c.a < 60 ? "" : esc(c.lines.join(" · "))}</span>` : ""}</div>`;
     }
     h += `<div class="row"><div class="dl">${wk ? `<small>${esc(wk)}</small>` : ""}${esc(dn)}</div><div class="track" style="--h:${most[d] > 1 ? 48 * most[d] : 62}px">${inner}</div></div>`;
   }
@@ -436,8 +483,8 @@ function dayListHTML(v) {
   if (v.only == null) { const last = wk === WEEKS - 1 ? ND : (wk + 1) * PER_WEEK; let b = ""; for (let i = wk * PER_WEEK; i < last; i++) b += `<button data-pd="${i}"${on(i === d)}>${esc(weekDay(DAYS[i])[1])}</button>`; h += `<div class="seg pdy">${b}</div>`; }
   const items = dayItems(v, d).map(x => { const c = x.c;
     if (!c) return `<div class="tm q">${esc(cellTime(x))}</div><div class="bkr">${esc(x.name)}</div>`;
-    const [t, a] = c.exam || c.staff || c.study || c.sp ? [] : pal(c.color);   /* a special lesson takes its colours from .it.sp; an exam or event takes its colours from .it.exam, a teacher-only period from .it.staff, a study period from .it.study (no lesson id: a tap opens nothing) */
-    return `<div class="tm">${esc(cellTime(c))}</div><div class="it${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.study ? " study" : ""}${c.sp ? " sp" : ""}"${c.exam || c.staff || c.study ? "" : ` data-id="${esc(c.id)}" tabindex="0"${c.sp ? "" : ` style="--t:#${esc(t)};--a:#${esc(a)}"`}`}><b>${esc(c.title)}</b>${c.note ? `<span class="nt">${esc(c.note)}</span>` : ""}${c.lines.map(l => `<span>${esc(l).replace(/ · /g, "\u00a0· ")}</span>`).join("")}</div>`; }).join("");
+    const [t, a] = c.exam || c.staff || c.study || c.sp || c.relief ? [] : pal(c.color);   /* a special lesson takes its colours from .it.sp; an exam or event takes its colours from .it.exam, a teacher-only period from .it.staff, a study period from .it.study, a relief from .it.rl (no lesson id: a tap opens nothing) */
+    return `<div class="tm">${esc(cellTime(c))}</div><div class="it${c.x ? " x" : ""}${c.exam ? " exam" : ""}${c.staff ? " staff" : ""}${c.study ? " study" : ""}${c.relief ? " rl" : ""}${c.sp ? " sp" : ""}"${c.exam || c.staff || c.study || c.relief ? "" : ` data-id="${esc(c.id)}" tabindex="0"${c.sp ? "" : ` style="--t:#${esc(t)};--a:#${esc(a)}"`}`}>${reliefSpans(c)}<b>${esc(c.title)}</b>${c.note ? `<span class="nt">${esc(c.note)}</span>` : ""}${c.lines.map(l => `<span>${esc(l).replace(/ · /g, "\u00a0· ")}</span>`).join("")}</div>`; }).join("");
   return h + `<div class="dlist">${items || `<div class="empty">No lessons this day.</div>`}</div></div>`;
 }
 /* the list's buttons: set the day, the week (the same weekday) or Whole week, then draw the view again as it is now */
@@ -485,7 +532,7 @@ function loadToday(changed) {
 /* a tab kept open over midnight: shown again on a new date, forget the old choice and ask again (on every screen) */
 function dayChanged() {
   if (dateKey() === askedOn) return;
-  askedOn = dateKey(); S.pdBy = false; S.pd = startDay(null, deviceDay()); todayAsked = false; ++askNo; redraw(true); loadToday(true);
+  askedOn = dateKey(); S.pdBy = false; S.pd = startDay(null, deviceDay()); todayAsked = false; ++askNo; redraw(true); loadToday(true); loadReliefs();
 }
 function viewHTML(v, extra = "") {
   const nums = COMMITTEE || (LOAD && v.kind === "teacher"), stats = nums && v.stats.length ? `<div class="stats">${v.stats.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join("")}</div>` : "";
@@ -514,7 +561,7 @@ const TABS_ALL = [["classes", "Classes", CLS.filter(c => busyClasses.has(c.name)
   ["students", MODE === "student" ? "Build my timetable" : "Students", MODE === "student" ? "" : STU.length], ["lessons", "Lessons", lessonRows.size], ["free", "Who's free", ""], ...(APP && APP.views === true ? [["views", "My views", ""]] : []), ...(EXAMS ? [["exams", "Exams and events", ""]] : []), ["checks", "Checks", ""]];
 const MINE = t => MODE === "staff" ? t.name === APP.me : busyTeachers.has(t.name);   /* staff mode: a teacher's own page, so of the teachers only APP.me is listed (the class timetables still name each lesson's teacher) */
 const TABS = (MODE === "staff" ? [...TABS_ALL.filter(t => t[0] === "teachers"), ...TABS_ALL.filter(t => t[0] !== "teachers")] : TABS_ALL).filter(t => !APP_TABS || APP_TABS.includes(t[0]) || t[0] === "views");   /* staff mode: My timetable first, and opened first */
-const S = { tab: "classes", key: null, chip: {}, fq: "", current: null, lf: {}, sort: ["day", 1], showAll: false, lview: "grids", on: null, onWant: "", pd: 0, pdBy: false, whole: false, fmode: "time", ft: { names: [], q: "", n: Math.max(1, Math.ceil(60 / (+(D.school || {}).period_minutes || 20))) } };   /* fmode: Who's free by time or by teachers; ft: the teachers chosen, the typed filter and the fewest periods */   // lview: how the Lessons tab shows what the filter finds; on: /api/day's answer for the chosen date (null: the usual timetable); pd: the day the phone's list shows, pdBy: a day or week button was pressed, whole: Whole week (the grid on a phone)
+const S = { tab: "classes", key: null, chip: {}, fq: "", current: null, lf: {}, sort: ["day", 1], showAll: false, lview: "grids", on: null, onWant: "", reliefs: [], reliefsNo: "", pd: 0, pdBy: false, whole: false, fmode: "time", ft: { names: [], q: "", n: Math.max(1, Math.ceil(60 / (+(D.school || {}).period_minutes || 20))) } };   /* fmode: Who's free by time or by teachers; ft: the teachers chosen, the typed filter and the fewest periods */   // lview: how the Lessons tab shows what the filter finds; on: /api/day's answer for the chosen date (null: the usual timetable); reliefs: the shown week's, reliefsNo: why they are not shown; pd: the day the phone's list shows, pdBy: a day or week button was pressed, whole: Whole week (the grid on a phone)
 const LVIEWS = [["grids", "Class grids"], ["page", "One page"], ["table", "Table"]];
 function listItems(tab) {
   if (tab === "classes") return CLS.filter(c => busyClasses.has(c.name)).map(c => ({ key: c.name, label: c.name, small: c.home, group: c.level }));
@@ -534,6 +581,12 @@ function renderList() {
   if (S.tab === "students") h += `<a data-build="1" class="${S.key === "__build" ? "on" : ""}"><span>${MODE === "student" ? "Build my timetable" : "Build a timetable from groups"}</span></a>`;
   for (const i of shown) { if (i.group !== last) { if (i.group !== "") h += `<div class="grp">${esc(i.group)}</div>`; last = i.group; } h += `<a data-key="${esc(i.key)}" class="${i.key === S.key ? "on" : ""}"><span>${esc(i.label)}</span><small>${esc(i.small)}</small></a>`; }   /* staff mode: no department sent, so no heading */
   $("#list").innerHTML = h || `<div class="empty">Nothing matches.</div>`;
+}
+/* a class's, teacher's, room's or student's view as it is now: on the chosen date, with its reliefs */
+function viewOf(tab, key) {
+  const v = tab === "classes" ? classView(key) : tab === "teachers" ? teacherView(key) : tab === "rooms" ? roomView(key) : studentView(key);
+  if (S.on) dated(v);
+  return withReliefs(v);
 }
 function setHash(h) { if (location.hash !== h) history.replaceState(null, "", h); }
 function show(tab, key, opts = {}) {
@@ -555,9 +608,7 @@ function show(tab, key, opts = {}) {
   if (tab === "students" && (key === "__build" || !STU.length)) return renderBuilder(opts.build);
   if (tab === "students" && !sIx.has(key)) key = null;
   if (!key) { const first = listItems(tab)[0]; if (!first) { $("#view").innerHTML = `<div class="card empty">Nothing here yet.</div>`; return; } return show(tab, first.key); }
-  const v = tab === "classes" ? classView(key) : tab === "teachers" ? teacherView(key) : tab === "rooms" ? roomView(key) : studentView(key);
-  if (S.on) dated(v);
-  S.current = v; $("#view").innerHTML = viewHTML(v); setHash(`#${tab}/${encodeURIComponent(key)}`);
+  const v = viewOf(tab, key); S.current = v; $("#view").innerHTML = viewHTML(v); setHash(`#${tab}/${encodeURIComponent(key)}`);
   const a = $(`#list a[data-key="${CSS.escape(key)}"]`); if (a) a.scrollIntoView({ block: "nearest" });
 }
 
@@ -680,13 +731,14 @@ function ranOn(ex) {
   (ex.shortened || []).forEach(([i, a, b]) => { if (!runs.has(i)) runs.set(i, []); runs.get(i).push([mins(a), mins(b)]); });
   return x => { const ps = []; for (let q = x.p; q < x.p + x.n; q++) if (!stop.has(x.i) || (runs.get(x.i) || []).some(([a, b]) => PB[q] && a < PB[q][1] && b > PB[q][0])) ps.push(q); return ps; };
 }
-/* teacher -> the periods of day d they are busy: lessons, teacher-only periods and, on a chosen date, duties and events. Who's free and Find a time both read it */
+/* teacher -> the periods of day d they are busy: lessons, teacher-only periods and, on a chosen date, duties, events and reliefs. Who's free and Find a time both read it */
 function dayBusy(d) {
   const ex = S.on && S.on.day ? S.on.exams || {} : {}, ran = ranOn(ex), m = new Map(), add = (t, q) => { if (!m.has(t)) m.set(t, new Set()); m.get(t).add(q); };
   const span = (t, p, n) => { for (let q = Math.max(0, Math.floor(p)); q < Math.min(NP, p + n); q++) add(t, q); };   /* an exam item's p and n are period positions: period q is q to q + 1 */
   L.forEach(x => { if (x.d === d) ran(x).forEach(q => x.teachers.forEach(t => add(t, q))); });
   STAFF.forEach(r => { if (r[1] === d && r[2] != null) span(r[0], r[2], r[3]); });
   Object.entries(ex.teachers || {}).forEach(([t, its]) => its.forEach(it => span(t, +it.p, +it.n)));
+  ((S.on && S.on.day && S.on.reliefs) || []).forEach(r => { if (r.kind === "relief") span(r.relief, r.p, r.n); });
   return m;
 }
 const FMODES = [["time", "Who is free at a time"], ["find", "Find a time for these teachers"]];
@@ -730,7 +782,7 @@ function drawShared() {
   const rows = two ? [...Array(PER_WEEK).keys()].map(i => `<tr><th>${esc(weekDay(DAYS[i])[1])}</th>${wk.map(w => cell(w * PER_WEEK + i)).join("")}</tr>`) : ds.map(d => `<tr><th>${esc(on ? niceDate(on.date) : DAYS[d])}</th>${cell(d)}</tr>`);
   box.innerHTML = `<p class="count">${any ? `Times when ${esc(who)} free for ${len} or longer.` : `There is no time when ${f.names.length === 1 ? "this teacher is" : "they are all"} free for ${len}. Try a shorter time${f.names.length === 1 ? "" : " or fewer teachers"}.`}</p>
     <div class="tablebox"><table class="lt ft"><thead><tr><th>Day</th>${wk.map(w => `<th>${two ? esc(weekDay(DAYS[w * PER_WEEK])[0] || `Week ${w + 1}`) : "All free"}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>
-    <p class="note">Curriculum hours only: from the first lesson period to the end of the last level's lessons that day. Lessons and teacher-only periods (meetings, Personal Time) count as busy.${on ? " So do duties and events on this date; lessons that don't happen do not." : DATES ? " To count exam duties and events, choose a date at the top of the page." : ""}</p>`;
+    <p class="note">Curriculum hours only: from the first lesson period to the end of the last level's lessons that day. Lessons and teacher-only periods (meetings, Personal Time) count as busy.${on ? ` So do duties${on.reliefs ? ", events and reliefs" : " and events"} on this date; lessons that don't happen do not.` : DATES ? " To count exam duties and events, choose a date at the top of the page." : ""}</p>`;
 }
 function renderFind(on) {
   const f = S.ft, most = Math.max(1, Math.min(NP, Math.ceil(180 / FPM)));
@@ -771,7 +823,7 @@ function renderFree() {
     ${dayPick}
     <label>From<select data-ff="from">${per.map(([v, t]) => `<option value="${v}" ${+f.from === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
     <label>To<select data-ff="to">${per.map(([v, t]) => `<option value="${v}" ${+f.to === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
-    <p class="count">${esc(dayName)}, ${esc(time(+f.from)[0])}–${esc(time(+f.to)[1])}: ${freeT.length} teachers and ${freeR.length} rooms free.${LOAD ? " Teachers show how many periods they teach that day." : ""}${on ? " Duties, events and the rooms they take count as busy; lessons that don't happen do not." : ""}</p>
+    <p class="count">${esc(dayName)}, ${esc(time(+f.from)[0])}–${esc(time(+f.to)[1])}: ${freeT.length} teachers and ${freeR.length} rooms free.${LOAD ? " Teachers show how many periods they teach that day." : ""}${!on ? "" : on.reliefs ? " Duties, events, reliefs and the rooms they take count as busy; lessons that don't happen do not." : " Duties, events and the rooms they take count as busy; lessons that don't happen do not."}</p>
     <h3 style="font-size:14px;margin:14px 0 8px">Teachers free</h3><div class="cols">${grp(freeT, t => t.dept).map(([g, ts]) => `<div><h4>${esc(g)}</h4>${ts.map(t => `<span class="pill"><a data-go="teachers" data-key="${esc(t.name)}">${esc(t.name)}</a>${LOAD ? ` <small>${load[t.name] || 0}</small>` : ""}</span>`).join("")}</div>`).join("") || "<div class='empty'>None</div>"}</div>
     <h3 style="font-size:14px;margin:18px 0 8px">Rooms free</h3><div class="cols">${grp(freeR, r => r.kind).map(([g, rs]) => `<div><h4>${esc(g)}</h4>${rs.map(r => `<span class="pill"><a data-go="rooms" data-key="${esc(r.name)}">${esc(r.name)}</a></span>`).join("")}</div>`).join("") || "<div class='empty'>None</div>"}</div>
     <h3 style="font-size:14px;margin:18px 0 8px">Classes with no lesson then</h3><div>${inSchool.filter(c => !cb.has(c.name)).map(c => `<span class="pill"><a data-go="classes" data-key="${esc(c.name)}">${esc(c.name)}</a></span>`).join("") || "<span class='count'>Every class in school then has a lesson.</span>"}</div></div>`;
@@ -838,20 +890,87 @@ function loadExams() {
 // ------------------------------------------------------------------ the timetable on a date (/api/day)
 const DAYFAIL = "The timetable on that date could not be loaded. Try again.", REPUB = "The timetable was published again: reload the page.";
 function onMsg(t) { const m = $("#onmsg"); if (m) { m.textContent = t || ""; m.hidden = !t; } }
+const RLFAIL = "Reliefs could not be loaded, so they are not shown.";
+/* the reliefs of the week the page shows, asked for when it opens and again on a new day. The app refuses a viewer who is not told them (403: nothing said);
+   any other trouble is said, and the last answer's are not kept, since their week may be over */
+let reliefAsk = 0, reliefOut = false, reliefAt = 0;   /* the last question's number, whether it is still out, and when the last answer came; the same for the date's below */
+const answered = status => status === 200 || status === 403 ? +new Date() : 0;   /* a question that failed is no answer: it is asked again the next time the tab is seen */
+function loadReliefs() {
+  if (!RELIEFS) return;
+  const mine = ++reliefAsk, on = APP.on || ADDRESS_ON, ask = [APP.published_at ? "published_at=" + encodeURIComponent(APP.published_at) : "", on ? "on=" + on : ""].filter(Boolean).join("&");
+  const done = (status, j) => {
+    if (mine !== reliefAsk) return;   /* a later question is on its way or answered, or the page was left */
+    reliefOut = false; reliefAt = answered(status);
+    const good = status === 200 && j && Array.isArray(j.reliefs) && (!on || j.from === mondayOf(on)), had = S.reliefs.length;
+    S.reliefs = good ? j.reliefs : []; S.reliefsNo = good || status === 403 ? "" : (j && j.error) || RLFAIL;
+    if (!S.onWant) onMsg(S.reliefsNo);   /* a picked date has its own words; these are said again when it is left */
+    if (!S.on && (had || S.reliefs.length)) drawReliefs();
+  };
+  reliefOut = true;
+  fetch("/api/timetable/reliefs" + (ask ? "?" + ask : ""), { credentials: "same-origin", cache: "no-store" }).then(r => r.json().then(j => done(r.status, j), () => done(r.status, null)), () => done(0, null));
+}
+/* the reliefs changed under the reader: what they are on is drawn again in its place. The list, the hash and what was typed are not touched */
+function drawReliefs() {
+  if (S.tab === "free" && S.on && S.on.day) S.fmode === "find" ? drawShared() : inPlace(renderFree);
+  if (RLTABS.includes(S.tab) && S.key) { S.current = viewOf(S.tab, S.key); if (!printed) inPlace(() => { $("#view").innerHTML = viewHTML(S.current); }); }   /* while it prints: drawn after */
+  dialogHead();
+}
+/* draw, with the grid scrolled as it was and the keyboard on the same button or box */
+function inPlace(draw) {
+  const grid = () => $("#view .gridwrap"), x = (grid() || {}).scrollLeft || 0, e = document.activeElement, sign = b => b.tagName + b.className + JSON.stringify(b.dataset);
+  const was = e && e.closest && e.closest("#view") ? sign(e) : "";
+  draw();
+  if (x && grid()) grid().scrollLeft = x;
+  const again = was && [...$("#view").querySelectorAll("a,button,select,[tabindex]")].find(b => sign(b) === was); if (again) again.focus({ preventScroll: true });
+}
+/* the page is left: the browser may keep it in memory and bring it back after a sign-out, so it keeps no relief, and no answer still on its way is taken */
+let dayCut = false, left = false;   /* a date's answer was on its way when the page was left; left, and not yet asked again */
+function dropReliefs() {
+  if (!RELIEFS) return;
+  const had = S.reliefs.length || (S.on && S.on.reliefs);
+  left = true; ++reliefAsk; ++dayAsk; dayCut = dayOut; reliefOut = dayOut = false;
+  S.reliefs = []; if (S.on) delete S.on.reliefs;
+  if (had) drawReliefs();
+}
+/* ask again for the week and the picked date, unless that question is out; old: only for an answer of more than five minutes ago */
+function askAgain(old) {
+  if (!RELIEFS) return;
+  if (left) old = left = false;   /* the first time after the page was left, brought back from memory or not: all of it */
+  const due = at => !old || +new Date() - at > 3e5;
+  if (!reliefOut && due(reliefAt)) loadReliefs();
+  if (dayOut || !S.onWant) return;
+  if (S.on && S.on.date === S.onWant) { if (due(dayAt)) loadDayReliefs(); } else if (!old && dayCut) pickDate(S.onWant);
+}
+function mondayOf(iso) { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); }
 function pickDate(iso) {
-  S.onWant = iso || ""; onMsg("");
+  S.onWant = iso || ""; onMsg(iso ? "" : S.reliefsNo);
   const u = $("#onUsual"); if (u) u.hidden = !S.onWant;
-  if (!iso) { S.on = null; return show(S.tab, S.key); }
+  if (!iso) { ++dayAsk; dayOut = false; S.on = null; return show(S.tab, S.key); }
   const stamp = APP && APP.published_at;   /* the timetable this page was drawn from: an answer for another publish would draw wrong cells */
-  const done = j => {
-    if (S.onWant !== iso) return;   /* a later choice is on its way */
+  askDay(iso, (status, j) => {
     if (j && !j.error && typeof j.href === "string" && j.href.startsWith("/timetable?")) { location.href = j.href + (location.hash || ""); return; }   /* the date is in another week (a special timetable laid on it, or not): that week's page, on that date, on the same view */
     if (j && !j.error && j.exams && stamp && j.published_at !== stamp) j = { error: REPUB };
-    if (j && !j.error && j.exams) S.on = j;
+    if (j && !j.error && j.exams) { S.on = j; if (RELIEFS && j.day && j.reliefs === null) onMsg(RLFAIL); }   /* null: not read; no reliefs in the answer at all: a viewer who is not told them */
     else { S.on = null; onMsg((j && j.error) || DAYFAIL); }
     show(S.tab, S.key);
-  };
-  fetch(withOn("/api/day?date=" + encodeURIComponent(iso) + (stamp ? "&published_at=" + encodeURIComponent(stamp) : "")), { credentials: "same-origin" }).then(r => r.json()).then(done, () => done(null));
+  });
+}
+let dayAsk = 0, dayOut = false, dayAt = 0;
+/* /api/day for a date -> done(status, its answer or null), unless a later choice was made or the page was left meanwhile */
+function askDay(iso, done) {
+  const mine = ++dayAsk, stamp = APP && APP.published_at, got = (status, j) => { if (mine !== dayAsk) return; dayOut = false; dayAt = answered(status); done(status, j); };
+  dayOut = true;
+  fetch(withOn("/api/day?date=" + encodeURIComponent(iso) + (stamp ? "&published_at=" + encodeURIComponent(stamp) : "")), { credentials: "same-origin" }).then(r => r.json().then(j => got(r.status, j), () => got(r.status, null)), () => got(0, null));
+}
+/* the picked date's reliefs alone, read again: the date and its exams stay as they are drawn. An answer for another publish has other lessons: none of it is used */
+function loadDayReliefs() {
+  const stamp = APP.published_at;
+  askDay(S.onWant, (status, j) => {
+    const ok = status === 200 && j && !j.error && j.exams, moved = status === 200 && j && !j.error && (j.href || (ok && stamp && j.published_at !== stamp)), had = S.on.reliefs;
+    if (ok && !moved && "reliefs" in j) S.on.reliefs = j.reliefs; else delete S.on.reliefs;   /* no reliefs in the answer: a viewer who is not told them */
+    onMsg(moved ? REPUB : ok ? (j.day && j.reliefs === null ? RLFAIL : "") : status === 403 ? "" : (j && j.error) || RLFAIL);
+    if (had || S.on.reliefs) drawReliefs();
+  });
 }
 
 // ------------------------------------------------------------------ personal mode: my exam timetable (/api/me/exams only)
@@ -872,10 +991,17 @@ function myExams() {
 }
 
 // ------------------------------------------------------------------ lesson details, search, events
-function lessonDialog(id, more) {   /* more: words after the time (My views) */
-  const xs = lessonRows.get(id); if (!xs) return; const x0 = xs[0];
+let dlgOf = null;   /* what the pop-up was opened with: dict of lesson id, words after the time, and whether from a box of the view in front */
+function dialogHead() {
+  if (!dlgOf) return;
+  const { id, more, box } = dlgOf, xs = lessonRows.get(id), x0 = xs[0];
+  const rl = box && RLTABS.includes(S.tab) && S.current && S.current.key === S.key ? uniq(S.current.cells.filter(c => c.id === id).flatMap(c => c.rl || [])) : [];   /* that box's own lines: other groups at the same time may have reliefs too */
+  $("#dlgT").innerHTML = `<b style="font-size:16px">${esc(x0.block || short(x0.subject))}</b><div style="color:var(--sub);font-size:13px">${esc(when(x0))}${COMMITTEE ? ` · ${x0.n} periods` : ""}${more ? ` · ${esc(more)}` : ""}</div>${rl.map(l => `<div><span class="rlf">${esc(l)}</span></div>`).join("")}${xs.some(x => x.note) ? `<div class="nt">${esc(uniq(xs.map(x => x.note).filter(Boolean)).join(", "))}</div>` : ""}`;
+}
+function lessonDialog(id, more, box) {   /* more: words after the time (My views); box: opened from a box of the view in front, whose relief lines it says */
+  const xs = lessonRows.get(id); if (!xs) return;
   const has = k => TABS.some(t => t[0] === k), go = (tab, k, ok = true) => ok && has(tab) ? `<a data-go="${tab}" data-key="${esc(k)}">${esc(k)}</a>` : esc(k);   /* a name is a link only to a tab this page has; staff mode links only the viewer's own name */
-  $("#dlgT").innerHTML = `<b style="font-size:16px">${esc(x0.block || short(x0.subject))}</b><div style="color:var(--sub);font-size:13px">${esc(when(x0))}${COMMITTEE ? ` · ${x0.n} periods` : ""}${more ? ` · ${esc(more)}` : ""}</div>${xs.some(x => x.note) ? `<div class="nt">${esc(uniq(xs.map(x => x.note).filter(Boolean)).join(", "))}</div>` : ""}`;
+  dlgOf = { id, more, box }; dialogHead();
   $("#dlgB").innerHTML = `<table>${xs.map(x => `<tr><td><b>${esc(x.subject)}</b><br><small style="color:var(--muted)">${esc(x.group)}</small></td><td>${x.classes.map(c => go("classes", c)).join(", ")}</td>
     <td>${x.teachers.map(t => go("teachers", t, MODE !== "staff" || t === APP.me)).join("<br>")}</td><td>${x.room ? (JOINED[x.room] || [x.room]).map(r => go("rooms", r)).join(", ") : "-"}${x.rain ? `<br><small>rain: ${esc(x.rain)}</small>` : ""}</td>
     <td>${x.group !== ENTIRE && has("lessons") ? `<a data-go="lessons" data-group="${esc(x.group)}">all lessons</a>` : ""}</td></tr>`).join("")}</table>`;
@@ -916,7 +1042,7 @@ document.addEventListener("click", e => {
   if (t.dataset.build) return show("students", "__build");
   if (t.dataset.chip !== undefined) { S.chip[S.tab] = t.dataset.chip; return renderList(); }
   if (t.dataset.key && t.closest("#list")) return show(S.tab, t.dataset.key);
-  if (t.classList.contains("cell") || t.matches(".it[data-id]")) return lessonDialog(+t.dataset.id);   /* a box in the grid or in the phone's list */
+  if (t.classList.contains("cell") || t.matches(".it[data-id]")) return lessonDialog(+t.dataset.id, "", true);   /* a box in the grid or in the phone's list */
   if (t.dataset.pd !== undefined) return pickDay(+t.dataset.pd);
   if (t.dataset.pw !== undefined) return pickWeek(+t.dataset.pw);
   if (t.dataset.pv !== undefined) return pickWhole(t.dataset.pv === "week");
@@ -933,7 +1059,7 @@ document.addEventListener("click", e => {
   if (act === "lcsv") csvDownload(filteredLessons(), `${D.school.name} lessons`);
   if (act === "all") { S.showAll = true; drawLessons(); }
 });
-document.addEventListener("keydown", e => { const c = e.target.closest && e.target.closest(".cell, .it[data-id]"); if (c && e.key === "Enter") lessonDialog(+c.dataset.id);
+document.addEventListener("keydown", e => { const c = e.target.closest && e.target.closest(".cell, .it[data-id]"); if (c && e.key === "Enter") lessonDialog(+c.dataset.id, "", true);
   const m = e.target.closest && e.target.closest(".mcard, .lcls h2 a"); if (m && e.key === "Enter") show("classes", m.dataset.key); });
 document.addEventListener("input", e => {
   const t = e.target;
@@ -988,6 +1114,7 @@ if (APP) {
     $("#onUsual").onclick = () => { $("#onDate").value = ""; pickDate(""); };
   }
   if (EXAMS) loadExams();
+  loadReliefs();
   if (MODE === "staff") fetch(withOn("/api/timetable/my-periods"), { credentials: "same-origin" }).then(r => r.json()).then(j => {   /* a teacher's own teacher-only periods; a failed answer leaves the page as it was */
     if (!j || j.error || !Array.isArray(j.staff) || !j.staff.length) return;
     STAFF = j.staff; STAFF_LINES = { [APP.me]: Array.isArray(j.lines) ? j.lines : [] };
@@ -999,12 +1126,12 @@ if (!TABS.some(t => t[0] === "checks")) st.style.display = "none";
 window.addEventListener("hashchange", route);
 S.pd = startDay(null, deviceDay()); askedOn = dateKey();   /* the device's weekday until the app answers; a saved copy asks nothing */
 route();
-{ const on = /[?&]on=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(location.search || ""); if (on && DATES && $("#onDate")) { $("#onDate").value = on[1]; pickDate(on[1]); } }   /* a page opened on a date (another timetable's date box sent it here): that date */
+if (ADDRESS_ON && DATES && $("#onDate")) { $("#onDate").value = ADDRESS_ON; pickDate(ADDRESS_ON); }   /* a page opened on a date (another timetable's date box sent it here): that date */
 const NARROW = matchMedia("(max-width:700px)");
 if (NARROW.addEventListener) NARROW.addEventListener("change", () => loadToday());
 loadToday();
-if (window.addEventListener) window.addEventListener("pageshow", dayChanged);
-if (document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") dayChanged(); });
+if (window.addEventListener) { window.addEventListener("pagehide", dropReliefs); window.addEventListener("pageshow", e => { dayChanged(); if (e.persisted || left) askAgain(); }); window.addEventListener("beforeprint", () => printing(true)); window.addEventListener("afterprint", () => printing(false)); }
+if (document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible") return; dayChanged(); askAgain(true); });
 </script>
 </body>
 </html>

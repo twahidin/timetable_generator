@@ -16,7 +16,7 @@ from ttgen.spec import RULE_TYPES, SCOPES, CODES, SETTING_RULES, ROLES, SKILL_VE
 import access, checks, compare, dayrooms, draft, history, hubrooms, nonames, options, personal, putback, refit, refit_plan, store, student_names, students, sync, timetables, typed, versions
 import names_clean   # report() only: the clean itself is started at the bottom of this file
 from accounts import hub as hub_signin, passwords, people, renames, rights as rights_table, slips as account_slips, views as saved_views
-from relief import away as relief_away, awayweb as relief_awayweb, bot as relief_bot, cleared as relief_cleared, clearweb as relief_clearweb, codes as relief_codes, cover as relief_cover, fill as relief_fill, hubmine as relief_hubmine, inweb as relief_inweb, lessons as relief_lessons, mail as relief_mail, mailweb as relief_mailweb, morning as relief_morning, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
+from relief import away as relief_away, awayweb as relief_awayweb, bot as relief_bot, cleared as relief_cleared, clearweb as relief_clearweb, codes as relief_codes, cover as relief_cover, fill as relief_fill, hubmine as relief_hubmine, inweb as relief_inweb, lessons as relief_lessons, mail as relief_mail, mailweb as relief_mailweb, morning as relief_morning, onpage as relief_onpage, outbox as relief_outbox, people as relief_people, report as relief_report, settings as relief_settings, tell as relief_tell, tg as relief_tg, tgweb as relief_tgweb, web as relief_web
 from relief import absences as relief_absences
 from relief import calendar as relief_calendar
 from relief import links as relief_links
@@ -4267,6 +4267,8 @@ ONLY_STAFF_PRINTS = "Only staff can open the seating plans and rosters."
 ONLY_OWN_DUTIES = "Sign in with your own code or password to see your exam and event duties."
 ONLY_OWN_PERIODS = "Sign in with your own code or password to see your teacher-only periods."
 ONLY_OWN_EVENTS = "Sign in with your own code or password to start or open an event."
+ONLY_OWN_RELIEFS = "Sign in with your own code or password to see reliefs."
+RELIEFS_UNREAD = "Reliefs could not be loaded, so they are not shown."
 
 def _exams_gate():
     """-> (pub, who, None) when the person may use exams, else (None, None, the refusing answer)"""
@@ -4720,6 +4722,25 @@ def exams_print(id, what):
     buf.seek(0)
     return _no_store_if_read(send_file(buf, as_attachment=False, download_name=safe_name(f"{s.get('name')} {exams_printouts.TITLES[what]}") + ".pdf", mimetype="application/pdf"))
 
+def _reliefs(pub, shown, start, end):
+    """the reliefs of start..end on the shown timetable (relief/onpage.py), for a person signed in by name only: the caller asks who() first. None when they
+    cannot be read, never an empty or a shorter list; logged by the fault's type alone, since its message may name a teacher, and for absence files with their ids"""
+    try:
+        if relief_settings.unreadable(): raise ValueError("relief settings")
+        settings = relief_settings.load(pub)
+        if not settings["calendar"].get("terms"): return []
+        try: links = relief_web._links(pub, settings["calendar"])
+        except Exception as e:   # exams and events that cannot be read count as none; not _links_or_none, which logs the message and traceback
+            app.logger.error("the exams and events could not be read for the reliefs on the timetable (%s)", type(e).__name__)
+            links = None
+        return relief_onpage.rows(pub, shown, settings, start, end, relief_absences._now(), links)
+    except relief_onpage.Unread as e:
+        app.logger.error("the reliefs on the timetable could not be read (%s: %s)", type(e).__name__, ", ".join(e.ids))
+        return None
+    except Exception as e:
+        app.logger.error("the reliefs on the timetable could not be read (%s)", type(e).__name__)
+        return None
+
 @app.get("/api/day")
 @need("timetable")
 def exams_day():
@@ -4737,8 +4758,12 @@ def exams_day():
     if not cal.get("terms"): return {"error": NO_DAY_CAL}, 409
     if store.at(pub, raw) is not shown: return jsonify(href=f"/timetable?on={raw}")   # that date is in another timetable than the page's: the page goes there
     reader = _published_reader()
-    return jsonify(dict(exams_published.day(shown, cal, exams_schedules.on_site(), raw, reader == "full",
-                                                only=who()["name"] if reader == "staff" and who() else None), published_at=stamp))
+    out = dict(exams_published.day(shown, cal, exams_schedules.on_site(), raw, reader == "full",
+                                   only=who()["name"] if reader == "staff" and who() else None), published_at=stamp)
+    if who() is not None:   # a shared code is nobody's: its answer has no key at all, and null means they could not be read
+        date = datetime.date.fromisoformat(raw)
+        out["reliefs"] = _reliefs(pub, shown, date, date)
+    return _no_store(jsonify(out))
 
 @app.get("/api/today")
 @need("timetable", "own")
@@ -4798,6 +4823,26 @@ def timetable_my_periods():
     m = _shown(pub)[0]["model"]; me = rights[1]
     return jsonify(staff=[[c["teacher"], c["d"], c["p"], c["n"], c["name"], c["place"], c["t0"], c["t1"], c["before"], c["after"], c["m0"], c["m1"]] for c in export.staff_cells(m, me)],
                    lines=export.staff_lines(m, me))
+
+@app.get("/api/timetable/reliefs")
+@need("timetable")
+def timetable_reliefs():
+    """the reliefs of Monday to Friday of the shown week (?on=, else the week the page opens on), for a person signed in by name any way; the shared codes are
+    refused. The timetable page is kept for everyone and so holds no relief: they come here, asked for each time it is opened"""
+    def answer(body, status=200): return _no_store(app.make_response((body, status)))
+    if who() is None: return answer({"error": ONLY_OWN_RELIEFS}, 403)
+    pub = store.published()
+    if not pub: return answer({"error": NO_EXAMS_PUB}, 409)
+    on = _on_asked(); date = on or _default_day().isoformat()   # read once: the timetable and its week are of one date, over midnight too
+    shown = store.at(pub, date)   # the asking page's own timetable, as _shown has it: a row's indexes are into its lessons
+    stamp = exams_make.published_at(shown)
+    seen = request.args.get("published_at")
+    if seen is not None and seen != (stamp or ""): return answer({"error": REPUBLISHED, "published_at": stamp}, 409)
+    from specials import overlay
+    week = overlay.week_of(date)
+    rows = _reliefs(pub, shown, week[0], week[-1])
+    if rows is None: return answer({"error": RELIEFS_UNREAD}, 503)
+    return answer({"published_at": stamp, "from": week[0].isoformat(), "to": week[-1].isoformat(), "reliefs": rows})
 
 @app.get("/api/timetable/views")
 @need("views")

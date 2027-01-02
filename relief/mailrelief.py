@@ -3,11 +3,15 @@ repeats, and that it is theirs no more, stopped, on again or kept. What there is
 the relief's own words are made here (_text), since what the absent teacher typed for the class stays in the app. Acknowledging is done in the
 app, signed in: a link that did it by itself would be pressed by whatever scans the school's mail.
 
+An absent teacher who is not on Telegram is emailed too, once for each acknowledgement, who covers their lesson (tell.due's "covered",
+which holds nothing typed). One given up is not told to the relief team: nothing waits on it.
+
 Off until switched on in Relief settings (mail.py's "reliefs"). The hub is asked with a key of the message, so asking again after a lost answer
 makes no second copy. A relief that failed is asked again every mail.RETRY for GIVE_UP, then the relief team is told, and its row on Today says so.
 
 PATH holds told, {key: dict(name, state, at, ref)} as the outbox has it for Telegram; trying, those to be asked again; asked, the reminders the
-team pressed, until they go. No address and no text. Who links Telegram is told there from then on (a relief not yet acknowledged once more, with
+team pressed, until they go; covered_since, when this first ran with that email in it: an acknowledgement before it is not emailed, so that
+putting it into an app with the emails already on sends nothing old. No address and no text. Who links Telegram is told there from then on (a relief not yet acknowledged once more, with
 its buttons), and who leaves it is emailed from then on, what Telegram told them counted."""
 import datetime, hashlib, logging, os, threading, time
 
@@ -27,7 +31,7 @@ from relief import words
 
 PATH = os.path.join(store.DATA, "relief", "email-reliefs.json")
 KINDS = {"relief": "You have a relief to acknowledge", "repeat": "Reminder of your relief", "gone": "A relief you had is no longer needed", "moved": "A relief you had is no longer yours",
-         "stopped": "A relief you have is not happening", "again": "A relief you have is on again", "kept": "Your request to change a relief"}       # the kinds that go, and their subjects: no name
+         "stopped": "A relief you have is not happening", "again": "A relief you have is on again", "kept": "Your request to change a relief", "covered": "Your lesson is covered"}       # the kinds that go, and their subjects: no name
 GIVE_UP = datetime.timedelta(minutes=20)       # shorter than an officer's: a lesson is near
 LONGEST = 45                                   # seconds of one run: the rest at the next, so the day's email is not held up
 KEEP = datetime.timedelta(days=30)             # how long after its lesson what was said of it is remembered
@@ -44,7 +48,8 @@ def load() -> dict:
     s = s if isinstance(s, dict) else {}
     whole = lambda v: isinstance(v, dict) and isinstance(v.get("name"), str) and isinstance(v.get("ref"), dict) and _mail._iso(v.get("at")) is not None
     part = lambda k: {key: v for key, v in (s[k] if isinstance(s.get(k), dict) else {}).items() if whole(v)}
-    return dict(told={k: v for k, v in part("told").items() if isinstance(v.get("state"), str)}, trying=part("trying"), asked=part("asked"))
+    since = dict(covered_since=s["covered_since"]) if _mail._iso(s.get("covered_since")) else {}
+    return dict(since, told={k: v for k, v in part("told").items() if isinstance(v.get("state"), str)}, trying=part("trying"), asked=part("asked"))
 
 
 def _keep(change):
@@ -88,7 +93,7 @@ def teachers_without(pub, can) -> list:
 # ---- the words
 def _text(item, records, settings, base):
     """the words, or None when its relief is not there to be read"""
-    link = f"{base}/relief#covering" if str(base).startswith("https://") else ""
+    link = f"{base}/relief#{'mine' if item['kind'] == 'covered' else 'covering'}" if str(base).startswith("https://") else ""
     ref, body = item["ref"], item["text"]
     ask = item["kind"] in ("relief", "again") or item["kind"] == "repeat" and not ref.get("acked")
     got = _tell._holder(records, ref) if ask and item["kind"] != "again" else None
@@ -121,8 +126,9 @@ def _due(pub, settings, s, base, to, now, links):
     telegram = {k: t for k, t in _tell._told().items() if t["state"] in _tell.SENT}
     waiting = {k: dict(v, state="queued") for k, v in s["asked"].items()}
     records, unread = _tell._records()
+    covered = _tell._time(s.get("covered_since")) or now        # as the acknowledgement's: one written by hand may have no zone
     def made(told): return [i for i in _tell.due(pub, settings, records, now, {n: 0 for n in to}, {**telegram, **waiting, **told}, _mail.load()["reliefs_since"], base=base, unread=unread, links=links)
-                            if i["kind"] in KINDS and i["name"] in to]
+                            if i["kind"] in KINDS and i["name"] in to and (i["kind"] != "covered" or _tell._time(i["ref"]["at"]) >= covered)]
     items, maybe = made(s["told"]), told(s)
     if maybe != s["told"]:                        # they may have one that is still tried, or was given up: what comes after it is said too
         have = {i["key"] for i in items}
@@ -150,8 +156,10 @@ def _true(item):
 
 
 def reliefs(now=None) -> int:
-    """each message there should be to a relief teacher who is not on Telegram and has a hub link -> how many were asked for"""
+    """each message there should be to a relief teacher, or an absent one (covered), who is not on Telegram and has a hub link -> how many were asked for"""
     switch, began = _mail.load(), time.monotonic()
+    if "covered_since" not in load():       # noted at the first run, the emails on or off
+        _keep(lambda s: s.setdefault("covered_since", _fill._when(now).isoformat()))
     pub = store.published() if switch["reliefs"] and switch["reliefs_since"] else None
     if not pub or not os.path.isdir(_absences.DIR): return 0
     to = {n: i for n, i in people(pub).items() if i}
@@ -192,6 +200,7 @@ def _one(pub, item, text, uid, tried, now):
             s["told"][key] = note(state=got)
     _keep(change)
     if not over: return
+    if item["kind"] == "covered": _log.warning("an absent teacher's email failed"); return        # nobody is to do anything about it
     _log.warning("a relief teacher's email failed")
     if _links.connected() is not None:
         _report._to_each(_report._team(pub)[1], _mail.KIND, f"{_mail.KIND}:{hashlib.sha256(key.encode()).hexdigest()[:16]}",
