@@ -47,6 +47,9 @@ Each school day at a set time, every school leader, HOD and SH is emailed who is
 
 ## Whose address
 
+**Changed 2027-01-01, at the lead's word:** some who need it have no Google account, so addresses can be typed in too, for the day's email
+only, at `schools.gov.sg` and `moe.gov.sg` and nowhere else. This app and the hub each refuse any other. What follows is as first decided.
+
 The hub knows an address only for people who linked their Google account there. **My call:** it stays the only source. Whoever has
 not linked is listed in the settings, and does it once in the hub's own settings. Typing addresses in was not chosen: a list by
 hand goes out of date, and a slip of the finger sends staff absences to a stranger.

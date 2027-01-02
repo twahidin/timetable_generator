@@ -138,6 +138,59 @@ def lessons_that_came_up_are_said():
     finally: PUB["model"]["lessons"].remove(x)
 
 API = "/api/relief/email"
+# ---- addresses typed in, for those with no Google account on the hub
+TAN, KOH = dict(name="Made-up Tan", address="tan@schools.gov.sg"), dict(name="Made-up Koh", address="koh@moe.gov.sg")
+@t
+def typed_addresses_get_the_same_email_once():
+    on(to=[LEE], mails=[TAN, KOH]); ask(); at("2026-10-13T08:00"); M.tick(); at("2026-10-13T08:30"); M.tick()
+    assert [x[3] for x in SENT] == ["hub-lee", "koh@moe.gov.sg", "tan@schools.gov.sg"] and len({x[:3] for x in SENT}) == 1, SENT
+    assert M.load()["result"]["sent"] == 3 and "@" not in json.dumps(M.load()["result"])
+
+@t
+def typed_addresses_alone_are_enough_and_come_after_the_staff():
+    on(to=[], mails=[TAN]); ask(); at("2026-10-13T08:00"); M.tick(); assert [x[3] for x in SENT] == ["tan@schools.gov.sg"]
+    refused(lambda: on(to=[], mails=[]), M.NOBODY); assert M.load()["mails"] == [TAN]
+    on(to=[LEE], mails=[dict(name=f"P{i:02}", address=f"a{i:02}@moe.gov.sg") for i in range(12)]); CALLS.clear(); at("2026-10-14T08:00"); M.tick(); assert CALLS[0][1]["to"][0] == "hub-lee" and len(CALLS) == 2
+
+@t
+def only_the_two_domains_are_taken():
+    for bad in ("x@gmail.com", "x@moe.edu.sg", "x@schools.gov.sg.evil.com", "x@evil-schools.gov.sg", "x@sub.moe.gov.sg", "a@b@moe.gov.sg", "@moe.gov.sg", "a b@moe.gov.sg", "a@moe.gov.sg\nBcc: z@moe.gov.sg", "moe.gov.sg", "x" * 95 + "@moe.gov.sg", ""):
+        refused(lambda: on(mails=[dict(name="Made-up", address=bad)]), M.BAD_ADDRESS)
+    for bad in ("x", [1], [dict(name="A")], [dict(name=1, address="a@moe.gov.sg")], None): refused(lambda: on(mails=bad), M.WRONG)
+    refused(lambda: on(mails=[dict(name="  ", address="a@moe.gov.sg")]), M.NO_NAME); refused(lambda: on(mails=[dict(name=f"P{i}", address=f"a{i}@moe.gov.sg") for i in range(M.MOST + 1)]), M.TOO_MANY)
+    assert M.load()["mails"] == []
+    on(mails=[dict(name="  Made-up   Tan ", address=" Tan@Schools.GOV.sg "), dict(name="Again", address="tan@schools.gov.sg")]); assert M.load()["mails"] == [TAN], M.load()["mails"]
+
+@t
+def an_older_page_leaves_them_and_a_bad_file_sends_to_no_other():
+    on(mails=[TAN]); on(); assert M.load()["mails"] == [TAN]
+    s = store.read_json(M.PATH, {}); s["mails"] = [TAN, dict(name="X", address="x@gmail.com"), 5, dict(name="Y")]; store.write_json(M.PATH, s); assert M.load()["mails"] == [TAN]
+
+@t
+def one_taken_off_gets_no_second_try_and_one_that_fails_is_named():
+    on(to=[LEE], mails=[TAN, KOH]); ask(); HUB["fail"] = {TAN["address"], KOH["address"]}; at("2026-10-13T08:00"); M.tick(); assert M.load()["result"]["failed"] == ["Made-up Koh", "Made-up Tan"]
+    on(to=[LEE], mails=[KOH]); HUB["fail"] = set(); at("2026-10-13T08:06"); M.tick(); assert [x[3] for x in SENT] == ["hub-lee", "koh@moe.gov.sg"] and M.load()["result"]["failed"] == []
+
+@t
+def the_page_has_them_and_the_history_says_who_was_added():
+    notes, was = [], MW._note; MW._note = lambda k, text: notes.append(text); c = as_(TIM)
+    try:
+        d = ok(c.put(API, json=dict(on=False, at="08:00", ros=False, to=[], mails=[TAN]))); assert d["mails"] == [TAN] and d["domains"] == ["schools.gov.sg", "moe.gov.sg"]
+        ok(c.put(API, json=dict(on=False, at="08:00", ros=False, to=[], mails=[])))
+    finally: MW._note = was
+    assert notes == ["Added to the daily absence email: Made-up Tan (tan@schools.gov.sg)", "Taken off the daily absence email: Made-up Tan (tan@schools.gov.sg)"], notes
+    assert as_(OLA).get(API).status_code == 401
+
+@t
+def a_test_goes_to_one_typed_address_with_made_up_names():
+    notes, was = [], MW._note; MW._note = lambda k, text: notes.append(text); ask(); c = as_(TIM)
+    try:
+        assert "Tan@schools" not in ok(c.post(API + "/test", json=dict(address="Tan@schools.gov.sg")))["said"]
+        r = c.post(API + "/test", json=dict(address="x@gmail.com")); assert r.status_code == 400 and r.get_json()["error"] == M.BAD_ADDRESS
+        HUB["none"] = {KOH["address"]}; r = c.post(API + "/test", json=dict(address=KOH["address"])); assert r.status_code == 400 and r.get_json()["error"] == M.NOT_TYPED_YET
+    finally: MW._note = was
+    assert [x[3] for x in SENT] == ["tan@schools.gov.sg"] and EVE not in SENT[0][2] and "@" not in SENT[0][0] and notes == ["A test of the daily absence email sent to tan@schools.gov.sg"], (SENT, notes)
+
 # ---- when it goes
 @t
 def it_goes_once_at_its_time_to_those_chosen():
