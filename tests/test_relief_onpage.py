@@ -4,7 +4,7 @@ import os
 _f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_relief_hubmine.py")
 _src = open(_f, encoding="utf-8").read()
 exec(compile(_src[:_src.index("\n@t\n")], _f, "exec"))
-import copy  # noqa: E402
+import copy, io, logging  # noqa: E402
 from relief import onpage as OP  # noqa: E402
 
 date = datetime.date.fromisoformat
@@ -127,5 +127,165 @@ def an_unreadable_lesson_raises():
     try: W()
     except Exception: return
     raise AssertionError("passed over")
+
+# ------------------------------------------------------------------------------------------------ serving them (app.py)
+STAMP = "2026-10-01T08:00:00+08:00"
+PUB["meta"]["published_at"] = STAMP
+RELIEFS, NOSTORE = "/api/timetable/reliefs", "private, no-store"
+def sent(): r = ask(); send(r, K2); return r
+def reliefs(c, query=""): return c.get(RELIEFS + query)
+def day(c, iso=TUE13, query=""): return c.get(f"/api/day?date={iso}{query}")
+def with_session(**keys):
+    c = A.app.test_client()
+    with c.session_transaction() as q: q.update(keys)
+    return c
+
+@contextlib.contextmanager
+def patched(obj, name, value):
+    old = getattr(obj, name); setattr(obj, name, value)
+    try: yield
+    finally: setattr(obj, name, old)
+
+@contextlib.contextmanager
+def logged():
+    """everything the app logs, traceback and all, as text, and kept off the test's own output"""
+    buf = io.StringIO()
+    with patched(A.app.logger, "handlers", [logging.StreamHandler(buf)]), patched(A.app.logger, "propagate", False): yield buf
+
+def broken(*a, **k): raise ValueError("Eve Teacher's absence is damaged")
+
+@t
+def a_teacher_signed_in_gets_the_week():
+    sent(); r = reliefs(as_(SAM))
+    assert r.status_code == 200, (r.status_code, r.get_data(as_text=True))
+    assert r.headers["Cache-Control"] == NOSTORE
+    assert r.get_json() == {"published_at": STAMP, "from": MON12, "to": "2026-10-16", "reliefs": W()}, r.get_json()
+    assert [v["relief"] for v in r.get_json()["reliefs"]] == [FAY]
+    assert reliefs(as_(SAM), "?published_at=" + STAMP.replace("+", "%2B")).status_code == 200
+
+@t
+def a_weekend_gives_the_coming_week():
+    NOW[0] = "2026-10-10T09:00:00+08:00"; j = reliefs(as_(SAM)).get_json()
+    assert (j["from"], j["to"]) == (MON12, "2026-10-16"), j
+
+@t
+def a_week_asked_for_is_the_week_given():
+    sent()
+    j = reliefs(as_(SAM), "?on=2026-10-21").get_json()
+    assert (j["from"], j["to"], j["reliefs"]) == ("2026-10-19", "2026-10-23", []), j
+    assert reliefs(as_(SAM), "?on=" + TUE13).get_json()["reliefs"] == W()
+    assert reliefs(as_(SAM), "?on=soon").status_code == 400
+
+@t
+def shared_codes_and_students_get_none():
+    sent(); asked = []
+    def rows(*a, **k): asked.append(1); return []
+    with patched(OP, "rows", rows):
+        for role in ("committee", "head", "teacher", "student"):
+            c = with_session(role=role)
+            r = reliefs(c)
+            assert (r.status_code, r.get_json()) == (403, {"error": "Sign in with your own code or password to see reliefs."}), (role, r.status_code, r.get_json())
+            assert r.headers["Cache-Control"] == NOSTORE
+            d = day(c)
+            assert d.status_code == 200 and "reliefs" not in d.get_json(), (role, d.status_code, d.get_json())
+        # a student's own code (or a student from the hub: the same session), nobody, and a person who is switched off
+        for who, c in (("student", with_session(role="personal", sid="S1")), ("nobody", A.app.test_client()), ("off", as_(OFF))):
+            for r in (reliefs(c), day(c)):
+                assert r.status_code == 401 and "reliefs" not in r.get_json() and FAY not in r.get_data(as_text=True), (who, r.status_code, r.get_json())
+    assert asked == [], "the reliefs are not even read for them"
+
+@t
+def the_day_carries_its_reliefs():
+    sent(); r = day(as_(SAM))
+    assert r.status_code == 200 and r.headers["Cache-Control"] == NOSTORE, (r.status_code, r.headers.get("Cache-Control"))
+    assert r.get_json()["reliefs"] == W(TUE13, TUE13) and [v["relief"] for v in r.get_json()["reliefs"]] == [FAY], r.get_json()
+    assert day(as_(SAM), WED14).get_json()["reliefs"] == []
+
+@t
+def unreadable_says_so():
+    sent()
+    with patched(OP, "rows", broken), logged() as log:
+        r = reliefs(as_(SAM))
+        assert (r.status_code, r.get_json()) == (503, {"error": A.RELIEFS_UNREAD}), (r.status_code, r.get_json())
+        assert A.RELIEFS_UNREAD == "Reliefs could not be loaded, so they are not shown." and r.headers["Cache-Control"] == NOSTORE
+        d = day(as_(SAM))
+        assert d.status_code == 200 and "reliefs" in d.get_json() and d.get_json()["reliefs"] is None and d.get_json()["day"] == TUE, d.get_json()
+    text = log.getvalue()
+    assert text.count("ValueError") == 2 and "Eve" not in text and "Traceback" not in text, text
+
+def _damaged():
+    r = sent()
+    AB._save(dict(AB.load(r["id"]), lessons=[None]))
+    assert reliefs(as_(SAM)).status_code == 503 and day(as_(SAM)).get_json()["reliefs"] is None
+    os.remove(os.path.join(AB.DIR, r["id"] + ".json"))
+    with open(os.path.join(AB.DIR, "bad77.json"), "w") as f: f.write("{")
+    assert reliefs(as_(SAM)).status_code == 503 and day(as_(SAM)).get_json()["reliefs"] is None
+
+@t
+def a_damaged_file_or_lesson_says_so_too():
+    with logged(): _damaged()
+
+@t
+def no_terms_is_no_reliefs():
+    store.write_json(RS.PATH, dict(calendar=dict(CAL, terms=[]), heads=HEADS))
+    try:
+        with patched(OP, "rows", broken):
+            r = reliefs(as_(SAM))
+            assert r.status_code == 200 and r.get_json()["reliefs"] == [], r.get_json()
+    finally: store.write_json(RS.PATH, dict(calendar=CAL, heads=HEADS))
+
+@t
+def exams_that_cannot_be_read_count_as_none():
+    sent()
+    with patched(A.relief_web, "_links", broken), logged():
+        assert [v["relief"] for v in reliefs(as_(SAM)).get_json()["reliefs"]] == [FAY]
+        assert [v["relief"] for v in day(as_(SAM)).get_json()["reliefs"]] == [FAY]
+
+@t
+def another_publish_is_refused():
+    r = reliefs(as_(SAM), "?published_at=old")
+    assert (r.status_code, r.get_json()) == (409, {"error": A.REPUBLISHED, "published_at": STAMP}), (r.status_code, r.get_json())
+    assert r.headers["Cache-Control"] == NOSTORE
+
+@t
+def nothing_published():
+    c = as_(SAM)
+    with patched(A.store, "published", lambda: None):
+        r = reliefs(c)
+        assert (r.status_code, r.get_json()) == (409, {"error": A.NO_EXAMS_PUB}), (r.status_code, r.get_json())
+
+@t
+def the_rows_are_those_of_the_timetable_the_page_shows():
+    """a week with something laid over the main timetable: the indexes are into that week's lessons, not the main ones"""
+    laid = copy.deepcopy(PUB); laid["model"]["lessons"].insert(0, L(MON, 1, 1, "2D", "Art", ROB))
+    class Book(store.Timetables):
+        def on(self, d): return laid if str(d)[:10] <= "2026-10-16" else self.main
+    sent(); book = Book(PUB); c = as_(SAM)
+    want = [at(laid, TUE, 2, EVE)]
+    assert want != [at(PUB, TUE, 2, EVE)]
+    with patched(A.store, "published", lambda: book):
+        for query in ("", "?on=" + MON12):
+            assert reliefs(c, query).get_json()["reliefs"][0]["rows"] == want, query
+        assert day(c).get_json()["reliefs"][0]["rows"] == want
+
+@t
+def the_kept_page_holds_no_relief():
+    page = copy.deepcopy(PUB)
+    page["model"].update(generated="", times=[], grid={}, cgrid={}, levels=[], classes=[], students=[], subjects={}, rooms=[], room_cap={}, notes=[],
+                         checks=dict(ok=True, problems=[], after_school=[]))
+    page["model"]["school"]["timetable"] = "Timetable"
+    for i, x in enumerate(page["model"]["lessons"]): x.update(id=i, block="", ext=False)
+    page["model"]["subjects"] = {k: dict(short=k, color=0, dept="") for k in ("Science", "Maths")}
+    with patched(A.store, "published", lambda: page):
+        clients = (as_(SAM), with_session(role="student"))
+        def pages():
+            got = [c.get("/timetable") for c in clients]
+            assert [r.status_code for r in got] == [200, 200], [r.status_code for r in got]
+            return [r.get_data(as_text=True) for r in got]
+        before = pages(); kept = dict(page["views"]); assert kept and all(FAY in x for x in before)
+        page["views"].clear(); sent()
+        assert [v["relief"] for v in reliefs(clients[0]).get_json()["reliefs"]] == [FAY], "sent out, and served"
+        after = pages()
+        assert [x.count(FAY) for x in after] == [x.count(FAY) for x in before] and after == before and page["views"] == kept
 
 print(f"{COUNT} reliefs on the page tests passed")
