@@ -22,7 +22,7 @@ from relief import calendar as relief_calendar
 from relief import links as relief_links
 import exams.relief_links as exams_relief_links
 from specials import blocks as special_blocks, files as special_files, people as special_people, sheet as special_sheet, templates as special_templates, review as special_review, rules as special_rules
-from plan import ai as plan_ai, boardweb as _plan_board, steps as plan_steps, web as plan_web  # noqa: F401   (boardweb puts its routes on plan_web.bp)
+from plan import ai as plan_ai, boardweb as _plan_board, specialops as plan_specialops, specialweb as plan_specialweb, steps as plan_steps, web as plan_web  # noqa: F401   (boardweb puts its routes on plan_web.bp)
 from ttgen import choices
 import exams.approval as exams_approval, exams.review as exams_review, exams.days as exams_days, exams.settings as exams_settings, exams.schedules as exams_schedules, exams.papers as exams_papers, exams.invigilate as exams_invigilate, exams.make as exams_make, exams.seating as exams_seating, exams.printouts as exams_printouts, exams.published as exams_published, exams.events as exams_events, exams.programme as exams_programme
 
@@ -280,7 +280,13 @@ def _code_page(msg="", student=False):
 <div class="logins"><div class="login one"><form method="post" action="{"/student" if student else "/login"}"><label for="code">{esc(_code_label(("student",)) if student else _code_label())}</label>
 <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" autofocus required>
 <button type="submit" class="open">Open</button></form>{err}</div>
-<div class="login one other"><a class="btn" href="{"/login" if student and _staff_codes_off() else "/login/password"}">{esc(TO_STAFF if student else TO_USERNAME)}&nbsp;&rarr;</a></div></div>{f'<div class="notes">{warn}</div>' if warn else ""}</main>""")
+<div class="login one other"><a class="btn" href="{"/login" if student and _staff_codes_off() else "/login/password"}">{esc(TO_STAFF if student else TO_USERNAME)}&nbsp;&rarr;</a></div>{_from_hub()}</div>{f'<div class="notes">{warn}</div>' if warn else ""}</main>""")
+
+def _from_hub():
+    """the sign-in page's way in for staff who come from the hub (a session of theirs that ran out lands here, where they
+    have no code or password to type): the hub signs them in again and opens the home page. Nothing with no hub address"""
+    to = hub_signin.opening("/home")
+    return f'<div class="login one other"><a class="btn" href="{esc(to)}">{esc("Open from " + hub_signin.name())}&nbsp;&rarr;</a></div>' if to else ""
 
 def _form_page(title, form, msg="", hint="", back=None, tail=None, bar=None):
     """a small page with one form; back: its way back (the sign-in page, the student page once staff codes are off);
@@ -768,7 +774,8 @@ def login_recover():
 @app.get("/logout")
 def logout():
     plan_web.signed_out(_plan_owners_of_session())   # a talk of Plan with AI is gone when its person signs out
-    session.clear(); return redirect("/login")
+    back = hub_signin.site() if via() == "hub" else ""   # who came in from the hub goes back to it: this app's own sign-in page has no way in for them
+    session.clear(); return redirect(back or "/login")
 
 # the tiles of the home page, in order: (title, what it opens, link, the rights that show it)
 TILES = (("Committee page", "Set up, check and publish the timetable", "/", ("setup",)),
@@ -4148,6 +4155,11 @@ class AppEnv:
         if s["name"] is None:
             if s["via"] != "shared" or s["shared"] != "committee" or people.load()["ways"]["off"].get("committee") is not None: raise no
             return
+        if not self._rights(no) & {"exams", "committee"}: raise no
+
+    def _rights(self, no):
+        """the rights of the person who asked, from the records read again; no is raised when their sign-in would not hold now"""
+        s = self._snap
         if not people.readable(): raise no
         data, pub = people.load(), store.published()
         p = people.find(s["name"], pub, data)
@@ -4157,7 +4169,7 @@ class AppEnv:
         if p["off"] or p["n"] != s["n"]: raise no
         if s["via"] == "password" and not (p.get("pw") and isinstance(s["exp"], (int, float)) and time.time() < s["exp"]): raise no
         if s["via"] == "hub" and not (hub_signin.on() and people.record(data, s["name"])["hub"] and isinstance(s["exp"], (int, float)) and time.time() < s["exp"]): raise no
-        if not rights_table.rights(p, s["via"], None) & {"exams", "committee"}: raise no
+        return rights_table.rights(p, s["via"], None)
 
     def pub(self): return store.published()
     def cal(self): return _exam_cal(self.pub())
@@ -4203,6 +4215,13 @@ def _plan_owners_of_session():
 
 plan_web.init(need=need, env=lambda hand=False: AppEnv(_plan_snapshot(), hand), owner=_plan_owner)
 app.register_blueprint(plan_web.bp)
+
+def _special_plan_env(id):
+    """who asks, as the chat beside a special timetable's planner keeps them; its Env says itself whether they may"""
+    return SpecialEnv(_plan_snapshot(), id)
+
+plan_specialweb.init(need=need, env=_special_plan_env, owner=_plan_owner)
+app.register_blueprint(plan_specialweb.bp)
 
 # ------------------------------------------------------------------------------------------------ staff: exams and events
 NO_EXAMS_PUB = "Publish the timetable first: exams read the classes, students and lessons from it."
@@ -4730,7 +4749,7 @@ def exams_print(id, what):
 
 def _reliefs(pub, shown, start, end):
     """the reliefs of start..end on the shown timetable (relief/onpage.py), for a person signed in by name only: the caller asks who() first. None when they
-    cannot be read, never an empty or a shorter list; logged by the fault's type alone, since its message may name a teacher"""
+    cannot be read, never an empty or a shorter list; logged by the fault's type alone, since its message may name a teacher, and for absence files with their ids"""
     try:
         if relief_settings.unreadable(): raise ValueError("relief settings")
         settings = relief_settings.load(pub)
@@ -4740,6 +4759,9 @@ def _reliefs(pub, shown, start, end):
             app.logger.error("the exams and events could not be read for the reliefs on the timetable (%s)", type(e).__name__)
             links = None
         return relief_onpage.rows(pub, shown, settings, start, end, relief_absences._now(), links)
+    except relief_onpage.Unread as e:
+        app.logger.error("the reliefs on the timetable could not be read (%s: %s)", type(e).__name__, ", ".join(e.ids))
+        return None
     except Exception as e:
         app.logger.error("the reliefs on the timetable could not be read (%s)", type(e).__name__)
         return None
@@ -5303,6 +5325,46 @@ def specials_school_days():
     dates = special_rules.school_dates(pub["model"], _exam_cal(pub), first, last)
     return jsonify(dates=dates, text=special_rules.school_days_text(len(dates)))
 
+class SpecialEnv(AppEnv):
+    """plan.specialdesk's Env: one special timetable, for the chat beside its planner. Like AppEnv's, its methods read no request"""
+    def __init__(self, snap, id):
+        super().__init__(dict(snap, saved_by=snap["name"]))
+        self.id = id
+
+    def may(self):
+        """the person may change this special timetable now (as _special_access says "change"), from the records read again, else Refused:
+        the same sentence whether or not it is there. The shared committee code only reads, so it never may"""
+        no = plan_steps.Refused(NO_SPECIAL)
+        if self._snap["name"] is None: raise no
+        got, sp = self._rights(no), special_files.load(self.id)
+        if sp is None or not ("events" in got or sp.get("in_charge") == self._snap["name"]): raise no
+
+    def special(self): return special_files.load(self.id)
+    def label(self, sp): return special_rules.label(sp, self.today().isoformat())
+    def clashes(self, sp):
+        pub = self.pub()
+        return plan_specialops.clashes(special_rules.refusals(sp, pub["model"], _exam_cal(pub), _special_others(sp)), pub["model"])
+
+    def change(self, fn):
+        """fn(the record, free) -> (an answer, the history's words, "" to save nothing), under the folder's lock and after may(); free(the record)
+        is who is free, as .../blocks asks it. -> (the saved record or None, the answer). Refused from fn saves nothing"""
+        with special_files.editing():
+            self.may()
+            pub, sp, known = self.pub(), self.special(), {}
+
+            def free(s):
+                asked = special_people.free_for(copy.deepcopy(s), known, special_blocks.parents_of(pub["model"]))
+                def one(iso, name, b, bs):
+                    if iso not in known: known[iso] = _special_people(pub, s, [iso]).get(iso) or {}
+                    return asked(iso, name, b, bs)
+                return one
+            got, words = fn(sp, free)
+            if not words: return None, got
+            saved = special_files.save(sp, self.name)
+            _exams_entry("edit", f"{saved['name']}: {words}", saved["id"], f"/specials/{saved['id']}", by_=dict(self._snap["by"], **{"as": plan_steps.BY.format(name=self.name)}))
+            if saved.get("status") in ("approved", "changes"): _special_sync(saved)
+        return saved, got
+
 @app.post("/api/specials")
 @need("committee", "timetable")
 def specials_create():
@@ -5445,7 +5507,7 @@ def specials_plan(id):
                    unsent=sp.get("status") != "waiting" and special_rules.fp(sp) != special_rules.fp(sp.get("approved") or {}),
                    parents=special_blocks.parents_of(m), homes=special_blocks.homes_of(m), rooms=[[r["name"], r.get("kind") or ""] for r in m.get("rooms") or []], room_parts=m.get("room_parts") or {},
                    levels=[[lv, [c["name"] for c in m["classes"] if c["level"] == lv and c["name"] in ours]] for lv in m.get("levels") or [] if any(c["level"] == lv and c["name"] in ours for c in m["classes"])],
-                   times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(m)], **st)
+                   times=[[exams_days.hhmm(a), exams_days.hhmm(b)] for a, b in exams_days.bounds(m)], ai=plan_ai.enabled() and st["can_change"] and who() is not None, **st)
 
 @app.post("/api/specials/<id>/template")
 @need("committee", "timetable")

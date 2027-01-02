@@ -1412,6 +1412,11 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
     assert(!/\.cell\.sp span\{/.test(PAGE), "the grid's special box recolours no plain span");
   });
 
+  await t("the line in a box may take two lines, and the other lines give way (measured in a browser; here the rule is there, after the one that cuts a box's spans)", async () => {
+    const rule = (/\n\.cell \.rlf\{([^}]*)\}/.exec(PAGE) || [])[1] || ""; for (const w of ["flex:none", "max-width:100%", "-webkit-line-clamp:2", "white-space:normal", "overflow-wrap:anywhere"]) assert(rule.includes(w), w + ": " + rule);
+    assert(PAGE.indexOf("\n.cell .rlf{") > PAGE.indexOf(".cell span{white-space:nowrap")); assert(PAGE.includes(".cell:has(.rlf ~ .rlf) .rlf{-webkit-line-clamp:1}"), "a box with more lines: one each"); assert(!/\.dlist \.it \.rlf\{[^}]*clamp/.test(PAGE), "the phone's list has room: all of it");
+  });
+
   await t("printing draws the view in front as the usual timetable, and again with its reliefs after", async () => {
     const far = [RL({ rows: [3], p: 9, n: 2, combined: "4A English, LT2" }), RL({ p: 20, n: 2, rows: [] }), RL()];   /* one over Ben's own lesson (two lanes), one after the last lesson, one on 3A's English */
     const both = (rows) => rboot(rows, { answers: { [DURL]: QDAY(rows) } }), fire = (X, w) => (X.wins[w] || []).forEach(f => f());
@@ -1430,6 +1435,115 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
     const still = (X, why) => { const w = X.el("view").writes; fire(X, "beforeprint"); fire(X, "afterprint"); assert.strictEqual(X.el("view").writes, w, why); };
     see(P, "classes", "4A"); await P.pick(""); see(P, "teachers", "Mr Daniel Koh"); still(P, "no relief on it: not drawn again");
     see(P, "classes", "3A"); P.run('show("lessons", null)'); still(P, "another tab in front"); see(U, "classes", "3A"); still(U, "no reliefs at all");
+  });
+
+  /* ------------ a page that is left and comes back. place: everything of the view but the reliefs themselves */
+  const leave = P => (P.wins.pagehide || []).forEach(f => f({ type: "pagehide" })), back = async P => { P.wins.pageshow.forEach(f => f({ type: "pageshow", persisted: true })); await P.tick(); };
+  const wakeUp = async (P, min) => { P.opt.t += min * 6e4; P.on.visibilitychange.forEach(f => f()); await P.tick(); };
+  const asks = P => ["/api/timetable/reliefs", "/api/day"].map(u => P.fetched.filter(x => x.startsWith(u)).length), NOTOLD = [403, { error: "Sign in with your own code or password to see reliefs." }];
+  const place = P => P.run("JSON.stringify([S.tab, S.key, S.onWant, S.on && S.on.date, S.pd, S.pdBy, S.whole, S.fq, S.ft, S.ff, S.fmode, location.hash])") + P.el("onDate").value + P.el("list").writes + "/" + P.el("tabs").writes;
+  const KOH = "Mr Daniel Koh", DAYGONE = "The timetable was published again: reload the page.";
+  const opened = async (o = {}) => { const P = rboot([RL({ relief: KOH })], Object.assign({ opt: { t: Date.UTC(2026, 9, 5, 2) }, answers: { [DURL]: QDAY([RL()]) } }, o)); await P.tick(); return P; };
+
+  await t("a page that is left holds no relief; brought back it asks again, in the same place", async () => {
+    const P = await opened(); see(P, "classes", "3A"); P.run("pickDay(3)"); P.run('S.fq = "3"'); const was = place(P);
+    leave(P); assert(!P.view().includes("Relief") && P.run("S.reliefs.length") === 0 && !P.run("JSON.stringify(S.current)").includes("Relief")); assert.strictEqual(place(P), was); assert.deepStrictEqual(asks(P), [1, 0], "leaving asks nothing");
+    P.answers[RLURL] = week([RL()]); await back(P);
+    assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Ben Ong · Mon 5 Oct"]); assert.strictEqual(place(P), was); assert.deepStrictEqual(asks(P), [2, 0]);
+    leave(P); P.answers[RLURL] = NOTOLD; await back(P);
+    assert(!P.view().includes("Relief")); assert.strictEqual(P.el("onmsg").hidden, true, "a 403 says nothing"); assert.strictEqual(place(P), was);
+    see(P, "teachers", BEN); assert(!P.view().includes("RELIEF"));
+    P.wins.pageshow.forEach(f => f({})); await P.tick(); assert.deepStrictEqual(asks(P), [3, 0], "a page just opened asks once, as it loads");
+  });
+
+  await t("left on a picked date: its reliefs go and are asked again, the date, its event and the view kept", async () => {
+    const DAYR = reliefs => [200, Object.assign({}, EVDAY, { reliefs })], MINE = RL({ rows: [1], p: 2, n: 2, absent: KOH, relief: "Ms Grace Yeo" });
+    const P = await opened({ answers: { [DURL]: DAYR([MINE]) } }); await P.pick("2026-10-05"); P.el("onDate").value = "2026-10-05"; see(P, "teachers", "Ms Grace Yeo"); const was = place(P), v = P.view(); assert(v.includes("RELIEF"));
+    leave(P); assert(!P.view().includes("RELIEF") && P.view().includes(TRIP)); assert.strictEqual(P.run("'reliefs' in S.on"), false); assert.strictEqual(place(P), was);
+    await back(P); assert.strictEqual(P.view(), v); assert.strictEqual(place(P), was); assert.deepStrictEqual(asks(P), [2, 2]);
+    leave(P); P.answers[RLURL] = NOTOLD; P.answers[DURL] = QDAY(undefined); await back(P);
+    assert(!P.view().includes("RELIEF") && P.view().includes(TRIP)); assert.strictEqual(P.el("onmsg").hidden, true); assert.strictEqual(place(P), was);
+    for (const [a, msg] of [[DAYR(null), NOREAD], [[409, { error: DAYGONE, published_at: "x" }], DAYGONE], [QDAY([MINE], { published_at: "x" }), DAYGONE], [[500, null], NOREAD], [[200, { href: "/timetable?on=2026-10-05" }], DAYGONE]]) {
+      leave(P); P.answers[DURL] = a; await back(P); assert(!P.view().includes("RELIEF")); assert.strictEqual(P.el("onmsg").textContent, msg); assert.strictEqual(place(P), was, "the date stays"); assert.strictEqual(P.loc.href, "http://x/timetable"); }
+    P.answers[RLURL] = week([RL({ relief: KOH })]); P.answers[DURL] = DAYR([]); leave(P); await back(P); assert.strictEqual(P.el("onmsg").hidden, true, "read again: the sentence goes");
+    await P.pick(""); assert.deepStrictEqual(said(grid(see(P, "classes", "3A"))), ["Relief: Mr Daniel Koh · Mon 5 Oct"], "the week's, read again too");
+  });
+
+  await t("an answer asked for before the page was left is not taken after", async () => {
+    let w, d; const hw = new Promise(r => { w = r; }), hd = new Promise(r => { d = r; });
+    const P = await opened(); see(P, "classes", "3A"); P.answers[RLURL] = [...week([RL()]), hw]; P.opt.t += 864e5; P.on.visibilitychange.forEach(f => f());   /* a new day asks */
+    leave(P); w(); await P.tick(); assert(!P.view().includes("Relief") && P.run("S.reliefs.length") === 0);
+    P.answers[RLURL] = NOTOLD; await back(P); assert(!P.view().includes("Relief"));
+    const Q = await opened({ answers: { [DURL]: [...QDAY([RL()]), hd] } }); see(Q, "classes", "3A"); await Q.pick("2026-10-05"); leave(Q); d(); await Q.tick();
+    assert.strictEqual(Q.run("S.on"), null); assert(!Q.view().includes("Relief"));
+    Q.answers[RLURL] = NOTOLD; Q.answers[DURL] = QDAY(undefined); await back(Q); assert.strictEqual(Q.run("S.on.date"), "2026-10-05", "the date that was being picked is asked for again"); assert(!Q.view().includes("Relief")); assert.deepStrictEqual(asks(Q), [2, 2]);
+  });
+
+  await t("seen again after five minutes it asks again, the date too; sooner, nothing; never twice at once", async () => {
+    const P = await opened(); see(P, "classes", "3A"); const was = place(P); P.answers[RLURL] = week([RL()]);
+    await wakeUp(P, 5); assert.deepStrictEqual(asks(P), [1, 0], "five minutes is not more than five"); assert.strictEqual(said(grid(P.view()))[0], "Relief: Mr Daniel Koh · Mon 5 Oct");
+    P.document.visibilityState = "hidden"; await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [1, 0], "hidden"); P.document.visibilityState = "visible";
+    await wakeUp(P, 0); assert.deepStrictEqual(asks(P), [2, 0]); assert.strictEqual(said(grid(P.view()))[0], "Relief: Mr Ben Ong · Mon 5 Oct"); assert.strictEqual(place(P), was);
+    const writes = P.el("view").writes; await wakeUp(P, 4); assert.deepStrictEqual(asks(P), [2, 0]); assert.strictEqual(P.el("view").writes, writes);
+    await P.pick("2026-10-05"); await wakeUp(P, 2); assert.deepStrictEqual(asks(P), [3, 1], "the date was answered two minutes ago");
+    P.answers[DURL] = QDAY([RL({ relief: KOH })]); await wakeUp(P, 6); assert.deepStrictEqual(asks(P), [4, 2]); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Daniel Koh"]);
+    let w, d; P.answers[RLURL] = [...week([RL()]), new Promise(r => { w = r; })]; P.answers[DURL] = [...QDAY([RL()]), new Promise(r => { d = r; })];
+    await wakeUp(P, 6); await wakeUp(P, 6); await back(P); assert.deepStrictEqual(asks(P), [5, 3], "one is out: no second"); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Daniel Koh"], "the last answer's until the new one");
+    w(); d(); await P.tick(); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Ben Ong"]); P.answers[RLURL].pop(); P.answers[DURL].pop(); await wakeUp(P, 6); assert.deepStrictEqual(asks(P), [6, 4], "answered: asked again when old");
+    /* left and back over midnight, where the browser says both: a new day, an old answer and a page brought back are one question */
+    for (const first of ["pageshow", "visible"]) { const M = await opened(); await M.pick("2026-10-05"); leave(M); M.opt.t += 864e5;
+      const show = () => M.wins.pageshow.forEach(f => f({ persisted: true })), seen = () => M.on.visibilitychange.forEach(f => f());
+      if (first === "pageshow") { show(); seen(); } else { seen(); show(); }
+      await M.tick(); assert.deepStrictEqual(asks(M), [2, 2], first); }
+  });
+
+  await t("who's free and find a time on a date: reliefs taken off do not count, and count again after", async () => {
+    const P = await opened(), isFree = () => names(P.view(), "Teachers free", "Rooms free").includes(BEN); await P.pick("2026-10-05"); P.run('S.ff = { d: 0, from: 0, to: 1 }; show("free", null)'); const v = P.view(), was = place(P); assert(!isFree());
+    leave(P); assert(isFree() && !P.view().includes("reliefs")); await back(P); assert.strictEqual(P.view(), v); assert.strictEqual(place(P), was);
+    P.run('S.fmode = "find"; S.ft = { names: [' + JSON.stringify(BEN) + '], q: "be", n: 1 }; show("free", null)'); const f = P.el("ftout").innerHTML, w = [P.el("view").writes, P.el("fplist").writes], here = place(P); assert(f.includes("events and reliefs") && !f.includes("<b>7.40"), f);
+    leave(P); assert(P.el("ftout").innerHTML.includes("<b>7.40") && !P.el("ftout").innerHTML.includes("reliefs")); await back(P); assert.strictEqual(P.el("ftout").innerHTML, f);
+    assert.deepStrictEqual([P.el("view").writes, P.el("fplist").writes], w, "the typed name and the ticks are not drawn again"); assert.strictEqual(place(P), here);
+    P.run('show("lessons", null)'); const l = P.el("view").writes; leave(P); await back(P); assert.strictEqual(P.el("view").writes, l, "another tab is left alone");
+  });
+
+  await t("a question that failed is asked again the next time the tab is seen, however soon; a 403 is an answer", async () => {
+    const P = await opened(); await P.pick("2026-10-05"); P.answers[RLURL] = [503, { error: NOREAD }]; P.answers[DURL] = [500, null]; await wakeUp(P, 6); assert.deepStrictEqual(asks(P), [2, 2]); assert.strictEqual(P.el("onmsg").textContent, NOREAD);
+    P.answers[RLURL] = week([RL()]); P.answers[DURL] = QDAY([RL()]); await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [3, 3]); assert.deepStrictEqual(said(grid(see(P, "classes", "3A"))), ["Relief: Mr Ben Ong"]); assert.strictEqual(P.el("onmsg").hidden, true);
+    await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [3, 3], "answered"); P.answers[RLURL] = P.answers[DURL] = NOTOLD; await wakeUp(P, 6); await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [4, 4]);
+  });
+
+  await t("a date's reliefs, none and then not read: who's free no longer says they count", async () => {
+    const P = await opened({ answers: { [DURL]: QDAY([]) } }); await P.pick("2026-10-05"); P.run('S.ff = { d: 0, from: 0, to: 1 }; show("free", null)'); assert(P.view().includes("events, reliefs and"));
+    P.answers[DURL] = QDAY(null); await wakeUp(P, 6); assert(!P.view().includes("reliefs"), "drawn again"); assert.strictEqual(P.el("onmsg").textContent, NOREAD);
+  });
+
+  await t("left, and still there without being brought back: the next time it is shown or seen it asks for all of it, once", async () => {
+    for (const how of ["visible", "pageshow"]) { const back1 = async P => { if (how === "visible") P.on.visibilitychange.forEach(f => f()); else P.wins.pageshow.forEach(f => f({ persisted: false })); await P.tick(); };
+      const P = await opened(); await P.pick("2026-10-05"); see(P, "classes", "3A"); leave(P); await back1(P); assert.deepStrictEqual(asks(P), [2, 2], how); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Ben Ong"]);
+      await back1(P); assert.deepStrictEqual(asks(P), [2, 2], "once");
+      const Q = await opened({ answers: { [DURL]: [...QDAY([RL()]), new Promise(() => {})] } }); await Q.pick("2026-10-05"); leave(Q); Q.answers[DURL] = QDAY([RL()]); await back1(Q); assert.strictEqual(Q.run("S.on && S.on.date"), "2026-10-05", "the date that was being picked"); assert.deepStrictEqual(asks(Q), [2, 2]); }
+  });
+
+  await t("a student's page never asks, left, back or seen again", async () => {
+    for (const mode of ["student", "personal"]) { const P = await opened({ app: { mode }, answers: { [DURL]: QDAY(undefined), "/api/me/exams": LIST } }); if (mode === "student") await P.pick("2026-10-05");
+      const n = P.fetched.length, w = P.el("view").writes; leave(P); await back(P); await wakeUp(P, 9); assert.strictEqual(P.fetched.length, n, mode); assert.strictEqual(P.el("view").writes, w, mode); }
+  });
+
+  await t("the lesson's pop-up says the relief lines of the box it was opened from, and no others", async () => {
+    const press = (P, id) => { const c = { dataset: { id: String(id) }, matches: () => false, classList: { contains: k => k === "cell" }, closest: () => null }; P.on.click.forEach(f => f({ target: { closest: s => s.includes(".cell") ? c : null } })); return P.el("dlgT").innerHTML; };
+    const BAD = 'A <b>"&', rows = [RL(), RL({ relief: BAD }), RL({ rows: [2], p: 6, n: 3, absent: "Ms Grace Yeo" })], band = d => { TWIN(d); d.lessons.push([2, 0, 6, 3, "Sec 3", "", ["3A", "3B"], "Combined Science", "3CS2", [KOH], "3-01", 0]); }, P = await opened({ tweak: band, answers: { [RLURL]: week(rows), [DURL]: QDAY(rows) } });
+    for (const [tab, key] of [["classes", "3A"], ["teachers", AISHA], ["rooms", "3-01"]]) { see(P, tab, key);
+      assert(press(P, 0).includes('</div><div><span class="rlf">Relief: Mr Ben Ong · Mon 5 Oct</span></div><div><span class="rlf">Relief: A &lt;b&gt;&quot;&amp; · Mon 5 Oct</span></div>'), P.el("dlgT").innerHTML); }
+    see(P, "classes", "3A"); const key = { dataset: { id: "0" } }; P.el("dlgT").innerHTML = ""; P.on.keydown.forEach(f => f({ key: "Enter", target: { closest: s => s.startsWith(".cell") ? key : null } })); assert(P.el("dlgT").innerHTML.includes("Relief: Mr Ben Ong"), "the keyboard opens it too");
+    /* the science band has two groups at the same lesson time: only the box that holds Ms Yeo's says her relief */
+    see(P, "classes", "3A"); assert(press(P, 2).includes("Relief for Ms Grace Yeo: Mr Ben Ong")); see(P, "teachers", KOH); assert(!press(P, 2).includes("Relief"), "only its own box's lines");
+    await P.pick("2026-10-05"); see(P, "classes", "3A"); assert(press(P, 0).includes('<span class="rlf">Relief: Mr Ben Ong</span>'), "a date: as its box says it"); await P.pick("");
+    see(P, "classes", "3A"); const T = press(P, 0), plain = T.replace(/<div><span class="rlf">.*?<\/span><\/div>/g, ""); assert.notStrictEqual(T, plain);
+    P.run('show("lessons", null)'); assert.strictEqual(press(P, 0), plain, "from Lessons"); see(P, "classes", "3A"); P.run('lessonDialog(0, "periods 1 to 2")'); assert(!P.el("dlgT").innerHTML.includes("Relief"), "from My views");
+    see(P, "students", "3A-01"); assert(!press(P, 0).includes("Relief"));
+    /* open when the page is left: its lines go, and come with the new answer; it is not opened again */
+    see(P, "classes", "3A"); press(P, 0); let times = 0; const body = P.el("dlgB").writes; P.el("dlg").showModal = () => times++; leave(P); assert.strictEqual(P.el("dlgT").innerHTML, plain); await back(P); assert.strictEqual(P.el("dlgT").innerHTML, T); assert.deepStrictEqual([times, P.el("dlgB").writes], [0, body]);
+    leave(P); P.answers[RLURL] = NOTOLD; await back(P); assert.strictEqual(press(P, 0), plain, "opened after they were taken off: none");
   });
 
   await t("Print leaves reliefs out", async () => {

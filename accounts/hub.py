@@ -93,6 +93,12 @@ def opening(path):
     return f"{site()}/go/timetable?to={urllib.parse.quote(path, safe='')}" if site() else ""
 
 
+
+def name():
+    """what this school calls its hub (HUB_NAME, "the Innovation Hub"), at most 40 characters; "the hub" when not set"""
+    return " ".join((os.environ.get("HUB_NAME") or "").split())[:40] or "the hub"
+
+
 def through(url):
     """a Telegram button's address: one of a tab of the relief page becomes /relief/open/<tab> (app.py relief_open), which lets
     in whoever is signed in and sends the rest through the hub (what follows a # never reaches a server, so it could not know the

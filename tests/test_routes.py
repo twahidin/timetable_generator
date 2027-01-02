@@ -324,6 +324,14 @@ GUARDS = {
     "plan_web.undo": ('exams', 'committee'),
     "plan_web.stop": ('exams', 'committee'),
     "plan_web.close": ('exams', 'committee'),
+    # the chat beside the special timetable planner (plan/specialweb.py): as the special timetables' routes; who may change that one is asked inside
+    "plan_special_web.talks": ('committee', 'timetable'),
+    "plan_special_web.talk": ('committee', 'timetable'),
+    "plan_special_web.say": ('committee', 'timetable'),
+    "plan_special_web.document": ('committee', 'timetable'),
+    "plan_special_web.undo": ('committee', 'timetable'),
+    "plan_special_web.stop": ('committee', 'timetable'),
+    "plan_special_web.close": ('committee', 'timetable'),
     # the exam planner's calendar (plan/boardweb.py), with or without an AI
     "plan_web.exam_new": ('exams', 'committee'),
     "plan_web.exam_board": ('exams', 'committee'),
@@ -560,7 +568,7 @@ EVENTS_ENDPOINTS = ("events_one_page", "events_list", "events_create", "events_g
 # every special timetables API route (specials stage 1): the timetable committee and anyone signed in by name; inside, the teacher in
 # charge and the exams right change one, the committee right reads every one, anyone else gets a 404; approving, sending back,
 # withdrawing and handing over need the exams right and a password or Google sign-in (inside the route, before the record is read)
-SPECIALS_ENDPOINTS = ("specials_approve", "specials_link", "specials_blocks", "specials_plan", "specials_sheet", "specials_template", "specials_cells", "specials_copy_day", "specials_create", "specials_delete", "specials_day", "specials_get", "specials_in_charge", "specials_lesson_delete", "specials_lessons_add", "specials_list", "specials_put", "specials_school_days", "specials_send", "specials_send_back", "specials_withdraw")
+SPECIALS_ENDPOINTS = ("specials_approve", "specials_link", "specials_blocks", "specials_plan", "specials_sheet", "specials_template", "specials_cells", "specials_copy_day", "specials_create", "specials_delete", "specials_day", "specials_get", "specials_in_charge", "specials_lesson_delete", "specials_lessons_add", "specials_list", "specials_put", "specials_school_days", "specials_send", "specials_send_back", "specials_withdraw") + tuple(f"plan_special_web.{e}" for e in ("talks", "talk", "say", "document", "undo", "stop", "close"))
 
 # Plan with AI (plan/web.py): the page and every /api/plan route, for whoever may change exams (the same right again inside, at
 # every step of a talk: the real Env's may())

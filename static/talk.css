@@ -1,0 +1,27 @@
+/* The lines and the box of a talk with the AI, in both planners' chats (talk-lines.js). Colours of the page come from style.css */
+.pl-log{display:flex;flex-direction:column;gap:10px;margin:0 0 10px;max-height:46vh;overflow:auto}
+.ln{border-radius:12px;padding:9px 13px;max-width:88%}
+.ln .tx{white-space:pre-wrap;overflow-wrap:anywhere}
+.ln.me{align-self:flex-end;background:#e6efff}
+.ln.ai{background:var(--chip)}
+.ln.did{background:var(--ok-bg);color:var(--ok);max-width:100%;border-radius:8px;font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.ln.did .acts{margin:0}
+.ln.sys,.pl-sys{background:#fff4e0;color:#9a5b00;max-width:100%;border-radius:8px;font-size:13px}
+.pl-sys{padding:9px 13px;margin:0 0 12px;line-height:1.45}
+.ln.sys a,.pl-sys a{color:inherit;text-decoration:underline}
+.ln.list,.ln.ask,.ln.unused{background:var(--panel);border:1px solid var(--line);max-width:100%}
+.ln .qk,.ln .acts{margin-top:8px;gap:6px}
+.ln.ask{border-color:#93b4f7}
+.ln ul.left{margin:8px 0 0 18px;padding:0;font-size:13px;overflow-wrap:anywhere}
+.ln details{margin-top:8px;font-size:13px}
+.ln summary{cursor:pointer}
+.pl-table{margin-top:8px;max-height:none}
+.pl-table td{white-space:normal}
+.pl-work{display:flex;gap:10px;align-items:center;min-height:0;margin:0 0 8px}
+.pl-work:has(#stop[hidden]):has(#progress:empty){display:none}
+.pl-type{display:flex;gap:8px;align-items:flex-end;margin:0 0 8px}
+.pl-more{gap:8px;margin:0 0 8px}
+.pl-paste{margin:0 0 10px}
+.pl .pl-paste textarea{min-height:220px;margin:0 0 8px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (max-width:760px){.ln{max-width:100%}.pl-type{flex-wrap:wrap}.pl-type button{flex:none}}

@@ -309,6 +309,13 @@ def acknowledged_before_this_was_deployed_with_the_emails_on_none():
     at("2026-10-12T07:20"); M.tick(); assert len(eves()) == 1 and MR.load()["covered_since"] == "2026-10-12T07:05:00+08:00", "kept over a restart"
 
 @t
+def a_time_written_by_hand_without_its_zone_stops_no_email():
+    """covered_since is read as the school's time: the reliefs' emails go, and the covered one of an acknowledgement after it"""
+    switch(); M.tick(); MR._keep(lambda s: s.update(covered_since="2026-10-12T07:03:00"))
+    at("2026-10-12T07:05"); r = ask(); k, k2 = give(r), give(r, 1); at("2026-10-12T07:01"); CO.acknowledge(r["id"], k2, SAM); at("2026-10-12T07:05"); M.tick(); assert sams() and not eves(), SENT
+    takes(r, k); assert len(eves()) == 1 and "P1" in eves()[0][2], SENT
+
+@t
 def emailed_then_on_telegram_they_are_not_told_there_again():
     bot(); clean()
     try:

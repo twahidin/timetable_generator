@@ -4,6 +4,9 @@ its own while the page polls. It is the one place where names become codes on th
 and codes become names on the way back (Names.back), where a tool the AI asks for becomes a step on the draft, and where the
 limits are kept. No Flask here and nothing of app.py. Nothing of a talk is written to disk or to a log.
 
+A talk is the exam planner's, or has a desk (plan/specialdesk.py), which gives what differs for the special timetable planner: what the AI is told
+and may do, its actions, the view's own part and taking back. The hiding, the limits and the talk itself are the same code for both.
+
 Locks: the server's lock (_server) guards the list of talks and the answer slots; each talk's own lock guards its lines,
 steps and notes. Neither is ever held while the AI is called or while a step runs (schedules.editing() is taken inside a
 step only). When both are taken, the talk's lock comes first."""
@@ -129,8 +132,8 @@ class Talk:
     plan/docask.py keeps it: asks (ask id -> what it asks), wait (papers that wait for a yes or a length), change (papers
     that wait for a yes to a new time), wishes (those whose papers wait) and count (the papers numbered so far)"""
 
-    def __init__(self, owner, names, stamp):
-        self.id, self.owner = secrets.token_urlsafe(18), owner
+    def __init__(self, owner, names, stamp, desk=None):
+        self.id, self.owner, self.desk = secrets.token_urlsafe(18), owner, desk
         self.exam, self.words, self.offered, self.last_rev = None, [], {}, None
         self.earlier, self.times, self.spent = [], {}, []      # earlier: of each of the last few messages, its times and what is left of it
         self.lines, self.messages, self.steps, self.notes = [], [], {}, []
@@ -158,8 +161,8 @@ class Talk:
         return line
 
 
-def open(owner, env, exam=None) -> Talk:
-    """a new talk for owner (a person's id or the shared session's plan_sid), on exam when given"""
+def open(owner, env, exam=None, desk=None) -> Talk:
+    """a new talk for owner (a person's id or the shared session's plan_sid), on exam when given; desk: what it is about when that is no exam"""
     if not isinstance(owner, str) or not owner:
         raise ValueError("a talk needs its owner")
     sweep(_now())
@@ -171,7 +174,7 @@ def open(owner, env, exam=None) -> Talk:
             raise Refused(GONE)
     pub = env.pub()
     _need_names(pub)
-    talk = Talk(owner, _names(env, pub), _whose(env, pub))
+    talk = Talk(owner, _names(env, pub), _whose(env, pub), desk)
     if s is not None:
         talk.exam, talk.last_rev = s["id"], _schedules.rev_of(s)
         talk.add("sys", CARRY_ON.format(name=s.get("name") or "this exam"))        # the page's line only: the AI has its own note
@@ -195,12 +198,13 @@ def _drop(talk):
     talk.halt.set()
 
 
-def get(id, owner) -> Talk | None:
-    """the talk with this id when it is owner's; None for any other owner, a closed one, or after a restart"""
+def get(id, owner, about=None) -> Talk | None:
+    """the talk with this id when it is owner's and about that (its desk's id; None: the exam planner's); None for any other owner, a closed
+    one, or after a restart"""
     sweep(_now())
     with _server:
         t = _talks.get(id) if isinstance(id, str) else None
-        if t is None or t.closed or t.owner != owner or not isinstance(owner, str):
+        if t is None or t.closed or t.owner != owner or not isinstance(owner, str) or getattr(t.desk, "id", None) != about:
             return None
         t.used = _now()
         return t
@@ -280,6 +284,8 @@ def _last_quick(talk) -> list:
 
 def _first_notes(talk, env, pub) -> list:
     """what the AI is told in the first message of a talk: the exam it is on and its status, and what is missing"""
+    if talk.desk:
+        return talk.desk.first(env)
     out = []
     if talk.exam:
         s = _exam_of(env, talk.exam)
@@ -324,6 +330,27 @@ def _take_names(talk, new):
                           "so a code in an earlier message may stand for someone else now.")
 
 
+def _told(talk, names, first, text, where):
+    """(under the talk's lock) the names to hide as they are now, what the AI is to know first, then the person's text -> it as it was sent"""
+    _take_names(talk, names)
+    notes, talk.notes, talk.begun = first + talk.notes, [], True
+    sent = talk.names.out(text, where)
+    if notes:
+        talk.messages.append(dict(role="user", content="\n".join(f"[The app: {talk.names.out(n, 'app')}]" for n in notes)))
+    talk.messages.append(dict(role="user", content=sent))
+    return sent
+
+
+def _before(talk, env, pub) -> list:
+    """what the AI is told before the next message: at a talk's first, what it is on; later, what its desk has to say"""
+    return _first_notes(talk, env, pub) if not talk.begun else talk.desk.news(env) if talk.desk else []
+
+
+def words_of(talk, text) -> str:
+    """a sentence of the talk as its planner says it"""
+    return talk.desk.WORDS.get(text, text) if talk.desk else text
+
+
 def renew(talk, env):
     """the names to hide as they are now, before a document is sent"""
     new = _newer(talk, env, env.pub())
@@ -350,7 +377,7 @@ def say(talk, env, text, pick=None, call=None):
         if talk.working or talk.busy:
             raise Refused(READING if talk.reading else WORKING)
         if sum(l["kind"] == "me" for l in talk.lines) >= LIMITS["messages"]:
-            raise Refused(LONG)
+            raise Refused(words_of(talk, LONG))
         stamp = _take()
         talk.working, talk.progress, talk.halt = True, THINKING, threading.Event()
         halt = talk.halt
@@ -358,16 +385,10 @@ def say(talk, env, text, pick=None, call=None):
     try:
         pub = env.pub()
         names = _newer(talk, env, pub)
-        first = [] if talk.begun else _first_notes(talk, env, pub)
-        times = _times(talk, env)
+        first = _before(talk, env, pub)
+        times = None if talk.desk else _times(talk, env)        # a special timetable has no papers
         with talk.lock:
-            _take_names(talk, names)
-            notes, talk.notes, talk.begun = first + talk.notes, [], True
-            sent = talk.names.out(words, "typed")
-            if notes:
-                talk.messages.append(dict(role="user", content="\n".join(f"[The app: {talk.names.out(n, 'app')}]" for n in notes)))
-            talk.messages.append(dict(role="user", content=sent))
-            talk.words, talk.times = [sent], times
+            talk.words, talk.times = [_told(talk, names, first, words, "typed")], times
             talk.add("me", words)
             talk.used = _now()
             deadline = time.monotonic() + LIMITS["answer"]
@@ -397,7 +418,7 @@ def _answer(talk, env, halt, deadline, call, stamp):
     texts, quick, seen, status = [], [], {}, "failed"
     try:
         got = _ai.run_loop(talk.messages, texts.append, lambda name, args: _tool(talk, env, name, args, quick, seen), halt,
-                           deadline, call=call, max_rounds=LIMITS["rounds"])
+                           deadline, call=call, max_rounds=LIMITS["rounds"], **(dict(brief=talk.desk.brief()) if talk.desk else {}))
         status = got.get("status") if isinstance(got, dict) else "failed"
     except Exception as e:
         _fault(e)
@@ -406,7 +427,11 @@ def _answer(talk, env, halt, deadline, call, stamp):
         try:
             _mend(talk.messages)
             with talk.lock:
-                _end(talk, status if status == "done" or not halt.is_set() else "stopped", texts, quick)   # a whole answer is shown
+                try:
+                    if talk.desk:
+                        talk.desk.ended(talk)           # before the answer's text: its quick answers show under the last line only
+                finally:
+                    _end(talk, status if status == "done" or not halt.is_set() else "stopped", texts, quick)   # a whole answer is shown
         except Exception as e:
             _fault(e)
         finally:
@@ -447,11 +472,11 @@ def keep(talk, step):
 def _tool(talk, env, name, args, quick, seen):
     """one tool the AI asked for -> its result, names made codes. Never raises for a refusal: the sentence is the result"""
     with talk.lock:
-        talk.progress = PROGRESS.get(name) or (FILLING if name in _ai.ACTIONS or name in _ai.DOINGS else THINKING)
+        talk.progress = (talk.desk.PROGRESS.get(name) or THINKING) if talk.desk else PROGRESS.get(name) or (FILLING if name in _ai.ACTIONS or name in _ai.DOINGS else THINKING)
     try:
         try:
             env.may()                                   # a right that ended while the AI answered: reads are refused too
-            r = _handle(talk, env, name, args, quick, seen)
+            r = (talk.desk.do if talk.desk else _handle)(talk, env, name, args, quick, seen)
         except Refused as e:
             r = str(e)
         return talk.names.scrub(r, "app")
@@ -499,6 +524,19 @@ def _checks(talk, env, seen):
                 talk.add("sys", text)
             seen[key] = text
     return c
+
+
+def offer(args, quick) -> str:
+    """the question the AI asks and its quick answers, shown under its text: quick is the question, then the answers"""
+    question, got = args.get("question"), args.get("answers")
+    quick.clear()                                       # of a question before this one: they are no answers to what is asked now
+    if not isinstance(question, str) or not question.strip():
+        return NO_QUESTION
+    got = [x.strip()[:QUICK_LEN] for x in (got if isinstance(got, list) else []) if isinstance(x, str) and x.strip()][:QUICK]
+    if not got:
+        return NO_ANSWERS
+    quick[:] = [question.strip()] + got
+    return SHOWN
 
 
 def _handle(talk, env, name, args, quick, seen):
@@ -556,15 +594,7 @@ def _handle(talk, env, name, args, quick, seen):
         from plan import cards
         return cards.DO[name](talk, env, _back(talk.names, args), seen)
     if name == "offer_answers":
-        question, got = args.get("question"), args.get("answers")
-        quick.clear()                                   # of a question before this one: they are no answers to what is asked now
-        if not isinstance(question, str) or not question.strip():
-            return NO_QUESTION
-        got = [x.strip()[:QUICK_LEN] for x in (got if isinstance(got, list) else []) if isinstance(x, str) and x.strip()][:QUICK]
-        if not got:
-            return NO_ANSWERS
-        quick[:] = [question.strip()] + got
-        return SHOWN
+        return offer(args, quick)
     if name == "accept_list":
         from plan import docask
         return docask.accept(talk, env, args, seen)
@@ -602,8 +632,8 @@ def undo(talk, env, step_id):
         talk.busy = True
     try:
         from plan import cards
-        line = cards.back(env, step) if step.get("action") == "settings" else _steps.undo(env, step, talk)
-        if talk.exam is None and step.get("action") != "settings":      # the exam's own start was taken back
+        line = talk.desk.undo(talk, env, step) if talk.desk else cards.back(env, step) if step.get("action") == "settings" else _steps.undo(env, step, talk)
+        if talk.exam is None and not talk.desk and step.get("action") != "settings":      # the exam's own start was taken back
             from plan import docask
             docask.clear(talk)
         with talk.lock:
@@ -611,7 +641,7 @@ def undo(talk, env, step_id):
             talk.add("did", text, undo=False)
             talk.notes.append(f"The person took a step back on the page. {_steps.unstamped(text)}")
             talk.used = _now()
-        if step.get("action") in CHANGES:
+        if step.get("action") in CHANGES and not talk.desk:
             _checks(talk, env, {})
         return line
     finally:
@@ -661,6 +691,10 @@ def view(talk, env, after=0) -> dict:
     after = after if isinstance(after, int) and not isinstance(after, bool) else 0
     with talk.lock:
         shot = _shot(talk, after)
+    if talk.desk:
+        lines, working, progress, last, reading, waiting, long = shot
+        why = READING if working and reading else WORKING if working else words_of(talk, LONG) if long else ""
+        return dict(lines=lines, working=working, progress=progress, can=dict(say=not why, list=not why, stop=working, why=why), last=last, **talk.desk.view(env))
     ex = talk.exam                                      # after the shot, never before it; read once
     s = _exam_of(env, ex) if ex else None
     if ex and s is None:                                # a talk's exam that is gone stays gone: no answer starts another
