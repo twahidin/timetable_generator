@@ -2,7 +2,7 @@
 const assert = require("assert");
 const { open, run } = require("./dom.js");
 const MAYA = "Ms Maya Lee", SAM = "Mr Sam Tan", API = "/api/relief/email";
-const ok = data => ({ status: 200, data }), IS = { on: false, at: "08:00", ros: false, reliefs: false, saved_by: null, saved_at: null, result: null, set_up: true, to: [], gone: [], staff: [{ name: SAM, role: "HOD" }, { name: MAYA, role: "Executive" }] };
+const ok = data => ({ status: 200, data }), IS = { on: false, at: "08:00", ros: false, reliefs: false, saved_by: null, saved_at: null, result: null, set_up: true, to: [], mails: [], domains: ["one.example", "two.example"], gone: [], staff: [{ name: SAM, role: "HOD" }, { name: MAYA, role: "Executive" }] };
 async function opened(is, answer = () => null, more = {}) {
   const p = open("relief-settings.html", { ...more, server: c => answer(c) || (is.status ? is : ok(Object.assign({}, IS, is))) });
   p.run("relief-mail.js"); await p.settle(); p.card = () => p.text("#emails"); p.sent = () => p.calls.filter(c => c.method && c.method !== "GET").map(c => [c.method, c.url, c.body]);
@@ -19,7 +19,7 @@ t("both are off at first; a switch is saved by the card's own Save", async () =>
   const p = await opened({}, c => c.method === "PUT" ? ok(Object.assign({}, IS, c.body, { saved_by: MAYA, saved_at: "2026-10-12T09:00" })) : null);
   assert.ok(!p.$("#emOn").checked && !p.$("#emRo").checked && p.$("#emSave").disabled); assert.ok(p.card().includes("Nobody chosen yet.") && p.card().includes("None sent yet."), p.card());
   await p.set("#emOn", true); assert.ok(p.card().includes("Changes not saved.") && !p.$("#emSave").disabled); await p.change("#emAt", "07:45"); await p.click("#emSave");
-  assert.deepStrictEqual(p.sent(), [["PUT", API, { on: true, at: "07:45", ros: false, reliefs: false, to: [] }]]); assert.ok(p.card().includes("Saved.") && p.card().includes(`Saved by ${MAYA}, Mon 12 Oct`) && p.$("#emSave").disabled, p.card());
+  assert.deepStrictEqual(p.sent(), [["PUT", API, { on: true, at: "07:45", ros: false, reliefs: false, to: [], mails: [] }]]); assert.ok(p.card().includes("Saved.") && p.card().includes(`Saved by ${MAYA}, Mon 12 Oct`) && p.$("#emSave").disabled, p.card());
 });
 t("who gets the daily email is chosen by name, and taken off", async () => {
   const p = await opened({ to: [SAM] }, c => c.method === "PUT" ? ok(Object.assign({}, IS, c.body)) : null);
@@ -29,6 +29,28 @@ t("who gets the daily email is chosen by name, and taken off", async () => {
 });
 t("a name picked and not added is not lost at Save", async () => {
   const p = await opened({ to: [SAM] }); await p.change("#emPick", MAYA); await p.set("#emOn", true); assert.strictEqual(p.$("#emPick").value, MAYA); await p.click("#emSave"); assert.deepStrictEqual(p.sent()[0][2].to, [MAYA, SAM].sort());
+});
+const TAN = { name: "Made-up Tan", address: "tan@one.example" };
+t("an address is typed in with a name, saved and taken off", async () => {
+  const p = await opened({}, c => c.method === "PUT" ? ok(Object.assign({}, IS, c.body)) : null);
+  assert.ok(p.card().includes("Also send to these email addresses (0)") && p.card().includes("@one.example or @two.example") && p.$("#emMAdd").disabled, p.card());
+  await p.change("#emName", TAN.name); assert.ok(p.$("#emMAdd").disabled); await p.change("#emAddr", " Tan@One.example "); assert.ok(!p.$("#emMAdd").disabled && p.$("#emSave").disabled, "typing is not adding");
+  await p.click("#emMAdd"); assert.ok(p.card().includes("Made-up Tan, tan@one.example") && p.$("#emAddr").value === "" && p.card().includes("Changes not saved."), p.card());
+  await p.click("#emSave"); assert.deepStrictEqual(p.sent()[0][2].mails, [TAN]);
+  await p.click(`[data-unmail="${TAN.address}"]`); await p.click("#emSave"); assert.deepStrictEqual(p.sent()[1][2].mails, []);
+});
+t("another domain is refused at once, and one already there is not added twice", async () => {
+  const p = await opened({ mails: [TAN] }); await p.change("#emName", "X");
+  for (const bad of ["x@gmail.com", "x@sub.one.example", "x@one.example.evil", "x y@one.example", "one.example"]) { await p.change("#emAddr", bad); await p.click("#emMAdd"); assert.ok(p.$("#emMsg.bad") && p.text("#emMsg").includes("Only addresses ending in @one.example or @two.example"), bad); assert.strictEqual(p.$("#emAddr").value, bad); }
+  await p.change("#emAddr", "TAN@one.example"); await p.click("#emMAdd"); assert.strictEqual(p.text("#emMsg"), "tan@one.example is already on the list."); assert.ok(p.$("#emSave").disabled);
+});
+t("an address typed and not added is not lost at Save, nor saved when it is wrong", async () => {
+  const p = await opened({}, c => c.method === "PUT" ? ok(Object.assign({}, IS, c.body)) : null); await p.set("#emRo", true); await p.change("#emName", TAN.name); await p.change("#emAddr", "x@gmail.com"); await p.click("#emSave"); assert.deepStrictEqual(p.sent(), []);
+  await p.change("#emAddr", TAN.address); await p.click("#emSave"); assert.deepStrictEqual(p.sent()[0][2].mails, [TAN]);
+});
+t("a test goes to one address", async () => {
+  const p = await opened({ mails: [TAN] }, c => c.url === API + "/test" ? ok({ said: "Test sent." }) : null); await p.click(`[data-testmail="${TAN.address}"]`);
+  assert.deepStrictEqual(p.sent(), [["POST", API + "/test", { address: TAN.address }]]); assert.strictEqual(p.text("#emMsg"), "Test sent.");
 });
 t("one who left is said", async () => { const p = await opened({ to: [SAM, "Mx Gone"], gone: ["Mx Gone"] }); assert.ok(p.card().includes("Mx Gone can no longer get it: they have left or are switched off."), p.card()); });
 t("a refusal keeps what was chosen", async () => {
