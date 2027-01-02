@@ -291,6 +291,33 @@ def the_brief_is_its_own_and_the_exam_planners_is_as_it_was():
 
 
 @t
+def quick_answers_are_never_shown_without_their_question():
+    s = a_special(); tid = opened(s); rooms = ["Hall", "Own classrooms"]
+    ask = lambda question, answers=rooms: ("offer_answers", dict(question=question, answers=answers))
+    shown = lambda v: (v["lines"][-1]["kind"], v["lines"][-1]["text"], v["lines"][-1]["quick"])
+    last = lambda *replies: shown(say(s, tid, "a talk for Sec 3", call=script(*replies)))
+    assert last(ask("Which room?"), "") == ("ai", "Which room?", rooms), "the AI wrote nothing else"
+    assert last(ask("Which room?"), "It is on Monday.") == ("ai", "It is on Monday.\n\nWhich room?", rooms)
+    assert last(ask("Which room?"), "Which room is it in?") == ("ai", "Which room is it in?", rooms), "asked once is enough"
+    assert last(ask("Which room?"), ask("How long is it?", []), "How long is it?") == ("ai", "How long is it?", []), "not the first question's buttons"
+    seen = []
+    assert shown(say(s, tid, "x", call=script(("offer_answers", dict(answers=rooms)), "Hm.", seen=seen))) == ("ai", "Hm.", []) and T.NO_QUESTION in seen[-1]
+    v = say(s, tid, "x", call=script(ask("Which room?"), ""))
+    assert say(s, tid, None, pick="Hall", call=script("Hall it is."))["lines"][-2]["text"] == "Hall", v["lines"][-1]
+    who = T._talks[tid].names.out(SECRET, "typed")
+    assert who != SECRET and last(ask(f"Is {who} with them?"), "")[1] == f"Is {SECRET} with them?"
+    v = give(s, tid, text="Sec 3 | 08:00 to 08:40 | Welcome", call=script(ask("Which date?", ["5 Oct", "6 Oct"]), ""))
+    assert shown(v) == ("ai", "Which date?", ["5 Oct", "6 Oct"]), "the same after a document"
+
+
+@t
+def the_ai_must_give_the_question_of_its_quick_answers():
+    both = [next(x for x in tools if x["name"] == "offer_answers") for tools in (D.TOOLS, AI.TOOLS)]
+    for x in both:
+        assert sorted(x["input_schema"]["required"]) == ["answers", "question"] and "under" in x["input_schema"]["properties"]["question"]["description"], x
+
+
+@t
 def the_practice_stand_in():
     s = a_special(); tid = opened(s)
     assert say(s, tid, "what?")["lines"][-1]["text"] == MOCK.HELP

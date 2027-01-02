@@ -70,7 +70,8 @@ TOOLS = [
         class_parents=_yes("with their Class Parents, only when the person says so" + _KEEP)), need=("date", "id")))),
     _tool("remove_activities", "Take activities off the days; the normal lessons of their time are back. Only when the person asks for it or agrees to it.",
           items=dict(type="array", items=_obj(dict(date=_s(_DATE), id=dict(type="integer", description="its number, from read_planner"))))),
-    _tool("offer_answers", "Show up to four quick answers under your question, each a few words.", answers=_strs("the answers, best first")),
+    _tool("offer_answers", "Show up to four quick answers to the question you are asking, under it, each a few words.",
+          question=_s("the one question these answers are for, in full and short: the app shows it under your message, so do not write it there too"), answers=_strs("the answers, best first")),
 ]
 DOING = dict(put_activities=(_ops.put, "Put in"), change_activities=(_ops.change, "Changed"), remove_activities=(_ops.remove, "Taken out"))
 
