@@ -96,7 +96,7 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .dlist .it{min-width:0;border-radius:8px;border:1px solid color-mix(in srgb,var(--a) 70%,transparent);border-left:4px solid var(--a);background:var(--t);padding:6px 9px;font-size:12.5px;color:var(--sub);overflow-wrap:anywhere;cursor:pointer}
 .dlist .it b{display:block;font-size:14px;color:var(--ink)}.dlist .it span:not(:last-child)::after{content:"\00a0·"}.dlist .it span + span::before{content:" "}
 .dlist .it.x{opacity:.5;filter:grayscale(.7)}.dlist .it.x b,.dlist .it.x span{text-decoration:line-through}.dlist .it.sp,:root:not([data-theme="light"]) .dlist .it.sp,:root[data-theme="dark"] .dlist .it.sp{--t:#e3edfb;--a:#9db4cf;background:#e3edfb}.dlist .it.sp b{color:#1d1d1f}.dlist .it.sp span{color:#3b4a5e}.dlist .it.exam{--t:#F1EAFA;--a:#6b3fa0;cursor:default}.dlist .it.exam b{color:#4A2873}
-.dlist .it .rlf{display:block;width:fit-content;margin-bottom:2px}.dlist .it span.rlf::after{content:none}   /* after the rule that puts a dot between the spans: this line has none */
+.dlist .it .rlf{display:block;width:fit-content;margin-bottom:2px}.dlist .it span.rlf::after{content:none}.dlist .it.sp .rlf{color:var(--ink)}   /* after the rules for a box's other spans: no dot, and on a special lesson its own colour (the other kinds that colour their spans carry no relief line) */
 .dlist .bkr{border-radius:8px;padding:5px 9px;color:var(--muted);font-size:12.5px;background:repeating-linear-gradient(135deg,var(--stripe) 0 6px,var(--stripe2) 6px 12px)}.dlist .empty{grid-column:1/-1;padding:20px 0}
 .datepick{display:flex;align-items:center;gap:6px}.datepick input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .onmsg{padding:8px 20px;font-size:13px;color:var(--bad);background:var(--panel);border-bottom:1px solid var(--line)}
@@ -392,13 +392,14 @@ function dated(v) {
    the other. Only the boxes change: rows, stats and legend, and so the downloads, stay the usual timetable */
 function reliefLine(r, c) {
   const on = S.on ? "" : ` · ${niceDate(r.date)}`;   /* a picked date is said by the page */
-  if (r.kind === "self") return `Self-study, no teacher${on}`;
   const many = uniq(c.ix.flatMap(i => L[i].teachers)).length > 1, part = r.p > c.p || r.p + r.n < c.p + c.n;
+  if (r.kind === "self") return `Self-study${many ? ` for ${r.absent}'s lesson` : ""}, no teacher${on}`;
   return `Relief${many ? ` for ${r.absent}` : ""}${part ? ` ${hm(r.start)}–${hm(r.end)}` : ""}: ${r.relief}${r.combined ? `, combined with ${r.combined}` : ""}${on}`;
 }
 function withReliefs(v) {
   const rows = (S.on ? S.on.reliefs : S.reliefs) || [];
   if (!RELIEFS || v.noday || v.kind === "student" || !rows.length) return v;
+  v.usualSpan = v.span;
   v.cells.forEach(c => { if (!c.x) c.rl = rows.filter(r => r.rows.some(i => (c.ix || []).includes(i))).map(r => reliefLine(r, c)); });   /* a lesson that does not happen needs no relief */
   if (v.kind === "teacher") rows.filter(r => r.kind === "relief" && r.relief === v.key).forEach(r => {
     const [a, b] = edge(r.p, r.n);
@@ -406,6 +407,24 @@ function withReliefs(v) {
     if (v.span) v.span = [Math.min(v.span[0], a), Math.max(v.span[1], b)];   /* a date's span is set before; a week's is worked out from the boxes */
   });
   return v;
+}
+/* paper has no reliefs: a hidden box would still keep its lane and its hours, so the view in front is drawn as the usual timetable while it prints,
+   then again as it was. Only the drawing changes: S.current and the rest of S stay, and nothing is asked */
+const onPaper = v => Object.assign({}, v, { span: v.usualSpan, cells: v.cells.filter(c => !c.relief).map(c => Object.assign({}, c, { rl: null })) });
+let printed = null;
+function printing(on) {
+  const v = S.current, grid = () => $("#view .gridwrap");
+  if (on) {
+    if (!v || v.key !== S.key || !["classes", "teachers", "rooms"].includes(S.tab) || !v.cells.some(c => c.relief || (c.rl || []).length)) return;
+    printed = { x: (grid() || {}).scrollLeft || 0, focus: ((document.activeElement || {}).dataset || {}).act === "print" };
+    $("#view").innerHTML = viewHTML(onPaper(v));
+  } else if (printed) {
+    const was = printed; printed = null;
+    if (!v || v.key !== S.key) return;   /* another page was opened meanwhile */
+    $("#view").innerHTML = viewHTML(v);
+    if (was.x && grid()) grid().scrollLeft = was.x;
+    if (was.focus) focusBack("act", "print");
+  }
 }
 const andList = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 /* the special timetables laid on a date that touch this view (W2/R40): a class in its space; a teacher or room with one of its special
@@ -800,7 +819,7 @@ function renderFree() {
     ${dayPick}
     <label>From<select data-ff="from">${per.map(([v, t]) => `<option value="${v}" ${+f.from === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
     <label>To<select data-ff="to">${per.map(([v, t]) => `<option value="${v}" ${+f.to === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
-    <p class="count">${esc(dayName)}, ${esc(time(+f.from)[0])}–${esc(time(+f.to)[1])}: ${freeT.length} teachers and ${freeR.length} rooms free.${LOAD ? " Teachers show how many periods they teach that day." : ""}${on ? " Duties, events and the rooms they take count as busy; lessons that don't happen do not." : ""}</p>
+    <p class="count">${esc(dayName)}, ${esc(time(+f.from)[0])}–${esc(time(+f.to)[1])}: ${freeT.length} teachers and ${freeR.length} rooms free.${LOAD ? " Teachers show how many periods they teach that day." : ""}${!on ? "" : on.reliefs ? " Duties, events, reliefs and the rooms they take count as busy; lessons that don't happen do not." : " Duties, events and the rooms they take count as busy; lessons that don't happen do not."}</p>
     <h3 style="font-size:14px;margin:14px 0 8px">Teachers free</h3><div class="cols">${grp(freeT, t => t.dept).map(([g, ts]) => `<div><h4>${esc(g)}</h4>${ts.map(t => `<span class="pill"><a data-go="teachers" data-key="${esc(t.name)}">${esc(t.name)}</a>${LOAD ? ` <small>${load[t.name] || 0}</small>` : ""}</span>`).join("")}</div>`).join("") || "<div class='empty'>None</div>"}</div>
     <h3 style="font-size:14px;margin:18px 0 8px">Rooms free</h3><div class="cols">${grp(freeR, r => r.kind).map(([g, rs]) => `<div><h4>${esc(g)}</h4>${rs.map(r => `<span class="pill"><a data-go="rooms" data-key="${esc(r.name)}">${esc(r.name)}</a></span>`).join("")}</div>`).join("") || "<div class='empty'>None</div>"}</div>
     <h3 style="font-size:14px;margin:18px 0 8px">Classes with no lesson then</h3><div>${inSchool.filter(c => !cb.has(c.name)).map(c => `<span class="pill"><a data-go="classes" data-key="${esc(c.name)}">${esc(c.name)}</a></span>`).join("") || "<span class='count'>Every class in school then has a lesson.</span>"}</div></div>`;
@@ -1050,7 +1069,7 @@ if (ADDRESS_ON && DATES && $("#onDate")) { $("#onDate").value = ADDRESS_ON; pick
 const NARROW = matchMedia("(max-width:700px)");
 if (NARROW.addEventListener) NARROW.addEventListener("change", () => loadToday());
 loadToday();
-if (window.addEventListener) window.addEventListener("pageshow", dayChanged);
+if (window.addEventListener) { window.addEventListener("pageshow", dayChanged); window.addEventListener("beforeprint", () => printing(true)); window.addEventListener("afterprint", () => printing(false)); }
 if (document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") dayChanged(); });
 </script>
 </body>

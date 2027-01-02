@@ -1275,6 +1275,7 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
     assert.strictEqual(await line({ combined: "3B Physics, Lab 1", room: "Lab 1" }), "Relief: Mr Ben Ong, combined with 3B Physics, Lab 1 · Mon 5 Oct");
     assert.strictEqual(await line({ combined: "3B Physics, Lab 1", room: "Lab 1" }, two), "Relief for Ms Aisha Rahman: Mr Ben Ong, combined with 3B Physics, Lab 1 · Mon 5 Oct");
     assert.strictEqual(await line({ kind: "self", relief: "" }), "Self-study, no teacher · Mon 5 Oct");
+    assert.strictEqual(await line({ kind: "self", relief: "" }, two), "Self-study for Ms Aisha Rahman&#39;s lesson, no teacher · Mon 5 Oct");
     const S2 = rboot([RL({ n: 1, end: "08:00" }), RL({ p: 1, n: 1, start: "08:00", relief: "Mr Daniel Koh" })]); await S2.tick();
     assert.deepStrictEqual(said(grid(see(S2, "classes", "3A"))), ["Relief 7.40–8.00: Mr Ben Ong · Mon 5 Oct", "Relief 8.00–8.20: Mr Daniel Koh · Mon 5 Oct"], "a split lesson: a line a part");
     const band = d => { TWIN(d); d.lessons.push([2, 0, 6, 3, "Sec 3", "", ["3A", "3B"], "Combined Science", "3CS2", ["Mr Daniel Koh"], "3-01", 0]); };   /* a class box that stands for two groups */
@@ -1282,6 +1283,10 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
     assert.deepStrictEqual(said(grid(see(B, "classes", "3A"))), ["Relief for Ms Grace Yeo: Mr Ben Ong · Mon 5 Oct"]);
     assert.deepStrictEqual(said(grid(see(B, "teachers", "Ms Grace Yeo"))), ["Relief: Mr Ben Ong · Mon 5 Oct"], "her own group has one teacher");
     assert.deepStrictEqual(said(grid(see(B, "teachers", "Mr Daniel Koh"))), [], "the other group's teacher");
+    const own = RL({ rows: [2], p: 6, n: 3, absent: "Ms Grace Yeo", relief: "", kind: "self" }), G = rboot([own], { tweak: band, answers: { [DURL]: QDAY([own]) } }); await G.tick();
+    assert.deepStrictEqual(said(grid(see(G, "classes", "3A"))), ["Self-study for Ms Grace Yeo&#39;s lesson, no teacher · Mon 5 Oct"], "one group of the box: whose it is");
+    assert.deepStrictEqual(said(grid(see(G, "teachers", "Ms Grace Yeo"))), ["Self-study, no teacher · Mon 5 Oct"]);
+    await G.pick("2026-10-05"); assert.deepStrictEqual(said(grid(see(G, "classes", "3A"))), ["Self-study for Ms Grace Yeo&#39;s lesson, no teacher"]);
     const C = rboot([RL({ combined: "3B Physics, Lab 1", room: "Lab 1" })]); await C.tick(); see(C, "teachers", BEN);
     assert.deepStrictEqual(at(C, "c.relief")[0].lines, ["joins your 3B Physics, Lab 1", "for Ms Aisha Rahman", "Mon 5 Oct"]);
     const N = rboot([RL({ room: "" })]); await N.tick(); see(N, "teachers", BEN);
@@ -1317,6 +1322,9 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
     assert(free(P, 0, 0).includes(BEN) && free(P, 0, 0).includes("Mr Daniel Koh"), "without a date reliefs do not count");
     await P.pick("2026-10-05");
     assert(!free(P, 0, 1).includes(BEN) && !free(P, 1, 1).includes(BEN) && free(P, 2, 2).includes(BEN) && free(P, 0, 0).includes("Mr Daniel Koh"));
+    const busy = Q => { free(Q, 0, 0); return Q.view(); }, WITH = " Duties, events, reliefs and the rooms they take count as busy; lessons that don't happen do not.", WITHOUT = " Duties, events and the rooms they take count as busy; lessons that don't happen do not.";
+    assert(busy(P).includes(WITH), "a list of reliefs: named");
+    for (const r of [undefined, null]) { const Q = rboot([], { answers: { [DURL]: QDAY(r) } }); await Q.tick(); await Q.pick("2026-10-05"); assert(busy(Q).includes(WITHOUT), "not told or not read: not named"); }
     const note = Q => { Q.run(`S.fmode = "find"; S.ft.names = ["${BEN}"]; show("free", null); drawShared()`); return Q.el("ftout")._html; };
     assert(note(P).includes("So do duties, events and reliefs on this date; lessons that don't happen do not."), note(P));
     for (const r of [undefined, null]) { const Q = rboot([], { answers: { [DURL]: QDAY(r) } }); await Q.tick(); await Q.pick("2026-10-05"); assert(note(Q).includes("So do duties and events on this date;"), "reliefs are not known here: " + note(Q)); }
@@ -1397,6 +1405,31 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
     v = see(P, "teachers", BAD);
     for (const part of [grid(v), list(v)]) assert(part.includes(`<b>RELIEF · ${SAFE}</b>`) && part.includes(`for ${SAFE}`) && part.includes(`joins your ${SAFE}`), part.slice(0, 1500));
     assert(grid(v).includes(`title="RELIEF · ${SAFE}\n${SAFE}\nfor ${SAFE}\nMon 5 Oct`), grid(v).slice(0, 1500)); assert(!v.includes(BAD));
+  });
+
+  await t("the line reads on a special lesson in the dark theme: its colour comes after the box's own", async () => {
+    const rule = ".dlist .it.sp .rlf{color:var(--ink)}"; assert(PAGE.indexOf(rule) > PAGE.indexOf(".dlist .it.sp span{color:#3b4a5e}"), "there, and later");
+    assert(!/\.cell\.sp span\{/.test(PAGE), "the grid's special box recolours no plain span");
+  });
+
+  await t("printing draws the view in front as the usual timetable, and again with its reliefs after", async () => {
+    const far = [RL({ rows: [3], p: 9, n: 2, combined: "4A English, LT2" }), RL({ p: 20, n: 2, rows: [] }), RL()];   /* one over Ben's own lesson (two lanes), one after the last lesson, one on 3A's English */
+    const both = (rows) => rboot(rows, { answers: { [DURL]: QDAY(rows) } }), fire = (X, w) => (X.wins[w] || []).forEach(f => f());
+    const P = both(far), U = both([]); await P.tick(); await U.tick();
+    const state = X => X.run("JSON.stringify([S.current.rows, S.current.cells, S.current.span, S.on, S.onWant, S.pd, S.pdBy, S.whole, S.tab, S.key, S.reliefs, location.hash])") + X.el("onmsg").textContent + X.el("onmsg").hidden + X.el("onDate").value;
+    for (const date of ["", "2026-10-05"]) {
+      if (date) { await P.pick(date); await U.pick(date); }
+      P.run("pickDay(3)"); U.run("pickDay(3)"); P.run('onMsg("A message")'); U.run('onMsg("A message")');
+      for (const [tab, key] of [["teachers", BEN], ["classes", "3A"], ["teachers", AISHA], ["rooms", "3-01"]]) {
+        const v = see(P, tab, key), was = state(P), asked = P.fetched.length, usual = see(U, tab, key); assert.notStrictEqual(v, usual);
+        fire(P, "beforeprint"); assert.strictEqual(P.view(), usual, `${key} ${date}: lanes, hours and all as the usual timetable`); assert.strictEqual(state(P), was);
+        fire(P, "afterprint"); assert.strictEqual(P.view(), v, "as it was"); assert.strictEqual(state(P), was); assert.strictEqual(P.fetched.length, asked, "nothing asked");
+      }
+    }
+    see(P, "teachers", BEN); assert(grid(P.view()).includes("--h:96px")); fire(P, "beforeprint"); assert(!P.view().includes("--h:96px") && grid(P.view()).includes("--h:62px")); fire(P, "afterprint");
+    const still = (X, why) => { const w = X.el("view").writes; fire(X, "beforeprint"); fire(X, "afterprint"); assert.strictEqual(X.el("view").writes, w, why); };
+    see(P, "classes", "4A"); await P.pick(""); see(P, "teachers", "Mr Daniel Koh"); still(P, "no relief on it: not drawn again");
+    see(P, "classes", "3A"); P.run('show("lessons", null)'); still(P, "another tab in front"); see(U, "classes", "3A"); still(U, "no reliefs at all");
   });
 
   await t("Print leaves reliefs out", async () => {
