@@ -3421,8 +3421,12 @@ def a_question_of_quick_answers_gives_codes_back_as_names():
 def an_exam_that_cannot_be_read_as_an_answer_ends_does_not_lose_the_answer():
     env, talk, eng, _ = two_untimed()
     def broken(messages, stop): env.load = lambda id: 1 / 0
+    was = env.load
     answer(talk, env, "English on 6 Oct at 8 am", reply(say("Which English?")), before=broken)
     same((talk.lines[-1]["kind"], talk.lines[-1]["text"], talk.working), ("ai", "Which English?", False))
+    answer(talk, env, "Art on 7 Oct at 9 am", reply(say("I cannot see the exam."))); env.load = was      # sent while it cannot be read: where its papers stood is not known
+    call = answer(talk, env, "and now?", reply(put(eng, "2026-10-07", "09:00", "on 7 Oct at 9 am")), reply(say("No.")))
+    same((results(call.sent[-1])["t9"], timed(talk, env, eng)), (ST.NEED_SAID, (None, None)))
 
 @t
 def an_old_quick_answer_cannot_be_pressed_after_another_message():

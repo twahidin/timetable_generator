@@ -292,6 +292,15 @@ def _first_notes(talk, env, pub) -> list:
     return out
 
 
+def _times(talk, env):
+    """the papers' times as they are saved now; None when the exam cannot be read, and then these words set none later on"""
+    try:
+        return _steps.times_of(_exam_of(env, talk.exam))
+    except Exception as e:
+        _fault(e)
+        return None
+
+
 def _newer(talk, env, pub):
     """(the names to hide, their stamp) when the timetable, its students, the accounts or the names read changed since the
     talk's were made, else None. Called outside the talk's lock: it reads the timetable"""
@@ -350,7 +359,7 @@ def say(talk, env, text, pick=None, call=None):
         pub = env.pub()
         names = _newer(talk, env, pub)
         first = [] if talk.begun else _first_notes(talk, env, pub)
-        times = _steps.times_of(_exam_of(env, talk.exam))
+        times = _times(talk, env)
         with talk.lock:
             _take_names(talk, names)
             notes, talk.notes, talk.begun = first + talk.notes, [], True

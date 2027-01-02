@@ -528,7 +528,7 @@ def _said_ok(st, said) -> bool:
 def _said_before(st, said) -> list:
     """of each of the few messages before the last one with said in what is left of it: the papers' times when it was sent"""
     whole = _as_words(said)
-    return [m["times"] for m in getattr(st, "earlier", None) or [] if whole is not None and any(whole.search(_fold(x)) for x in m["left"])]
+    return [m["times"] for m in getattr(st, "earlier", None) or [] if whole is not None and m["times"] is not None and any(whole.search(_fold(x)) for x in m["left"])]
 
 
 def times_of(s) -> dict:
