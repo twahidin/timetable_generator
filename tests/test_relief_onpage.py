@@ -195,6 +195,20 @@ def shared_codes_and_students_get_none():
     assert asked == [], "the reliefs are not even read for them"
 
 @t
+def every_way_of_signing_in_by_name_is_told():
+    """a personal code is covered above (as_); also a password, the hub and a session from before accounts"""
+    sent(); AP.update(lambda d: d["people"][SAM].update(pw="x"))
+    try:
+        n, exp = AP.record(AP.load(), SAM)["n"], 2 ** 40
+        os.environ["HUB_API_URL"] = "https://hub.example.test"
+        for keys in (dict(who=SAM, via="password", n=n, exp=exp), dict(who=SAM, via="hub", n=n, exp=exp), dict(role="staff", who=SAM, n=n)):
+            c = with_session(**keys)
+            assert [v["relief"] for v in reliefs(c).get_json()["reliefs"]] == [FAY], keys
+            assert [v["relief"] for v in day(c).get_json()["reliefs"]] == [FAY], keys
+    finally:
+        os.environ.pop("HUB_API_URL", None); AP.update(lambda d: d["people"][SAM].pop("pw", None))
+
+@t
 def the_day_carries_its_reliefs():
     sent(); r = day(as_(SAM))
     assert r.status_code == 200 and r.headers["Cache-Control"] == NOSTORE, (r.status_code, r.headers.get("Cache-Control"))
