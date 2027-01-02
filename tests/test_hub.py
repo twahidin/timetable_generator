@@ -77,6 +77,23 @@ def a_linked_hub_user_is_signed_in_as_that_person_with_a_strong_session():
     assert c.get("/api/topbar").status_code == 200
 
 @t
+def signing_out_goes_back_to_the_hub_for_who_came_from_it():
+    person(ALICE, hub="hub-1")
+    old = os.environ.get("HUB_URL")
+    os.environ["HUB_URL"] = "https://hub.example"
+    try:
+        c, _ = come("hub-1", ALICE)
+        r = c.get("/logout")
+        assert r.status_code == 302 and r.headers["Location"] == "https://hub.example" and "who" not in kept(c), r.headers.get("Location")
+        assert went(A.app.test_client().get("/logout"), "/login"), "nobody signed in, or signed in here: this app's own page"
+        os.environ.pop("HUB_URL")
+        c, _ = come("hub-1", ALICE)
+        assert went(c.get("/logout"), "/login") and "who" not in kept(c), "no hub address set: the sign-in page as before"
+    finally:
+        os.environ.pop("HUB_URL", None)
+        if old is not None: os.environ["HUB_URL"] = old
+
+@t
 def the_name_the_hub_gives_never_decides_who():
     person(ALICE, hub="hub-1")
     c, r = come("hub-2", ALICE)                              # another hub user who has Alice's exact name
