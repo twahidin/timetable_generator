@@ -94,13 +94,20 @@ def a_lesson_that_moved_marks_nothing():
     assert W(shown=shown) == [dict(was, rows=[])], "the same lesson, no longer theirs"
 
 @t
+def the_other_weeks_lesson_is_not_marked():
+    """its key would match once its length did, since the key takes the date's own day name: only its day keeps it out"""
+    r = ask(); send(r, K2)
+    shown = copy.deepcopy(PUB); shown["model"]["lessons"][at(PUB, ODD_TUE, 2, EVE)]["n"] = 2
+    assert [v["rows"] for v in W(shown=shown)] == [[at(PUB, TUE, 2, EVE)]]
+
+@t
 def in_order_of_date_period_and_name():
-    r = ask(dates=(MON12, TUE13)); send(r, K2); send(r, key(EVE, 8, MON12))
+    r = ask(dates=(MON12, TUE13)); CV.split(r["id"], K2, 3, TIM); send(r, K2 + "#0"); send(r, K2 + "#1"); send(r, key(EVE, 8, MON12))
     s = ask(teacher=SAM); send(s, key(SAM, 3), TIM)
-    assert [(v["date"], v["p"], v["absent"]) for v in W()] == [(MON12, 8, EVE), (TUE13, 2, EVE), (TUE13, 3, SAM)]
+    assert [(v["date"], v["p"], v["absent"]) for v in W()] == [(MON12, 8, EVE), (TUE13, 2, EVE), (TUE13, 3, EVE), (TUE13, 3, SAM)]
     a = ask(teacher=ANN); AB.set_self_study(a["id"], key(ANN, 4), TIM, team=True, pub=PUB)
     b = ask(teacher=CAY); AB.set_self_study(b["id"], key(CAY, 7), TIM, team=True, pub=PUB)
-    assert [(v["p"], v["absent"]) for v in W(TUE13, TUE13)] == [(2, EVE), (3, SAM), (4, ANN), (7, CAY)]
+    assert [(v["p"], v["absent"]) for v in W(TUE13, TUE13)] == [(2, EVE), (3, EVE), (3, SAM), (4, ANN), (7, CAY)]
 
 @t
 def an_unreadable_lesson_raises():
