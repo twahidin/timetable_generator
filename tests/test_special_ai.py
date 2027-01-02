@@ -311,6 +311,15 @@ def quick_answers_are_never_shown_without_their_question():
 
 
 @t
+def what_was_not_used_of_a_document_does_not_hide_the_quick_answers():
+    s = a_special(); tid = opened(s)
+    v = give(s, tid, text="Sec 3 | 08:00 to 08:40 | Welcome\nSec 4 | 08:40 to 10:00 | Tour", call=script(
+        ("put_activities", dict(items=[item(name="Welcome", end="08:40", lines=[1])])), ("offer_answers", dict(question="Which date is the tour?", answers=["5 Oct", "6 Oct"])), ""))
+    assert [l["kind"] for l in v["lines"]][-3:] == ["did", "unused", "ai"], [(l["kind"], l["text"]) for l in v["lines"]]      # the page shows the buttons of the last line only
+    assert (v["lines"][-1]["text"], v["lines"][-1]["quick"]) == ("Which date is the tour?", ["5 Oct", "6 Oct"])
+
+
+@t
 def the_ai_must_give_the_question_of_its_quick_answers():
     both = [next(x for x in tools if x["name"] == "offer_answers") for tools in (D.TOOLS, AI.TOOLS)]
     for x in both:

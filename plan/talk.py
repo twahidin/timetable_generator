@@ -427,9 +427,11 @@ def _answer(talk, env, halt, deadline, call, stamp):
         try:
             _mend(talk.messages)
             with talk.lock:
-                _end(talk, status if status == "done" or not halt.is_set() else "stopped", texts, quick)   # a whole answer is shown
-                if talk.desk:
-                    talk.desk.ended(talk)
+                try:
+                    if talk.desk:
+                        talk.desk.ended(talk)           # before the answer's text: its quick answers show under the last line only
+                finally:
+                    _end(talk, status if status == "done" or not halt.is_set() else "stopped", texts, quick)   # a whole answer is shown
         except Exception as e:
             _fault(e)
         finally:
