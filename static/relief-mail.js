@@ -66,7 +66,7 @@
       ${mails()}
       <div class="line"><label><input type="checkbox" id="emRo"${f.ros ? " checked" : ""}${off()}> Email reporting officers who are not on Telegram</label></div>
       <p class="small muted">What Telegram would tell them: who is away, when, and the reason picked from the list. Nothing typed.</p>
-      <div class="line"><label><input type="checkbox" id="emRe"${f.reliefs ? " checked" : ""}${off()}> Email relief teachers who are not on Telegram</label></div>
+      <div class="line"><label><input type="checkbox" id="emRe"${f.reliefs ? " checked" : ""}${off()}> Email relief teachers who are not on Telegram, and absent teachers once their relief is acknowledged</label></div>
       <p class="small muted">Each relief sent out to them, to acknowledge in the app, and its reminders. For a relief today, still call whoever has not acknowledged.</p>
       <div class="line"><button type="button" class="primary" id="emSave"${E.busy || !E.dirty ? " disabled" : ""}>${E.busy === "save" ? "Saving…" : "Save emails"}</button>
         <button type="button" id="emTest"${off()}>${E.busy === "test" ? "Sending…" : "Send me a test"}</button><button type="button" id="emWho"${off()}>${E.busy === "who" ? "Asking the hub…" : "Who has no address?"}</button></div>

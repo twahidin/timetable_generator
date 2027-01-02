@@ -82,7 +82,7 @@ t("no report: why, and no old one left", async () => {
   let bad = false; const p = await opened({}, c => c.url === API + "/today" && bad ? { status: 500, data: { error: "The report could not be made." } } : report(c), { more: { navigator: { clipboard: { writeText: async () => {} } } } });
   await p.click("#emToday"); bad = true; await p.click("#emToday"); assert.strictEqual(p.text("#emMsg"), "The report could not be made."); assert.ok(!p.$("#emText"));
 });
-t("relief teachers have a switch of their own", async () => { const p = await opened({}); assert.ok(!p.$("#emRe").checked); await p.set("#emRe", true); await p.click("#emSave"); assert.strictEqual(p.sent()[0][2].reliefs, true); });
+t("relief teachers have a switch of their own", async () => { const p = await opened({}); assert.ok(!p.$("#emRe").checked); assert.ok(p.card().includes("Email relief teachers who are not on Telegram, and absent teachers once their relief is acknowledged"), p.card()); await p.set("#emRe", true); await p.click("#emSave"); assert.strictEqual(p.sent()[0][2].reliefs, true); });
 t("no hub is said", async () => { const p = await opened({ set_up: false }); assert.ok(p.card().includes("not connected to the hub")); });
 
 run(all);
