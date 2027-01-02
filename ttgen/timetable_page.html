@@ -80,7 +80,7 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .cell.rl,:root:not([data-theme="light"]) .cell.rl,:root[data-theme="dark"] .cell.rl{--a:var(--link);background:var(--panel);border:2px solid var(--link);border-left-width:5px;cursor:default}   /* a relief in the relief teacher's own timetable: the card's own colour inside a thick blue outline, its title blue, in either theme */
 .dlist .it.rl,:root:not([data-theme="light"]) .dlist .it.rl,:root[data-theme="dark"] .dlist .it.rl{--a:var(--link);background:var(--panel);border:2px solid var(--link);border-left-width:5px;cursor:default}.cell.rl b,.dlist .it.rl b{color:var(--link)}
 .rlf{color:var(--ink);font-weight:700;background:color-mix(in srgb,var(--link) 16%,var(--panel));border-radius:3px;padding:0 3px}   /* who takes a lesson as relief: the first line of its box */
-.cell .rlf{flex:none;max-width:100%;align-self:flex-start;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}.cell .rlf ~ b{flex:none;padding-top:1px}   /* two lines at most, so that the name is read; a box too short for every line loses its last ones, not half of each: the pixel keeps a title that has no room quite out of sight */
+.cell .rlf{flex:none;max-width:100%;align-self:flex-start;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}.cell .rlf ~ b{flex:none;padding-top:1px}.cell:has(.rlf ~ .rlf) .rlf{-webkit-line-clamp:1}   /* two lines at most, so that the name is read, or one each where a box has more than one relief; a box too short for every line loses its last ones, not half of each: the pixel keeps a title that has no room quite out of sight */
 .cell:hover{filter:brightness(.97);z-index:2;outline:2px solid color-mix(in srgb,var(--a) 50%,transparent)}
 .cell.dim{opacity:.22;filter:grayscale(1)}
 .cell.x{opacity:.5;filter:grayscale(.7)}.cell.x b,.cell.x span{text-decoration:line-through}
@@ -894,12 +894,13 @@ const RLFAIL = "Reliefs could not be loaded, so they are not shown.";
 /* the reliefs of the week the page shows, asked for when it opens and again on a new day. The app refuses a viewer who is not told them (403: nothing said);
    any other trouble is said, and the last answer's are not kept, since their week may be over */
 let reliefAsk = 0, reliefOut = false, reliefAt = 0;   /* the last question's number, whether it is still out, and when the last answer came; the same for the date's below */
+const answered = status => status === 200 || status === 403 ? +new Date() : 0;   /* a question that failed is no answer: it is asked again the next time the tab is seen */
 function loadReliefs() {
   if (!RELIEFS) return;
   const mine = ++reliefAsk, on = APP.on || ADDRESS_ON, ask = [APP.published_at ? "published_at=" + encodeURIComponent(APP.published_at) : "", on ? "on=" + on : ""].filter(Boolean).join("&");
   const done = (status, j) => {
     if (mine !== reliefAsk) return;   /* a later question is on its way or answered, or the page was left */
-    reliefOut = false; reliefAt = +new Date();
+    reliefOut = false; reliefAt = answered(status);
     const good = status === 200 && j && Array.isArray(j.reliefs) && (!on || j.from === mondayOf(on)), had = S.reliefs.length;
     S.reliefs = good ? j.reliefs : []; S.reliefsNo = good || status === 403 ? "" : (j && j.error) || RLFAIL;
     if (!S.onWant) onMsg(S.reliefsNo);   /* a picked date has its own words; these are said again when it is left */
@@ -923,17 +924,18 @@ function inPlace(draw) {
   const again = was && [...$("#view").querySelectorAll("a,button,select,[tabindex]")].find(b => sign(b) === was); if (again) again.focus({ preventScroll: true });
 }
 /* the page is left: the browser may keep it in memory and bring it back after a sign-out, so it keeps no relief, and no answer still on its way is taken */
-let dayCut = false;   /* a date's answer was on its way when the page was left */
+let dayCut = false, left = false;   /* a date's answer was on its way when the page was left; left, and not yet asked again */
 function dropReliefs() {
   if (!RELIEFS) return;
   const had = S.reliefs.length || (S.on && S.on.reliefs);
-  ++reliefAsk; ++dayAsk; dayCut = dayOut; reliefOut = dayOut = false;
+  left = true; ++reliefAsk; ++dayAsk; dayCut = dayOut; reliefOut = dayOut = false;
   S.reliefs = []; if (S.on) delete S.on.reliefs;
   if (had) drawReliefs();
 }
 /* ask again for the week and the picked date, unless that question is out; old: only for an answer of more than five minutes ago */
 function askAgain(old) {
   if (!RELIEFS) return;
+  if (left) old = left = false;   /* the first time after the page was left, brought back from memory or not: all of it */
   const due = at => !old || +new Date() - at > 3e5;
   if (!reliefOut && due(reliefAt)) loadReliefs();
   if (dayOut || !S.onWant) return;
@@ -956,7 +958,7 @@ function pickDate(iso) {
 let dayAsk = 0, dayOut = false, dayAt = 0;
 /* /api/day for a date -> done(status, its answer or null), unless a later choice was made or the page was left meanwhile */
 function askDay(iso, done) {
-  const mine = ++dayAsk, stamp = APP && APP.published_at, got = (status, j) => { if (mine !== dayAsk) return; dayOut = false; dayAt = +new Date(); done(status, j); };
+  const mine = ++dayAsk, stamp = APP && APP.published_at, got = (status, j) => { if (mine !== dayAsk) return; dayOut = false; dayAt = answered(status); done(status, j); };
   dayOut = true;
   fetch(withOn("/api/day?date=" + encodeURIComponent(iso) + (stamp ? "&published_at=" + encodeURIComponent(stamp) : "")), { credentials: "same-origin" }).then(r => r.json().then(j => got(r.status, j), () => got(r.status, null)), () => got(0, null));
 }
@@ -964,7 +966,7 @@ function askDay(iso, done) {
 function loadDayReliefs() {
   const stamp = APP.published_at;
   askDay(S.onWant, (status, j) => {
-    const ok = status === 200 && j && !j.error && j.exams, moved = status === 200 && j && !j.error && (j.href || (ok && stamp && j.published_at !== stamp)), had = (S.on.reliefs || []).length;
+    const ok = status === 200 && j && !j.error && j.exams, moved = status === 200 && j && !j.error && (j.href || (ok && stamp && j.published_at !== stamp)), had = S.on.reliefs;
     if (ok && !moved && "reliefs" in j) S.on.reliefs = j.reliefs; else delete S.on.reliefs;   /* no reliefs in the answer: a viewer who is not told them */
     onMsg(moved ? REPUB : ok ? (j.day && j.reliefs === null ? RLFAIL : "") : status === 403 ? "" : (j && j.error) || RLFAIL);
     if (had || S.on.reliefs) drawReliefs();
@@ -1128,7 +1130,7 @@ if (ADDRESS_ON && DATES && $("#onDate")) { $("#onDate").value = ADDRESS_ON; pick
 const NARROW = matchMedia("(max-width:700px)");
 if (NARROW.addEventListener) NARROW.addEventListener("change", () => loadToday());
 loadToday();
-if (window.addEventListener) { window.addEventListener("pagehide", dropReliefs); window.addEventListener("pageshow", e => { dayChanged(); if (e.persisted) askAgain(); }); window.addEventListener("beforeprint", () => printing(true)); window.addEventListener("afterprint", () => printing(false)); }
+if (window.addEventListener) { window.addEventListener("pagehide", dropReliefs); window.addEventListener("pageshow", e => { dayChanged(); if (e.persisted || left) askAgain(); }); window.addEventListener("beforeprint", () => printing(true)); window.addEventListener("afterprint", () => printing(false)); }
 if (document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible") return; dayChanged(); askAgain(true); });
 </script>
 </body>

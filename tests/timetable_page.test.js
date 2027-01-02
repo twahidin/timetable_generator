@@ -1414,7 +1414,7 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
 
   await t("the line in a box may take two lines, and the other lines give way (measured in a browser; here the rule is there, after the one that cuts a box's spans)", async () => {
     const rule = (/\n\.cell \.rlf\{([^}]*)\}/.exec(PAGE) || [])[1] || ""; for (const w of ["flex:none", "max-width:100%", "-webkit-line-clamp:2", "white-space:normal", "overflow-wrap:anywhere"]) assert(rule.includes(w), w + ": " + rule);
-    assert(PAGE.indexOf("\n.cell .rlf{") > PAGE.indexOf(".cell span{white-space:nowrap")); assert(!/\.dlist \.it \.rlf\{[^}]*clamp/.test(PAGE), "the phone's list has room: all of it");
+    assert(PAGE.indexOf("\n.cell .rlf{") > PAGE.indexOf(".cell span{white-space:nowrap")); assert(PAGE.includes(".cell:has(.rlf ~ .rlf) .rlf{-webkit-line-clamp:1}"), "a box with more lines: one each"); assert(!/\.dlist \.it \.rlf\{[^}]*clamp/.test(PAGE), "the phone's list has room: all of it");
   });
 
   await t("printing draws the view in front as the usual timetable, and again with its reliefs after", async () => {
@@ -1504,6 +1504,24 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
     leave(P); assert(P.el("ftout").innerHTML.includes("<b>7.40") && !P.el("ftout").innerHTML.includes("reliefs")); await back(P); assert.strictEqual(P.el("ftout").innerHTML, f);
     assert.deepStrictEqual([P.el("view").writes, P.el("fplist").writes], w, "the typed name and the ticks are not drawn again"); assert.strictEqual(place(P), here);
     P.run('show("lessons", null)'); const l = P.el("view").writes; leave(P); await back(P); assert.strictEqual(P.el("view").writes, l, "another tab is left alone");
+  });
+
+  await t("a question that failed is asked again the next time the tab is seen, however soon; a 403 is an answer", async () => {
+    const P = await opened(); await P.pick("2026-10-05"); P.answers[RLURL] = [503, { error: NOREAD }]; P.answers[DURL] = [500, null]; await wakeUp(P, 6); assert.deepStrictEqual(asks(P), [2, 2]); assert.strictEqual(P.el("onmsg").textContent, NOREAD);
+    P.answers[RLURL] = week([RL()]); P.answers[DURL] = QDAY([RL()]); await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [3, 3]); assert.deepStrictEqual(said(grid(see(P, "classes", "3A"))), ["Relief: Mr Ben Ong"]); assert.strictEqual(P.el("onmsg").hidden, true);
+    await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [3, 3], "answered"); P.answers[RLURL] = P.answers[DURL] = NOTOLD; await wakeUp(P, 6); await wakeUp(P, 1); assert.deepStrictEqual(asks(P), [4, 4]);
+  });
+
+  await t("a date's reliefs, none and then not read: who's free no longer says they count", async () => {
+    const P = await opened({ answers: { [DURL]: QDAY([]) } }); await P.pick("2026-10-05"); P.run('S.ff = { d: 0, from: 0, to: 1 }; show("free", null)'); assert(P.view().includes("events, reliefs and"));
+    P.answers[DURL] = QDAY(null); await wakeUp(P, 6); assert(!P.view().includes("reliefs"), "drawn again"); assert.strictEqual(P.el("onmsg").textContent, NOREAD);
+  });
+
+  await t("left, and still there without being brought back: the next time it is shown or seen it asks for all of it, once", async () => {
+    for (const how of ["visible", "pageshow"]) { const back1 = async P => { if (how === "visible") P.on.visibilitychange.forEach(f => f()); else P.wins.pageshow.forEach(f => f({ persisted: false })); await P.tick(); };
+      const P = await opened(); await P.pick("2026-10-05"); see(P, "classes", "3A"); leave(P); await back1(P); assert.deepStrictEqual(asks(P), [2, 2], how); assert.deepStrictEqual(said(grid(P.view())), ["Relief: Mr Ben Ong"]);
+      await back1(P); assert.deepStrictEqual(asks(P), [2, 2], "once");
+      const Q = await opened({ answers: { [DURL]: [...QDAY([RL()]), new Promise(() => {})] } }); await Q.pick("2026-10-05"); leave(Q); Q.answers[DURL] = QDAY([RL()]); await back1(Q); assert.strictEqual(Q.run("S.on && S.on.date"), "2026-10-05", "the date that was being picked"); assert.deepStrictEqual(asks(Q), [2, 2]); }
   });
 
   await t("a student's page never asks, left, back or seen again", async () => {
