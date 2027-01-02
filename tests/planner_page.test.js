@@ -67,7 +67,7 @@ t("where normal lessons start again after an activity", () => {
 t("what is sent has no key of the page's, and text is escaped", () => { assert.deepStrictEqual(Object.keys(C.sent(B({}))), ["id", "p", "n", "name", "kind", "own", "places", "cps", "teachers", "classes", "group"]); assert.strictEqual(C.esc(`<b>"O'N"`), "&lt;b&gt;&quot;O&#39;N&quot;"); });
 t("every address the page asks is one the server has", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "static", "planner.js"), "utf8"), app = fs.readFileSync(path.join(__dirname, "..", "app.py"), "utf8");
-  for (const tail of ["/plan", "/blocks", "/template", "/send", "/link"]) assert(src.includes(`${tail}`) && app.includes(`"/api/specials/<id>${tail}"`), tail);
+  for (const tail of ["/plan", "/blocks", "/template", "/send", "/withdraw", "/link"]) assert(src.includes(`${tail}`) && app.includes(`"/api/specials/<id>${tail}"`), tail);
   for (const whole of ["/api/special-templates", "/api/specials/sheet", "/api/specials/school-days"]) assert(src.includes(whole) && app.includes(`"${whole}"`), whole);
 });
 console.log(`${n} planner tests passed`);

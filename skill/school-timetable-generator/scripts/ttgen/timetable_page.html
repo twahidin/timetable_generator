@@ -103,7 +103,7 @@ a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:no
 .onday{margin:0 0 12px;padding:7px 10px;border-radius:8px;font-size:13px;background:color-mix(in srgb,#6b3fa0 12%,transparent);border-left:3px solid #6b3fa0}
 .myexams{margin-bottom:14px}.myexams h2{font-size:18px;margin:0 0 6px}.myexams h3,.exams h3{font-size:14px;margin:14px 0 6px}.exams h2{font-size:17px;margin:18px 0 2px}.exams h2 small{font-weight:400;font-size:12.5px;color:var(--muted);margin-left:8px}.exams .evl{margin:4px 0 6px;font-size:13px}
 .banner{background:#FFF4D6;color:#5C4400;padding:8px 20px;font-size:13px;font-weight:600;border-bottom:1px solid #E8D9A8}.banner.option{background:#5b2a86;color:#fff;border-bottom-color:#3f1c5e}
-.ttlines a{color:inherit;text-decoration:underline}.ttlines .banner.sp{background:#e3edfb;color:#1d1d1f;border-bottom:1px solid #9db4cf}
+.ttlines a{color:inherit;text-decoration:underline}.ttlines a.lay{display:inline-block;margin:2px 0 2px 8px;padding:3px 10px;border:1px solid #6d8db3;border-radius:7px;background:#fff;color:#1d1d1f;text-decoration:none;white-space:nowrap}.ttlines a.lay:hover{background:#f2f7fd}.ttlines .banner.sp{background:#e3edfb;color:#1d1d1f;border-bottom:1px solid #9db4cf}
 .lsw{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 12px}.lsw button{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:5px 12px;cursor:pointer;font-size:13px;color:var(--sub)}
 .lsw button.on{background:var(--accent);border-color:var(--accent);color:var(--panel)}.lsw .count{margin:0 0 0 6px}
 .llevel{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px}
@@ -161,7 +161,7 @@ html:has(#topbar){scroll-padding-top:var(--tb-h,52px)}   /* a box brought into v
   nav.tabs{padding:4px 16px 0}.stats{margin-left:0}.card{padding:14px}}
 @media (max-width:700px){.dwrap{display:block}.seg button{min-height:36px}.card:not(.whole) .gridwrap{display:none}.card.whole .pw,.card.whole .pdy,.card.whole .dlist{display:none}.card .lcls .gridwrap{display:block}}   /* a phone: one day as a list in place of the grid, the grid again on Whole week; the Lessons tab's class grids stay grids */
 @media print{@page{size:A4 landscape;margin:9mm}.tt .dl,.tt .wk{position:static}.tt .track{height:calc(var(--h) * 56 / 62)}.tt .row{break-inside:avoid}.tt .ruler{break-after:avoid}html,body{background:#fff}#topbar,header.top,nav.tabs,.browse,.tools,.note.screen{display:none!important}main{display:block;padding:0}
-  .card{border:0;box-shadow:none;padding:0}.gridwrap{overflow:visible}.tt{min-width:0}.cell,.bk,.vl,.sw,.kicker,.mrow,.mrow i,.mcard{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filters,.lsw,.banner,.onmsg{display:none!important}.dwrap{display:none!important}.gridwrap{display:block!important}.rlf,.cell.rl{display:none!important}.tablebox{max-height:none;overflow:visible}.lcls{content-visibility:visible}
+  .card{border:0;box-shadow:none;padding:0}.gridwrap{overflow:visible}.tt{min-width:0}.cell,.bk,.vl,.sw,.kicker,.mrow,.mrow i,.mcard{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filters,.lsw,.banner:not(.hid),.onmsg,.ttlines a.lay{display:none!important}.dwrap{display:none!important}.gridwrap{display:block!important}.rlf,.cell.rl{display:none!important}.tablebox{max-height:none;overflow:visible}.lcls{content-visibility:visible}
   .legend{grid-template-columns:repeat(3,1fr);font-size:10px}.vhead h1{font-size:20px}}
 .nt{font-weight:700;color:inherit}.cell .nt{font-size:.95em;letter-spacing:-.01em}   /* a short box keeps the lesson's note whole; the rest is in its title and pop-up */
 </style>
@@ -219,7 +219,7 @@ const when = x => `${DAYS[x.d]} ${time(x.p)[0]}–${time(x.p + x.n - 1)[1]}`;
 /* exams: the date choice (dates) and the Exams tab and banner (exams) are for the signed-in site; personal mode asks only /api/me/exams */
 const DATES = !!(APP && APP.dates) && MODE !== "personal";
 const EXAMS = !!(APP && APP.exams) && MODE !== "personal";
-const withOn = u => APP && APP.on ? `${u}${u.includes("?") ? "&" : "?"}on=${encodeURIComponent(APP.on)}` : u;   /* a page drawn for a week other than today's (?on=, a special timetable laid on it): its PDFs, dates and own periods follow that week; today's page has no on */
+const withOn = u => { const q = APP ? [APP.on ? "on=" + encodeURIComponent(APP.on) : "", APP.main ? "main=1" : ""].filter(Boolean).join("&") : ""; return q ? `${u}${u.includes("?") ? "&" : "?"}${q}` : u; };   /* APP.main: the page leaves the special lessons out, and so does all it asks for */   /* a page drawn for a week other than today's (?on=, a special timetable laid on it): its PDFs, dates and own periods follow that week; today's page has no on */
 const RELIEFS = DATES && MODE !== "student";   /* who may be told reliefs is the app's to say; a student's page never asks */
 const ADDRESS_ON = (/[?&]on=(\d{4}-\d{2}-\d{2})(?:&|$)/.exec(location.search || "") || [])[1] || "";   /* the page address's own on: a week with nothing laid on it has no APP.on */
 const WKD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -383,7 +383,7 @@ function dated(v) {
     v.cells.push({ d: only, p: +it.p || 0, n: +it.n || 0, a, b, title, lines: lines.filter(Boolean), exam: true, when: `${nd} (${on.day}) ${clk(a)}–${clk(b)}` });
   });
   if (v.cells.length) v.span = [Math.min(...(v.span ? [v.span[0]] : []), ...v.cells.map(c => c.a)), Math.max(...(v.span ? [v.span[1]] : []), ...v.cells.map(c => c.b))];   /* a view with no lessons still has its exams' span */
-  const sps = touchedBy(v, on.date), spLine = !sps.length ? "" : sps.length === 1 ? `The special timetable ${sps[0]} changes some lessons.` : `The special timetables ${andList(sps)} change some lessons.`;
+  const sps = touchedBy(v, on.date), hid = on.hidden || [], spLine = hid.length ? `Special lessons are hidden: ${hid.join(", ")}.` : !sps.length ? "" : sps.length === 1 ? `The special timetable ${sps[0]} changes some lessons.` : `The special timetables ${andList(sps)} change some lessons.`;
   v.onLine = ex.banner ? `On ${nd} (${on.day}): ${ex.banner}. Lessons that don't happen are crossed out.${spLine ? " " + spLine : ""}`
     : spLine ? `On ${nd} (${on.day}): no exams, tests or events. ${spLine}` : `On ${nd} (${on.day}): no exams, tests or events. This is the usual ${on.day} timetable.`;
   return v;
@@ -892,7 +892,7 @@ const RLFAIL = "Reliefs could not be loaded, so they are not shown.";
 let reliefAsk = 0;
 function loadReliefs() {
   if (!RELIEFS) return;
-  const mine = ++reliefAsk, on = APP.on || ADDRESS_ON, ask = [APP.published_at ? "published_at=" + encodeURIComponent(APP.published_at) : "", on ? "on=" + on : ""].filter(Boolean).join("&");
+  const mine = ++reliefAsk, on = APP.on || ADDRESS_ON, ask = [APP.published_at ? "published_at=" + encodeURIComponent(APP.published_at) : "", on ? "on=" + on : "", APP.main ? "main=1" : ""].filter(Boolean).join("&");
   const done = (status, j) => {
     if (mine !== reliefAsk) return;   /* a later question is on its way or answered */
     const good = status === 200 && j && Array.isArray(j.reliefs) && (!on || j.from === mondayOf(on)), had = S.reliefs.length;
@@ -973,6 +973,12 @@ function csvDownload(rows, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + [head.join(","), ...body].join("\r\n")], { type: "text/csv" })); a.download = name.replace(/[\\/:*?"<>|]+/g, "-") + ".csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 document.addEventListener("click", e => {
+  const lay = e.target.closest("a[data-lay]");
+  if (lay) {   /* Show main timetable / Show special timetable: the same view, on the date picked */
+    const [path, q] = lay.getAttribute("href").split("#")[0].split("?"), on = S.onWant || (/(?:^|&)on=([\d-]+)/.exec(q || "") || [])[1];
+    const ask = [on ? "on=" + on : "", lay.dataset.lay ? "main=1" : ""].filter(Boolean).join("&");
+    lay.href = path + (ask ? "?" + ask : "") + (location.hash || ""); return;
+  }
   const t = e.target.closest("[data-tab],[data-lview],[data-key],[data-chip],[data-act],[data-go],[data-build],.cell,.it[data-id],[data-pd],[data-pw],[data-pv],[data-sort],.results .r[data-i]"); if (!t) { if (!e.target.closest(".search")) $("#results").classList.remove("on"); return; }
   if (t.matches(".results .r")) return pick(hits[+t.dataset.i]);
   if (t.dataset.tab) return show(t.dataset.tab, null);

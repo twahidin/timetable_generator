@@ -1436,4 +1436,23 @@ if (process.argv[2] === "--views") { console.log(JSON.stringify(views(JSON.parse
     const print = PAGE.slice(PAGE.indexOf("@media print{@page")).split("</style>")[0];
     assert(/\.rlf,\.cell\.rl\{display:none!important\}/.test(print), print);
   });
+  await t("a page with its special lessons hidden: what it asks for follows, and the button keeps the view and the date", async () => {
+    const on = "2026-10-05", H = { ...APP, on, main: true };
+    const P = boot({ "/api/published/exams": LIST, ["/api/day?date=" + on]: [200, DAY] }, H); await P.tick();
+    assert.strictEqual(P.run('withOn("/pdf/classes/3A")'), "/pdf/classes/3A?on=2026-10-05&main=1");
+    assert(P.fetched.some(u => u.startsWith("/api/timetable/reliefs") && u.endsWith("on=2026-10-05&main=1")), P.fetched.join(" "));
+    assert.strictEqual(boot({}, { ...APP, main: true }).run('withOn("/pdf/classes/3A")'), "/pdf/classes/3A?main=1", "this week's");
+    assert.strictEqual(boot({}, APP).run('withOn("/pdf/classes/3A")'), "/pdf/classes/3A");
+    const press = (lay, href) => { const a = { dataset: { lay }, href, getAttribute: () => href }; P.on.click.forEach(f => f({ target: { closest: s => s === "a[data-lay]" ? a : null } })); return a.href; };
+    P.run('show("teachers", "Mr Ben Ong")');
+    assert.strictEqual(press("", "/timetable?on=2026-10-05"), "/timetable?on=2026-10-05#teachers/Mr%20Ben%20Ong");
+    await P.pick(on); P.run('S.onWant = "2026-10-06"');
+    assert.strictEqual(press("1", "/timetable/mine"), "/timetable/mine?on=2026-10-06&main=1#teachers/Mr%20Ben%20Ong", "the date picked");
+    assert.strictEqual(press("", "/timetable?on=2026-10-05"), "/timetable?on=2026-10-06#teachers/Mr%20Ben%20Ong");
+  });
+  await t("a date on a page with its special lessons hidden says so, and never calls it the usual timetable", async () => {
+    const say = async hidden => { const P = boot({ "/api/published/exams": LIST, "/api/day?date=2026-10-06": [200, { ...QUIET, hidden }] }, { ...APP, main: true }); await P.tick(); P.run('show("classes", "3A")'); await P.pick("2026-10-06"); return P.view(); };
+    let v = await say(["Orientation week", "Exam prep"]); assert(v.includes("Special lessons are hidden: Orientation week, Exam prep.") && !v.includes("This is the usual"), v);
+    v = await say([]); assert(v.includes("This is the usual Odd Tue timetable.") && !v.includes("are hidden"), v);
+  });
 })().then(() => console.log(`${n} published page tests passed`), e => { console.error(e); process.exit(1); });
